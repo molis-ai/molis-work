@@ -36,22 +36,21 @@ test("standard MCP clients share Jelly rows, keep their permissions and can undo
   try {
     const a = await connect(homes[0]!), reader = await connect(homes[0]!, "read"), b = await connect(homes[1]!);
     const tools = (await a.listTools()).tools.map(row => row.name);
-    for (const name of ["calendar.list", "item.create", "note.save", "note.list", "note.delete", "restore"]) assert.ok(tools.includes(tool(name)), name);
-    // Jelly has no model, settings or plans since batch 112-2, and reading files and pages belongs to 灵光.
-    for (const name of ["model.settings", "plan.manual", "plan.generate", "workspace.get", "material.extract", "source.read"]) assert.ok(!tools.includes(tool(name)), name);
-    // A project named in the arguments is dropped before the handler (W1-b): the note is this Home's own, and another Home sees none of it.
-    const { note } = await call(a, "note.save", { title: "外部笔记", body: "核对真正的结果", day: "2026-10-20", project_id: "other" });
-    assert.deepEqual((await call(reader, "note.list", { day: "2026-10-20" })).items.map((row: { id: string }) => row.id), [note.id]);
-    assert.deepEqual(await call(b, "note.list"), { items: [], next_cursor: null }, "another Home sees none of it");
-    assert.equal((await reader.callTool({ name: tool("note.save"), arguments: { title: "Denied" } })).isError, true);
-    const { item } = await call(a, "item.create", { item: { title: "外部日程", start_date: "2026-10-20" } });
-    assert.deepEqual((await call(reader, "calendar.list", { start: "2026-10-01", end: "2026-10-31" })).items.map((row: { id: string }) => row.id), [item.id]);
-    const { restore } = await call(a, "note.delete", { id: note.id });
+    for (const name of ["calendar.list", "item.create", "item.get", "item.delete", "restore"]) assert.ok(tools.includes(tool(name)), name);
+    // Jelly has no model, settings or plans since batch 112-2, and reading files, pages and notes belongs to 灵光.
+    for (const name of ["model.settings", "plan.manual", "plan.generate", "workspace.get", "material.extract", "source.read", "note.save", "content.receive"]) assert.ok(!tools.includes(tool(name)), name);
+    // A project named in the arguments is dropped before the handler (W1-b): the entry is this Home's own, and another Home sees none of it.
+    const month = { start: "2026-10-01", end: "2026-10-31" };
+    const { item } = await call(a, "item.create", { item: { title: "外部日程", notes: "核对真正的结果", start_date: "2026-10-20" }, project_id: "other" });
+    assert.deepEqual((await call(reader, "calendar.list", month)).items.map((row: { id: string }) => row.id), [item.id]);
+    assert.deepEqual((await call(b, "calendar.list", month)).items, [], "another Home sees none of it");
+    assert.equal((await reader.callTool({ name: tool("item.create"), arguments: { item: { title: "Denied", start_date: "2026-10-20" } } })).isError, true);
+    const { restore } = await call(a, "item.delete", { id: item.id });
     await a.close();
     // Undo still works from a client started after the delete: the restore rows travel with the answer, not the session.
     const restarted = await connect(homes[0]!);
     await call(restarted, "restore", { rows: restore });
-    assert.equal((await call(reader, "note.get", { id: note.id })).note.body, "核对真正的结果");
-    const store = openJellyStore(homes[0]!.home, projects.get(homes[0]!)!.project_id); try { assert.equal(store.read(s => s.get("note", note.id))?.title, "外部笔记"); } finally { store.close(); }
+    assert.equal((await call(reader, "item.get", { id: item.id })).item.notes, "核对真正的结果");
+    const store = openJellyStore(homes[0]!.home, projects.get(homes[0]!)!.project_id); try { assert.equal(store.read(s => s.get("item", item.id))?.title, "外部日程"); } finally { store.close(); }
   } finally { await Promise.all(clients.map(client => client.close())); }
 });

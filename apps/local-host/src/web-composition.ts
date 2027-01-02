@@ -267,6 +267,9 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
   // What a conversation waits for and nobody reports: a file, the thing of a plugin that does not say what changes.
   periodic.every({ id: "assistant.waited-things", title: { key: "workbench.periodic-tasks.assistant-waited-things" }, owner: "assistant", intervalMs: 60_000,
     run: async signal => { await agents.ready; await look(() => assistant().changeWaits.lookAfter({ signal })); } });
+  // What it waits for in an outside service (S-97): none is asked while nobody waits.
+  periodic.every({ id: "assistant.waited-messages", title: { key: "workbench.periodic-tasks.assistant-waited-messages" }, owner: "assistant", intervalMs: 120_000,
+    run: async signal => { await agents.ready; await look(() => assistant().changeWaits.hearServices({ signal })); } });
   let pending = new Set<string>(), catchUp = false, scanning = false;
   const changed = async (project?: string) => {
     if (project === undefined) catchUp = true;

@@ -126,7 +126,21 @@ export interface PollDetails {
   readonly recovery?: "fix_configuration" | "retry";
 }
 
+/** What an event says became of one thing of the service, for who waits for it. Never what is in it, who sent it or whose account it is. */
+export interface ConnectorMessage {
+  /** One of the kinds the integration declares (`PluginMessageDeclaration`). */
+  readonly kind: string;
+  /** Its name in the service, the same each time. */
+  readonly id: string;
+  /** Left out: it changed. */
+  readonly what?: "made" | "gone";
+  /** Where it stands now, in one of the declared words. */
+  readonly state?: string;
+  readonly revision?: string;
+}
+
 export interface ConnectorRawEvent {
+  message?: ConnectorMessage;
   material?: SourceMaterial;
   version?: string;
   /** Set only by the Host after holding and sealing the body. */

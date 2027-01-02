@@ -10,14 +10,17 @@ const subject = { ownerId: "alice", ownerKind: "USER", spaceId: "space-a" };
 const billing = { product: "WORK", ownerId: subject.ownerId, ownerKind: subject.ownerKind };
 const rights = { syncEnabled: false, storageLimitBytes: "1073741824", historyRetentionDays: "30", seatLimit: null };
 const plan = {
-  ...billing, planId: "pro", planVersion: 1, name: "Pro annual", currency: "CNY", monthlyPriceMinor: "800",
+  ...billing, planId: "pro", planVersion: 1, tierRank: 2, name: "Pro annual", currency: "CNY", monthlyPriceMinor: "800",
   yearlyPriceMinor: "8000", monthlyCredits: "5000000000", entitlements: rights,
 };
 const period = {
-  ...plan, planName: "Alice active", interval: "MONTH", startsAt: Date.UTC(2026, 4, 1), endsAt: Date.UTC(2026, 5, 1),
+  ...plan, planName: "Alice active", interval: "MONTH", startsAt: Date.now() - 86_400_000, endsAt: Date.now() + 29 * 86_400_000,
 };
 const subscription = { ...billing, currentPeriod: period, futurePeriod: null };
-const balance = { ...billing, available: "4961036850", granted: "5000000000" };
+const balance = {
+  ...billing, reserved: "0", currentCreditPeriod: { startsAt: period.startsAt, expiresAt: period.endsAt },
+  available: "4961036850", granted: "5000000000",
+};
 const order = {
   ...billing, id: "order-1", planId: plan.planId, planVersion: 1, interval: "YEAR", status: "PAID",
   currency: "CNY", amountMinor: "8000", createdAt: period.startsAt,
@@ -232,6 +235,129 @@ test("subscription settings with independently delayed Billing replies", { timeo
     assert.equal(await evaluate("get('.sub-notice').textContent === t.text('workbench.subscription.nocatalog')"), true);
   });
 
+  for (const tierRank of [1, 3]) {
+    await t.test("same plan v2 changes rank from 2 to " + tierRank + " without offering renewal", async child => {
+      const { reply, action, evaluate } = await start(child);
+      await reply(0, ok(subscription));
+      await reply(1, ok(balance));
+      await reply(2, ok(batch([{ ...plan, planVersion: 2, tierRank }])));
+      await reply(3, ok(batch([])));
+      assert.equal(await evaluate("!get('[data-do=renew]')"), true);
+      assert.equal(await evaluate("get('[data-do=plans]').disabled"), tierRank === 1);
+      if (tierRank === 3) {
+        await action("plans");
+        await action("select-0");
+        const text = await evaluate<string>("get('dialog').textContent");
+        assert.ok(text.includes("全价") && text.includes("49.6103685"), text);
+      }
+    });
+  }
+
+  await t.test("annual upgrade uses rank despite fewer credits and rejects a changed balance before POST", async child => {
+    const { reply, action, evaluate, paths } = await start(child);
+    const annual = { ...period, interval: "YEAR", startsAt: Date.now() - 100 * 86_400_000, endsAt: Date.now() + 265 * 86_400_000 };
+    const active = { ...subscription, currentPeriod: annual };
+    const higher = { ...plan, planId: "plus", name: "Plus", tierRank: 3, monthlyCredits: "100000000" };
+    const lower = { ...plan, name: "Basic", planId: "basic", tierRank: 1, monthlyCredits: "999999999999" };
+    const offers = batch([higher, lower]);
+    await reply(0, ok(active));
+    await reply(1, ok(balance));
+    await reply(2, ok(offers));
+    await reply(3, ok(batch([])));
+    assert.equal(await evaluate("get('[data-do=plans]').textContent"), "升级套餐");
+    await action("plans");
+    assert.equal(await evaluate("get('.sub-options').textContent.includes('Basic')"), false);
+    await action("select-0");
+    const text = await evaluate<string>("get('dialog').textContent");
+    for (const part of ["¥80", "全价", "一年", "每月完整额度", "1 积分", "个月", "天", "49.6103685"]) {
+      assert.ok(text.includes(part), text);
+    }
+    await action("submit");
+    assert.deepEqual(await paths(4), fresh().slice(0, 3));
+    await reply(4, ok(active));
+    await reply(5, ok({ ...balance, available: "4961036849" }));
+    await reply(6, ok(offers));
+    assert.deepEqual(await paths(7), fresh());
+    assert.equal(await evaluate("!get('dialog') && calls.every(c => c.method === 'GET')"), true);
+    await reply(7, ok({ ...active, futurePeriod: period }));
+    await reply(8, ok(balance));
+    await reply(9, ok(offers));
+    await reply(10, ok(batch([])));
+    assert.equal(await evaluate("!get('[data-do=renew]') && !get('[data-do=plans]') && root.textContent.includes('退款')"), true);
+  });
+
+  await t.test("renewal uses the on-sale version and a new future period cancels the quote", async child => {
+    const { reply, action, evaluate, paths } = await start(child);
+    const revised = { ...plan, planVersion: 2, name: "Pro v2" };
+    await reply(0, ok(subscription));
+    await reply(1, ok(balance));
+    await reply(2, ok(batch([revised])));
+    await reply(3, ok(batch([])));
+    await action("renew");
+    await action("YEAR");
+    await action("select-0");
+    const text = await evaluate<string>("get('dialog').textContent");
+    assert.match(text, /Pro v2/u);
+    assert.match(text, /本期结束/u);
+    await action("submit");
+    await reply(4, ok({ ...subscription, futurePeriod: period }));
+    await reply(5, ok(balance));
+    await reply(6, ok(batch([revised])));
+    assert.deepEqual(await paths(7), fresh());
+    assert.equal(await evaluate("calls.every(c => c.method === 'GET') && !get('dialog')"), true);
+  });
+
+  for (const outcome of ["rejected", "PENDING_PAYMENT", "EXPIRED"] as const) {
+    await t.test(outcome + " keeps the current subscription until Billing reports a change", async child => {
+      const { action, evaluate, reply, paths } = await start(child);
+      const plus = { ...plan, planId: "plus", name: "Plus", tierRank: 3 };
+      const data = [subscription, balance, batch([plus])];
+      for (const [i, value] of [...data, batch([])].entries()) await reply(i, ok(value));
+      await action("plans");
+      await action("select-0");
+      await action("submit");
+      for (const [i, value] of data.entries()) await reply(4 + i, ok(value));
+      assert.deepEqual(await paths(7), ["orders"]);
+      const pending = { ...order, planId: plus.planId, status: outcome, servicePeriod: null, paidAt: null };
+      await reply(7, outcome === "rejected" ? { error: outcome } : ok(pending));
+      assert.deepEqual(await paths(8), fresh("orders"));
+      assert.equal(await evaluate("get('.sub-hero h2').textContent"), period.planName);
+      for (const [i, value] of [...data, batch(outcome === "rejected" ? [] : [pending])].entries()) await reply(8 + i, ok(value));
+      assert.equal(await evaluate("get('.sub-hero h2').textContent"), period.planName);
+      assert.equal(await evaluate("calls.filter(c => c.method === 'POST').length"), 1);
+    });
+  }
+
+  await t.test("a catalog revision invalidates the quote and an expired service needs a refreshed subscription", async child => {
+    const { action, evaluate, reply, paths, complete } = await start(child);
+    await complete();
+    await action("renew");
+    await action("select-0");
+    await action("submit");
+    await reply(4, ok(subscription));
+    await reply(5, ok(balance));
+    await reply(6, ok(batch([{ ...plan, planVersion: 2, monthlyPriceMinor: "900" }])));
+    assert.deepEqual(await paths(7), fresh());
+    await complete(7);
+    await action("renew");
+    await action("select-0");
+    await evaluate("advance(31 * 86400000)");
+    await action("submit");
+    await reply(11, ok({ ...subscription, currentPeriod: null }));
+    await reply(12, ok({ ...balance, available: "0", currentCreditPeriod: null }));
+    await reply(13, ok(batch([plan])));
+    assert.deepEqual(await paths(14), fresh());
+    assert.equal(await evaluate("!get('dialog') && calls.every(c => c.method === 'GET')"), true);
+    await reply(14, ok({ ...subscription, currentPeriod: null }));
+    await reply(15, ok({ ...balance, available: "0", currentCreditPeriod: null }));
+    await reply(16, ok(batch([{ ...plan, planId: "basic", tierRank: 1, name: "Basic", entitlements: { ...rights, syncEnabled: true } }])));
+    await reply(17, ok(batch([])));
+    await action("plans");
+    assert.equal(await evaluate("get('.sub-options').textContent.includes('Basic')"), true);
+    await action("select-0");
+    assert.equal(await evaluate("get('dialog').textContent.includes(t.text('workbench.subscription.limits'))"), true);
+  });
+
   await t.test("a stale confirmation stays open, a lost receipt keeps its key and success forces four fresh reads", async child => {
     const { complete, evaluate, paths, action, leave, back, reply } = await start(child);
     await complete();
@@ -247,30 +373,38 @@ test("subscription settings with independently delayed Billing replies", { timeo
     await complete(4);
     assert.equal(await evaluate("original === get('dialog:modal') && get('[data-do=YEAR]').ariaPressed === 'true' && document.activeElement === get('[data-do=submit]')"), true);
     await evaluate("const submitButton = get('[data-do=submit]'); submitButton.click(); submitButton.click(); bind()");
-    const intent = await evaluate<{ key: string; ownerId: string; interval: string; planId: string }>("calls[8].body");
+    const checkQuote = async (index: number) => {
+      assert.deepEqual(await paths(index), fresh().slice(0, 3));
+      await reply(index, ok(subscription));
+      await reply(index + 1, ok(balance));
+      await reply(index + 2, ok(batch([plan])));
+    };
+    await checkQuote(8);
+    const intent = await evaluate<{ key: string; ownerId: string; interval: string; planId: string }>("calls[11].body");
     assert.equal(intent.key.length, 36);
     assert.deepEqual(intent, { ownerId: "alice", interval: "YEAR", planId: "pro", key: intent.key });
     await leave();
-    await reply(8, { error: "offline" });
+    await reply(11, { error: "offline" });
     await back();
     assert.equal(await evaluate("get('.sub-notice').textContent === t.text('workbench.subscription.uncertain')"), true);
-    assert.deepEqual(await paths(9), ["subscriptions", "credits/balance", "orders"]);
-    await reply(9, ok(subscription));
-    await reply(10, ok(balance));
-    await reply(11, ok(batch([])));
+    assert.deepEqual(await paths(12), ["subscriptions", "credits/balance", "orders"]);
+    await reply(12, ok(subscription));
+    await reply(13, ok(balance));
+    await reply(14, ok(batch([])));
     await action("plans");
     await action("YEAR");
     await action("select-0");
     await action("submit");
-    assert.deepEqual(await evaluate("calls[12].body"), intent);
+    await checkQuote(15);
+    assert.deepEqual(await evaluate("calls[18].body"), intent);
     await leave();
     await back();
-    await reply(12, ok(order));
-    assert.deepEqual(await paths(13), fresh("orders"));
-    await complete(13, [order]);
+    await reply(18, ok(order));
+    assert.deepEqual(await paths(19), fresh("orders"));
+    await complete(19, [order]);
     await leave();
     await back();
-    assert.equal((await paths()).length, 17);
+    assert.equal((await paths()).length, 23);
     assert.equal(await evaluate("calls.filter(c => c.method === 'POST').length"), 2);
   });
 

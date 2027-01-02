@@ -122,7 +122,8 @@ test("#35 pluginStudioTrials connects work-done -> real copy rehearsal -> real t
   assert.equal(await back(), null, "one on trial that runs is kept or taken away");
   await h.built("Trial Notes", broken.code, { ...broken.manifest(), local_access: { files: true, reason_text: { literal: "Reads receipts" } } }, {}, draft);
   const pressed = await sheet<{ preview_id: string }>({ operation: "preview", bundle: (await h.drafts.package(build_uuid)).bundle, trial: { ref: build_uuid } });
-  await assert.rejects(sheet({ operation: "confirm", preview_id: pressed.preview_id }));
+  const failed = await h.f.request(`${base}/api/host/plugin-page-install`, { method: "POST", headers: { "x-molis-context-page": page_id }, body: { operation: "confirm", preview_id: pressed.preview_id } });
+  assert.partialDeepStrictEqual(await failed.json(), { details: { install_phase: "start" } });
   assert.partialDeepStrictEqual(await h.studio("drafts.get", { build_uuid }), { installed: { trial: true, stopped: true } });
   assert.ok((await back())?.previous);
 });

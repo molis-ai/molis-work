@@ -129,7 +129,7 @@ export function installNudge(page: TodoPage): void {
           if (signal.aborted) { letter.sending = null; page.showNote(uiText.text("todo.note.nudge-not-recorded"), { failure: { error: failure } }); return; }
           paint();
           error.hidden = false;
-          molisWorkRequest.show(error, failure, uiText.text("todo.error.request"));
+          molisWorkRequest.show(error, failure);
           return;
         }
         letters.delete(person.key);

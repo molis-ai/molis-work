@@ -6,7 +6,6 @@
     "diff.board.files": "1 ターンの変更ファイル一覧 · 増減行数と長いパス",
     "diff.directory.name": "Diff",
     "diff.directory.summary": "ファイルのバージョンや、Coding が提案した変更、Git で選んだ変更を行単位で比較できます。",
-    "diff.error.unreadable": "差分を読み込めませんでした",
     "diff.error.choose-change": "この差分を読み込めませんでした。比較する変更を選び直してください。",
     "diff.error.keep-conversation": "このターンの変更を一時的に読み込めません。元の会話を残したまま、あとでもう一度お試しください。",
     "diff.fold.reveal": "変更のない {count} 行を表示",

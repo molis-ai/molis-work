@@ -148,7 +148,7 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
       line.hidden = !draft.error;
       if (draft.error && (redrawn || saidPanelError !== draft.error)) {
         const retry = () => { if (state.draft === draft && !draft.busy) void hooks.saveEntry().catch(hooks.fail); };
-        molisWorkRequest.show(line, draft.error, uiText.text("jelly.error.action-failed"), {
+        molisWorkRequest.show(line, draft.error, undefined, {
           retry, retry_save: retry, check_result: () => { readDraftForm(state.draft, view); void hooks.refresh().catch(hooks.fail); },
         });
       }
@@ -167,7 +167,7 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     const notice = view.querySelector<HTMLElement>("[data-jelly-notice]");
     if (notice) {
       notice.hidden = !state.notice;
-      if (state.notice && state.notice !== saidNotice) molisWorkRequest.show(notice, state.notice.error, uiText.text("jelly.sync.gone"));
+      if (state.notice && state.notice !== saidNotice) molisWorkRequest.show(notice, state.notice.error);
       saidNotice = state.notice;
     }
     draw("period", renderPeriod(state));
@@ -184,7 +184,7 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     }
     const loadError = view.querySelector<HTMLElement>("[data-jelly-load-error]");
     if (loadError && (framed || saidLoadError !== state.error))
-      molisWorkRequest.show(loadError, state.error, uiText.text("jelly.load.failed-text"), { retry: () => void hooks.refresh().catch(hooks.fail) });
+      molisWorkRequest.show(loadError, state.error, undefined, { retry: () => void hooks.refresh().catch(hooks.fail) });
     saidLoadError = state.error;
     paintPanel();
     if (state.categoriesOpen) draw("categories", renderCategories(state), keepTyped);
@@ -265,7 +265,7 @@ async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
     // The days on screen were read before: they stay, and the failure is said at the foot of the page.
     else if (state.loaded?.start === range.start && state.loaded.end === range.end) {
       state.load = "ready";
-      ctx.failureToast(error, uiText.text("jelly.load.failed-text"), { retry: () => void ctx.refresh().catch(ctx.fail) });
+      ctx.failureToast(error, undefined, { retry: () => void ctx.refresh().catch(ctx.fail) });
       return;
     }
     state.load = "failed";
@@ -385,8 +385,7 @@ async function undoRows(ctx: EntryCtx, rows: JellyRestoreReceipt): Promise<void>
       restored: Object.values(restored).reduce((count, group) => count + group.length, 0), skipped: skipped.length,
     }));
   } catch (error) {
-    if (isConflict(error)) ctx.failureToast(error, uiText.text("jelly.undo.changed"));
-    else ctx.fail(error);
+    ctx.fail(error);
   }
 }
 
@@ -493,8 +492,7 @@ async function saveCategory(ctx: EntryCtx, id: string, patch: { name?: string; c
   try {
     await call(ctx.host, "jelly.category.save", { id, ...patch, read_revision: category.revision, read_name: category.name });
   } catch (error) {
-    if (isConflict(error)) ctx.failureToast(error, uiText.text("jelly.conflict.category"));
-    else ctx.fail(error);
+    ctx.fail(error);
   }
   await ctx.refresh();
 }
@@ -681,7 +679,7 @@ export function mountJelly(host: JellyHost): void {
   };
   const toast = (message: string, undo?: () => void) => host.showToast(message, undo ? { undo } : undefined);
   const failureToast = createFailureToast(root, scope);
-  const fail = (error: unknown) => failureToast(error, uiText.text("jelly.error.action-failed"));
+  const fail = (error: unknown) => failureToast(error);
   const run = (task: () => Promise<unknown> | unknown) => { void Promise.resolve().then(task).catch(fail); };
 
   let entries!: ReturnType<typeof createEntryOps>;

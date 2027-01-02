@@ -25,7 +25,7 @@ function draw(page: GitPage): void {
   if (!notes || !into) return;
   const held = into.contains(document.activeElement);
   into.innerHTML = `${rowHtml(notes)}${notes.asking ? `<div class="git-notes-card" data-git-notes-card></div>` : ""}<p class="git-say" data-git-notes-say role="status"></p>`;
-  if (notes.error) molisWorkRequest.show(into.querySelector<HTMLElement>("[data-git-notes-say]")!, notes.error, uiText.text("git.error.command-failed"));
+  if (notes.error) molisWorkRequest.show(into.querySelector<HTMLElement>("[data-git-notes-say]")!, notes.error);
   if (held && !notes.asking) into.querySelector<HTMLElement>("[data-git-notes-switch]")?.focus({ preventScroll: true });
 }
 

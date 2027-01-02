@@ -17,7 +17,7 @@ export function el<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = "",
 /** Keep the page's context (what was kept, what may be stale) beside the request's own words and controls. */
 export function showFailure(target: Element, error: unknown, context?: string, steps?: UiFailureSteps): void {
   if (isAbort(error)) return;
-  molisWorkRequest.show(target, error, uiText.text("coding.error.request"), steps);
+  molisWorkRequest.show(target, error, undefined, steps);
   if (context) target.prepend(context, " ");
 }
 

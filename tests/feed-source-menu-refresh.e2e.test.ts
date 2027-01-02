@@ -224,7 +224,8 @@ for (const plugin of ['feed', 'inbox'] as const) {
       window.failRead = true;
       await window.notifyPageRefresh();
     })()`);
-    await b.waitFor("document.querySelector('[data-toast].is-error[data-mw-state=failed]')?.textContent.trim().length > 0");
+    const told = "[...document.querySelectorAll('[data-failure-toast].is-visible[data-mw-state=failed]')].some(toast => toast.checkVisibility() && toast.textContent.includes('Unable to refresh'))";
+    await frame.waitFor(told);
     assert.equal(await frame.evaluate(`document.querySelector('${selector}') === window.retainedList && window.retainedList.isConnected`), true);
     assert.equal(await frame.evaluate(`(async () => {
       window.failRead = false;

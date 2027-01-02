@@ -227,7 +227,7 @@ export function installEditor(page: DatasetPage): void {
   page.showSaveFailure = (error) => {
     // The save line says this one, with the way to look it up.
     if (unanswered(error)) return;
-    page.showFailure(error, uiText.text("dataset.save.failed"));
+    page.showFailure(error);
     s.saveNote = true;
   };
   page.loadVersions = versions.load;

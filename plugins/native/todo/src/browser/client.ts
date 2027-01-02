@@ -229,7 +229,7 @@ export function todoClient(host: TodoClientHost): void {
   page.publishContext();
   const load = () => void page.load().catch(error => {
     page.el.loading.hidden = true;
-    page.showFailure(error, uiText.text("todo.error.not-open"), { retry: () => { page.showNote(""); load(); } });
+    page.showFailure(error, "", { retry: () => { page.showNote(""); load(); } });
   });
   load();
 }

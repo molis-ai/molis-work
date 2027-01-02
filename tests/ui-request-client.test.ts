@@ -177,7 +177,6 @@ test("BSH-09 the SDK keeps project request fields, refusal details and individua
     route: path => path,
     readRefusal: (status, code) => status === 403 && code === "actions.forbidden" ? "translated refusal" : "",
   }, {
-    fallback: () => "fallback",
     codes: { "example.conflict": () => "translated conflict" },
     readRefusal: true,
     project: { id: () => project, missing: () => "missing project", includeInRequest: true },

@@ -148,5 +148,5 @@ export function fixing(on: FixingPage, name: string, value: string, inFile: bool
 export function sayTrouble(section: HTMLElement, { fixTrouble }: FixState): void {
   const place = fixTrouble && section.querySelector<HTMLElement>("[data-fix-trouble]");
   if (place && fixTrouble.said) place.textContent = fixTrouble.said;
-  else if (place) molisWorkRequest.show(place, fixTrouble.error, uiText.text("git.error.command-failed"));
+  else if (place) molisWorkRequest.show(place, fixTrouble.error);
 }

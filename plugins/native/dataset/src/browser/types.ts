@@ -140,7 +140,7 @@ export interface DatasetPage {
   readonly api: string;
   showNote(text: string, isError?: boolean, reply?: string): void;
   /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
-  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps, reply?: string): void;
+  showFailure(error: unknown, steps?: UiFailureSteps, reply?: string): void;
   /** What was just added washes once, so the eye finds it. */
   land(node: Element | null | undefined): void;
   /** Tells the placement bar what happened and where the result is. */

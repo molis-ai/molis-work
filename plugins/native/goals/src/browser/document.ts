@@ -13,7 +13,7 @@ export interface DocumentHost {
   readonly beforeReplace?: () => void;
   readonly afterReplace: (goalId: string, html: string) => void;
   readonly isAbortError?: (error: unknown) => boolean;
-  readonly showError: (fallback: string, error?: unknown) => void;
+  readonly showError: (error: unknown) => void;
 }
 
 /** Loads a Goal's document into the document pane. */
@@ -66,7 +66,7 @@ export function documentClient(host: DocumentHost) {
         if (recordGone) recordGone(goalId);
         else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: GOALS_PLUGIN_ID, itemId: goalId } }));
       }
-      showError(globalThis.t.text("goals.document-client.load-failed"), error);
+      showError(error);
       return false;
     } finally {
       if (goalDocumentRequest === controller) {

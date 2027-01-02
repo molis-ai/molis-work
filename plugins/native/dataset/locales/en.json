@@ -58,7 +58,6 @@
     "dataset.error.csv-unclosed-quote": "A cell in the CSV is missing its closing double quote. Add it and try again.",
     "dataset.error.too-large": "Too much data in one request. Reduce the size and try again. For CSV imports, split the file and import each part into a separate table.",
     "dataset.error.no-project": "No project selected",
-    "dataset.error.request": "Couldn’t complete that table action. Please try again.",
     "dataset.error.no-column": "This table has no column named “{name}”.",
     "dataset.error.same-name-columns": "Multiple columns are named “{name}”. Give each column a distinct name first.",
     "dataset.export.csv-format": {
@@ -95,7 +94,6 @@
     },
     "dataset.import.read-error": "Couldn’t read this file. The table is unchanged. Check that you can open the file, then select it again.",
     "dataset.import.encoding": "Couldn’t detect this file’s text encoding, so the table wasn’t changed. Save it as UTF-8 and import again.",
-    "dataset.import.failed": "Couldn’t confirm whether the CSV was imported. Check the table first; if the data wasn’t imported, review the CSV and try again.",
     "dataset.import.paste": "Paste CSV",
     "dataset.import.pasted": "Replace table",
     "dataset.import.placeholder": "Name,Score",

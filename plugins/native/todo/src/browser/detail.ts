@@ -345,11 +345,16 @@ export function installDetail(page: TodoPage): void {
     listNote(text, options);
     clearTimeout(toastTimer);
     toastTimer = 0;
-    toast.hidden = !text || el.workspace.hidden;
+    toast.hidden = !text && !options.failure || el.workspace.hidden;
     const words = page.$("[data-todo-toast-text]");
     toast.firstElementChild?.classList.toggle("is-error", Boolean(options.failure));
     page.$("[data-todo-toast] [data-todo-undo]").hidden = !options.undo;
-    if (options.failure) { if (!toast.hidden) molisWorkRequest.toast(words, options.failure.error, text, { ms: 8000, steps: options.failure.steps }); return; }
+    if (options.failure) {
+      if (toast.hidden) return;
+      molisWorkRequest.toast(words, options.failure.error, undefined, { ms: 8000, steps: options.failure.steps });
+      if (text) words.prepend(text, " ");
+      return;
+    }
     words.textContent = text;
     if (options.refresh) {
       for (const node of [el.noteText, words]) {

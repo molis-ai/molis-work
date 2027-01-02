@@ -1,4 +1,4 @@
-import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, isCraftStill, motionDuration, reflow, stepOf, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { completedNote, iconSvg, showAfterChange, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -92,7 +92,8 @@ export function installComplete(page: TodoPage): void {
         if (page.host.scope.alive) paintMark(row, done, item.title, !finishing, closedBefore);
         if (page.host.scope.alive && !isAbort(error)) {
           refused++;
-          page.showFailure(error, uiText.text(finishing ? "todo.error.complete" : "todo.error.reopen", { title: item.title }));
+          // Only a refusal says the todo is as it was; without an answer it may have changed.
+          page.showFailure(error, stepOf(error) === "check_result" ? "" : uiText.text(finishing ? "todo.error.complete" : "todo.error.reopen", { title: item.title }));
         }
         return;
       }

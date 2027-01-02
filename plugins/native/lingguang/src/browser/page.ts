@@ -6,7 +6,6 @@ import type { UiClientScope, UiFailureSteps, UiPageView, UiPluginClientHost } fr
 import type { PlacementAssociation } from "@molis-ai/molis-work-contracts/services/placement";
 import type { LingguangConversation, LingguangMessage, LingguangSpark, LingguangSparkDetail, LingguangSparkSummary } from "../contract.js";
 
-const uiText = globalThis.t;
 
 export type Spark = LingguangSpark;
 export type SparkDetail = LingguangSparkDetail;
@@ -122,7 +121,7 @@ export interface LingguangPage {
   showNote(text: string, isError?: boolean): void;
   /** Something done that asks nothing more: the workbench's own toast. */
   say(text: string): void;
-  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
+  showFailure(error: unknown, steps?: UiFailureSteps): void;
   /** The brainstorm or the text; `several` is a brainstorm about more than one spark, which has no text of its own to go back to. */
   showChat(on: boolean, several?: boolean): void;
   /** The line that asks what the Assistant should do with this spark. */
@@ -226,7 +225,7 @@ const freshState = (): LingguangState => ({
 /** The page the parts share. The parts that draw and load install their operations on it before the page is used. */
 export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElement): LingguangPage {
   const el = elementsOf(workbench);
-  const request: LingguangRequest = pluginRequest(host, { scope: life, readRefusal: true, fallback: () => uiText.text("lingguang.error.request") });
+  const request: LingguangRequest = pluginRequest(host, { scope: life, readRefusal: true });
   const page = {
     host, life, el, s: freshState(), request, work: createPageWork(workbench), api: "/sparks",
     showNote(text: string, isError?: boolean) {
@@ -236,11 +235,11 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
     },
     say(text: string) { if (host.showToast) host.showToast(text); else page.showNote(text); },
     // A failure reads as the platform shows one: its words, its diagnostic ID, and the next step it names that this page can take.
-    showFailure(error: unknown, fallback = uiText.text("lingguang.error.request"), steps?: UiFailureSteps) {
+    showFailure(error: unknown, steps?: UiFailureSteps) {
       if (!life.alive || isAbort(error)) return;
       el.note.hidden = false;
       el.note.classList.add("is-error");
-      molisWorkRequest.show(el.note, error, fallback, steps);
+      molisWorkRequest.show(el.note, error, undefined, steps);
     },
     showChat(on: boolean, several = false) {
       el.editorPane.hidden = on;

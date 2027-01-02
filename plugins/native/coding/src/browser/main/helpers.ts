@@ -113,7 +113,7 @@ type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /** The one place the page asks the Host: a path under the plugin's own route, scoped to the lifetime that mounted it. */
 export function hostRequest<Answer = unknown>(host: Pick<Page["host"], "pluginRoute">, lifetime: Page["lifetime"], path: string,
   options: { method?: HttpMethod; body?: unknown; signal?: AbortSignal }): Promise<Answer> {
-  return pluginRequest(host, { scope: lifetime, fallback: () => uiText.text("coding.error.request") })<Answer>(
+  return pluginRequest(host, { scope: lifetime })<Answer>(
     options.method ?? "GET", path, options.body as Record<string, unknown> | undefined, options.signal,
   );
 }
@@ -126,7 +126,7 @@ export function api<Answer = unknown>(page: Page, path: string, method: HttpMeth
     pluginRoute: (routePath: string) => host.pluginRoute(routePath),
     ...(host.readRefusal ? { readRefusal: (statusCode: number, code: unknown) => host.readRefusal?.(statusCode, code) ?? "" } : {}),
   };
-  return pluginRequest(requestHost, { scope: lifetime, readRefusal: true, fallback: () => uiText.text("coding.error.request") })<Answer>(
+  return pluginRequest(requestHost, { scope: lifetime, readRefusal: true })<Answer>(
     method, path, method === "GET" ? undefined : (body ?? {}) as Record<string, unknown>, signal,
   );
 }

@@ -111,7 +111,7 @@ export function formDrafts(host: FormDraftsHost) {
     const said = isDraftChanged(reason)
       ? globalThis.t.text("common.form-draft.changed-elsewhere")
       : globalThis.t.text("goals.form-drafts.not-kept");
-    return responseFailure({ error: said, recovery: "retry_save" }, 0, said);
+    return responseFailure({ error: said, recovery: "retry_save" }, 0);
   };
   const unread = new Map<string, (form: HTMLFormElement) => Promise<void>>();
   let failing = false, problem: unknown;

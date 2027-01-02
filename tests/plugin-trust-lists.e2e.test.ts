@@ -199,6 +199,10 @@ test("114-4 taking data out goes on where the settings redraw its row, calls nob
     await settled();
     state.asked = [...box().querySelectorAll("input")].map(({ checked, disabled }) => [checked, disabled]);
     state.why = box().textContent.includes(word("place-refused"));
+    box().querySelectorAll("input")[2].click();
+    await redraw();
+    state.stillPicked = [...box().querySelectorAll("input")].map(({ checked }) => checked);
+    box().querySelectorAll("input")[2].click();
     press("start").click();
     state.spaces = exports[0].body.spaces;
     exports[0].onProgress({ type: "progress", stage: "rows", progress: 0.4 });
@@ -224,11 +228,18 @@ test("114-4 taking data out goes on where the settings redraw its row, calls nob
     places[2].resolve({ plugin_id: "money", places: [] });
     await settled();
     state.none = box().textContent.includes(word("none"));
+    press("export").click();
+    places[3].reject(new Error("No answer"));
+    await settled();
+    const retry = box().querySelectorAll("[data-molis-failure-step=retry]");
+    state.failed = [retry.length, box().querySelectorAll("button").length];
+    retry[0].click();
+    state.readAgain = places.length;
     globalThis.molisWorkRequest = previous;
     return state;
   })()`);
   assert.deepEqual(observed, {
-    asked: [[true, false], [false, true], [false, false]], why: true, spaces: ["Trip"], goesOn: [true, true, 1], putAway: false,
-    done: [true, true, true], cancelled: [true, true, true], none: true,
+    asked: [[true, false], [false, true], [false, false]], why: true, stillPicked: [true, false, true], spaces: ["Trip"], goesOn: [true, true, 1], putAway: false,
+    done: [true, true, true], cancelled: [true, true, true], none: true, failed: [1, 2], readAgain: 5,
   });
 });

@@ -3,12 +3,12 @@ import { openImagesDatabase } from "./fixtures/plugin-home-stores.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { type FileHandle, open } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { type ActionCallContext, type ActionExecutionContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDataExported } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
@@ -188,7 +188,7 @@ test("114-4 a full disk, a Host that went down and half an hour in which nobody 
   const h = await using(t), home = h.f.home, files = new PluginDataFiles(home), left = () => exporting(home);
   const provider = pluginDataActionProvider({ homeDirectory: home, nameOf: () => "Money", unnamed: () => "A plugin", shelve: async () => { assert.equal(left().length, 1); throw Object.assign(new Error("full"), { code: "ENOSPC" }); } }, files);
   const run = provider.handlers.find(({ capability_id }) => capability_id === pluginDataActions.export.capability_id)!;
-  await assert.rejects(async () => run.handle({ ...person(null), beforeEffect: async () => {} } as unknown as ActionExecutionContext, { plugin_id: h.draft.plugin_uuid, spaces: [PERSONAL_SPACE_PROJECT_ID] }), { code: "host.plugin_data_no_room" });
+  await assert.rejects(async () => run.handle({ ...person(null), beforeEffect: async () => {} }, { plugin_id: h.draft.plugin_uuid, spaces: [PERSONAL_SPACE_PROJECT_ID] }), { code: "host.plugin_data_no_room" });
   assert.deepEqual(left(), []);
   writeFileSync(files.next(), "half");
   assert.equal(left().length, 1);
@@ -215,8 +215,11 @@ test("114-4 the archive is one any computer opens: empty and large entries, name
     await assert.rejects(zip.add("broken.txt", (function* () { yield "half"; throw new Error("gone"); })()), /gone/u);
     await zip.add("large.txt", (function* () { for (let index = 0; index < 2_000; index += 1) yield "x".repeat(4_096); })());
   });
-  const full = Object.assign(new Error("full"), { code: "ENOSPC" }), none = new ZipWriter({ write: async () => { throw full; } } as unknown as FileHandle);
-  await assert.rejects(none.add("large.txt", (function* () { for (;;) yield "x".repeat(65_536); })()), { code: "ENOSPC" }, "and a disk that is full ends it");
+  const disk = await open(join(folder, "none.zip"), "wx");
+  try {
+    t.mock.method(disk, "write", async () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); });
+    await assert.rejects(new ZipWriter(disk).add("large.txt", (function* () { for (;;) yield "x".repeat(65_536); })()), { code: "ENOSPC" }, "a disk that is full ends it");
+  } finally { await disk.close(); }
   const files = unzipSync(readFileSync(few));
   assert.deepEqual(Object.entries(files).map(([name, bytes]) => [name, bytes.length]), [["空.txt", 0], ["a/b.txt", 7], ["large.txt", 2_000 * 4_096]]);
   const many = await write("many.zip", async zip => { for (let index = 0; index < 65_600; index += 1) await zip.add(`${index}.txt`, [String(index)]); });

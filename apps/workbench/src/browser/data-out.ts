@@ -42,7 +42,8 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
   const line = (text: string, className = "") => { const said = el("p", className, text); said.tabIndex = -1; return said; };
   const begin = () => { const made = press(first ? "workbench.plugin-data.export-first" : "workbench.plugin-data.export", "secondary", look); made.dataset.begin = ""; return made; };
   const amount = ({ rows, files }: Pick<PluginDataPlace, "rows" | "files">) => [...(rows || !files ? [read("workbench.plugin-data.place-count", { count: rows })] : []), ...(files ? [read("workbench.plugin-data.place-files", { count: files })] : [])];
-  const failed = (failure: unknown, again: () => unknown) => { const said = line("", "settings-form-error"); said.setAttribute("role", "alert"); molisWorkRequest.show(said, failure); const retry = actionButton(read("common.control.retry"), "secondary"); retry.addEventListener("click", () => void again()); draw(said, said, actions(retry, press("workbench.plugin-data.not-now", "ghost", () => leave()))); };
+  /** What they chose may be what was refused, so going on begins with what there is. */
+  const failed = (failure: unknown) => { const said = line("", "settings-form-error"); said.setAttribute("role", "alert"); molisWorkRequest.show(said, failure, undefined, { read_again: () => void look() }); draw(said, said, actions(press("workbench.plugin-data.not-now", "ghost", () => leave()))); };
   const leave = (said?: string) => { kept.delete(key); const back = begin(), told = said ? line(said, "settings-muted") : undefined; told?.setAttribute("role", "status"); draw(back, told, actions(back)); };
   const busy = (text: HTMLElement, ...beside: HTMLElement[]) => { const row = el("div", "data-out__busy"), ring = el("span", "mw-spinner"); ring.setAttribute("aria-hidden", "true"); row.append(ring, text, ...beside); return row; };
 
@@ -52,7 +53,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     kept.delete(key);
     draw(looking, busy(looking));
     let found: PluginDataPlaces;
-    try { found = await molisWorkRequest<PluginDataPlaces>(route("/api/plugin-trust/data/places"), { body: { plugin_id } }); } catch (failure) { failed(failure, look); return; }
+    try { found = await molisWorkRequest<PluginDataPlaces>(route("/api/plugin-trust/data/places"), { body: { plugin_id } }); } catch (failure) { failed(failure); return; }
     if (!box.isConnected) return;
     const { places, unopened = 0 } = found, [only] = places;
     if (!only) { leave([read("workbench.plugin-data.none"), ...(unopened ? [read("workbench.plugin-data.unopened", { count: unopened })] : [])].join(" ")); return; }
@@ -74,12 +75,13 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     });
     const { row: oldRow, tick: old } = count ? choice(read("workbench.plugin-data.earlier", { count }), "", false) : { row: undefined, tick: undefined };
     enough();
+    kept.set(key, box);
     group.append(title, ...rows, ...(oldRow ? [oldRow] : []), ...(unopened ? [line(read("workbench.plugin-data.unopened", { count: unopened }), "settings-muted")] : []), actions(start, press("workbench.plugin-data.not-now", "ghost", () => leave())));
     draw(title, group);
   }
 
   async function take(places: readonly PluginDataPlace[], earlier: boolean): Promise<void> {
-    const total = Math.max(1, places.reduce((sum, place) => sum + place.rows + place.files + (earlier ? place.earlier ?? 0 : 0), 0)), stop = new AbortController(), far = line(""), again = () => take(places, earlier);
+    const total = Math.max(1, places.reduce((sum, place) => sum + place.rows + place.files + (earlier ? place.earlier ?? 0 : 0), 0)), stop = new AbortController(), far = line("");
     const tell = (part: number) => { far.textContent = read("workbench.plugin-data.running", { done: numberArg(Math.min(total, Math.floor(part * total)), "decimal"), total: numberArg(total, "decimal") }); };
     tell(0);
     const cancel = press("workbench.plugin-data.cancel", "ghost", () => stop.abort());
@@ -90,7 +92,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     let made: PluginDataExported;
     try {
       made = await molisWorkRequest.stream<PluginDataExported>(route("/api/plugin-trust/data/export"), { body: { plugin_id, spaces: places.map(place => place.project_id), ...(earlier ? { earlier } : {}) }, signal: stop.signal, onProgress: on });
-    } catch (failure) { if (stop.signal.aborted) leave(read("workbench.plugin-data.cancelled")); else failed(failure, again); return; }
+    } catch (failure) { if (stop.signal.aborted) leave(read("workbench.plugin-data.cancelled")); else failed(failure); return; }
     done(made);
   }
 

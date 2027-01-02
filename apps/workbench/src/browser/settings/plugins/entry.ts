@@ -368,7 +368,12 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
       if (before) body.append(before);
       body.append(usedBy(ctx.page, plugin));
       // One that may keep nothing has nothing to take out; of one that cannot be read nobody knows.
-      if (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) body.append(dataOut({ route: host.route, plugin_id: plugin.plugin_id }));
+      if (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) {
+        const out = dataOut({ route: host.route, plugin_id: plugin.plugin_id });
+        // What is under way there stays in sight.
+        if (!out.querySelector("[data-begin]")) box.open = true;
+        body.append(out);
+      }
     }
     body.append(buildPluginControls(ctx, plugin));
   }

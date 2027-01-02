@@ -219,7 +219,10 @@ async function writePlace(home: string, kept: Kept, space: SpaceKept, folder: st
     if (db) {
       const open = db, file = fileNames(), moved = earlier ? new Set<string>() : movedOut(open, library, kept.manifest);
       for (const table of ownTables(open)) {
-        if (moved.has(fold(table))) { const rows = countOf(open, table); if (rows) left_out.push({ table, rows }); continue; }
+        if (moved.has(fold(table))) {
+          try { const rows = countOf(open, table); if (rows) left_out.push({ table, rows }); } catch (error) { if (!isDamage(error)) throw error; unread("table", { name: table, read: 0 }); }
+          continue;
+        }
         const name = file(table);
         let count = 0, short: number | undefined, sql: string, columns: string[];
         try { sql = inOrder(open, table); columns = open.prepare(sql).columns().map(column => column.name); } catch (error) { if (!isDamage(error)) throw error; unread("table", { name: table, read: 0 }); continue; }

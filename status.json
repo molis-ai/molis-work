@@ -1,6 +1,6 @@
 {
-  "revision": "5116d3f959a1114ae9d66337e09f68051f360716",
-  "generatedAt": "2027-01-02T10:21:07Z",
+  "revision": "336b84a444cd2f456883ecae5fcdc3ef21606297",
+  "generatedAt": "2027-01-02T10:31:51Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9274,7 +9274,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5116d3f959a1114ae9d66337e09f68051f360716/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/336b84a444cd2f456883ecae5fcdc3ef21606297/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10206,10 +10206,6 @@
       "title": "逐项审阅时，切换要求也能保留写到一半的反馈"
     },
     {
-      "number": 5144,
-      "title": "失败处理的小项：读不到就在原处说清，只说一遍，并能再试"
-    },
-    {
       "number": 5150,
       "title": "115-7 · 没过的不再被盖掉：前一轮的代码错误、追问过的子任务、另一台电脑上的副本"
     },
@@ -10220,10 +10216,6 @@
     {
       "number": 5155,
       "title": "115-8 ② · 评审的结果在页面上看得到：还剩的列出来，能让它接着修、不用改、再评审一次"
-    },
-    {
-      "number": 5156,
-      "title": "重启后第一次读一轮对话，整轮事件只为回执读一遍"
     },
     {
       "number": 5157,

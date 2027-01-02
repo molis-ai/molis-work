@@ -1,9 +1,9 @@
-import { ActionError, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSubjectReader, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantActionContext, type AssistantStore, assistantWorkConnections, type ServiceKind, type ServiceMessages, type StoredWork, type WorkAccounts, workPartition } from "@molis-ai/molis-work-service-assistant";
 import { accountToHear, pullMessages } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginDeclaration } from "../effective-plugin-manifests.js";
 import { homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
-import { withDeclaringPlugins } from "../partition-plugin-hosts.js";
+import { existingPartitionPluginHost, withDeclaringPlugins } from "../partition-plugin-hosts.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
 
 /**
@@ -14,17 +14,22 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
   const caller = async (work: StoredWork) => ({ ...assistantActionContext(work), account_visible: await assistantWorkConnections(accounts, store, work, undefined).visibility() });
   const chosen = (asking: Awaited<ReturnType<typeof caller>>, { plugin_uuid, use }: ServiceKind, account: string | undefined) => accountToHear(home, asking, use, plugin_uuid, localHost.permissions?.service, account);
   return {
-    kinds: () => (syncIntegrationRegistry(home)?.listIntegrations("source") ?? []).flatMap(({ plugin_id: plugin_uuid, declaration }) => {
-      const { integration_id, service_id, messages = [] } = declaration, named = syncIntegrationRegistry(home)?.connectionService(service_id), service = named?.word(named.declaration.title) ?? service_id;
-      const actions = messages.length ? installedPluginDeclaration(home, plugin_uuid)?.manifest?.actions ?? [] : [];
-      return messages.flatMap(({ kind, target, states, scopes = [], private_scopes }) => {
+    // From what is installed: a plugin that sleeps says the same as one that runs, and is started as it is asked.
+    kinds: () => (existingPartitionPluginHost(home)?.declaring(one => one.kind === "source" && !!one.messages) ?? []).flatMap(plugin_uuid => {
+      const { integrations = [], actions = [] } = installedPluginDeclaration(home, plugin_uuid)?.manifest ?? {};
+      return integrations.flatMap(({ kind: of, integration_id, service_id, messages = [] }) => of !== "source" || !service_id ? [] : messages.flatMap(({ kind, target, states, scopes = [], private_scopes }) => {
         const use = actions.find(({ action }) => action?.account?.service_id === service_id && isSubjectReader(action) && action.subject_kinds.includes(kind))?.action?.account;
+        const named = syncIntegrationRegistry(home)?.connectionService(service_id), service = named?.word(named.declaration.title) ?? service_id;
         return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
-      });
+      }));
     }),
     account: async (work, of, account) => chosen(await caller(work), of, account),
     async pull(work, of, { connection_id, target }, at, signal) {
-      const partitionId = workPartition(work), asking = await caller(work), { integration_id, use: { service_id } } = of;
+      const project = workPartition(work), host = existingPartitionPluginHost(home), asking = await caller(work), { integration_id, plugin_uuid, use: { service_id } } = of;
+      // Turned off or taken out of the project, it says nothing there: that is for the person to change, and the wait stands.
+      if (host?.isOn(plugin_uuid, project) === false) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" });
+      // An account is the person's and no project's: where its plugin runs in their own space too, it is asked there, and no project is opened for it.
+      const partitionId = host?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
         { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
           if (!asking.account_visible || asking.account_visible(connection_id)) chosen(asking, of, connection_id);

@@ -37,6 +37,9 @@ test("S-97 120-4 a channel and a thread tell of what others wrote since, and of 
   // Somebody said something, and then a hundred came in: what was said is found behind them.
   world.messages.push({ channel: "C1", ts: ts(200), user: "U1", text: "含税" }, ...Array.from({ length: 120 }, (_, n) => ({ channel: "C1", ts: ts(201 + n), user: "U2", text: "joined", subtype: "channel_join" })));
   assert.deepEqual([await channel(), await channel()], [[["slack_channel", "C1", "changed", ts(200)]], []]);
+  // However many: it goes on from where it got, and begins anew only once it has been through them all.
+  world.messages.push({ channel: "C1", ts: ts(400), user: "U1", text: "不含税" }, ...Array.from({ length: 700 }, (_, n) => ({ channel: "C1", ts: ts(401 + n), user: "U9", text: `提醒 ${n}` })));
+  assert.deepEqual([await channel(), await channel(), await channel()], [[], [["slack_channel", "C1", "changed", ts(400)]], []]);
   // Taken out of the channel is not that it was deleted: that is for the person to see to.
   world.shut.add("C1");
   await assert.rejects(channel(), { code: "ERR_ASSERTION", message: /"failure":"needs_auth"/u });
@@ -54,6 +57,18 @@ test("S-97 120-4 what is written to the person is found by search: direct messag
   world.messages = [{ channel: "D1", ts: ts(1), user: "U1", text: "在吗" }, { channel: "D1", ts: ts(2), user: "U9", text: "在" }, { channel: "C1", ts: ts(3), user: "U2", text: "<@U9> 看一下" }, { channel: "C1", ts: ts(4), user: "U2", text: "大家看一下" }, { channel: "D1", ts: ts(5), user: "U1", text: "<@U9> 报价发你了" }];
   const { messages } = await source.told(null, at(0));
   assert.deepEqual(messages.map(message => [message!.id, message!.what, message!.listed]), [[`D1/${ts(5)}`, "made", true], [`D1/${ts(1)}`, "made", true], [`C1/${ts(3)}`, "made", true]]);
+  // However many there are, none is passed over, and one that search finds only later is told of then.
+  world.messages.push(...Array.from({ length: 460 }, (_, n) => ({ channel: "D1", ts: ts(6 + n / 60), user: "U1", text: `第 ${n} 条` })), ...Array.from({ length: 150 }, (_, n) => ({ channel: "C1", ts: ts(7 + n / 60), user: "U2", text: `<@U9> ${n}` })));
+  world.late.set(ts(6), 1_000);
+  const wholly = async (cursor: unknown, since: string) => {
+    const ids = new Set<string>();
+    for (let reads = 1; ; reads += 1) { const pulled = await source.told(cursor, since); cursor = pulled.cursor; for (const message of pulled.messages) ids.add(message!.id); if (!pulled.result.more) return { ids, reads }; }
+  };
+  const { ids, reads } = await wholly(null, at(0));
+  assert.deepEqual([ids.size, ids.has(`D1/${ts(6)}`), reads], [3 + 459 + 150, false, 4]);
+  world.late.clear();
+  assert.ok((await wholly({ own: "U9", ts: ts(20) }, at(20))).ids.has(`D1/${ts(6)}`));
+  world.messages = world.messages.filter(one => Number(one.ts) < Number(ts(6)));
   // Two that wait with one account are both told, whoever asks first.
   t.mock.timers.enable({ apis: ["Date"], now: began + 600_000 });
   const stream = { home: home.home, connection_id, integration_id: "slack-things", settings: { kind: "slack_message" }, marker: "as signed in" }, places = new Map<string, unknown>();

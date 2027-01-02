@@ -165,6 +165,7 @@ test("GitHub live adapter reads notifications, records provider cursor, and sepa
           rule: "github_direct_attention_v1",
         },
       },
+      message: { kind: "github_notification", id: "thread-review-9", what: "made", revision: "2026-08-30T09:58:00.000Z" },
     });
     assert.equal(synced.items[1]?.attention, false);
     assert.deepEqual(synced.cursor, {
@@ -178,6 +179,8 @@ test("GitHub live adapter reads notifications, records provider cursor, and sepa
       synced_at: "2026-08-30T10:00:00.000Z",
       last_modified: "Sun, 30 Aug 2026 09:58:00 GMT",
       last_provider_updated_at: "2026-08-30T09:58:00.000Z",
+      told_until: "2026-08-30T09:58:00.000Z",
+      told: ["thread-review-9@2026-08-30T09:58:00.000Z", "thread-subscribed-10@2026-08-30T09:55:00.000Z"],
       account_login: "molis-work-user",
     });
     const callsBeforeEarlyPoll = requests.length;

@@ -20,8 +20,8 @@ test("124-2: a line says what the declarations say the account does: read, find,
       const card = connectorDirectory(registry).find(entry => entry.connector_id === id)!;
       return connectionLineState(connection({ service_id: id, ...over }), card).words;
     });
-    assert.equal(words("zh", "github"), "读取、搜索仓库文件、议题和拉取请求；管理议题和拉取请求、评论、评审、合并、重跑检查前会先请你确认；可自动接收未读通知");
-    assert.equal(words("en", "github"), "Reads and searches issues, PRs, and repository files; asks before managing issues and pull requests, commenting, reviewing, merging, and rerunning checks; can automatically import unread notifications");
+    assert.equal(words("zh", "github"), "读取、搜索仓库文件、议题和拉取请求；管理议题和拉取请求、评论、评审、合并、重跑检查前会先请你确认；可自动接收未读通知，以及助理在等的拉取请求、检查、议题和发布");
+    assert.equal(words("en", "github"), "Reads and searches issues, PRs, and repository files; asks before managing issues and pull requests, commenting, reviewing, merging, and rerunning checks; can automatically import unread notifications, and the pull requests, checks, issues and releases Assistant waits for");
     assert.equal(words("zh", "google-calendar"), "读取日程；新建和修改日程前会先请你确认；可自动接收主日历的近期日程", "nothing there searches, so it does not say so");
     assert.equal(words("en", "linkedin"), "Asks before posting publicly");
     assert.match(words("zh", "github", { auth_method: "cli" }), /仅读取$/, "the service's own client only reads");

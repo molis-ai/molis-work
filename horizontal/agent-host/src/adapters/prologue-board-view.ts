@@ -14,6 +14,8 @@ import { boardGoal, goalNeeds, wholeGoal, type GoalScope } from "./prologue-goal
 import { addedByPerson, boardOrder, handedOver, hasPartOut, isJobStep, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
 import { awaitedSessionOf, followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
+import type { WorkPorts } from "../checks/work-rounds.js";
+import type { WorkStandings } from "../checks/work-standing.js";
 import { isPartStep } from "../dispatch/parts.js";
 import { planOfCell, readAsItStands, type SessionIndexStore } from "./prologue-session-index.js";
 import { isUnknownWrite, saidOfRuns } from "./prologue-unknown-writes.js";
@@ -152,7 +154,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
-  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns" | "toldSessions">) {
+  state: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns" | "toldSessions"> | undefined, rounds: WorkPorts, standings: WorkStandings) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
   const told = state?.toldSessions ?? new Map<string, AgentFollowedSession & AgentFollowedNews>(), watchers = new Set<() => void>();
   const known = new Map<string, { plugin?: string; conversation: string; handed_on?: string }>();
@@ -185,7 +187,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
   };
   return {
     read,
-    work: stepWorkReader({ runtime, index, boards }),
+    work: stepWorkReader({ runtime, index, boards, rounds, standings }),
     followed: followedSessionsPort(runtime, boards, index, told, () => { for (const next of [...watchers]) next(); }),
     // A spawned run belongs to the SDK. Its open questions and approvals survive
     // normal shutdown in the pending ledger, outside the Host's own run store.

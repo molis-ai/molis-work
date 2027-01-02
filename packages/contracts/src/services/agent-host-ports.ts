@@ -162,6 +162,8 @@ export interface AgentSubagentView {
   queue_unconfirmed?: true;
   child_run?: AgentRunRef;
   activity?: AgentToolActivity[];
+  /** What the person's checks of the folder came to over what this attempt changed. */
+  checks?: import("./agent-host-checks.js").AgentRoundChecks;
   usage?: AgentRunUsage;
   host_tools?: string[];
   error?: string;

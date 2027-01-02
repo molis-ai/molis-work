@@ -700,3 +700,18 @@ test("S-partition-wake-scope a helper that waited for its turn and starts only a
       actions: async (_runtime: unknown, round?: { pieces_of_work?: unknown }) => { asked.resolve(round?.pieces_of_work); return { discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }; } }) as never);
   assert.deepEqual(await asked.promise, FOR);
 });
+
+test("115-7: a step a part did is told and judged by the part's own conversation, what it left in the background among it", { timeout: 60_000 }, async t => {
+  const fails = { name: "run-command", input: { executable: "false", argv: [] } }, beside = { name: "start-command", input: { executable: "false", argv: [] } }, writes = { name: "write", input: { path: "a.txt", text: "1" } };
+  // What it saw fail is its own doing only once it has changed something.
+  for (const [calls, own] of [[[fails], false], [[beside], false], [[writes, fails], true]] as const) {
+    const w = await world(t, { parent: [() => step, () => handOut()], part: [...calls.map(call => () => call), () => "Checked."] }, { also: ["run-command", "start-command", "write"] });
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    const read = async () => { const { tasks } = await w.adapter.conversationBoard!.read(w.session), all = await Promise.all(tasks.map(({ id }) => w.adapter.conversationBoard!.step(w.session, id))); return all.flatMap(({ commands }) => commands.map(({ command, end, unpassed }) => [command, end, unpassed ?? false])); };
+    await until(async () => {
+      for (const { review_id, reference } of w.host.reviews.list(OWNER.project_id, "pending")) await w.host.reviews.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id }).catch(() => undefined);
+      return (await read()).some(([, end]) => end !== undefined) || undefined;
+    });
+    assert.deepEqual(await read(), [["false", 1, own]], calls.map(call => call.name).join());
+  }
+});

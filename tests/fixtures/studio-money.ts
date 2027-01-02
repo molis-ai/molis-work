@@ -36,8 +36,8 @@ export default { async start({ services }: any) { const db = services.database; 
 export const SPENT = [["r1", "Train", 120.5, "to Osaka"], ["r2", "Dinner", 88, null], ["r3", "Taxi", 36.4, "late"], ["r4", "Hotel", 410, null], ["r5", "Coffee", 4, null]] as const;
 
 /** The person uses the first version, with entries in it; `next` builds a later one from the same draft and tries it. */
-export async function using(t: Parameters<typeof studioHome>[0], first: Money = {}) {
-  const h = await studioHome(t), v1 = money(first), draft = await h.built("Money", v1.code, v1.manifest, v1.prompts);
+export async function using(t: Parameters<typeof studioHome>[0], first: Money = {}, home?: string) {
+  const h = await studioHome(t, home), v1 = money(first), draft = await h.built("Money", v1.code, v1.manifest, v1.prompts);
   await h.install((await h.drafts.package(draft.build_uuid)).bundle);
   for (const [id, title, amount, note] of SPENT) await h.installed(draft.plugin_uuid, "money.add", { id, title, amount, ...(note ? { note } : {}) });
   const sandbox = pluginStudioSandboxFor(h.f.home);

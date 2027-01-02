@@ -1,5 +1,5 @@
 import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { checkWords, ownCheckLines, ownCheckName, uncheckedLines } from "../../round-checks.js";
+import { checkWords, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../../round-checks.js";
 import { checkOutput } from "../../page/round-reading.js";
 import type { FileReview } from "../../rounds.js";
 import type { ChangeData } from "../change-view.js";
@@ -16,7 +16,7 @@ function evidence(page: Page, run: RunView): string {
   const checks = checksOf(page, run);
   const lines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => {
     const label = `<code translate="no">${escapeHtml(check.command)}</code> ${escapeHtml(checkWords(check))}`;
-    const output = checkOutput(run.activity[check.activityIndex]);
+    const output = check.run_id === undefined ? checkOutput(run.activity[check.activityIndex]) : "";
     return output ? `<li><details class="mw-disclosure"><summary>${label}</summary>${output}</details></li>` : `<li>${label}</li>`;
   }).concat(checks.helped.map(one => `<li><code translate="no">${escapeHtml(one.command)}</code> ${escapeHtml([checkWords(one), t.text("coding.outcome.helper-ran")].join(" · "))}</li>`));
   return (lines.length ? `<ul>${lines.join("")}</ul>` : "") + `<ul data-review-checks>${automaticChecks(run, checks)}</ul>`;
@@ -27,7 +27,8 @@ function automaticChecks(run: RunView, checks: ReturnType<typeof checksOf>): str
   for (const { name, meta } of [...ownCheckLines(checks), ...uncheckedLines(run.checks)]) {
     lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
   }
-  if (!lines.length && !checks.failed.length && !checks.passed && !checks.helped.length) lines.push(`<li>${escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))}</li>`);
+  if (!lines.length && !checks.failed.length && !checks.passed && !checks.helped.length) lines.push(`<li>${!checks.pending ? escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))
+    : `<code translate="no">${escapeHtml(checks.pending.command)}</code> ${escapeHtml(pendingWords(checks.pending))}`}</li>`);
   return lines.join("");
 }
 

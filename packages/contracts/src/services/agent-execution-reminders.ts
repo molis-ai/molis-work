@@ -36,8 +36,11 @@ export type AgentExecutionReminderFacts =
   /** Modules are directories in the round's folder that hold a package manifest (`.` is the folder itself). */
   | { readonly kind: "scope"; readonly step_modules: readonly string[]; readonly new_modules: readonly string[] }
   | { readonly kind: "macro"; readonly changes: readonly AgentStructureChange[] }
-  /** About to end, and the records still show this of what it changed (`unsettledWork`): each is said once in a piece of work. */
-  | { readonly kind: "unsettled"; readonly items: readonly AgentUnsettledItem[] };
+  /** About to end, and the records still show this of what it changed (`unsettledWork`): each is said once in a piece of work. `more`: how many commands besides, too many to name. */
+  | { readonly kind: "unsettled"; readonly items: readonly AgentUnsettledItem[]; readonly more?: number };
+
+/** How many commands that did not succeed the model is told of by name before it ends. */
+export const AGENT_UNSETTLED_COMMANDS_TOLD = 12;
 
 /** How a command or a check that did not succeed ended. */
 type UnsettledEnd = number | "timed-out" | "signal";

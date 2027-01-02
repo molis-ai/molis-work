@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import test from "node:test";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { passageOf } from "@molis-ai/molis-work-plugin-sdk";
+import { readWork, sendBarrier } from "./fixtures/assistant-send-journey.js";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { foldConversation } from "./fixtures/workbench-bar.js";
 import { openedMatters } from "./fixtures/matters-page.js";
 
 /** What the Assistant says by itself, in a real page (117-5, docs/design/whole-product `helper-117`): it speaks up once above the input, stands under 「建议」 and is answered there. */
@@ -30,9 +38,9 @@ test("117-5 a new suggestion waits for the person to stop writing, says its line
 
   await waitFor("document.querySelector('[data-work-state]')?.title.includes('1 条建议')");
   assert.notEqual(await evaluate("document.querySelector('[data-work-state]').dataset.state"), "wait", "nothing waits for the person because of it");
-  // Longer than the two looks it takes before it speaks: it holds back for as long as there are words in the input.
+  // The timer itself is exercised with a controllable clock in the workbench test.
   await waitFor("!!document.querySelector('style[data-suggestion-styles]')");
-  await evaluate("new Promise(done => setTimeout(done, 2200))");
+  assert.equal(await evaluate(`document.querySelector('${TEXT}').value`), "我正在写");
   assert.equal(await evaluate(`!!document.querySelector('${UP}')`), false);
   await evaluate(write(""));
   await waitFor(`document.querySelector('${UP}')?.getAnimations().length === 0`);
@@ -60,32 +68,88 @@ test("117-5 a new suggestion waits for the person to stop writing, says its line
   await waitFor("!document.querySelector('[data-work-state]').title.includes('条建议')");
 });
 
-test("117-5 turned on in the settings over an open project, it looks as they are closed, and its conversation opens from what names it, in no list", { timeout: 240_000 }, async t => {
-  const f = await openedMatters(t);
+test("117-5 reopening a bound suggestion before refresh and receiving its late receipt in place both offer only the original conversation", { timeout: 150_000 }, async t => {
+  const f = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["pages"] });
   if (!f) return;
-  const { evaluate, waitFor, click, post, behavior } = f, todo = pluginRouteBase(TODO_PLUGIN_ID).replace(/^\/api\//u, "");
+  const { databasePath, localHost, command, sessionId, evaluate, waitFor, click } = f, projectId = f.projectId!;
+  const ref = molisWorkHostProjectReference({ databasePath, projectId }), client = typedActionClient(localHost!.actionClient(ref)), me = await localHost!.localPersonContext(ref);
+  const { document } = await client.invoke(me, pagesActions.create, { title: "提醒", markdown: "在南门集合。" });
+  const { skills } = await client.invoke(me, skillCatalogActions.list, { applies_to: "assistant" }), skill = skills.find(s => s.ref.skill_id === "reconcile-facts")!;
+  const store = localHost!.assistantStore!(), actor = me.actor_id, gate = store.proactiveGate(actor, () => "Asia/Shanghai");
+  const on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false };
+  store.preferences.set(actor, "proactive", JSON.stringify(on));
+  const answer = await gate.begin({ project_id: projectId, preference: on, skills: true, held_until: null, changedSince: async () => true });
+  assert.ok("look" in answer);
+  const quote = "在南门集合。";
+  const [one] = gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "核对入口", first_step: "核对集合地点", occasions: [],
+    sources: [{ subject: { kind: "pages_document", id: document.id }, title: "提醒", passage: passageOf(quote, { quote, mark: quote }) }] }], on);
+  gate.end(answer.look.look_id, "done");
+  const { work_id } = store.create({ actor_id: actor, title: "原对话", origin: null, scope: projectId, project_ref: ref });
+  await f.navigate(() => command("Page.navigate", { url: f.origin + "/projects/" + projectId + "/" }, sessionId));
+  const circle = "[data-work-state]", start = `${GROUP} [data-suggestion=start]`, about = "document.querySelector('[data-assistant-head]')?.dataset.about";
+  await waitFor(`document.querySelector('${circle}')?.title.includes('1 条建议')`);
+  await click(circle);
+  await waitFor(`document.querySelector('${GROUP} .work-stack-head')?.checkVisibility()`);
+  await click(`${GROUP} .work-stack-head`);
+  await waitFor(`document.querySelector('${GROUP} .suggestion-source')?.checkVisibility()`);
+  // Another window bound it after the list was read. Hold the refresh so the immediate reopen must use the answer to Start.
+  const request = "suggestion-" + one!.suggestion_id, barrier = await sendBarrier(f, [{ urlPattern: "*/api/assistant/proactive*", requestStage: "Response" }], "GET");
+  try {
+    store.requests.claimRequest(actor, request);
+    store.requests.bindWork(actor, request, work_id);
+    await click(start);
+    await waitFor(`${about} === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+    await foldConversation(f);
+    await click(circle);
+    await waitFor(`document.querySelector('${start}')?.checkVisibility()`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${GROUP} [data-suggestion]'), b => b.innerText.trim())`), ["回到原对话"]);
+    assert.ok(await evaluate(`!!document.querySelector('${GROUP} .suggestion-note')`));
+    await barrier.release(await barrier.next());
+  } finally { await barrier.close(); }
+  const { work } = await readWork(f, work_id);
+  store.requests.finishRequest(actor, request, { work, outcome: "started" });
+  await evaluate("document.dispatchEvent(new Event('molis-work:attention'))");
+  await waitFor(`document.querySelector('${start}')?.checkVisibility() && !document.querySelector('${GROUP} .suggestion-note')`);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${GROUP} [data-suggestion]'), b => b.innerText.trim())`), ["回到原对话"]);
+  await click(start);
+  await waitFor(`${about} === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+  assert.equal(gate.suggestion(projectId, one!.suggestion_id)!.answer, "started");
+  assert.deepEqual(store.list(actor).map(w => w.work_id), [work_id]);
+});
+
+test("117-5 turned on in the settings over an open project, it looks as they are closed, and its conversation opens from what names it, in no list", { timeout: 240_000 }, async t => {
+  const f = await openedMatters(t, ["schedule"]);
+  if (!f) return;
+  const { evaluate, waitFor, click, post, behavior, command, sessionId, projectId } = f, todo = pluginRouteBase(TODO_PLUGIN_ID).replace(/^\/api\//u, "");
   const reminder = await f.todo("志愿者提醒");
   await post(`${todo}/items/${reminder.id}`, { notes: "17:30 在南门集合。" });
   behavior.script!.push({ name: "report-round", input: { suggestions: [{ kind: "reconcile-facts", words: "提醒里还写着南门", first_step: "核对提醒", sources: [{ kind: reminder.kind, id: reminder.id, quote: "在南门集合" }] }] } }, { text: "有一处要核对。" });
   await waitFor(`!!document.querySelector('${TEXT}')`);
   // The page has asked by itself once already, and was told that it is off.
-  await evaluate("new Promise(done => setTimeout(done, 2000))");
+  await waitFor("performance.getEntriesByType('resource').some(e => new URL(e.name).pathname.endsWith('/api/assistant/proactive/arrive') && e.responseStatus === 200)");
   await evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/proactive' } }))");
   await waitFor("document.querySelector('[data-proactive-body] [data-proactive=on]')?.checkVisibility()");
   await click("[data-proactive-body] [data-proactive=on]");
   await waitFor("document.querySelectorAll('[data-proactive-body] [data-proactive^=\"kind:\"]').length === 9");
-  // No page is told its id but the one that lists what runs by itself: it is read where it is kept.
-  const look = () => { const db = new DatabaseSync(join(f.homeDirectory, "home", "home.db"), { readOnly: true }); try { return (db.prepare("SELECT work_id FROM assistant_looks").get() as { work_id: string } | undefined)?.work_id; } finally { db.close(); } };
-  assert.equal(look(), undefined, "while the settings are in front, the person has not come back to the project");
+  assert.equal(await evaluate("fetch('/api/assistant/proactive/status').then(r => r.json()).then(s => s.today.projects)"), 0,
+    "while the settings are in front, the person has not come back to the project");
   await click("[data-cover-close]");
   await waitFor("document.querySelector('[data-work-state]')?.title.includes('1 条建议')");
-  const id = look()!, open = (work: string) => evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${work}' } }))`);
+  const schedule = builtinPluginUuid("schedule"), frame = await pluginFrameBrowser(t, f, schedule);
+  await f.navigate(() => command("Page.navigate", { url: `${f.origin}/projects/${projectId}/?openPlugin=${schedule}` }, sessionId));
+  await f.surfaceReady(schedule);
+  const row = '[data-schedule-row$=":proactive"]';
+  await frame.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 20_000);
+  await frame.click(row);
+  await frame.waitFor("document.querySelector('[data-schedule-act=there]')?.checkVisibility()");
+  await frame.click("[data-schedule-act=there]");
   const about = "document.querySelector('[data-assistant-head]')?.dataset.about", panel = "document.querySelector('[data-assistant-panel]')";
-  await open(id);
-  await waitFor(`${about} === '${id}' && ${panel}.checkVisibility() && ${panel}.innerText.includes('有一处要核对。')`);
+  await waitFor(`${about} && ${panel}.checkVisibility() && ${panel}.innerText.includes('有一处要核对。')`);
+  const id = await evaluate<string>(about);
+  assert.equal(await evaluate(`fetch('/projects/${projectId}/api/assistant/works/${id}').then(r => r.json()).then(s => s.work.unlisted)`), true);
   await f.shot("look-opened");
   // The list is read again, and it neither closes the conversation nor shows it.
-  await open("made-up");
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: 'made-up' } }))");
   await waitFor("document.querySelector('[data-toast]').textContent.includes('对话已关闭')");
   assert.deepEqual(await evaluate(`[${about}, document.querySelectorAll('[data-conversation="${id}"], [data-work-id="${id}"]').length]`), [id, 0]);
 });
@@ -94,6 +158,20 @@ test("117-5 the settings page turns it on, keeps each choice and stops it for th
   const f = await openedMatters(t);
   if (!f) return;
   const { evaluate, waitFor, click, command, sessionId } = f, body = "[data-proactive-body]";
+  for (const language of ["en", "ja", "zh"]) {
+    await f.setViewport(390, 844);
+    await f.navigate(() => command("Page.navigate", { url: `${f.origin}/locale?lang=${language}&next=%2Fsettings%2Fproactive` }, sessionId));
+    await waitFor(`document.querySelector('${body} [data-proactive=on]')?.checkVisibility()`);
+    const readable = await evaluate(`(() => {
+      const button = document.querySelector('${body} [data-proactive=on]'), promises = document.querySelector('${body} .proactive-promises');
+      const a = promises.getBoundingClientRect(), b = button.getBoundingClientRect();
+      return document.documentElement.lang.startsWith('${language}') && promises.checkVisibility() && a.bottom <= b.top &&
+        a.left >= 0 && a.right <= innerWidth && promises.scrollWidth <= promises.clientWidth + 1 && b.left >= 0 && b.right <= innerWidth;
+    })()`);
+    assert.equal(readable, true, language);
+    await f.shot(`settings-off-${language}-narrow`);
+  }
+  await f.setViewport(1280, 860);
   await f.navigate(() => command("Page.navigate", { url: `${f.origin}/settings/proactive` }, sessionId));
   await waitFor(`!!document.querySelector('${body} [data-proactive=on]')`);
   await f.shot("settings-off");

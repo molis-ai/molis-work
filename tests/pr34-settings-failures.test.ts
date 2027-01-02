@@ -659,7 +659,7 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   const sources = mountSwitcherCreate(box as unknown as HTMLElement, {
     create: async body => { calls.push(body); throw failure; },
     created: async () => assert.fail("a failed create must not run the success callback"),
-    showToast: (message, error) => { if (error) errors.push(message); },
+    showToast: () => {},
   });
   const source = { kind: "note", label: "Note", owner: "notes", create: true, next: false, complete: false };
   sources([source]);

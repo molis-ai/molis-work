@@ -24,6 +24,7 @@ import {
   verifiedAnswer, waitForSubagent,
 } from "@molis-ai/molis-work-service-agent-host";
 import { checkAssistantOwner, forgetStoppedChild, listChildren } from "./assistant-sdk-children.js";
+import { authorityOf } from "./assistant-given.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { type AssistantServicePorts, conversationOf, ownerOf, sessionRef, workPartition } from "./assistant-service-shared.js";
@@ -163,7 +164,7 @@ async function collectPendingSdkSubtasks(env: SdkSubtaskEnv) {
       const slot = await env.delegations.dispatches.helperSlot(conversationOf(work), item.child_run.session_id, () => assertWorkCurrent(env, work));
       if (slot.reservation !== item.reservation) throw assistantErrors.stale("Reservation expired", { key: "workbench.assistant-board.stale" });
       const fence = await slot.enter();
-      const authority = await env.ports.authority(work), parent = await adapter.read(run!);
+      const authority = await authorityOf(env.ports, work), parent = await adapter.read(run!);
       const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: env.actorId, project_id: ownerOf(work) });
       await port.resumeQueued(run!, item.subagent_id, item.child_run, { actor_id: env.actorId, execution: { ...execution,
         work: assistantAgentWork(work), childSlot: async () => slot,
@@ -306,7 +307,7 @@ export class AssistantSdkSubtasks {
     const item = await this.questionForPerson(workId, input.run_id, pending_id, Number(pending_revision));
     const assertCurrent = () => { caller.assertCurrent(); item.checkParent(); };
     await this.deliver(workId, item, { pending_id, pending_revision: Number(pending_revision), text, answers },
-      { assertCurrent, beforeEffect: async () => { await caller.beforeEffect(); assertCurrent(); } });
+      { by_person: true, assertCurrent, beforeEffect: async () => { await caller.beforeEffect(); assertCurrent(); } });
   }
 
   async inform(work: StoredWork, id: string, pendingId: string, facts: readonly string[], guard: () => void) {
@@ -330,7 +331,7 @@ export class AssistantSdkSubtasks {
   }
 
   private async deliver(workId: string, original: { run: AgentRunRef; child: AgentRunRef; id: string; check(): void },
-    answer: Omit<AgentAnswerControl, "kind"> & { pending_revision: number }, caller: { beforeEffect(): Promise<void>; assertCurrent(): void },
+    answer: Omit<AgentAnswerControl, "kind"> & { pending_revision: number }, caller: { by_person?: true; beforeEffect(): Promise<void>; assertCurrent(): void },
     fromParent?: AgentParentAnswer) {
     // The exact attempt must hold through acceptance. A parked answer then advances the
     // attempt atomically in the SDK. Its successor has the same parent and grant, a new Run.
@@ -379,6 +380,7 @@ export class AssistantSdkSubtasks {
         throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
       if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
       if (input.remember !== undefined && !AGENT_REVIEW_REMEMBER.includes(input.remember)) throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
+      // Only the person approves, and what they do holds a helper to nothing that was let since.
       const authority = await this.env.ports.authority(work), parent = await adapter.read(run!);
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });
       const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
@@ -404,7 +406,8 @@ export class AssistantSdkSubtasks {
       const text = input.kind === "send" || input.kind === "continue" ? input.text : undefined;
       if (text !== undefined && (!caller.original || caller.original.written_by !== "person" || caller.original.install_id !== ASSISTANT_INSTALL_ID
         || caller.original.input_id !== input.request_id || caller.original.text !== text)) throw assistantErrors.scope("Personal input lacks proof of origin", { key: "common.error.forbidden" });
-      const authority = await this.env.ports.authority(work), parent = await adapter.read(run!);
+      // So does what they say to it or ask of it, but not what its conversation answers it.
+      const authority = await (!fromParent && (caller.by_person || caller.original?.written_by === "person") ? this.env.ports.authority(work) : authorityOf(this.env.ports, work)), parent = await adapter.read(run!);
       const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.env.actorId, project_id: ownerOf(work) });
       const proof = input.kind === "answer" || input.kind === "resume-answer"
         ? await this.env.delegations.dispatches.helperSlot(conversationOf(work), input.child_run.session_id, () => assertWorkCurrent(this.env, work)) : undefined;

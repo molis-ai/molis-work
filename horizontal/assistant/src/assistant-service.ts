@@ -36,6 +36,8 @@ import { createScheduledWorks, type ScheduledWorks } from "./assistant-scheduled
 import { chooseCharacter, defaultCharacter, executeAssistantSend, type CreateWorkFn } from "./assistant-send.js";
 import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
+import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { givenNow } from "./assistant-given.js";
 import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
@@ -50,7 +52,7 @@ export { titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./as
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
 const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
-const NO_CHANGE_DUE: NonNullable<AssistantServicePorts["changeDue"]> = { subscribe: noDue, register: noDue, cancel: () => undefined, attach: () => () => undefined };
+const NO_CHANGE_DUE: NonNullable<AssistantServicePorts["changeDue"]> = { subscribe: noDue, register: noDue, cancel: () => undefined, last: () => undefined, attach: () => () => undefined };
 
 /** Whether the person stopped this work or brought it back from the archive: their own act goes on with it. A part of another conversation has its own way on. */
 async function goesOnByAct(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
@@ -446,16 +448,18 @@ function wireAssistantCollaborators(
     return locale ? runBackgroundWork(locale, fn) : fn();
   });
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
+  const givenBy = (waits: readonly AgentCollaborationWait[] = []) => { const ids = waits.flatMap(({ conditions }) => conditions.flatMap(({ change_id }) => change_id ?? [])); return ids.length ? { given: changeWaits.givenTo(ids) } : {}; };
+  const paused = (work: StoredWork): boolean => !!ports.proactive?.heldUntil(workPartition(work));
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn, serveStarts: (...args) => host.serveStarts(...args),
     delegation: (work, round) => delegations.phase(work, round),
     queued: id => delegations.slots.waiting(id), waitsForTurn: work => delegations.waitsForTurn(work), partsUnderWay: (work, rounds) => delegations.underWay(work, rounds),
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    held: (work, text) => service.notices.held(work, text), gaveUp: work => changeWaits.soon(work.work_id),
+    held: (work, text) => service.notices.held(work, text), gaveUp: work => changeWaits.soon(work.work_id), pausedThere: paused, afterPause: work => changeWaits.afterPause(work),
     handedBack: (...args) => delegations.handedBack(...args), nothingBack: (...args) => delegations.nothingBack(...args),
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, "host", current, undefined, undefined,
-      { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from }) })),
+      { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from, ...(from.persons_part ? { persons_part: true as const } : {}) }), ...givenBy(from.changes), handed: from.handed })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); ports.roundOver?.(work.work_id); changeWaits.soon(work.work_id); void delegations.roundEnded(current).catch(() => undefined); } });
   const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
@@ -528,7 +532,13 @@ function wireAssistantCollaborators(
   const onlyReads = async (work: StoredWork) => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME);
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length)) ?? [],
-    reads: onlyReads, keptFromAi: (work, { kind, id }) => ports.keptFromAi?.(workPartition(work), { kind, id }) ?? false, judge: work => ports.judge?.(work),
+    end: async (work, ids) => {
+      const only = ({ wait }: { wait: AgentCollaborationWait }) => wait.conditions.every(({ change_id }) => change_id !== undefined && ids.has(change_id)), live = () => background.signal.throwIfAborted();
+      const ended = await continuations.withdraw(work, "What it waited for was deleted here", { beforeEffect: async () => live(), assertCurrent: live }, only);
+      return new Set(ended.flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ?? [])));
+    },
+    given: async work => givenNow(store.get(actorId, work.work_id), await ports.authority(work), RUNTIME, { remembers: memory.remembering(work)?.incognito === false, surfaces: ports.surfaces?.() ?? [] }),
+    reads: onlyReads, keptFromAi: (work, { kind, id }) => ports.keptFromAi?.(workPartition(work), { kind, id }) ?? false, paused, goOn: work => { void continuations.again(work).catch(error => hostLog.warn("assistant", "waited_not_asked_again", error)); }, judge: work => ports.judge?.(work),
     standing: async work => {
       // The round first: one that ends between the two reads has registered its wait by the second.
       const latest = await reads.latestRun(await ports.host(), work), waits = (await continuations.waits(work)).flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ? [{ change_id, waiting: wait.state === "waiting" }] : []));

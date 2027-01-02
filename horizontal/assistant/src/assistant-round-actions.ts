@@ -1,13 +1,13 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { givenWith, workReference, workPartition } from "./assistant-service-shared.js";
+import { conversationWork, givenWith, workReference, workPartition } from "./assistant-service-shared.js";
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem, projectReferenceKinds } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, wasSetOffByItself, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, isSubjectReader, readsWithout, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isIrreversible, piecesOnce, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, wasSetOffByItself, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, isSubjectReader, readsWithout, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionKey, directEligible } from "./change-undos.js";
@@ -98,7 +98,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
-  ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
+  pieces_of_work: piecesOnce([...work.handed_for ?? [], conversationWork(work)]),
   ...givenWith(work),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
   acting_for: (({ provider_id, subject }) => ({ provider_id, kind: subject.kind, id: subject.id }))(acceptanceSubjectOf(work)),

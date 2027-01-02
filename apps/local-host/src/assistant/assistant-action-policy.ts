@@ -1,4 +1,5 @@
 import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { partitionHeldUntil } from "../partition-platform-services.js";
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
@@ -132,7 +133,8 @@ const assistantChangeChecker = (home: string) => changeArrivedChecker({ async ke
     db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
     const store = new HostAssistantStore(db, undefined, () => activePermissionService(home)), work = scopedWork(store, scope), wait = store.changeWaits.get(change_id);
     if (wait?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation has no such wait", { text_key: "common.error.forbidden" });
-    return wait.answer?.outcome;
+    // While the person holds back what runs by itself it is not there yet, so that nothing else the conversation goes on from takes it along.
+    return partitionHeldUntil(home, scope.project_id) === null ? wait.answer?.outcome : undefined;
   } catch (error) {
     // A library that cannot be read just now says no to nobody: this look tells nothing, and the next one reads it again.
     if (error instanceof ActionError && error.code === "actions.forbidden") throw error;

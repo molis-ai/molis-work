@@ -9,6 +9,7 @@ import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, pluginStudioSandboxFor, StudioQaBrowser,
 } from "@molis-ai/molis-work-app-local-host/testing";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider,
   StudioDrafts, StudioQa, type StudioQaState, type PluginStudioPorts } from "@molis-ai/molis-work-plugin-studio";
@@ -218,6 +219,10 @@ test("QA's measuring lets through what a person can read and reach, and finds wh
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = loopbackOrigin((server.address() as { port: number }).port), profile = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-layout-"))), browser = new BrowserHost({ homeDirectory: profile, onlyOrigins: () => [origin] }), shown = browser.page("layout");
   t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); rmSync(profile, { recursive: true, force: true }); });
+  // What a page names in `style_features` is drawn for QA as it is for the person; nothing else of the workbench's is served here.
+  const served = async (name: string) => (await fetch(`${origin}/assets/molis-work-plugins/${name}.css`)).status;
+  assert.deepEqual([await served("feature-charts"), await served("feature-notices"), await served("feature-none")], [200, 200, 404]);
+  assert.deepEqual(new Set(await Promise.all(BUILTIN_PLUGIN_IDS.map(served))), new Set([404]));
   await shown.ensure();
   // The browser answers a navigation while the page before it still stands. The new one is complete once what it frames is, its style sheets included; the measuring itself waits for the fonts.
   const open = async (path: string) => {

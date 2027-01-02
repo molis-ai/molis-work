@@ -523,8 +523,11 @@ export interface AgentRuntimeAdapter {
   /** What the conversation's work had come to before a round (`AgentRunView.before`), for whoever shows what its commands came to. `read` leaves it out. */
   workBefore?(run: AgentRunView): Promise<AgentRunView["before"]>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
-  /** `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`). */
-  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer, heard?: true): Promise<void>;
+  /**
+   * `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`),
+   * and what they picked their choice (`picked`). `written`: it heard only what they wrote, as on a plugin's card, whose picks the plugin passes on.
+   */
+  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer, heard?: true | "written"): Promise<void>;
   readCommandOutput(
     session: AgentSessionRef,
     ref: AgentCommandOutputRef,

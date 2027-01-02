@@ -1,5 +1,5 @@
 import { DELEGATION_TOOLS, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { answeredWords, saidInStep, saidInTakenUp, takenUpAnswer } from "./prologue-questions.js";
+import { answeredWords, pickedInStep, pickedInTakenUp, saidInStep, saidInTakenUp, takenUpAnswer } from "./prologue-questions.js";
 import { applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeOpenCalls, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, waitForApproval, type ApprovalCallReader } from "./prologue-stream-helpers.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentRunPhase, type AgentStopCategory, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -131,7 +131,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const material = sequence === undefined ? undefined : state.material_reads?.finish(sequence, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   const read = event.outcome === "returned" && !event.errorCode ? delegatedRuns(event.name, event.text) : undefined;
-  const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined, said = answers && saidInStep(event.text, state.heard_answers);
+  const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined, said = answers && saidInStep(event.text, state.heard_answers), picked = answers && pickedInStep(event.text, state.heard_answers);
   // A refusal by the person is `ended_by`; the runtime's sentence about it is for the model and adds nothing a page could show.
   const output = failure.ended_by === "person-declined" ? "" : event.text.slice(0, ACTIVITY_PREVIEW_CHARS);
   state.activity[index] = {
@@ -150,6 +150,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     summary: event.errorCode ? `${event.name} · ${event.errorCode}` : event.name,
     ...answers,
     ...(said?.length ? { said } : {}),
+    ...(picked?.length ? { picked } : {}),
     output,
     output_truncated: output !== "" && output.length < event.text.length,
     at,
@@ -266,13 +267,14 @@ function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: strin
   const answer = prompt.role === "user" ? takenUpAnswer(prompt) : undefined;
   if (answer === null || prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !host) return false;
   closeStreaming(state);
+  const picked = answer === undefined ? [] : pickedInTakenUp(prompt.text, state.heard_answers);
   const report = prompt.source === "peer" && prompt.reportedChild && childCallId(prompt.reportedChild);
   state.turns.push({
     ...(report && state.activity.some(item => item.name === "subagent" && item.call_id === report) ? { report_for: report } : {}),
     turn_id: `${prompt.role}-${state.turns.length + 1}`,
     kind: prompt.role === "system" ? "system" : prompt.source === "app" || prompt.source === "peer" ? "notice" : "user",
     text: answer ?? prompt.text,
-    ...(answer === undefined ? {} : { said: saidInTakenUp(prompt.text, state.heard_answers) }),
+    ...(answer === undefined ? {} : { said: saidInTakenUp(prompt.text, state.heard_answers), ...(picked.length ? { picked } : {}) }),
     ...host,
     ...(prompt.source === "peer" && !prompt.text && prompt.notice ? { notice: prompt.notice, ...(prompt.selfUpdate ? { self_update: true as const } : {}) } : {}),
     at,

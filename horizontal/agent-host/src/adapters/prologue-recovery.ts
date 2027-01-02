@@ -1,6 +1,6 @@
 import { attemptPictures, forgetKept } from "./prologue-pictures.js";
 import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, isPrologueError, isTerminalEventType, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
-import { normalizeWritePath, type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
+import { applyRunEvent, emptyPrologueStreamState, normalizeWritePath, type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
 import { agentToolActivityKind } from "../tool-catalog.js";
 import { originalInputOf } from "./prologue-model-switch.js";
 import { queuedForLater } from "./prologue-execution-reminders.js";
@@ -408,13 +408,22 @@ const stepsIn = (run: AgentRunRef, started_at: string, events: readonly ModelEve
 /** A note of the Host's to the model. Nobody is shown its wording, which quotes lines that were cut before any key was taken out of them: it stays here (C-02). */
 const withoutWording = (event: ModelEvent): ModelEvent => event.type === "prompt" && event.role === "user" && event.source === "app" && takenUpAnswer(event) === undefined ? { ...event, text: "" } : event;
 
-/** What the model said or thought as it streamed, each stretch in one piece: a key that came in several reads as none in any of them (C-02). */
-const joined = (events: readonly ModelEvent[]): ModelEvent[] => events.reduce<ModelEvent[]>((all, event) => {
-  const last = all.at(-1);
-  if (last && (event.type === "text-delta" || event.type === "reasoning-delta") && last.type === event.type) all[all.length - 1] = { ...last, text: last.text + event.text };
-  else all.push(event);
+/**
+ * What the model said or thought, each stretch of it in one piece: a key that streamed in several reads as none in any of them, and whoever opens the copy
+ * puts them together again (C-02). A stretch is what the view takes for one, across whatever lies between its pieces (usage, an answer continued past
+ * the output limit), so it is the view's own reading of the events that says where one ends.
+ */
+function joined(events: readonly ModelEvent[]): ModelEvent[] {
+  const state = emptyPrologueStreamState(), all: ModelEvent[] = [], opened: { "text-delta"?: number; "reasoning-delta"?: number } = {};
+  for (const event of events) {
+    const streamed = event.type === "text-delta" || event.type === "reasoning-delta" ? event : undefined;
+    const at = streamed && (streamed.type === "text-delta" ? state.streaming !== "" : state.reasoning_index !== undefined) ? opened[streamed.type] : undefined, first = at === undefined ? undefined : all[at];
+    if (streamed && first?.type === streamed.type) all[at!] = { ...first, text: first.text + streamed.text };
+    else { if (streamed) opened[streamed.type] = all.length; all.push(event); }
+    if (saidWhileRunning(event)) applyRunEvent(state, event as PrologueEvent, null);
+  }
   return all;
-}, []);
+}
 
 /**
  * Of those notes only that the model was told what was left goes along, with its facts. A command goes by the name its step has in the copy; one that has

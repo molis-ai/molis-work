@@ -36,15 +36,22 @@ test("what a check that stopped a step is called and says leaves no part of a ke
   const says = (said: string) => ({ files: { said }, checks: [check("before-step", "cat said >&2; exit 2", { steps: "command" })] });
   for (const [what, setup] of Object.entries({
     "its name, which is its command": { files: {}, checks: [check("before-step", `exit 2 # ${"x ".repeat(44)}${address}`, { steps: "command", display_name: "" })] },
-    "an address": says(cutIn(address, 30)), "a private key": says(cutIn(privateKey, 1000)), "a header": says(cutIn(`Bearer ${password}`, password.length + 3)), "and its last words": says(cutIn(`Bearer ${password}`, password.length)) })) {
+    "an address": says(cutIn(address, 30)), "a private key": says(cutIn(privateKey, 1000)), "one that is never closed": says(cutIn(privateKey.replace(/\n-----END.*$/u, "\nZq9x==\nand then"), 1000)), "a header": says(cutIn(`Bearer ${password}`, password.length + 3)), "and its last words": says(cutIn(`Bearer ${password}`, password.length)) })) {
     const round = await afterWriteRound(t, { tier: "efficient", execution: "operate", ...setup, turns: [run("true", "c1"), say("done")] }), { project_id, plugin_id, actor_id } = OWNER;
     const view = await round.written((await round.start(TOOLS)).ref);
     assert.equal(view.checks?.runs[0]?.state, "stopped-step", what);
     const copy = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
     assert.match(copy, /stopped this step before it ran/u, what);
     assert.doesNotMatch(copy, /hunter2|Zq9x/u, what);
-    if ("said" in setup.files) assert.match(round.result("c1") ?? "", /What it said[^…]*… (?:more )+mor?e?/u, `${what}: the rest is kept`);
+    if ("said" in setup.files) assert.match(round.result("c1") ?? "", /What it said[^…]*… (?:and then )?(?:more )+mor?e?/u, `${what}: the rest is kept`);
   }
+});
+
+test("a check that only names the first line of a private key still has the end of what it wrote read by the model", LIMIT, async t => {
+  const said = `config/test.pem: ${privateKey.split("\n")[0]}\n${"src/a.ts is wrong\n".repeat(400)}LAST 400 problems`;
+  const round = await afterWriteRound(t, { tier: "efficient", execution: "operate", files: { said }, checks: [check("before-step", "cat said >&2; exit 2", { steps: "command" })], turns: [run("true", "c1"), say("done")] });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.match(round.result("c1") ?? "", /What it said[^…]*… [\s\S]*src\/a\.ts is wrong\nLAST 400 problems\nDo not work around it/u);
 });
 
 test("a check stops at its own limit, and the model is told it was the limit", LIMIT, async t => {

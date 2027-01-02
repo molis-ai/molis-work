@@ -4,7 +4,7 @@ import { ActionError, actionReasonForModel, actionSchemaForModel, actionViewFor,
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentActionClient, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { pageByKey, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, actionReferenceOf, errorCode, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { feedbackFor, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { accountPostQuery, actionClientFailure, actionReads, capabilityInput, gatewayInput, identityKey, mayRunDirect, modelActionFailure, offeredKey, parseCapability, runActionTool, takesSkillHandle, toolFeedback, UnknownSkillHandle, type ActionToolExecution, type CapabilityArgs, type RoundReadResults } from "./prologue-action-invocation.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -242,6 +242,9 @@ export function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback,
   };
 }
 
+/** The beginning of what the model sent, as it reads it back. In JSON a line break is two letters, which would hide a key right after one from the copy's own reading (C-02). */
+const quoted = (value: unknown, characters: number) => keptStart(redactSecrets(JSON.stringify(value) ?? "undefined"), characters);
+
 /** A gateway refusal: its code as a field, the fields a refused input broke, and the words the model reads (code first). */
 export interface GatewayRefusal { code: string; why: string; fields?: AgentToolActivity["error_fields"] }
 const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: modelActionFailure({ code, message }) });
@@ -295,7 +298,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     }
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
-    const excerpt = keptStart(JSON.stringify(sent) ?? "undefined", 160);
+    const excerpt = quoted(sent, 160);
     // Misplaced fields are not part of input. Reporting the substituted empty object here is misleading.
     const placement = parsed.beside.length ? `${parsed.beside.join(", ")} ${feedback("misplaced")}.` : undefined;
     // The value at the place the contract names: the excerpt alone may stop before it, and the model then blames the transport.
@@ -304,7 +307,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
       const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
       return inner && typeof inner === "object" && Object.hasOwn(inner, key) ? (inner as Record<string, unknown>)[key] : undefined;
     }, sent) : undefined;
-    const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${keptStart(JSON.stringify(found), 120)}.` : "";
+    const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${quoted(found, 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
     // The contract asks for a whole Skill reference, which this round's list leaves out: shown it, the model would put one together itself.

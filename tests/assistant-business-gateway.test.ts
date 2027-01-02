@@ -2339,9 +2339,11 @@ test("plain text or JSON text for an object contract is passed on as written and
   const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof input !== "object") throw new Error("输入不符合能力合同：/ type"); } };
   const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "会后发纪要" });
   assert.match(problem?.why ?? "", /you sent string: "会后发纪要"/);
-  // What is quoted back is cut, and goes with the copy of the conversation: no part of a key stays at the cut (C-02).
-  const quoted = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: `${"word ".repeat(28)}https://me:${"hunter2".repeat(3)}@example.test/` });
+  // What is quoted back is cut, and goes with the copy of the conversation: no part of a key or of a path stays at the cut (C-02).
+  const quoted = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: `${"word ".repeat(28)}/Users/someone/private` });
   assert.match(quoted?.why ?? "", /you sent string: "(?:word )+\)/);
+  const broken = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: `Notes\n${"sk"}-proj-${"Zq9x".repeat(8)}\nend` });
+  assert.doesNotMatch(broken?.why ?? "", /Zq9x/, "nor one right after a line break, which JSON writes as two letters");
   // A suggestion with a field beside its identity records nothing and gets the contract back.
   let offered = 0;
   const { executors } = prologueActionGateway({ client: { ...client, offer: async () => { offered++; return { offer_id: "o1" }; } }, operate: true } as never);

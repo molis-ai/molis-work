@@ -125,7 +125,7 @@ const LONGEST_TIMER = 2 ** 31 - 1;
 const CANNOT_RUN = 126, NOT_FOUND = 127, STOPS = 2;
 
 /** The end of what a check wrote, which says what did not pass. */
-export const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? `… ${keptEnd(text, AGENT_CHECK_LIMITS.output).trimStart()}` : text;
+export const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? keptEnd(text, AGENT_CHECK_LIMITS.output) : text;
 const outputOf = ({ stdout, stderr }: Pick<CommandReceipt, "stdout" | "stderr">) => tail([stderr.trim(), stdout.trim()].filter(Boolean).join("\n"));
 const shellWord = (value: string) => /^[A-Za-z0-9_./:=@%+,-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 

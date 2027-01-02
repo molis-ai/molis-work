@@ -12,7 +12,7 @@ function splitsKey(text: string, at: number): boolean {
 
 /**
  * Half a key reads as none, so it would leave with the copy of a conversation another device reads, where keys are taken out of what was cut before (C-02).
- * These two cut a text where no key is: a cut that would split one goes back, or on, word by word until it does not. A key may run over several words
+ * `keptStart` and `keptEnd` cut a text where no key is: a cut that would split one goes back, or on, word by word until it does not. A key may run over several words
  * (a private key, `Bearer …`), so the nearest space alone is not enough.
  */
 export function keptStart(text: string, characters: number): string {
@@ -21,8 +21,16 @@ export function keptStart(text: string, characters: number): string {
   return kept;
 }
 
+/** The opening line of a private key that is never closed. Nothing says where such a one ends, so the copy takes all that follows for the key. */
+const OPENED = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*-----END [A-Z0-9 ]*PRIVATE KEY-----)/gu;
+/** The key itself where one follows that line: lines with a long run of its letters, soon after it and one after another, and the shorter one they end with. */
+const KEY_LINES = /^(?:[^\n]*\n){0,4}?(?:[^\n]*[A-Za-z0-9+/]{60}[^\n]*(?:\n|$))+[^\n]*/u;
+
+/** The end of `text`, marked as cut. Of a private key that is never closed only its own lines are left out: an output that merely names the first of them is still read to its end. */
 export function keptEnd(text: string, limit: number): string {
-  let kept = cutTail(text, limit);
-  while (kept && splitsKey(text, text.length - kept.length)) kept = kept.replace(/^\s*\S+|^\s+/u, "");
-  return kept;
+  const at = text.length - limit, from = Math.max(0, at - AROUND), opened = [...text.slice(from).matchAll(OPENED)].filter(({ index }) => from + index < at).at(-1);
+  const rest = opened ? text.slice(from + opened.index + opened[0].length).replace(KEY_LINES, "") : text;
+  let kept = cutTail(rest, limit);
+  while (kept && splitsKey(rest, rest.length - kept.length)) kept = kept.replace(/^\s*\S+|^\s+/u, "");
+  return `… ${kept.trimStart()}`;
 }

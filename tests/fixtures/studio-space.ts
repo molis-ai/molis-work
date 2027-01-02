@@ -98,9 +98,9 @@ export function filesOf(home: string, build: string): string[] {
 }
 /** Which of them have this in them. */
 export const withText = (files: readonly string[], text: string): string[] => files.filter(file => { try { return readFileSync(file).includes(text); } catch { return false; } });
-/** The processes this one started. */
+/** The processes this one started. `ps` by its full path: looked for along PATH, each folder without it leaves a process of this one's for a moment, and those are counted too. */
 export function children(): number[] {
-  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  const ps = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
   assert.equal(ps.status, 0, ps.stderr);
   return ps.stdout.trim().split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(([pid, parent]) => parent === process.pid && pid !== ps.pid).map(([pid]) => pid!);
 }

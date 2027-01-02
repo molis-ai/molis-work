@@ -90,13 +90,7 @@ export function renderCodingContent(model: CodingUiModel): string {
   const settingsHref = "/settings/" + CODING_PLUGIN_ID + "?project=" + project;
   // The results panel is in reading order (screen-polish §6.5): what changed, what waits on a decision, the checks, the
   // outcomes, the checkpoints; then how the work was split, and the run's own details (paths, capability ids, usage) last.
-  return `    <dialog class="mw-dialog mw-dialog--form" data-coding-step-dialog aria-label="${p.escape(uiText.text("coding.step.title"))}"><div class="mw-form mw-dialog__shell">
-      <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.step.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-step-close":""}})}</header>
-      <section class="mw-form__body"><div data-coding-step-detail></div><p>${p.escape(uiText.text("coding.step.note"))}</p>
-      <label class="mw-field"><span>${p.escape(uiText.text("coding.step.notes-label"))}</span><textarea class="mw-input" rows="4" data-coding-step-notes></textarea></label><p data-coding-step-status role="status"></p></section>
-      <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.step.refresh"),variant:"secondary",attrs:{"data-coding-step-refresh":""}})}${renderButton({label:uiText.text("coding.step.accept"),attrs:{"data-coding-step-accept":""}})}${renderButton({label:uiText.text("coding.step.reject"),variant:"secondary",attrs:{"data-coding-step-reject":""}})}${renderButton({label:uiText.text("coding.step.rework"),variant:"secondary",attrs:{"data-coding-step-rework":""}})}</footer>
-    </div></dialog>
-    <dialog class="mw-dialog mw-dialog--form" data-coding-integration-dialog aria-label="${p.escape(uiText.text("coding.integration.title"))}"><div class="mw-form mw-dialog__shell">
+  return `    <dialog class="mw-dialog mw-dialog--form" data-coding-integration-dialog aria-label="${p.escape(uiText.text("coding.integration.title"))}"><div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.integration.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"ghost",attrs:{"data-coding-integration-close":""}})}</header>
       <section class="mw-form__body"><p data-coding-integration-source></p><p data-coding-integration-target></p>
       <p>${p.escape(uiText.text("coding.integration.note"))}</p>
@@ -187,7 +181,7 @@ export function renderCodingContent(model: CodingUiModel): string {
           ].join("") })}${renderExportMenu(p)}</div>
         </header>
         <div class="coding-record-path" data-coding-record-path hidden></div>
-        <div class="coding-record-path" data-coding-record-work hidden></div>
+        <div class="coding-record-path coding-record-work mw-scroll" data-coding-record-work hidden></div>
         <div class="coding-turns mw-scroll mw-frame__panel" data-coding-turns tabindex="0" aria-label="${p.escape(uiText.text("coding.dialogue.turns"))}"></div>
         <section class="coding-turns" data-coding-report-reader aria-label="${p.escape(uiText.text("coding.report.label"))}" tabindex="0" hidden>
           <header><button class="mw-btn mw-btn--ghost" type="button" data-coding-report-close>${p.icon("chevron-left")}<span>${p.escape(uiText.text("coding.report.back"))}</span></button><button class="mw-btn mw-btn--primary" type="button" data-coding-report-save>${p.escape(uiText.text("coding.report.save"))}</button><button class="mw-btn mw-btn--ghost" type="button" data-coding-report-progress hidden>${p.escape(uiText.text("coding.progress.title"))}</button><button class="mw-btn mw-btn--ghost" type="button" data-coding-report-output hidden>${p.escape(uiText.text("coding.report.set-output"))}</button></header>

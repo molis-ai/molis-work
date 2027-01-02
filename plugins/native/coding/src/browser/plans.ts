@@ -31,8 +31,6 @@ export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "c
 }
 
 export interface PlansClient {
-  /** Opens the editor on the plan with the reason for reworking a step added. */
-  prepareStepRework(reason: string): void;
   update(id: string, value: PlanDraft | null, runs: readonly PlanRun[], revision: number): void;
 }
 
@@ -453,14 +451,6 @@ export function plansClient(ports: PlanPorts): PlansClient {
   lifetime.listen(state.dialog, "cancel", () => remember(state));
   lifetime.listen(q("[data-coding-plan-form]"), "submit", event => save(state, event));
   return {
-    prepareStepRework(reason) {
-      if (!state.plan) throw new Error(uiText.text("coding.plan.unreadable"));
-      edit(state);
-      const editor = state.editor;
-      if (editor) editor.reason.value = [editor.reason.value, reason].filter(Boolean).join("\n");
-      remember(state);
-      q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.rework");
-    },
     update(id, value, nextRuns, revision) {
       if (state.owner !== id) {
         remember(state);

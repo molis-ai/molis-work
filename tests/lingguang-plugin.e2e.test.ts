@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LINGGUANG_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-lingguang";
+import type { LingguangSparkDetail } from "@molis-ai/molis-work-plugin-lingguang/contract";
 import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -107,7 +108,7 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
   const text = pageText("en", "lingguang");
   const open = () => navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`)}` }, sessionId));
-  const api = async (path: string, body?: unknown) => evaluate<{ spark: { id: string; title: string } }>(`(async () => (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}${path}`)}, { method: ${JSON.stringify(body ? "POST" : "GET")}, headers: molisWorkControlHeaders()${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })).json())()`);
+  const api = async (path: string, body?: unknown) => evaluate<LingguangSparkDetail>(`(async () => (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}${path}`)}, { method: ${JSON.stringify(body ? "POST" : "GET")}, headers: molisWorkControlHeaders()${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })).json())()`);
   const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).checkVisibility()`;
   const left = (selector: string) => evaluate<number>(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().left`);
   const row = (spark: { id: string }) => `[data-lingguang-id="${spark.id}"]`;
@@ -210,8 +211,8 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   assert.equal(await evaluate("document.querySelector('[data-lingguang-body]').value"), written);
   await evaluate("window.failSaves = false");
   await click("[data-lingguang-save-status] [data-save-retry]");
-  await waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState !== 'failed'");
-  await waitFor(`(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}/sparks/${lamp.id}`)}, { headers: molisWorkControlHeaders() })).json()).spark.body === ${JSON.stringify(written)})()`);
+  await waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState === 'saved'");
+  assert.equal((await api("/sparks/" + lamp.id)).spark.body, written);
   await waitFor("!document.querySelector('[data-lingguang-note]').checkVisibility()");
 
   // The title is edited in place. Go to the other idea and back without borrowing a draft or moving the caret.

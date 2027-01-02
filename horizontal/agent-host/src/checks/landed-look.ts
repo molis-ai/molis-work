@@ -50,7 +50,8 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
       const language_server = [...new Set(found.flatMap(({ diagnostics }) => diagnostics.state === "unchecked" ? [] : [diagnostics.source]))].join(", ") || LANGUAGE_SERVER_CHECK;
       await deps.record({ run_id: randomUUID(), check_id: LANGUAGE_SERVER_CHECK, display_name: language_server, when: "after-changes", origin: "platform", pace: "batch",
         endings: [...new Set(found.map(({ path }) => posix.extname(path)))].filter(Boolean), files: found.slice(0, FILES_NAMED).map(({ path }) => path),
-        ...(errors.length ? { state: "failed", output: [...kept.map(lineOf), ...(more ? [`… +${more}`] : [])].join("\n") } : silent ? { state: "not-run", reason: "timed-out" } : { state: "passed" }),
+        ...(errors.length ? { state: "failed", output: [...kept.map(lineOf), ...(more ? [`… +${more}`] : [])].join("\n"),
+          errors: { count: kept.length + more, files: new Set(errors.map(one => one.path)).size, first: { path: kept[0]!.path, line: kept[0]!.line, text: kept[0]!.text } } } : silent ? { state: "not-run", reason: "timed-out" } : { state: "passed" }),
         ...(call ? { call_id: call } : {}), at, ms: Date.now() - from });
       // By what it says and not by its line, which moves with every change above it.
       const fresh = kept.filter(one => !told.has(JSON.stringify([one.path, one.code, one.text])));

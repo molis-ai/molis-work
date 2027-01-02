@@ -4,7 +4,7 @@ import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-b
 import { Dispatches, eachRound, followUps, namesRole, openPart, replyIn, stopThere, theirOwn, workHanded, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers, type OutsideParts } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, asksNobody, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, asksNobody, piecesOnce, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantPartInLine, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -19,7 +19,7 @@ import { afterItsRound, isExternalSessionMaterial, type ReadMaterial } from "./a
 import { answersPlugin, asHanded, roundsBehind, upTo } from "./assistant-hosted.js";
 import { PART_ENDED } from "./handed-conversation.js";
 import { identity } from "./assistant-relations.js";
-import { conversationOf, ownerOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
+import { conversationOf, conversationWork, ownerOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
 import { assistantEndControl, assistantAgentWork, holdAssistantWorkLifetime, stopOriginalRun } from "./assistant-work-lifetimes.js";
@@ -135,7 +135,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}), handed_by: answersPlugin(store, parent), opened_by: parent.opened_by, opened_with: parent.opened_with, handed_for: asHanded(store, parent, { host: true }).handed_for });
+        ...(input.track ? { line_event: true as const } : {}), handed_by: answersPlugin(store, parent), opened_by: parent.opened_by, opened_with: parent.opened_with, handed_for: piecesOnce([...asHanded(store, parent, { host: true }).handed_for ?? [], conversationWork(parent)]) });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.

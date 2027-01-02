@@ -50,6 +50,8 @@ export interface ObjectChange {
   readonly state?: string;
   /** As its owner said it; one that is no plain token (letters, digits and `_.:+/=-`, at most 200) is its digest, `sha256:…`, which equals no version read elsewhere. */
   readonly revision?: string;
+  /** It had changed before that as well, since whoever is told this was last told of it. */
+  readonly more?: true;
   readonly at: string;
 }
 /** A state is the owner's one word, so that nothing of an object's content is kept with its changes. */
@@ -66,6 +68,8 @@ export interface DueSubscription extends Pick<DueWatch, "quiet_ms" | "most_ms"> 
    * read. What changed since is handed over like any other change.
    */
   readonly since?: { readonly at: string } | { readonly revision: string };
+  /** A piece of this owner's own work (`PieceOfWork.work`): what it did, or what was done for it, is not heard, so that nothing waits for itself. What that only set off (`led`) is. */
+  readonly not_of?: string;
 }
 /**
  * What is handed over for a subscription: each object once, as it last changed, the one that changed first before the others. There may be more to

@@ -327,6 +327,38 @@ test("S-git-plugin-command-scope ⑦ a push to a URL or an unconfigured remote a
   const pushed = await push("origin", [{ pinned_push_remote: "origin" }, "no-hooks"])();
   assert.equal(pushed.exit_code, 0, pushed.stderr);
   assert.match(f.requests.at(-1)!.argv.join(" "), /molis-reviewed-/u, "the alias, not the name, is what ran");
+
+  // P1-3 Part A: push enforces remoteReadConfiguration (rejecting local REMOTE_PROGRAMS incl. vcs/receivepack and ext::/helper://)
+  // while preserving the person's global gitconfig credential helper / SSH settings, and gitPinnedRemote never copies vcs/receivepack.
+  for (const [key, value] of [["core.sshCommand", "touch /tmp/x"], ["credential.helper", "!touch /tmp/x"], ["credential.https://example.invalid.helper", "!touch /tmp/x"], ["remote.origin.vcs", "evil"], ["remote.origin.uploadpack", "/bin/sh"], ["remote.origin.receivepack", "/bin/sh"]] as const) {
+    await git(f.out, "config", key, value);
+    await refused(f, push("origin", [{ pinned_push_remote: "origin" }, "no-hooks"]), "vcs.remote_refused", `push refuses local ${key}`);
+    await refused(f, push("origin", ["no-hooks"]), "vcs.remote_refused", `unpinned push refuses local ${key}`);
+    await git(f.out, "config", "--unset", key);
+  }
+  const pushMark = path.join(f.root, "push-ext-ran"), personConfig = path.join(f.root, "person.gitconfig");
+  await git(f.out, "config", "--file", personConfig, "protocol.ext.allow", "always");
+  for (const address of [`ext::touch ${pushMark}`, "helper://example.invalid/x"]) {
+    await git(f.out, "remote", "add", "oddpush", address);
+    await refused(f, push("oddpush", [{ pinned_push_remote: "oddpush" }, "no-hooks"]), "vcs.remote_refused", `push refuses ${address}`);
+    await git(f.out, "remote", "remove", "oddpush");
+  }
+  await assert.rejects(lstat(pushMark), { code: "ENOENT" });
+  await git(f.out, "config", "--file", personConfig, "--unset", "protocol.ext.allow");
+  // Global ~/.gitconfig credential.helper and remote.origin.receivepack are NOT rejected by local/worktree check, and receivepack is NOT copied to the pinned alias.
+  await git(f.out, "config", "--file", personConfig, "credential.helper", "cache");
+  await git(f.out, "config", "--file", personConfig, "remote.origin.receivepack", "/bin/false");
+  try {
+    const withGlobal = await push("origin", [{ pinned_push_remote: "origin" }, "no-hooks"])();
+    assert.equal(withGlobal.exit_code, 0, `global credential helper preserved and global receivepack not copied to alias: ${withGlobal.stderr}`);
+    const lastEnv = f.requests.at(-1)!.env;
+    const keys = Object.entries(lastEnv).filter(([k]) => k.startsWith("GIT_CONFIG_KEY_")).map(([, v]) => v);
+    assert.ok(keys.includes("protocol.ext.allow"), "push enforces protocol.ext.allow=never");
+    assert.equal(keys.some(k => k.endsWith(".vcs") || k.endsWith(".receivepack")), false, "gitPinnedRemote never copies vcs or receivepack");
+  } finally {
+    await git(f.out, "config", "--file", personConfig, "--unset", "credential.helper").catch(() => undefined);
+    await git(f.out, "config", "--file", personConfig, "--unset", "remote.origin.receivepack").catch(() => undefined);
+  }
   await w.close();
 });
 

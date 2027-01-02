@@ -11,6 +11,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { isPersonalScopePackage } from "./installed-release.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import type { HostActionClients, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { readPartitionPluginMembershipSet } from "./project-plugin-state.js";
@@ -119,10 +120,11 @@ async function pluginUsages(home: UsageHome, asked: { plugin_id: string }, calle
   const everywhere = await ask(), key = ({ source, usage_id }: ReportedActionUsage) => JSON.stringify([source.provider_id, source.capability_id, usage_id]);
   const said = new Set([...everywhere.usages.map(key), ...everywhere.issues]);
   const found: PluginUsagesResult = { everywhere, spaces: [], not_open: [] };
+  const personal = isPersonalScopePackage(homeInstallationDirectory(home.directory).get(asked.plugin_id)?.manifest);
   for (const { project_id, display_name: title } of await host.partitions()) {
     // A personal plugin is on in every space without being its member. Where it is off it is still installed, and goes or changes there too.
     const on = (await host.projectPluginReach(project_id))(asked.plugin_id) === true;
-    if (!on && !(await pluginsOf(home.directory, project_id)).has(asked.plugin_id)) continue;
+    if (!on && !personal && !(await pluginsOf(home.directory, project_id)).has(asked.plugin_id)) continue;
     const space: PluginSpace = { project_id, title, ...(on ? {} : { off: true }) };
     const open = host.projects().find(project => project.project_id === project_id && project.state === "ready");
     if (!open) { found.not_open.push(space); continue; }

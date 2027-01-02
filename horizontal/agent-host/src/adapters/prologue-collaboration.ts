@@ -96,7 +96,7 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
     let answer: AgentContinuationStartAnswer;
     try {
       answer = await starter({ runtime_id: PROLOGUE_RUNTIME_ID, project_id: owner.project_id, session_id: session, owner: { plugin_id: owner.plugin_id, install_id: owner.install_id },
-        request_key: next.request_key, wait_id: next.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id,
+        request_key: next.request_key, wait_id: next.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id, ...(together.length ? { together: together.map(({ wait_id }) => wait_id) } : {}),
         ...(queued ? { rounds_alone: 0, queued } : { rounds_alone: stands.alone }), ...(holds(next, stands.stopped) ? { stopped: true as const } : {}) });
     } catch {
       // It broke before anything was decided (storage busy, a permission changing that moment), and whoever serves it has logged it. Thrown

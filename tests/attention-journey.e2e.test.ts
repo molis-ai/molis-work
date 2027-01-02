@@ -9,6 +9,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 test("Kanban routes wheel by pointer and axis without switching axes at column boundaries", { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
@@ -139,13 +140,11 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
     assert.equal(await evaluate("document.scrollingElement.scrollHeight<=innerHeight+1"),true);
   };
   await assertPickerTargets(false);
-  await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1},sessionId);
-  await goals.frameCommand("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  await setTouchInput(b,true,goals);
   await assertPickerTargets(true);
   await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
   await assertPickerTargets(true);
-  await goals.frameCommand("Emulation.setTouchEmulationEnabled",{enabled:false});
-  await command("Emulation.setTouchEmulationEnabled",{enabled:false},sessionId);
+  await setTouchInput(b,false,goals);
   assert.equal(await goals.evaluate("document.activeElement?.hasAttribute('data-frame-picker-search')"),true);
   await goals.frameCommand("Input.insertText",{text:"不存在的内容"});
   assert.match(await goals.evaluate<string>("document.querySelector('[data-frame-picker-list]').textContent"),/没有匹配/);

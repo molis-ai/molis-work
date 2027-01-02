@@ -511,8 +511,19 @@ export const ASSISTANT_FOLLOW_UP_ACTIONS = {
 
 const withdrawWait = define("assistant.waits.withdraw", "local_write", "Withdraw a wait", "Stop waiting for one thing this conversation registered with board-wait, so nothing goes on from it any more. Only when what the person says now changes or cancels what it is for. Use a wait_id listed for this round. What was waited for is not stopped or changed.",
   { type: "object", required: ["wait_id"], properties: { wait_id: { type: "string", minLength: 1, maxLength: 200, title: "Wait ID" } } }, { type: "object", required: ["withdrawn"], properties: { withdrawn: { const: true } } });
+const watchChange = define("assistant.waits.watch", "local_write", "Watch for something to appear or change", "Begin to watch this project for one thing the work needs and that is not there yet: something new, or an object there is becoming as you say. Look first whether it is there already. Then let your step wait for the returned change_id with board-wait (external checker molis.change-arrived) and end the turn: the platform looks as things change, and the conversation goes on once it is here. Watch for each thing on its own, and put those the step needs together into one board-wait. What this conversation changes itself, or has changed by work it hands out or starts, is not told: for a background task it started, wait for the task. Refused for what cannot be watched: then tell the person so, and do not say that you are waiting.",
+  { type: "object", required: ["waits_for"], properties: {
+    waits_for: { type: "string", minLength: 1, maxLength: 2_000, title: "What for", description: "What has to be there, for a reader who sees only this and the things that change: what it is, whose or from whom, about what, and what it must contain to go on with." },
+    kind: { type: "string", minLength: 1, maxLength: 200, title: "Kind", description: "Only objects of this kind, as lists and searches name it; or with id workspace_file, background_job or external_session. Leave out to take anything the project's plugins have." },
+    id: { type: "string", minLength: 1, maxLength: 1_024, title: "Object ID", description: "One object that is there, waited for until it is as waits_for says. Needs kind. Of a file its path in the folder you work in, also of one that is not there yet; of a background task its job_id; of another AI tool's session its session_key." },
+    plugin_id: { type: "string", minLength: 1, maxLength: 200, title: "Plugin ID", description: "Whose kind it is, when several plugins have one of that name." },
+    states: { type: "array", minItems: 1, maxItems: 10, items: { type: "string", minLength: 1, maxLength: 64 }, title: "States", description: "Only with id: the words its owner itself uses for where it stands that mean it is so, such as done. Ends the wait without asking a model. Of a file only present: it is there, whatever is in it. Name none for a background task, whose wait ends however it ends, nor for a session, which is waited for until it says something new and stops." },
+    revision: { type: "string", minLength: 1, maxLength: 200, title: "Revision", description: "Only with id: the revision it had when you read it, so that only later changes count. Of a session its news.total." } } },
+  { type: "object", required: ["change_id"], properties: { change_id: { type: "string" } } });
 /** What a conversation waits for stands whatever is said there; a round gives a wait up by naming it. It can be registered again, and nothing of the person's changes. */
 export const ASSISTANT_WAIT_ACTIONS = {
+  /** Nothing of the person's changes, and one that no step waits for is let go of by itself. */
+  watch: { ...watchChange, action: { ...watchChange.action, audiences: ["agent"] as ("agent")[], nothing_to_undo: true as const, title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-watch.title" } } },
   withdraw: { ...withdrawWait, action: { ...withdrawWait.action, audiences: ["agent"] as ("agent")[], nothing_to_undo: true as const, title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.title" } } },
 } as const;
 
@@ -527,6 +538,12 @@ export const ASSISTANT_METHOD_ACTIONS = {
 } as const;
 
 export function registerAssistantRuleActions(registry: ActionRegistryPort, service: () => AssistantService, extra: { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } = { definitions: [], handlers: [] }): () => void {
+  /** The conversation whose own round calls: not a helper it sent off, nor a plugin acting for it. */
+  const ownRound = (context: ActionExecutionContext) => {
+    const id = callingWork(context), work = id === null ? null : service().reads.workRecord(id);
+    if (!work?.session_id || context.runtime_session_id !== work.session_id || context.host_plugin || context.delegated_by) throw assistantErrors.scope("Only a round of the conversation that waits can begin or withdraw its wait", { key: "common.error.forbidden" });
+    return work;
+  };
   const handlers: ActionHandlerBinding[] = [
     ...extra.handlers,
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.list, async (_input, context) => ({ followups: service().followUps.shown(callingWork(context) ?? undefined) })),
@@ -540,10 +557,9 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       const asks_then = await ask?.() ?? [];
       return { followups: service().followUps.shown(work), undo: { followup_id, next_at }, ...(asks_then.length ? { asks_then } : {}) };
     }),
+    bindActionHandler(ASSISTANT_WAIT_ACTIONS.watch, async (input, context) => service().changeWaits.watch(ownRound(context), input, async () => { await context.beforeEffect(); assertCallerCurrent(context); })),
     bindActionHandler(ASSISTANT_WAIT_ACTIONS.withdraw, async ({ wait_id }, context) => {
-      const id = callingWork(context), work = id === null ? null : service().reads.workRecord(id);
-      // The conversation's own round alone: not a helper it sent off, nor a plugin acting for it.
-      if (!work?.session_id || context.runtime_session_id !== work.session_id || context.host_plugin || context.delegated_by) throw assistantErrors.scope("Only a round of the conversation that waits can withdraw its wait", { key: "common.error.forbidden" });
+      const work = ownRound(context);
       const given = await service().continuations.withdraw(work, "Withdrawn as the user asked for something else", assistantPermissionCaller(context), ({ wait }) => wait.wait_id === wait_id && !wait.background_subtasks, true);
       if (!given.length) throw assistantErrors.not_found("This conversation has no such wait open", { key: "common.error.not-found" });
       return { withdrawn: true as const };

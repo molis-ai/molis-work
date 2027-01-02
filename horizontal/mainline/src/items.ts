@@ -661,16 +661,27 @@ export async function calledDone(caller: ActionCallContext, client: ActionClient
   if (!bound.length) return { done, unread };
   const [declarations, views] = await Promise.all([ports.declarations(caller), directory ?? client.discover(caller)]), limit = AbortSignal.any([AbortSignal.timeout(SAYS_WITHIN_MS), ...(caller.signal ? [caller.signal] : [])]);
   const reads = [...new Set(bound.map(({ source }) => source.kind))].flatMap(kind => {
+    const those = bound.filter(({ source }) => source.kind === kind);
     const declared = declarations.find(object => object.kind === kind), status = declared?.status;
     const view = status && views.find(one => one.availability.available && one.provider.provider_id === declared.provider_id && isPresentationValuesAction(one.action) && one.action.subject_kinds.includes(kind));
-    return status && view ? inReads(bound.filter(({ source }) => source.kind === kind)).map(those => ({ view, status, those })) : [];
+    if (!declared || (status && !view)) {
+      for (const one of those) unread.add(one.item_id);
+      return [];
+    }
+    return status && view ? inReads(those).map(batch => ({ view, status, those: batch })) : [];
   });
   await Promise.all(reads.map(async ({ view, status, those }) => {
     try {
       const { items: read } = await untilCancelled(limit, signal => client.invoke({ ...caller, query_only: true, signal }, referenceOf(view), { subjects: those.map(({ source }) => source), fields: [status.field] })) as PresentationValues;
-      for (const { subject, state, values } of read) {
-        const raw = values?.[status.field], ring = state === "ok" && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]!.ring : undefined;
-        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) for (const one of those) if (subjectKey(one.source) === subjectKey(subject)) done.add(one.item_id);
+      const seen = new Map(read.map(entry => [subjectKey(entry.subject), entry]));
+      for (const one of those) {
+        const entry = seen.get(subjectKey(one.source));
+        if (!entry || entry.state !== "ok") {
+          unread.add(one.item_id);
+          continue;
+        }
+        const raw = entry.values?.[status.field], ring = typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]!.ring : undefined;
+        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) done.add(one.item_id);
       }
     } catch { caller.signal?.throwIfAborted(); for (const one of those) unread.add(one.item_id); }
   }));
@@ -698,7 +709,7 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
   if (!said || !taskTable) return { mainline, sources: listed };
   const [{ tasks }, theirs] = await Promise.all([taskTable(directory), belongingTo(caller, client, mainline.items.map(item => item.item_id), directory)]);
   for (const { item_id, subjects } of theirs.groups) held.set(item_id, [...held.get(item_id) ?? [], ...subjects]);
-  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done] } };
+  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done], unread: [...said.unread] } };
 }
 
 function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>, tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }>): MainlineCounts {
@@ -914,7 +925,9 @@ export async function holdsBind(caller: ActionExecutionContext, client: ActionCl
   let ifOpen: WorkItem | undefined;
   if (input.when === "unplaced_and_open") {
     const item = withMainlineStore(ports, caller, store => store.item(itemId));
-    if (!item || (item.source && (await calledDone(caller, client, ports, [item])).done.has(itemId))) {
+    const status = item?.source ? await calledDone(caller, client, ports, [item]) : undefined;
+    if (!item || status?.done.has(itemId) || status?.unread.has(itemId)) {
+      requireSynchronous(caller.assert_authority_current?.());
       return withMainlineStore(ports, caller, store => targetsOf(store, subject));
     }
     ifOpen = item;

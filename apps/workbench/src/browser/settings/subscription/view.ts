@@ -53,7 +53,6 @@ const words = {
   "intro": "workbench.subscription.intro",
   "ends": "workbench.subscription.ends",
   "next": "workbench.subscription.next",
-  "change": "workbench.subscription.change",
   "renew": "workbench.subscription.renew",
   "choose": "workbench.subscription.choose",
   "chooseplan": "workbench.subscription.chooseplan",
@@ -121,9 +120,19 @@ const words = {
   "monthly": "workbench.subscription.monthly",
   "yearly": "workbench.subscription.yearly",
   "savings": "workbench.subscription.savings",
-  "current": "workbench.subscription.current",
   "switchyear": "workbench.subscription.switchyear",
   "switchmonth": "workbench.subscription.switchmonth",
+  "locked": "workbench.subscription.locked",
+  "quotechanged": "workbench.subscription.quotechanged",
+  "fullprice": "workbench.subscription.fullprice",
+  "heldusage": "workbench.subscription.heldusage",
+  "loss": "workbench.subscription.loss",
+  "limits": "workbench.subscription.limits",
+  "months": "workbench.subscription.months",
+  "underday": "workbench.subscription.underday",
+  "monthterm": "workbench.subscription.monthterm",
+  "yearterm": "workbench.subscription.yearterm",
+  "fullgrant": "workbench.subscription.fullgrant",
   "upgrade": "workbench.subscription.upgrade",
 } as const;
 
@@ -271,19 +280,35 @@ function parseBigInt(value: unknown): bigint | null {
   return typeof value === "string" && /^-?\d+$/u.test(value) ? BigInt(value) : null;
 }
 
-function moreCredits(candidate: string, current: string): boolean {
-  const next = parseBigInt(candidate);
-  const base = parseBigInt(current);
-  return next !== null && base !== null && next > base;
+export function isRenewal(current: BillingSubscription["currentPeriod"], plan: BillingPlan) {
+  return current !== null && plan.planId === current.planId && plan.tierRank === current.tierRank;
+}
+
+export function eligiblePlans(sub: BillingSubscription, plans: BillingPlan[]) {
+  if (sub.ownerKind !== "USER" || sub.futurePeriod !== null) return [];
+  const current = sub.currentPeriod;
+  const now = Date.now();
+  return plans.filter(p => {
+    if (p.product !== sub.product || p.ownerKind !== sub.ownerKind || !p.planId || !p.currency) return false;
+    if (!Number.isSafeInteger(p.tierRank) || p.tierRank < 1 || !Number.isSafeInteger(p.planVersion) || p.planVersion < 1
+      || !/^\d+$/u.test(p.monthlyCredits) || !/^\d+$/u.test(p.monthlyPriceMinor) || !/^\d+$/u.test(p.yearlyPriceMinor)) return false;
+    if (current === null) return true;
+    if (!current || !Number.isSafeInteger(current.tierRank) || current.tierRank < 1
+      || !Number.isSafeInteger(current.startsAt) || !Number.isSafeInteger(current.endsAt)
+      || (current.interval !== "MONTH" && current.interval !== "YEAR")
+      || !(current.startsAt <= now && now < current.endsAt)) return false;
+    return isRenewal(current, p) || p.tierRank > current.tierRank;
+  });
 }
 
 export function planSummary(sub: BillingSubscription, plans: BillingPlan[]) {
   const current = sub.currentPeriod;
   const match = plans.find(p => current && p.planId === current.planId && p.planVersion === current.planVersion);
   const next = sub.futurePeriod;
-  const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? "" :
-    btn("plans", current ? (plans.some(p => moreCredits(p.monthlyCredits, current.monthlyCredits)) ? "upgrade" : "change") : "choose", true, !plans.length)
-    + (match ? btn("renew", "renew") : "");
+  const offers = eligiblePlans(sub, plans);
+  const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? `<p class="sub-note">${t("locked")}</p>` :
+    btn("plans", current && offers.some(p => p.tierRank > current.tierRank) ? "upgrade" : "choose", true, !offers.length)
+    + (offers.some(p => isRenewal(current, p)) ? btn("renew", "renew") : "");
   const heroMeta = current
     ? (match ? `<span class="sub-hero-price">${price(match, current.interval)}</span><span class="sub-dot" aria-hidden="true">·</span>` : "")
       + `<span>${t("ends")} ${date(current.endsAt)}</span>`
@@ -306,12 +331,12 @@ export function overview(sub: BillingSubscription, balance: BillingBalance | und
 export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal: boolean, sub: BillingSubscription) {
   const current = sub.currentPeriod;
   const annual = interval === "YEAR";
+  const allowed = new Set(eligiblePlans(sub, plans));
   const cards = plans.map((p, i) => {
-    const same = current?.planId === p.planId;
-    const unchanged = same && current.interval === interval && current.planVersion === p.planVersion;
-    const upgrade = Boolean(current && !same && moreCredits(p.monthlyCredits, current.monthlyCredits));
-    const label = renewal ? "renew" : unchanged ? "current" :
-      same && current.interval !== interval ? (annual ? "switchYear" : "switchMonth") : upgrade ? "upgrade" : "choosePlan";
+    const same = current && isRenewal(current, p);
+    const upgrade = Boolean(current && p.tierRank > current.tierRank);
+    const label = same ? (current.interval === interval ? "renew" : annual ? "switchYear" : "switchMonth")
+      : upgrade ? "upgrade" : "choosePlan";
     const amount = annual ? p.yearlyPriceMinor : p.monthlyPriceMinor;
     const monthlyMinor = parseBigInt(p.monthlyPriceMinor);
     const yearlyMinor = parseBigInt(p.yearlyPriceMinor);
@@ -324,7 +349,7 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
       ${rights.syncEnabled ? `<li>${t("storage")} ${storage(rights.storageLimitBytes)}</li>
       <li>${t("retention")} ${e(rights.historyRetentionDays)} ${t("days")}</li>` : `<li>${t("off")}</li>`}
       ${annual && saved > 0n ? `<li>${t("savings")} ${money(String(saved), p.currency)}</li>` : ""}</ul>
-      ${btn("select-" + i, label, Boolean(accent || renewal), !renewal && unchanged)}</article>`;
+      ${btn("select-" + i, label, Boolean(accent || renewal), !allowed.has(p))}</article>`;
   });
   return `<button class="mw-btn mw-btn--link sub-back" type="button" data-do="back">‹ ${t("title")}</button>
     <div class="sub-head"><h2>${t(renewal ? "renew" : "choose")}</h2></div>
@@ -333,13 +358,53 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
       <button type="button" data-do="YEAR" class="sub-seg" aria-pressed="${annual}">${t("yearly")}</button>
     </div>
     <div class="sub-options">${cards.join("") || `<p class="sub-empty">${t("noPlans")}</p>`}</div>
-    ${current ? `<p class="sub-note">${t("after")} ${date(current.endsAt, true)}</p>` : ""}`;
+    ${current && plans.some(p => isRenewal(current, p)) ? `<p class="sub-note">${t("renew")} · ${t("after")} ${date(current.endsAt, true)}</p>` : ""}`;
 }
 
-export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: BillingSubscription) {
+// Count back from the contractual end in billing time, clamping each
+// candidate independently so February does not shift earlier month ends.
+export function remainingTime(end: number, now: number, annual: boolean, zone: string) {
+  const formatter = new Intl.DateTimeFormat(activeUiIntlLocale(), {
+    calendar: "gregory", numberingSystem: "latn",
+    timeZone: zone, year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
+  });
+  function civilTime(timestamp: number) {
+    const fields = Object.fromEntries(formatter.formatToParts(timestamp).map(part => [part.type, Number(part.value)]));
+    return new Date(Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second));
+  }
+  const start = civilTime(now);
+  const expiry = civilTime(end);
+  let months = 0;
+  let boundary = expiry;
+  if (annual) {
+    for (let count = 1; count <= 12; count++) {
+      const candidate = new Date(expiry);
+      candidate.setUTCMonth(expiry.getUTCMonth() - count + 1, 0);
+      candidate.setUTCDate(Math.min(expiry.getUTCDate(), candidate.getUTCDate()));
+      if (candidate < start) break;
+      months = count;
+      boundary = candidate;
+    }
+  }
+  const days = Math.max(0, Math.floor((boundary.getTime() - start.getTime()) / 86_400_000));
+  const tail = days === 0 && boundary > start ? t("underDay") : days + " " + t("days");
+  return (annual ? months + " " + t("months") + " " : "") + tail;
+}
+
+export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: BillingSubscription, balance?: BillingBalance) {
+  const current = sub.currentPeriod;
+  const upgrade = current && plan.tierRank > current.tierRank;
+  const timing = upgrade ? t("fullPrice") : current ? t("after") + " " + date(current.endsAt, true) : t("onPay");
+  const loss = upgrade && balance ? `<p><strong>${t("loss")}</strong></p>
+    <p>${remainingTime(current.endsAt, Math.max(Date.now(), current.startsAt), current.interval === "YEAR", sub.billingTimeZone ?? "UTC")} · ${t("ends")} ${date(current.endsAt, true)}</p>
+    <p>${t("available")} ${decimal(balance.available)} ${t("credits")}</p>
+    ${balance.reserved && BigInt(balance.reserved) > 0n ? `<p>${t("frozen")} ${decimal(balance.reserved)} · ${t("heldUsage")}</p>` : ""}` : "";
   return `<dialog class="sub-confirm" aria-labelledby="sub-confirm"><h2 id="sub-confirm">${t("confirm")}</h2>
     <p class="sub-confirm-plan">${e(plan.name)} · ${price(plan, interval)}</p>
-    <p>${sub.currentPeriod ? t("after") + " " + date(sub.currentPeriod.endsAt, true) : t("onPay")}</p>
+    <p>${timing} ${t(interval === "YEAR" ? "yearTerm" : "monthTerm")}</p>
+    <p>${t("fullGrant")} · ${decimal(plan.monthlyCredits)} ${t("credits")}</p>${loss}
+    ${!current && plan.entitlements?.syncEnabled ? `<p>${t("limits")}</p>` : ""}
     <p>${t("pending")}</p><div class="sub-actions">${btn("cancel", "cancel")}${btn("submit", "submit", true)}</div></dialog>`;
 }
 

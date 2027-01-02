@@ -7,7 +7,7 @@ import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/per
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { effectiveManagedTrack, readManagedPreferences } from "./managed-models.js";
+import { effectiveManagedTrack, managedSpaceOf, readManagedPreferences } from "./managed-models.js";
 import { modelSettingErrors, readSettings, savedJudgmentModel, savedModelFallback, transaction } from "./model-settings.js";
 
 // The person's actions over what `model-settings.ts` keeps, and how the models stand.
@@ -31,7 +31,8 @@ export interface ModelStatusSummary {
 /** Sanitized readiness and default model summary for this Home; unlocks no credentials and exposes no keys or endpoints (S-12). */
 export function readModelStatus(home: string): ModelStatusSummary {
   const opened = openConfiguredModels(home);
-  let active_track: "managed" | "byok" = "byok";
+  const team = managedSpaceOf(home).spaceKind === "team";
+  let active_track: "managed" | "byok" = team ? "managed" : "byok";
   let selected: ReturnType<typeof selectConfiguredTextModel>;
   if (opened) {
     try {
@@ -58,8 +59,8 @@ export function readModelStatus(home: string): ModelStatusSummary {
     } : null,
     available_models,
     configured_model_count: available_models.length,
-    has_fallback_model: savedModelFallback(home) !== null,
-    has_judgment_model: savedJudgmentModel(home) !== null,
+    has_fallback_model: !team && savedModelFallback(home) !== null,
+    has_judgment_model: !team && savedJudgmentModel(home) !== null,
   };
 }
 
@@ -163,7 +164,15 @@ export function modelSettingsProvider(home: string): ActionProviderRegistration 
   });
   const handlers: ActionHandlerBinding[] = [
     ...Object.values(bound).map(binding => ({
-      ...binding, availability, handle(caller: ActionCallContext, input: unknown) { if (!availability(caller).available) throw refusal; return binding.handle(caller as never, input); },
+      ...binding,
+      availability,
+      handle(caller: ActionCallContext, input: unknown) {
+        if (!availability(caller).available) throw refusal;
+        if (binding.capability_id === modelSettingActions.write.capability_id && managedSpaceOf(home).spaceKind === "team") {
+          throw modelSettingErrors.forbidden("Team models are platform managed", { key: "common.error.forbidden" });
+        }
+        return binding.handle(caller as never, input);
+      },
     })),
     bindActionHandler(modelStatusReadAction, (_input, caller) => {
       if (caller.audience !== "user" && caller.audience !== "agent") throw refusal;

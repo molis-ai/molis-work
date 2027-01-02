@@ -372,10 +372,12 @@ async function arrangeHomeLayout(
     undone(back: boolean): boolean;
     beforeRows?: string;
     superseded(): boolean;
+    disposed?(): boolean;
     markRowSync?: () => void;
     takeRowSync?: () => boolean;
   },
 ): Promise<void> {
+  if (page.disposed?.() && change.change !== "save") return;
   const before = shared[0];
   // Leaving releases the view. Finish queued writes (including undo) before reading it back.
   if (shared[3] || !before && change.change === "read") return;
@@ -398,7 +400,7 @@ async function arrangeHomeLayout(
     const moved = JSON.stringify(before?.layout) !== JSON.stringify(state);
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
-    if (!shared[0]) return;
+    if (!shared[0] || page.disposed?.()) return;
     // A newer optimistic drag/edit has already moved the page forward: do not overwrite it with this earlier response.
     if (page.superseded()) {
       if (priorRows !== JSON.stringify(rowOverridesOf(state.layout))) page.markRowSync?.();
@@ -409,11 +411,11 @@ async function arrangeHomeLayout(
       || stays_here.join() !== (shared[0].stays_here ?? []).join()) put({ ...state, ...(pieces ? { pieces } : {}), stays_here });
     const rowSyncNeeded = Boolean(page.takeRowSync?.()) || priorRows !== rows(shared[0]);
     if (rowSyncNeeded) await page.sync();
-    if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
+    if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted || page.disposed?.()) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : back ? "workbench.home.layout.undone" : "workbench.home.layout.redone")) + "</p>"
       + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" && back ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
   } catch (error) {
-    if (request.signal.aborted) return;
+    if (request.signal.aborted || page.disposed?.()) return;
     if ((error as { status?: unknown })?.status === 401 || (error as { status?: unknown })?.status === 403) { page.drop(); captionHomeStatus(status, "workbench.home.refresh-failed", "refresh", error); }
     else if (change.change === "save") page.unsaved(change);
     else captionHomeStatus(status, "workbench.home.refresh-failed", "refresh", error);
@@ -505,7 +507,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   // Shared tuple [display, reading, recentReader, arranging] so slice & layout helpers read/update without wrapper closures.
   const shared: HomeShared = [null, null, undefined, null];
   let clicking: AbortController | null = null;
-  let shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false;
+  let disposed = false, shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false;
   // Customizing the page: which cell has its look and size open, what could be put on it, and an arrangement that is not saved yet.
   let editing = false, openCell: string | null = null, offers: AddView["offers"] = null, picking: AddView["picking"] = null, unsaved: HomeLayoutSave | null = null;
   const figures = new Map<string, SurfaceBlockResult>(), figureReads = new Map<string, { want: string; turn: number }>();
@@ -521,7 +523,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
   let sessionsRead: AbortController | null = null, sessionsSeq = 0;
   // Let the first account check reach the Host before the overview starts reading every source.
-  const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
+  const opened = new Set<string>(), visible = () => !disposed && root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root); cleanups.push(() => primary.stop());
   const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers, peekRequest] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
   rollbackOnly.push(() => closePeek());
@@ -531,7 +533,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, { display: () => shared[0],
     invoke: (id, reference, input, signal, pressed) => asking.invoke(id, reference, input, signal, pressed), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
   rollbackOnly.push(disposeBlocks);
-  const caption = (word?: string, button?: string, error?: unknown) => { captionHomeStatus(status, word, button, error); if (!word && !error) tellUnsaved(); };
+  const caption = (word?: string, button?: string, error?: unknown) => { if (disposed) return; captionHomeStatus(status, word, button, error); if (!word && !error) tellUnsaved(); };
   /** The line over the page being customized says it there; at any other time the page itself does, for as long as it is so. */
   function tellUnsaved(): void {
     const told = status.querySelector("[data-home-unsaved]");
@@ -550,7 +552,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   function clearView() {
     sessionsRead?.abort(); sessionsRead = null; sessionsSeq++; sessions = undefined;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
-    layoutTurn++; pendingRowSync = false;
+    pendingRowSync = false;
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
@@ -568,6 +570,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     if (held && !bar.contains(document.activeElement)) (bar.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(held)}"]`) ?? bar.querySelector<HTMLElement>('[data-home-control="layout:done"]'))?.focus({ preventScroll: true });
   }
   function paint(result: SurfaceHomeDisplay) {
+    if (disposed) return;
     // A cell in hand is not drawn away from under it: the page is drawn once it is let go.
     if (arranging.busy()) { late = true; return; }
     // An answer that came while the page was away is read against the page as it is now.
@@ -666,16 +669,18 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     return { ...read, layout: { layout: unsaved.layout, can_undo: true }, pieces: { ...read.pieces, ...Object.fromEntries((unsaved.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
   }
   const arrange = async (change: LayoutChange, focus?: string, edit?: { beforeRows: string; turn: number }) => {
+    if (disposed && change.change !== "save") return;
     if (change.change === "save") undone = false;
     const startTurn = edit?.turn ?? layoutTurn, superseded = () => layoutTurn !== startTurn;
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
       sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; },
       ...(edit && { beforeRows: edit.beforeRows }),
       superseded,
+      disposed: () => disposed,
       markRowSync: () => { pendingRowSync = true; },
       takeRowSync: () => { const had = pendingRowSync; pendingRowSync = false; return had; },
       unsaved: held => {
-        if (unsaved === held) return;
+        if (disposed || unsaved === held) return;
         const first = !unsaved && held;
         unsaved = held;
         if (held && superseded()) return;
@@ -684,6 +689,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
         if (first && !editing) host.receipt(homeWord("workbench.home.edit.unsaved"));
       },
     });
+    if (disposed) return;
     void readFigures();
     if (layoutMoved && !shared[3] && !waiting.length) await rereadLayout();
   };
@@ -699,6 +705,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   }
   /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
   async function rereadLayout(): Promise<void> {
+    if (disposed) return;
     layoutMoved = visible();
     // What waits to be saved is newer than what would be read; saving it reads the rest.
     if (!layoutMoved || !shared[0] || shared[1] || shared[3] || unsaved) return;
@@ -749,7 +756,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, { beforeRows, turn: myTurn });
     });
   };
-  const redraw = () => { if (shared[0]) repaint(shared[0]); };
+  const redraw = () => { if (!disposed && shared[0]) repaint(shared[0]); };
   // What is under way is read by the page once, for everyone who shows some of it.
   const heard = () => {
     const now = goingTasks(attentionStore().read().tasks?.tasks);
@@ -1128,7 +1135,9 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     ready: () => shared[0] ? undefined : reading,
     show(block: string) { sought = block; reveal(); },
     dispose() {
-      disposeAll(); shown = false; cancel();
+      if (disposed) return;
+      disposed = true;
+      disposeAll(); shown = false; cancel(); waiting.length = 0;
     },
   };
 }

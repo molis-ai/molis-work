@@ -689,6 +689,9 @@ test("S-15 S-43 what a plugin's page sets off reads the person's files and conve
   const code = async (response: Response) => (await response.json() as { code?: string }).code;
   for (const [definition, input] of [read, search]) assert.equal(await code(await page.run(definition as ActionDefinition, input)), "actions.plugin_permission", definition.capability_id);
   assert.equal(bare.delivered(), null);
+  // Declared and not agreed to in this project yet, it is the same.
+  assert.equal(await code(await other.run(read[0] as ActionDefinition, read[1])), "actions.plugin_permission");
+  for (const permission of ["workspace:read", "sessions:history"]) await setServiceSwitch(s.host.permissions!.service, declared.id, project.project_id, permission, true);
   const response = await other.run(read[0] as ActionDefinition, read[1]);
   assert.equal(response.status, 200, await response.clone().text());
   assert.match(declared.delivered()!, /The person's own\./u);

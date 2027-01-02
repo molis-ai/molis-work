@@ -1,6 +1,6 @@
 {
-  "revision": "8ea00a2a9690811072f6060f5723007d7df701b5",
-  "generatedAt": "2027-01-02T05:48:18Z",
+  "revision": "936e159e93a6baecc3c07ed06501db8d8ce74dae",
+  "generatedAt": "2027-01-02T06:07:51Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9238,7 +9238,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8ea00a2a9690811072f6060f5723007d7df701b5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/936e159e93a6baecc3c07ed06501db8d8ce74dae/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10195,10 +10195,6 @@
     {
       "number": 5121,
       "title": "图片 · 按日期浏览生成记录，逐张查看、下载和存入置物架"
-    },
-    {
-      "number": 5123,
-      "title": "外部工具装了但跑不起来时照实说，不再说成没装"
     },
     {
       "number": 5124,

@@ -1,5 +1,5 @@
 import type { MainlineContentEntryView } from "../mainline-ui.js";
-import type { MattersHost } from "./ports.js";
+import { toastFailure } from "../browser-utils.js";
 
 interface DetailState {
   readonly things: Map<string, readonly MainlineContentEntryView[]>;
@@ -9,7 +9,6 @@ interface DetailState {
 /** An older reply cannot resurrect a removed material, or replace a newer permission error. */
 export function createDetailReader(host: {
   read(id: string): Promise<{ entries: readonly MainlineContentEntryView[] }>;
-  toast: MattersHost["toast"];
 }, state: DetailState, redraw: () => void) {
   const reading = new Map<string, symbol>();
   return {
@@ -24,7 +23,7 @@ export function createDetailReader(host: {
         state.things.set(id, read.entries);
       } catch (error) {
         if (reading.get(id) !== token) return;
-        state.things.delete(id); state.failed.add(id); host.toast(error, true);
+        state.things.delete(id); state.failed.add(id); toastFailure(error);
       }
       reading.delete(id);
       redraw();

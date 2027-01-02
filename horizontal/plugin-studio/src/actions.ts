@@ -239,6 +239,11 @@ const draft = {
   },
   required: ["build_uuid", "plugin_uuid", "title", "created_at", "updated_at"],
 } as const;
+const listedDraft = {
+  type: "object",
+  properties: { ...draft.properties, kept: { type: "boolean" } },
+  required: draft.required,
+} as const;
 const message = {
   type: "object", properties: { code: { type: "string" }, file: { type: "string" }, line: { type: "number" }, text: { type: "string" }, detail: { type: "string" } }, required: ["code", "text"],
 } as const;
@@ -330,9 +335,9 @@ export const pluginStudioActions = {
     "Create a plugin draft in the person's own space outside any project. Assign its unique plugin ID at creation.",
     { type: "object", properties: { title: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
-  list: withResultItems(define<{ drafts: StudioDraft[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
-    "List the person's plugin drafts with the most recently changed first.",
-    { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
+  list: withResultItems(define<{ drafts: (StudioDraft & { readonly kept?: true })[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
+    "List the person's plugin drafts with the most recently changed first. kept is true when the draft's plugin is installed as a permanent plugin.",
+    { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: listedDraft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
   get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; version: string | null; renewal: StudioRenewal | null; found: string | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
     "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. found: what is wrong with the latest build in the place of one that is kept for good, where that was tried on a copy, or that it did not start there and nobody knows why (start-untold in `replaces` of plugin_builder.sandbox.test); otherwise null. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
     { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, found: { type: ["string", "null"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "found", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
@@ -905,7 +910,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       guard.assertCurrent();
       return { draft: await drafts.create(input.title, guard) };
     }),
-    defineAction(pluginStudioActions.list, () => ({ drafts: drafts.list() })),
+    defineAction(pluginStudioActions.list, () => {
+      const catalog = ports.catalog?.();
+      return { drafts: drafts.list().map(one => { const installed = catalog?.installed(one.plugin_uuid); return installed && !installed.trial ? { ...one, kept: true as const } : one; }) };
+    }),
     defineAction(pluginStudioActions.get, async (_caller, input) => {
       const found = drafts.get(input.build_uuid), { build_uuid, plugin_uuid } = found, catalog = ports.catalog?.();
       if (!catalog?.installed(plugin_uuid)) return { draft: found, installed: null };

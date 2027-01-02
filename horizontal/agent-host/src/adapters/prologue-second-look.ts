@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { AgentRunRef, AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLooker, AgentLookWish, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
-import { movedSince, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts } from "../checks/second-look.js";
+import { deeperLook, movedSince, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts } from "../checks/second-look.js";
 import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
 import { agentErrors } from "../errors.js";
 import { hostNote, SECOND_LOOK_FOUND } from "../run-prompts.js";
@@ -48,9 +48,9 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
     const attempts = (await index.read(run.session_id))?.attempts ?? [], at = attempts.findIndex(one => one.run_id === run.run_id), look = attempts[at]?.second_look;
     if (!look) return undefined;
     const here = [...going].some(one => one.session_id === run.session_id && one.run_id === run.run_id), live = state.liveSessions.get(run.session_id), now = attempts.findIndex(one => one.run_id === live);
-    if (here && look.state === "looking") return shownLook(look);
+    if (here && (look.state === "looking" || look.deeper?.state === "looking")) return shownLook(look);
     // It still goes on only while a round of the same piece of work does.
-    if (now >= 0 && pieceFrom(attempts, now) <= at && look.state !== "looking") return shownLook(look);
+    if (now >= 0 && pieceFrom(attempts, now) <= at && look.state !== "looking" && look.deeper?.state !== "looking") return shownLook(look);
     const settled = settledLook(look), folder = attempts[at]!.frozen.directory?.canonical_path;
     // Only of the newest work: later rounds have changed these files for what was asked of them.
     if (now >= 0 || !folder || !settled.files.length || pieceFrom(attempts, attempts.length - 1) > at) return settled;
@@ -66,6 +66,7 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
       if (!looker) return false;
       const here: Going = { session_id: ref.session_id, run_id: ref.run_id };
       going.add(here);
+      let cut = false;
       try {
         // Where the person's choice cannot be read, they may have turned it off: then nobody looks.
         if (!looker.wanted()) return false;
@@ -74,11 +75,11 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
         const told = await active.steer(hostNote(SECOND_LOOK_FOUND, { source: "second-look", findings: toldFindings(found.findings) }), SECOND_LOOK_FOUND, { reminder: { kind: "second-look", findings: found.findings.length } }).then(() => true, () => false);
         if (!told) await found.untold();
         return told;
-      } catch { return false; } finally {
+      } catch { cut = true; return false; } finally {
         const { run_id } = here;
         going.delete(here);
         // One that was cut off is not going on any more, and nothing more is written of it.
-        if (signal.aborted) tell(run_id, await read({ ...ref, run_id }).catch(() => undefined));
+        if (cut || signal.aborted) tell(run_id, await read({ ...ref, run_id }).catch(() => undefined));
       }
     },
     /** A look the person asks for, of work that is over: it goes on by itself once it has begun. */
@@ -92,11 +93,12 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
       const made = detach(async () => {
         try {
           const ports = await portsFor(here), told = ports && { ...ports, keep: async (at: AgentRunRef, look: KeptLook | undefined) => { await ports.keep(at, look); begun(); } };
-          if (told) await secondLook(told, run, looker.look, signal, wish);
+          if (told) await (wish.angles ? deeperLook(told, run, looker.look, signal, wish.angles) : secondLook(told, run, looker.look, signal, wish));
         } finally {
           const { run_id } = here;
           going.delete(here);
-          if (signal.aborted) tell(run_id, await read({ ...run, run_id }).catch(() => undefined));
+          // However it ended, also where it could not be kept: it is not going on any more.
+          tell(run_id, await read({ ...run, run_id }).catch(() => undefined));
           over();
         }
       });

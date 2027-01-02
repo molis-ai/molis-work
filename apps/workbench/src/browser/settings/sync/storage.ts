@@ -1,5 +1,4 @@
 import type { SyncHistoryRetention } from "@molis-ai/molis-work-contracts/modules/sync-replication";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { namespace, node, showSyncError, type Action, type Collection, type Dialogs, type SyncPage } from "./dialogs.js";
 
 interface HistoryPage<T, C> {
@@ -88,12 +87,8 @@ export function historyViews(
         } else more = null;
       } catch (failure) {
         if (dialog.isConnected) {
-          molisWorkRequest.show(problem, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void load() });
+          molisWorkRequest.show(problem, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { read_again: () => void load() });
           problem.hidden = false;
-          if (!more && !stepOf(failure)) {
-            more = button("common.control.retry", load);
-            body.append(more);
-          }
         }
       } finally {
         pending = false;

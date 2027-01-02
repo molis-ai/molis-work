@@ -51,7 +51,7 @@ function page(t: import("node:test").TestContext, said: (Said | Error)[], { agre
   let closed = 0, reads = 0;
   Object.assign(globalThis, {
     t: uiText,
-    document: { querySelector: () => ({}) },
+    document: { querySelector: () => ({ dataset: {} }) },
     molisWorkAttention: { read: () => ({ line: { slices: [{ plugin_uuid: "writer", partition_id: null, provider_id: "writer", capability_id: "writer.tasks", tasks: true }, { plugin_uuid: "slow", partition_id: null, provider_id: "slow", capability_id: "slow.tasks", tasks: true }, { plugin_uuid: "reader", partition_id: null, provider_id: "reader", capability_id: "reader.events" }] }, ...told }) },
     molisWorkRequest: Object.assign(async (path: string, { body, readOnly }: { body?: { command?: { summary: string }; subject?: { id: string } }; readOnly?: boolean }) => {
       if (body?.command) { stopped.push(body.subject!.id); return stop(body.subject!.id, body.command.summary); }

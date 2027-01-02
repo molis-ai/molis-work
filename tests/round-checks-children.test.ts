@@ -15,7 +15,8 @@ test("what a sub-task changed while the repository's checks wait to be seen is a
   const hooks = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "echo ran >> ran.txt", pace: "batch" }] }] } });
   const { project, adapter, checks, at, ref, helper } = await handedOut(t, { files: { ".molis/hooks.json": hooks } });
   await until(async () => (await helper())?.state === "completed");
-  await until(async () => (await adapter.read(ref)).checks?.unseen === 1);
+  // The page asks about them once the round is over, and that is after another AI has looked over its work (115-8).
+  await until(async () => { const view = await adapter.read(ref); return view.phase === "completed" && view.checks?.unseen === 1; });
   const shown = (await checks.read(at)).checks.map(row => row.check_id);
   await checks.change(at, PERSON, { decide: shown, shown });
   await checks.catchUp(ref, shown);

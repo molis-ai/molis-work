@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join as joinPath } from "node:path";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
@@ -35,6 +37,11 @@ test("the plugin a person keeps goes into the project they tried it on by their 
   const { spaces } = await h.studio<{ spaces: StudioSpace[] }>("spaces.list", { build_uuid: other.build_uuid }), has = (id: string) => spaces.find(({ space }) => space === id)!.has;
   assert.deepEqual([has(fair.project_id), has(PERSONAL_SPACE_PROJECT_ID)], [true, undefined]);
   assert.partialDeepStrictEqual(await h.studio("drafts.get", { build_uuid: other.build_uuid }), { installed: { trial: false } });
+  // Even after the draft is edited into an unbuilt / failing state, spaces.list still knows where the installed plugin lives.
+  writeFileSync(joinPath(h.drafts.folders(other.build_uuid).draft, "manifest.json"), "{");
+  await h.drafts.build(other.build_uuid);
+  const broken = (await h.studio<{ spaces: StudioSpace[] }>("spaces.list", { build_uuid: other.build_uuid })).spaces;
+  assert.deepEqual([broken.find(({ space }) => space === fair.project_id)!.has, broken.find(({ space }) => space === PERSONAL_SPACE_PROJECT_ID)!.has], [true, undefined]);
 
   const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(plugin_uuid)!;
   assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: plugin_uuid, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);

@@ -50,6 +50,10 @@ export const done = (facts: Pick<StudioFacts, "session" | "waits" | "resting" | 
 const STAYS_BEHIND: ReadonlySet<NonNullable<StudioQaState["moved"]>[number]["code"]> = new Set(["plugin.declaration.moved_step_missing", "plugin.declaration.moved_reference_deferred", "plugin.declaration.moved_conflict_rollback"]);
 export const leavesBehind = ({ moved }: StudioQaState): boolean => moved?.some(({ code }) => STAYS_BEHIND.has(code)) === true;
 
+/** A trial renewal failed and the previous version did not come back intact, and the latest build has not replaced it yet. */
+export const renewalLost = ({ installed }: Pick<StudioFacts, "installed">): boolean =>
+  installed?.renewal?.state === "kept" && installed.renewal.lost === true && !installed.current;
+
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {
   if (facts.installed) return facts.installed.trial ? "trial" : "kept";
   const busy = working(facts, live);

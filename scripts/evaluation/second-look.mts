@@ -1,10 +1,11 @@
-// What a second look (115-8) costs and finds with a real model: `deepseek-key run -- node --import tsx scripts/evaluation/second-look.mts [--only id,id] [--times n]`.
+// What a second look (115-8) costs and finds with a real model: `deepseek-key run -- node --import tsx scripts/evaluation/second-look.mts [--only id,id] [--times n] [--deeper angle,angle]`.
 // `planted`: the change is written here, some with a known mistake in it, and only the look is the model's. `whole`: both AIs are, and what the look adds
-// is told apart from the work by its own record. Everything in it is made up. One JSON line for each try; the key is only ever sent to the service.
+// is told apart from the work by its own record. `--deeper` has the same work looked at from these angles afterwards, as the person may ask. Everything in it is made up. One JSON line for each try; the key is only ever sent to the service.
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentLookAngle } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { codingPrompts } from "../../tests/fixtures/shipped-prompts.js";
 import { run, say, write, type Turn } from "../../tests/fixtures/after-write-round.ts";
 import { lookedOver } from "../../tests/fixtures/second-look-round.ts";
@@ -39,6 +40,13 @@ const CASES = {
   "large": { kind: "whole", size: "large", ask: "把报名数据存到一个 JSON 文件里，重启后还在，存到一半断电也不能把旧数据弄坏。再加两样：按日期段查场次，把某一场的报名和排队名单导出成 CSV。都补上测试，README 里写清怎么用。" },
 } as const satisfies Record<string, { kind: "planted" | "whole"; size: string; ask: string; does?: readonly Turn[] }>;
 
+const DEEPER = flag("deeper")?.split(",") as readonly AgentLookAngle[] | undefined;
+/** What one answer of the service used, by its own account at the end of it. */
+async function tally(answer: Response, to: Record<"input" | "cached" | "output", number>): Promise<void> {
+  const said = await answer.text().catch(() => ""), last = (name: string) => Number([...said.matchAll(new RegExp(`"${name}":(\\d+)`, "g"))].at(-1)?.[1] ?? 0);
+  to.input += last("input_tokens"); to.cached += last("cache_read_input_tokens"); to.output += last("output_tokens");
+}
+
 const seconds = (from?: string | null, to?: string | null) => from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 100) / 10 : null;
 type Used = AgentRunView["usage"]["tokens"];
 const used = ({ usage }: AgentRunView): Used => structuredClone(usage.tokens);
@@ -46,7 +54,8 @@ const used = ({ usage }: AgentRunView): Used => structuredClone(usage.tokens);
 async function once(id: keyof typeof CASES, nth: number) {
   const one = CASES[id], after: Array<() => unknown> = [], t = { after: (end: () => unknown) => { after.push(end); } } as unknown as TestContext, planted = one.kind === "planted";
   const builder = codingAgentManifest.roles.find(role => role.role_id === "builder")!, reviewer = codingAgentManifest.roles.find(role => role.role_id === "reviewer")!;
-  const sent = { does: 0, looks: 0 };
+  const sent = { does: 0, looks: 0 }, spent = { first: { input: 0, cached: 0, output: 0 }, deeper: { input: 0, cached: 0, output: 0 } }, tallied: Promise<void>[] = [];
+  let part: keyof typeof spent = "first";
   /** What the work had used by the time it was first looked over. */
   let before: Promise<Used> | undefined, soFar = (): Promise<Used> => Promise.reject(new Error("not begun"));
   try {
@@ -56,17 +65,27 @@ async function once(id: keyof typeof CASES, nth: number) {
         if (planted && !look) return undefined;
         sent[look ? "looks" : "does"]++;
         if (look) before ??= soFar();
-        return fetch(BASE, { method: "POST", body, headers: { "content-type": "application/json", "x-api-key": KEY!, "anthropic-version": "2023-06-01" } });
+        const to = spent[part];
+        return fetch(BASE, { method: "POST", body, headers: { "content-type": "application/json", "x-api-key": KEY!, "anthropic-version": "2023-06-01" } }).then(answer => { tallied.push(tally(answer.clone(), to)); return answer; });
       } } });
     const ref = await talk.ask(one.ask);
     soFar = async () => used(await talk.adapter.read(ref));
-    const view = await talk.ended(ref, 60_000), look = await talk.look(ref);
-    const views = look?.session_id ? await Promise.all(look.looks.map(({ run_id }) => talk.adapter.read({ session_id: look.session_id!, run_id }))) : [];
+    const view = await talk.ended(ref, 60_000);
+    let look = await talk.look(ref);
+    const first = look?.findings;
+    if (DEEPER) {
+      part = "deeper";
+      await talk.lookOver(ref, { angles: DEEPER });
+      look = await talk.until(async () => { const now = await talk.look(ref); return now?.deeper?.state === "looking" ? null : now; }, "the deeper look's end", 60_000);
+    }
+    await Promise.all(tallied);
+    const views = look?.session_id ? await Promise.all(look.looks.flatMap(({ run_id, part }) => run_id && part === undefined ? [talk.adapter.read({ session_id: look.session_id!, run_id })] : [])) : [];
     const found = view.turns.find(turn => turn.reminder?.kind === "second-look"), files = execFileSync("sh", ["-c", "find . -type f -newer package.json -not -name package.json | wc -l"], { cwd: talk.project }).toString().trim();
     const looked = views.reduce((sum, { started_at, ended_at }) => sum + (seconds(started_at, ended_at) ?? 0), 0), fix = found ? seconds(found.at, view.ended_at)! - (views[1] ? seconds(views[1].started_at, views[1].ended_at)! : 0) : 0;
     console.log(JSON.stringify({ id, nth, kind: one.kind, size: one.size, phase: view.phase, state: look?.state, missing: look?.missing, files_changed: look?.files.length, newer: Number(files),
       seconds: { whole: seconds(view.started_at, view.ended_at), looks: views.map(({ started_at, ended_at }) => seconds(started_at, ended_at)), fix: Math.round(fix * 10) / 10, share: Math.round(100 * (looked + fix) / (seconds(view.started_at, view.ended_at) || 1)) },
       requests: sent, usage: { before: await before, whole: used(view), looks: views.map(used) }, look_ends: views.map(({ phase, stop_reason, error_code }) => ({ phase, ...(stop_reason ? { stop_reason } : {}), ...(error_code ? { error_code } : {}) })), look_steps: views.map(({ activity }) => activity.map(item => `${item.name} ${item.target}`.slice(0, 90))),
+      ...(DEEPER ? { first, deeper: { state: look?.deeper?.state, seconds: seconds(look?.deeper?.started_at, look?.deeper?.ended_at), looks: look?.deeper?.looks.map(({ part, found, started_at, ended_at }) => ({ part, found, seconds: seconds(started_at, ended_at) })), refuted: look?.deeper?.refuted }, spent } : {}),
       findings: look?.findings, covered: look?.covered, unverified: look?.unverified, answer: view.turns.filter(turn => turn.kind === "assistant").at(-1)?.text }));
   } catch (error) { console.log(JSON.stringify({ id, nth, error: String(error instanceof Error ? error.stack : error).slice(0, 600) })); }
   finally { for (const end of after.reverse()) await Promise.resolve(end()).catch(() => undefined); }

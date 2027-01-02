@@ -312,7 +312,7 @@ test("how something stands is what its tasks ask, whether the page shows it as a
 });
 
 test("what is put off stays away while it stands the same, comes back when it does not, and when that could not be kept", async () => {
-  const { createPutOffs } = pageProgram("notifications/put-offs", { performance, document: { body: { dataset: { projectId: "p" } }, querySelector: () => null } });
+  const { createPutOffs } = pageProgram("notifications/put-offs", { performance, document: { body: { dataset: { projectId: "p" } }, querySelector: () => ({ dataset: {} }) }, molisWorkRequest: { toast() {} } });
   const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asked:1", asks: ["r1"], also: ["w1"] }, sent: unknown[] = [];
   let fail = false;
   const request = async (_path: string, { body }: { body: unknown }) => { sent.push(structuredClone(body)); if (fail) throw new Error("lost"); return {}; };

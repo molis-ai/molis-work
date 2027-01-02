@@ -1,11 +1,12 @@
 import { workApiPath } from "./stage.js";
 import type { createLayout } from "./strip.js";
-import type { Api, Host, ReadText, Selection, Session, View } from "./types.js";
+import type { Api, ReadText, Selection, Session, View } from "./types.js";
 import { canContinue } from "./work-objects.js";
 import { boardOf, verified } from "./work-stream.js";
+import { toastFailure } from "../browser-utils.js";
 
 interface DoneWhenOptions {
-  island: HTMLElement; session: Session; targeting: Selection; newDraftKey: () => string; api: Api; readText: ReadText; host: Host;
+  island: HTMLElement; session: Session; targeting: Selection; newDraftKey: () => string; api: Api; readText: ReadText;
   adoptView: (id: string, view: View) => boolean; layout: Pick<ReturnType<typeof createLayout>, "sideOpen" | "setSide">;
   signal: AbortSignal;
 }
@@ -41,7 +42,7 @@ const OVER = new Set<string>(["done", "failed", "skipped"]);
  * 「完成条件」 in 信息 (decision 129): one line that may stay empty, for the conversation in front or the one the next message starts. It is kept
  * as the person leaves it. Written when every step was already over, the Assistant looks at once whether something is still missing.
  */
-export function createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal }: DoneWhenOptions) {
+export function createDoneWhen({ island, session, targeting, newDraftKey, api, readText, adoptView, layout, signal }: DoneWhenOptions) {
   const box = island.querySelector<HTMLElement>("[data-info-done-when]"), field = box?.querySelector("textarea");
   // A revision means the save succeeded but its snapshot may not have reached the live conversation yet.
   type Edit = { words: string; state: "typing" | "saving" | "failed" | number; pending?: Promise<void>; forRun?: string };
@@ -84,7 +85,7 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
       || view.rounds.at(-1)?.run_id !== run || !view.done_when || view.done_when !== edit.words.trim()) return;
     if (canContinue(view) && allOver()) {
       void api("/send", "POST", { work_id: of, request_id: crypto.randomUUID(), written_by: "page", goes_on_run: run,
-        only_if_last: true, text: readText("workbench.assistant-done-when.look") }).catch(error => host.showToast?.(error));
+        only_if_last: true, text: readText("workbench.assistant-done-when.look") }).catch(error => toastFailure(error));
     }
   };
   const keep = (of: string) => {
@@ -95,7 +96,7 @@ export function createDoneWhen({ island, session, targeting, newDraftKey, api, r
     edit.pending = (edit.pending ? edit.pending.then(write) : write()).catch(error => {
       if (signal.aborted || edits.get(of) !== edit) return;
       if (edit.state === "saving") edit.state = "failed";
-      host.showToast?.(error);
+      toastFailure(error);
     });
     return edit.pending;
   };

@@ -3,8 +3,9 @@ import { askGoBack } from "../../go-back.js";
 import { clearOf, earlierLines, heldBack, replaceLinesHtml, type ReplaceLine } from "../../../replace-details.js";
 import type { Plugin, PluginPage } from "./page.js";
 
-/** `actions.usages.plugin`, as one list (`installed/usages`). */
-interface UsedBy { readonly places: readonly { readonly title: string; readonly detail?: string; readonly href?: string; readonly space?: string; readonly enabled: boolean }[]; readonly not_open: readonly string[]; readonly unknown: readonly string[] }
+interface Uses { readonly usages: readonly { readonly title: string; readonly detail?: string; readonly enabled: boolean; readonly when_gone?: string }[]; readonly issues: readonly string[] }
+/** `actions.usages.plugin` (`installed/usages`): what is used from every space, each open one the plugin is in, and those that are closed. */
+interface UsedBy { readonly everywhere: Uses; readonly spaces: readonly (Uses & { readonly project_id: string; readonly title: string; readonly timed?: true })[]; readonly not_open: readonly { readonly project_id: string; readonly title: string }[] }
 
 /** Once the row is opened, and not for a row nobody looks at. */
 function whenOpened(body: HTMLElement, read: () => Promise<void>): void {
@@ -42,24 +43,26 @@ export function putBack(page: PluginPage, plugin: Plugin, changed: () => unknown
   return box;
 }
 
-/** Who uses it, right above the presses that turn it off or take it off: neither asks first, so this is where it is said. */
-export function usedBy(page: PluginPage, plugin: Plugin): HTMLElement {
+/** Who uses it, right above the presses that turn it off here or take it off everywhere: what the first of them changes, and then what only the other does. `told`: in how many spaces it is. */
+export function usedBy(page: PluginPage, plugin: Plugin, told: (places: number) => void): HTMLElement {
   const read = globalThis.t.text, { el, api } = page, box = el("div", "plugin-trust-group");
   box.dataset.pluginUses = "";
   box.hidden = true;
-  const at = (count: number) => read("workbench.plugin-update.uses-other", { places: globalThis.listArg([...new Set(shown!.not_open)]), count });
-  let shown: UsedBy | undefined;
+  const places = ({ usages }: Uses, space?: string) => usages.filter(one => one.enabled).map((one): ReplaceLine => { const detail = [one.when_gone, one.detail, space].filter(Boolean).join(" · "); return { part: "place", icon: "link", text: one.title, ...(detail ? { detail } : {}) }; });
+  const unsure = ({ issues }: Uses, space?: string) => issues.map((text): ReplaceLine => ({ part: "unknown", icon: "question", text, ...(space ? { detail: space } : {}) }));
   whenOpened(box, async () => {
-    try { shown = await api<UsedBy>("/installed/usages", { plugin_id: plugin.plugin_id }); }
+    let found: UsedBy;
+    try { found = await api<UsedBy>("/installed/usages", { plugin_id: plugin.plugin_id }); }
     catch { box.append(el("p", "settings-muted", read("workbench.plugin-update.uses-unread"))); box.hidden = false; return; }
-    const places = shown.places.filter(one => one.enabled), lines: ReplaceLine[] = [
-      ...places.map(one => ({ part: "place", icon: "link", text: one.title, ...(one.detail || one.space ? { detail: [one.detail, one.space].filter(Boolean).join(" · ") } : {}) })),
-      ...(shown.not_open.length ? [{ part: "unknown", icon: "question", text: at(shown.not_open.length) }] : []),
-      ...shown.unknown.map(text => ({ part: "unknown", icon: "question", text })),
-    ];
-    box.append(el("strong", "", read(places.length ? "workbench.plugin-update.uses-here" : "workbench.plugin-update.uses-none")));
-    box.insertAdjacentHTML("beforeend", replaceLinesHtml(lines));
-    if (places.length) box.append(el("p", "settings-muted", read("workbench.plugin-update.uses-off")));
+    const { everywhere, spaces, not_open } = found, ours = spaces.filter(one => one.project_id === page.root.dataset.project), others = spaces.filter(one => !ours.includes(one));
+    told(spaces.length + not_open.length);
+    const here = [...ours, everywhere].flatMap(one => places(one)), elsewhere = others.flatMap(one => places(one, one.title));
+    const say = (lines: readonly ReplaceLine[]) => box.insertAdjacentHTML("beforeend", replaceLinesHtml(lines));
+    box.append(el("strong", "", read(here.length ? "workbench.plugin-update.uses-here" : "workbench.plugin-update.uses-none")));
+    say([...here, ...[...ours, everywhere].flatMap(one => unsure(one)), ...(plugin.state === "running" && ours.some(one => one.timed) ? [{ part: "timed", icon: "clock", text: read("workbench.plugin-update.uses-timed"), warn: true as const }] : [])]);
+    if (plugin.state === "running" && here.length) box.append(el("p", "settings-muted", read("workbench.plugin-update.uses-off")));
+    if (elsewhere.length) box.append(el("strong", "", read("workbench.plugin-update.uses-elsewhere")));
+    say([...elsewhere, ...others.flatMap(one => unsure(one, one.title)), ...(not_open.length ? [{ part: "unknown", icon: "question", text: read("workbench.plugin-update.uses-other", { places: globalThis.listArg(not_open.map(one => one.title)), count: not_open.length }) }] : [])]);
     box.hidden = false;
   });
   return box;

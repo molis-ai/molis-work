@@ -96,8 +96,6 @@ export function pluginPage(root: HTMLElement) {
   const toast = (text: string, undo?: () => void) => window.molisToast?.(text, { undo });
   const homeApi = (name: string, payload = {}) =>
     molisWorkRequest<PluginList>("/api/settings/plugin-permissions/" + name, { body: payload });
-  const ask = (title: string, body: string, confirmLabel: string) =>
-    globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
   const group = (title: string, empty: string, rows: HTMLElement[]) => {
     const box = el("div", "plugin-trust-group");
     box.append(el("strong", "", title));
@@ -159,7 +157,7 @@ export function pluginPage(root: HTMLElement) {
     box.append(el("strong", "", title));
     return box;
   };
-  return { root, projectApi, $, el, button, error, showFailure, fail, badPackage, toast, api, homeApi, ask, group, row, permissions, jobs, artifactReads, notice };
+  return { root, projectApi, $, el, button, error, showFailure, fail, badPackage, toast, api, homeApi, group, row, permissions, jobs, artifactReads, notice };
 }
 
 export type PluginPage = ReturnType<typeof pluginPage>;

@@ -19,7 +19,7 @@ import { assertConnectorText, connectorWords, hasIntegrationDeclarations, instal
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { PluginClearEarlierInput, PluginEarlierInput, PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput, PluginInstallWaitInput } from "./installed-plugin-consent-actions.js";
-import { agreedToHere, hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
+import { agreedToHere, hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease, unreadableOf } from "./installed-release.js";
 import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, isPackageReadFailure, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
@@ -106,8 +106,8 @@ export interface PluginInstallPorts {
   madeHere?(pluginId: string): PluginInstalledView["made_here"];
   /** The uninstalled plugins of which something the person kept is still there, but for those that shipped with the application. */
   keptData?(locale: string | undefined): KeptPlugin[];
-  /** The name of a plugin whose package cannot be read and comes back without a file the person would have to find. */
-  putsBack?(record: PluginInstanceRecord, locale: string | undefined): Promise<{ readonly name: string } | undefined>;
+  /** The name of a plugin whose package cannot be read and comes back without a file the person would have to find; `in_studio`: only the Studio has it still. */
+  putsBack?(record: PluginInstanceRecord, locale: string | undefined): Promise<{ readonly name: string; readonly in_studio: boolean } | undefined>;
   /** Told of each package that was installed, and of a plugin that went with its data (`plugin_studio_installs`). */
   settled?(pluginId: string, packageDigest: string | null): void;
   /** What the package changes besides, for the person who is about to let it take the installed one's place (`plugin-replace-effects.ts`). */
@@ -920,10 +920,11 @@ export class PluginInstallService {
     });
   }
 
-  private backOf(entries: readonly InstalledPluginEntry[], locale: string | undefined): Promise<Pick<PluginInstalledView, "puts_back">[]> {
+  private backOf(entries: readonly InstalledPluginEntry[], locale: string | undefined): Promise<Pick<PluginInstalledView, "puts_back" | "unreadable">[]> {
     return Promise.all(entries.map(async ({ record, recoveryCode }) => {
-      const puts_back = isPackageReadFailure(recoveryCode) && record.state !== "uninstalled" ? await this.ports.putsBack?.(record, locale ?? activeLocale() ?? undefined) : undefined;
-      return puts_back ? { puts_back } : {};
+      if (!isPackageReadFailure(recoveryCode) || record.state === "uninstalled") return {};
+      const back = await this.ports.putsBack?.(record, locale ?? activeLocale() ?? undefined);
+      return { unreadable: unreadableOf(record, back?.in_studio === true), ...(back ? { puts_back: { name: back.name } } : {}) };
     }));
   }
 

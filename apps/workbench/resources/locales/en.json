@@ -10446,6 +10446,13 @@
     "workbench.plugin-data.place-recycled": "In the recycle bin",
     "workbench.plugin-data.place-unread": "Some of it can’t be read",
     "workbench.plugin-data.place-refused": "Its data file is linked from elsewhere or belongs to another copy of your data, so it can’t be exported",
+    "workbench.plugin-data.place-earlier": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item from before an update",
+        "other": "{count} items from before an update"
+      }
+    },
     "workbench.plugin-data.unopened": {
       "plural_arg": "count",
       "forms": {
@@ -12132,7 +12139,29 @@
     "workbench.settings-plugins.personal-space-scope": "These plugins run in My Workbench. Turning one off in a project affects only that project.",
     "workbench.settings-plugins.uninstall-delete-data": "Uninstall and delete data",
     "workbench.settings-plugins.uninstall-keep-data": "Uninstall, keep data",
+    "workbench.settings-plugins.uninstall-keep-data-places": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Uninstall from {count} place, keep data",
+        "other": "Uninstall from {count} places, keep data"
+      }
+    },
+    "workbench.settings-plugins.uninstall-delete-data-places": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Uninstall from {count} place and delete data",
+        "other": "Uninstall from {count} places and delete data"
+      }
+    },
     "workbench.settings-plugins.uninstall-plugin": "Uninstall this plugin?",
+    "workbench.settings-plugins.uninstall-unopened": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "What it keeps in {count} more place you can’t open now will be deleted too",
+        "other": "What it keeps in {count} more places you can’t open now will be deleted too"
+      }
+    },
+    "workbench.settings-plugins.uninstall-after-export": "It’s still exporting. Wait until that’s done, then uninstall.",
     "workbench.settings-plugins.uninstalled": "Uninstalled",
     "workbench.settings-plugins.uses-permissions": "Uses {permissions}",
     "workbench.settings-plugins.what-asks": "Requested permissions",
@@ -17676,6 +17705,7 @@
     "workbench.action-usages.grant.mcp-client": "MCP client “{client}”",
     "workbench.action-usages.grant.enabled": "Allowed",
     "workbench.action-usages.grant.disabled": "Turned off",
+    "workbench.action-usages.grant.gone": "It can no longer call this plugin",
     "workbench.action-usages.issue.not-running": "{plugin} isn’t running here, so its usage couldn’t be checked",
     "workbench.action-usages.issue.not-readable": "{plugin} can’t be read right now, so its usage couldn’t be checked",
     "workbench.action-usages.issue.not-open": "Some locations aren’t accessible to you and weren’t checked",
@@ -17683,6 +17713,8 @@
     "workbench.action-usages.home.card": "“{block}” on a home page card",
     "workbench.action-usages.home.unnamed": "A block on the home page",
     "workbench.action-usages.home.hidden": "Hidden",
+    "workbench.action-usages.home.gone": "It goes blank",
+    "workbench.action-usages.home.action-gone": "It stops working",
     "workbench.action-usages.navigation.pinned": "Pinned in the sidebar",
     "workbench.account.callback.complete": "Verification complete",
     "workbench.account.callback.failed": "Verification failed",
@@ -18070,6 +18102,8 @@
     "workbench.characters.usage-member-title": "Role “{title}” (this project)",
     "workbench.characters.usage-member-detail": "Available when running a task with this role in this project",
     "workbench.characters.usage-default-title": "Default role in this project",
+    "workbench.characters.usage-gone": "This role can no longer use it",
+    "workbench.characters.usage-default-gone": "New tasks go to {assistant} instead",
     "workbench.characters.untitled": "Untitled role",
     "workbench.characters.agent-label": "AI tool",
     "workbench.characters.actions-kept-unavailable-short": "Unavailable capability",
@@ -19081,7 +19115,7 @@
       }
     },
     "workbench.plugin-update.in-place": "{place}: {text}",
-    "workbench.plugin-update.affected-gone": "{who} uses something that goes away, and will stop there",
+    "workbench.plugin-update.affected-gone": "{who} uses something that goes away",
     "workbench.plugin-update.affected-changed": "{who} uses something that changes, so check it again",
     "workbench.plugin-update.not-open": "{places} can’t be checked while closed, so something there may use it",
     "workbench.plugin-update.closed-stay": {
@@ -19203,10 +19237,12 @@
     "workbench.plugin-update.agree-all": "Allow all",
     "workbench.plugin-update.agree-named": "Allow: {permission}",
     "workbench.plugin-update.agreed": "Allowed. It works now",
-    "workbench.plugin-update.uses-here": "These use it:",
+    "workbench.plugin-update.uses-here": "These use it here:",
     "workbench.plugin-update.uses-other": "{places} can’t be checked while closed",
-    "workbench.plugin-update.uses-none": "Nothing else was found using it",
-    "workbench.plugin-update.uses-off": "While it’s off, whatever uses it stops or goes blank, and its reminders are canceled. Turning it back on restores everything except the reminders.",
+    "workbench.plugin-update.uses-none": "Nothing was found using it here",
+    "workbench.plugin-update.uses-off": "Turning it off changes only what’s here. Turn it back on and these work again.",
+    "workbench.plugin-update.uses-timed": "It has reminders or timed tasks set. Turning it off cancels them. After turning it back on, check that they’re still there.",
+    "workbench.plugin-update.uses-elsewhere": "It’s used in other places too. Turning it off here doesn’t affect them, but uninstalling does:",
     "workbench.plugin-update.found.rows-left": {
       "plural_arg": "count",
       "forms": {
@@ -19298,6 +19334,7 @@
     "workbench.package-install-specimens.rates": "Looks up that day’s rate",
     "workbench.package-install-specimens.hand-in": "Hand in expenses",
     "workbench.package-install-specimens.step-two": "Step 2",
+    "workbench.package-install-specimens.step-stops": "It stops at this step",
     "workbench.package-install-specimens.place-mine": "My workbench",
     "workbench.package-install-specimens.place-river": "Riverside screening",
     "workbench.package-install-specimens.place-boat": "Paper Boat Studio",

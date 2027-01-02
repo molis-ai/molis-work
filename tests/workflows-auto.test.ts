@@ -693,6 +693,8 @@ test("who uses a plugin: the step, the object it starts for, a role that may use
   const { workflow_id: id } = await made(s, flow(letter, hand(ref)), { watch: SIGNUPS });
   assert.deepEqual(await asked({ plugin_id: FORM }), [[":start", false, "object form"], [`:${READ}`, true, "action form.answers"], [":step-hand1", true, "action list.add"]], "what it watches does nothing until it is turned on");
   assert.deepEqual(await asked({ plugin_id: POST }), [[`:${LETTER}`, true, "action letters.send"]]);
+  const [starts, step] = (await s.call(w.usages, { plugin_id: FORM })).usages.map(({ when_gone }) => when_gone);
+  assert.deepEqual([starts, step], [uiText.text("workflows.usage.start-gone"), uiText.text("workflows.usage.step-gone")], "without it one no longer begins by itself, and the other stops there");
   assert.deepEqual(await asked({ plugin_id: SHEETS }), [[":step-hand1", true, "skill tidy"]]);
   assert.deepEqual(await asked({ action: { capability_id: "list.add", provider_id: FORM } }), [[":step-hand1", true, "action list.add"]]);
   readable = false;

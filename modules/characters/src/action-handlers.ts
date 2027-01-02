@@ -91,6 +91,8 @@ function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, inp
   return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
 }
 
+/** What a role is left with once the plugin it takes that from is off or gone. */
+const roleWithout = () => tryUiText("workbench.characters.usage-gone") ?? "This role can no longer use it";
 /** Where an action, or anything of a plugin, sits in the person's own roles (role-service-design §3). */
 function originalUsages(drafts: CharactersService, asked: ActionUsagesInput): ActionUsage[] {
   return drafts.roles.catalog(null, drafts.list()).originals.flatMap((entry): ActionUsage[] => {
@@ -101,6 +103,7 @@ function originalUsages(drafts: CharactersService, asked: ActionUsagesInput): Ac
       detail: tryUiText("workbench.characters.usage-original-detail") ?? "Available when running a task with this role",
       enabled: entry.availability.available,
       uses,
+      when_gone: roleWithout(),
     }] : [];
   });
 }
@@ -116,13 +119,14 @@ function projectRoleUsages(drafts: CharactersService, projectId: string, asked: 
       detail: tryUiText("workbench.characters.usage-member-detail") ?? "Available when running a task with this role in this project",
       enabled: entry.availability.available,
       uses,
+      when_gone: roleWithout(),
     }] : [];
   });
   if (chosen?.kind !== "plugin" || chosen.plugin_id !== asked.plugin_id) return usages;
   // Its name is the plugin's to give, and is not there while the plugin is off.
   const role = plugin_roles.find(entry => characterRefKey(entry.ref) === characterRefKey(chosen));
   return [...usages, { usage_id: "default", title: tryUiText("workbench.characters.usage-default-title") ?? "Default role of this project", ...(role ? { detail: role.title } : {}),
-    enabled: role?.availability.available ?? false, uses: [{ kind: "role", id: chosen.role_id }] }];
+    enabled: role?.availability.available ?? false, uses: [{ kind: "role", id: chosen.role_id }], when_gone: tryUiText("workbench.characters.usage-default-gone") ?? "New tasks go to the assistant instead" }];
 }
 
 const untitledRole = () => tryUiText("workbench.characters.untitled") || "Untitled role";

@@ -534,9 +534,11 @@ export interface ActionUsage {
   href?: string;
   /** What it uses there, so a version that leaves something out finds who minds. Left out, it is about the plugin as a whole. */
   uses?: ActionUsagePart[];
+  /** What becomes of that place while what it uses is off or gone, in the owner's words: a step stops, a block goes blank. Left out, nothing is said of it. */
+  when_gone?: string;
 }
 const text = { type: "string", minLength: 1 } as const;
-export const ACTION_USAGE_SCHEMA = { type: "object", properties: { usage_id: text, title: text, detail: { type: "string" }, enabled: { type: "boolean" },
+export const ACTION_USAGE_SCHEMA = { type: "object", properties: { usage_id: text, title: text, detail: { type: "string" }, enabled: { type: "boolean" }, when_gone: text,
   uses: { type: "array", minItems: 1, items: { type: "object", properties: { kind: { enum: ACTION_USAGE_PART_KINDS }, id: text }, required: ["kind", "id"] } },
   href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" } }, required: ["usage_id", "title", "enabled"] };
 export const ACTION_USAGES_INPUT_SCHEMA = { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, plugin_id: text }, oneOf: [{ required: ["action"] }, { required: ["plugin_id"] }] } as const;

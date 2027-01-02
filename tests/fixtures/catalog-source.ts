@@ -12,8 +12,8 @@ import { servicePlugin } from "./integration-plugins.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./oauth-network.js";
 import { openTestHome } from "./test-home.js";
 
-const binding = (service: string, connection_id: string | null): IntegrationBinding & { source_id: string } =>
-  ({ source_id: service, connection_id, credential_ref: null, config: {}, has_account: connection_id !== null }) as never;
+const binding = (integration: string, connection_id: string | null, config: Readonly<Record<string, string>> = {}): IntegrationBinding & { source_id: string } =>
+  ({ source_id: integration, connection_id, credential_ref: null, config, has_account: connection_id !== null }) as never;
 
 /** One driver, asked as the Feed asks it. The items are the events' payloads, so a test reads what the person would. */
 function reader(driver: ConnectorDriver, control: () => ConnectorCallControl) {
@@ -62,11 +62,12 @@ export async function catalogHome(t: TestContext) {
       });
       return this.connected(service, connection_id);
     },
-    async connected(service: string, connectionId: string) {
-      const { connector_driver } = await registry.bind(service, "source", binding(service, connectionId));
+    /** `integration`: another source of that service than the one that goes by its name, with what it is asked about. */
+    async connected(service: string, connectionId: string, integration = service, config?: Readonly<Record<string, string>>) {
+      const { connector_driver } = await registry.bind(integration, "source", binding(integration, connectionId, config));
       return reader(connector_driver, () => {
         const control = connectorControl();
-        return { ...control, account: sourceAccountClientFor(home, registry, service, connectionId, control) };
+        return { ...control, account: sourceAccountClientFor(home, registry, integration, connectionId, control) };
       });
     },
     /** The account a key belongs to, as the settings page checks it before saving. */

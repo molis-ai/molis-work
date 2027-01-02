@@ -26,7 +26,7 @@ export async function hearForPlugins(home: string, permissions: Parameters<typeo
   await Promise.all([...waiting].map(async ([key, { install_id, plugin_id, partition_id, subject }]) => {
     const of = serviceKinds(home).find(one => one.plugin_uuid === subject.plugin_uuid && one.kind === subject.kind), { slot_id, name } = watchedByService(subject.id);
     if (!of || services!.due.heldUntil(partition_id) !== null || !mayBeAsked(home, permissions, of.plugin_uuid, partition_id)) return;
-    const permits = servicePermission(permissions, partition_id), record = { plugin_id, grants: installedPluginDeclaration(home, plugin_id)?.manifest?.permissions.map(one => one.permission) ?? [] }, partitionId = askedIn(home, of.plugin_uuid, partition_id), first = !cursors.has(key);
+    const permits = servicePermission(permissions, partition_id), record = { plugin_id, grants: installedPluginDeclaration(home, plugin_id)?.manifest?.permissions.map(one => one.permission) ?? [] }, partitionId = askedIn(home, permissions, of.plugin_uuid, partition_id), first = !cursors.has(key);
     const may = () => { if (!mayBeAsked(home, permissions, of.plugin_uuid, partition_id)) throw new ActionError("actions.forbidden", "The service's plugin is not on in this project", { kind: "forbidden", text_key: "common.error.forbidden" }); for (const permission of [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION]) if (!permits(record, permission)) throw new ActionError("actions.forbidden", "The plugin may not use the account now", { kind: "forbidden", text_key: "common.error.forbidden" }); };
     try {
       may();

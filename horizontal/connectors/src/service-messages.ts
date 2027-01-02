@@ -57,23 +57,44 @@ function prune(here: Held, now: number): void {
 }
 
 /**
- * What has come since `cursor`, for one taker (`by`). `own`: it is a first read, a rebuild or a preview, which is for that taker alone. The account was found usable for this
+ * What has come since `cursor`, for one taker (`by`). `own`: it is a first read, a rebuild or a preview, which is for that taker alone, and nobody waits for it. The account was found usable for this
  * taker just before, and `pull` asks the service under its authority alone: one that loses its right has its request ended, and the next taker asks for itself.
  */
 export function takeMessages({ home, connection_id, integration_id, settings, marker }: MessageStream, { cursor, by, own }: { readonly cursor: unknown; readonly by: string; readonly own?: boolean },
   pull: (cursor: unknown) => Promise<ConnectorPullReceipt>): Promise<ConnectorPullReceipt> {
-  const name = canonicalJsonText([connection_id, integration_id, settings ?? {}])!;
-  return queue.run(`${home}\0${name}`, async () => {
-    const all = homeTable(home, streams).of, now = Date.now(), from = mark(cursor);
-    for (const [other, held] of all) { prune(held, now); if (!held.takers.size && other !== name && !(held.limited && now < held.limited.until)) all.delete(other); }
-    let here = all.get(name)!;
+  const name = canonicalJsonText([connection_id, integration_id, settings ?? {}])!, all = homeTable(home, streams).of;
+  const held = (now: number): Held => {
+    for (const [other, one] of all) { prune(one, now); if (!one.takers.size && other !== name && !(one.limited && now < one.limited.until)) all.delete(other); }
+    let here = all.get(name);
     if (here?.marker !== marker) all.set(name, here = { marker, links: [], takers: new Map() });
-    if (here.limited && now < here.limited.until) return structuredClone(here.limited.receipt);
-    const ask = async (at: unknown): Promise<ConnectorPullReceipt> => {
-      const receipt = await pull(at), { result } = receipt, until = !result.ok && result.failure === "rate_limited" && result.retry_after_at ? Date.parse(result.retry_after_at) : Number.NaN;
-      if (Number.isNaN(until)) delete here.limited; else here.limited = { until, receipt };
-      return receipt;
-    };
+    return here;
+  };
+  const not_yet = ({ limited }: Held): ConnectorPullReceipt | undefined => limited && Date.now() < limited.until ? structuredClone(limited.receipt) : undefined;
+  const asking = async (here: Held, at: unknown): Promise<ConnectorPullReceipt> => {
+    const receipt = await pull(at), { result } = receipt, until = !result.ok && result.failure === "rate_limited" && result.retry_after_at ? Date.parse(result.retry_after_at) : Number.NaN;
+    if (Number.isNaN(until)) delete here.limited; else here.limited = { until, receipt };
+    return receipt;
+  };
+  const tellsTo = (here: Held, receipt: ConnectorPullReceipt): ConnectorPullReceipt => {
+    if (pulled(receipt)) { here.takers.set(by, { mark: mark(receipt.result.cursor_after), at: Date.now() }); prune(here, Date.now()); }
+    return receipt;
+  };
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => queue.run(`${home}\0${name}`, work);
+  if (own) return (async () => {
+    const before = held(Date.now()), receipt = not_yet(before) ?? await asking(before, cursor);
+    return await inTurn(async () => {
+      // Signed in anew, or let go of, meanwhile: it says nothing of what is there now.
+      if (all.get(name) !== before) return receipt;
+      const to = pulled(receipt) && !receipt.result.more ? mark(receipt.result.cursor_after) : undefined;
+      // It stands as it did before something that is held: that was before this one began, and is none of its business.
+      if (to !== undefined && (before.end === undefined || since(before, to).length)) { before.end = to; before.links = []; delete before.asked; }
+      return tellsTo(before, receipt);
+    });
+  })();
+  return inTurn(async () => {
+    const now = Date.now(), from = mark(cursor), here = held(now), refused = not_yet(here);
+    if (refused) return refused;
+    const ask = (at: unknown) => asking(here, at), told = (receipt: ConnectorPullReceipt) => tellsTo(here, receipt);
     /** Goes on from where those who take along have got. */
     const go = async (start: string, at: unknown): Promise<ConnectorPullReceipt> => {
       const receipt = await ask(at), { result } = receipt;
@@ -85,17 +106,7 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
       } else if (!result.ok && result.failure === "stale_history") { delete here.end; delete here.asked; here.links = []; }
       return receipt;
     };
-    const told = (receipt: ConnectorPullReceipt): ConnectorPullReceipt => {
-      if (pulled(receipt)) { here.takers.set(by, { mark: mark(receipt.result.cursor_after), at: Date.now() }); prune(here, Date.now()); }
-      return receipt;
-    };
     const { end, asked } = here, lately = asked && !asked.receipt.result.more && now - asked.at < FRESH_MS ? asked : undefined;
-    if (own) {
-      const receipt = await ask(cursor), to = pulled(receipt) && !receipt.result.more ? mark(receipt.result.cursor_after) : undefined;
-      // It stands as it did before something that is held: that was before this one began, and is none of its business.
-      if (to !== undefined && (end === undefined || since(here, to).length)) { here.end = to; here.links = []; delete here.asked; }
-      return told(receipt);
-    }
     if (end !== undefined && from !== end && !here.links.some(link => link.from === from)) {
       // Nobody can tell which of two places is the later one: it is told what came since its own, and goes on from where the others are. They are asked for first, so that
       // what comes between the two requests is told twice rather than not at all.
@@ -106,10 +117,10 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
       if (!pulled(ahead)) { here.end ??= mark(receipt.result.cursor_after); return told(receipt); }
       return told({ ...receipt, result: { ...receipt.result, cursor_after: structuredClone(ahead.result.cursor_after) } });
     }
-    const held = since(here, from).map(({ receipt }) => receipt);
-    if (lately && lately.by !== by) return told(held.length ? joined(held) : structuredClone({ ...lately.receipt, result: { ...lately.receipt.result, events: [] } }));
+    const kept = since(here, from).map(({ receipt }) => receipt);
+    if (lately && lately.by !== by) return told(kept.length ? joined(kept) : structuredClone({ ...lately.receipt, result: { ...lately.receipt.result, events: [] } }));
     const receipt = await go(end ?? from, end === undefined || end === from ? cursor : JSON.parse(end));
     // What is there for it already is no less so because the service does not answer now.
-    return told(pulled(receipt) ? joined([...held, receipt]) : held.length ? joined(held) : receipt);
+    return told(pulled(receipt) ? joined([...kept, receipt]) : kept.length ? joined(kept) : receipt);
   });
 }

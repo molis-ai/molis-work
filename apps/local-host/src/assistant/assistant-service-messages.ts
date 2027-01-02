@@ -17,10 +17,10 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
     kinds: () => serviceKinds(home),
     account: async (work, of, account) => chosen(await caller(work), of, account),
     async pull(work, of, { connection_id, target }, at, signal) {
-      const project = workPartition(work), asking = await caller(work), { integration_id, plugin_uuid, use: { service_id } } = of;
-      const on = () => { if (!mayBeAsked(home, () => localHost.permissions?.service, plugin_uuid, project)) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" }); };
+      const project = workPartition(work), asking = await caller(work), permissions = () => localHost.permissions?.service, { integration_id, plugin_uuid, use: { service_id } } = of;
+      const on = () => { if (!mayBeAsked(home, permissions, plugin_uuid, project)) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" }); };
       on();
-      const partitionId = askedIn(home, plugin_uuid, project);
+      const partitionId = askedIn(home, permissions, plugin_uuid, project);
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
         { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
           on();

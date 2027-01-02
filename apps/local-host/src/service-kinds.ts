@@ -32,8 +32,8 @@ export function mayBeAsked(home: string, permissions: Parameters<typeof serviceS
   return existingPartitionPluginHost(home)?.isOn(plugin_uuid, project) !== false && !asks_with.some(permission => serviceSwitchedOff(permissions, plugin_uuid, project, permission));
 }
 
-/** Where a service is asked for who waits in that project. An account is the person's and no project's: where its plugin runs in their own space too, it is asked there, and no project is opened for it. */
-export const askedIn = (home: string, plugin_uuid: string, project: string): string => existingPartitionPluginHost(home)?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
+/** Where a service is asked for who waits in that project. An account is the person's and no project's: where its plugin may ask in their own space too, it is asked there, and no project is opened for it. */
+export const askedIn = (home: string, permissions: Parameters<typeof serviceSwitchedOff>[0], plugin_uuid: string, project: string): string => existingPartitionPluginHost(home)?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) && mayBeAsked(home, permissions, plugin_uuid, PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
 
 /** In the register such a thing goes by the slot of the plugin that waits for it, whatever account is bound to that: nobody else hears of it under this name. */
 export const SERVICE_WATCH = "slot:";

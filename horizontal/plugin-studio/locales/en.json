@@ -239,7 +239,6 @@
     "plugin-builder.page.look.right": "Looks right",
     "plugin-builder.page.look.wrong": "Needs fixes",
     "plugin-builder.page.look.mend.said": "I tried it, and this isn’t right: {names}. Fix it.",
-    "plugin-builder.page.proof.earlier": "Verified on the build from {at}",
     "plugin-builder.page.proof.an-action": "an action",
     "plugin-builder.page.proof.compared": "{action} matched {matched} of {total} expectations",
     "plugin-builder.page.proof.count": "Expected {expected} records, read back {actual}",

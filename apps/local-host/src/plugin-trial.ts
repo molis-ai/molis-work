@@ -211,13 +211,14 @@ async function seenNow<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, o
 }
 
 /** What the version before said and this one does not, or says otherwise. What came besides is no loss, and what it no longer offers was taken away on purpose. */
-function unseen(seen: Seen, now: Answers, manifest: PluginManifest): string | undefined {
+function unseen(seen: Seen, now: Answers, manifest: PluginManifest, { allowUnanswered = false } = {}): string | undefined {
   const offered = new Set(openReads(manifest));
   for (const [id, before] of seen.answers) {
     if (!offered.has(id) || !answered(before)) continue;
     const said = now.get(id);
+    if (!answered(said)) { if (allowUnanswered) continue; return id; }
     // Of a list that is another one each time no more can be told than that it is there.
-    if (!answered(said) || [...before.lists].some(([at, entries]) => entries.length && seen.told.unsteady.has(spot(id, at)) && !said.lists.get(at)?.length)
+    if ([...before.lists].some(([at, entries]) => entries.length && seen.told.unsteady.has(spot(id, at)) && !said.lists.get(at)?.length)
       || compareAnswers(id, before, said, seen.told, new Set()).some(({ code }) => code === "entries-gone" || code === "entries-changed" || code === "figures-changed")) return id;
   }
   return undefined;
@@ -293,7 +294,8 @@ async function putBack<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, p
       { code: "actions.execution_failed", text_key: TRIAL_NOT_BACK, recovery: "check_result" as const }));
   }
   // It ran, and may have moved or changed what was there: that the one before is back does not say that it is as it was.
-  const { manifest } = before.packaged, had = answeredIn(seen), id = prior.state === "running" && had.size ? unseen(seen, (await look(ports, manifest, had, LOOK_AGAIN_MS)).answers, manifest) : undefined;
+  // Only a read that answers and disagrees proves data changed: a transient read failure after rollback must not claim data was altered.
+  const { manifest } = before.packaged, had = answeredIn(seen), id = prior.state === "running" && had.size ? unseen(seen, (await look(ports, manifest, had, LOOK_AGAIN_MS)).answers, manifest, { allowUnanswered: true }) : undefined;
   if (id !== undefined) throw new ActionError("actions.execution_failed", `The version before is back and does not show what was there: ${id}`, { text_key: TRIAL_CHANGED_DATA, recovery: "check_result", cause: failure });
 }
 

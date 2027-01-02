@@ -197,7 +197,6 @@
     "plugin-builder.page.look.right": "問題ありません",
     "plugin-builder.page.look.wrong": "修正が必要",
     "plugin-builder.page.look.mend.said": "試したところ、次の点が違います：{names}。直してください。",
-    "plugin-builder.page.proof.earlier": "{at} のビルドの検証結果を引き継ぎ",
     "plugin-builder.page.proof.an-action": "操作",
     "plugin-builder.page.proof.compared": "{action}の期待結果 {total} 件中 {matched} 件が一致",
     "plugin-builder.page.proof.count": "期待件数 {expected} 件、読み取り結果 {actual} 件",

@@ -292,21 +292,26 @@ test("S-plugin-trial what the person is in the middle of is told by the call its
   const h = await trialHome(t), under = () => pluginCallUnderWay(h.f.home, ID);
   await h.agree(h.version("1", (files, manifest) => {
     for (const { action } of manifest.actions ?? []) (action as { scheduling?: string }).scheduling = "concurrent";
-    files["index.mjs"] = files["index.mjs"]!.replace("handle: () => read()", "handle: async () => { await new Promise(done => setTimeout(done, 1500)); return read(); }");
+    files["index.mjs"] = files["index.mjs"]!
+      .replace("const read =", "const waiting = []; let entered = 0;\n    const read =")
+      .replace("handle: () => read()", "handle: async () => { entered += 1; await new Promise(done => waiting.push(done)); return read(); }")
+      .replace("handle: (_caller, input) => {", 'handle: (_caller, input) => {\n        if (input.text === "go") { for (const done of waiting.splice(0)) done(); return true; }\n        if (input.text.startsWith("seen:")) return entered >= Number(input.text.slice(5));');
   }));
   const client = h.f.host.actionClient(h.personal.reference), caller = person(PERSONAL_SPACE_PROJECT_ID), offered = await operationsOf(client, caller, ID), leaves = new AbortController();
   const read = (signal?: AbortSignal) => operate(client, { ...caller, ...(signal ? { signal } : {}) }, offered, "notes.list", {}).then(() => {}, () => {});
-  const begun = () => new Promise(resolve => setTimeout(resolve, 300));
+  const ask = (text: string) => asHostLook(() => operate(client, caller, offered, "notes.add", { text })) as Promise<boolean>;
+  const waitUntil = async (ready: () => Promise<boolean>) => { while (!await ready()) await new Promise(resolve => setImmediate(resolve)); };
   const look = asHostLook(() => read());
-  await begun();
+  await waitUntil(() => ask("seen:1"));
   assert.equal(await under(), undefined);
   const theirs = read(leaves.signal);
-  await begun();
+  await waitUntil(async () => (await ask("seen:2")) && (await under()) !== undefined);
   leaves.abort();
   const waits = await under();
   assert.ok(waits);
+  await ask("go");
   await Promise.all([waits.ended, look, theirs]);
-  while (await under()) await begun();
+  await waitUntil(async () => (await under()) === undefined);
 });
 
 test("S-package-install-sheet only a draft of the person's own is said to be made by them, whatever the page that hands it over says of it", slow, async t => {
@@ -337,11 +342,13 @@ test("S-plugin-trial what the person is in the middle of finishes before the ver
   await h.agree(h.version("1", waits));
   await h.notes("notes.list");
   const add = (text: string) => h.notes("notes.add", { text }).then(value => ({ value }), (error: unknown) => ({ error }));
-  const called = async () => { while (!await pluginCallUnderWay(h.f.home, ID)) await new Promise(resolve => setTimeout(resolve, 20)); };
+  const called = async () => { while (!await pluginCallUnderWay(h.f.home, ID)) await new Promise(resolve => setImmediate(resolve)); };
   const adding = add("in the middle"), order: string[] = [];
   await called();
-  const renewed = h.renew(h.version("2", waits)).finally(() => { order.push("replaced"); });
-  await new Promise(resolve => setTimeout(resolve, 200));
+  const waitingFirst = Promise.withResolvers<void>();
+  const renewed = h.renew(h.version("2", waits), { assertCurrent: () => waitingFirst.resolve() }).finally(() => { order.push("replaced"); });
+  await waitingFirst.promise;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(order.length, 0, "it waits for the call");
   order.push("go");
   assert.deepEqual(await add("go"), { value: true });
@@ -351,8 +358,10 @@ test("S-plugin-trial what the person is in the middle of finishes before the ver
   // While it waits, switching the plugin off is not held up: nobody says "go" this time, so whatever stood in line behind the call would stand there for good.
   const again = add("switched off under it"), before = h.record().package_digest;
   await called();
-  const renewing = h.renew(h.version("3", waits)).then(({ status }) => status, (error: ActionError) => error.code);
-  await new Promise(resolve => setTimeout(resolve, 200));
+  const waitingSecond = Promise.withResolvers<void>();
+  const renewing = h.renew(h.version("3", waits), { assertCurrent: () => waitingSecond.resolve() }).then(({ status }) => status, (error: ActionError) => error.code);
+  await waitingSecond.promise;
+  await new Promise(resolve => setImmediate(resolve));
   const off = await h.f.request(h.home + "/api/plugin-trust/installed/disable", { method: "POST", body: { plugin_id: ID } });
   assert.equal(off.status, 200, await off.clone().text());
   // What the person switched off is not replaced.

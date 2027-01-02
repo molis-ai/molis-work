@@ -4,6 +4,7 @@ import type { AgentConversationBoardView } from "./agent-host-runtime.js";
 import type { AgentChosenNow, AgentHandoffWrite, AgentRunRef, AgentSessionRef, AgentStepUndo } from "./agent-host.js";
 import { AGENT_STEP_UNDO_SCHEMA } from "./agent-host-run-view.js";
 import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
+import type { AgentLookWish } from "./agent-second-look.js";
 import type { AgentGoalConditions } from "../platform/plugin-agent.js";
 import type { MaterialText } from "../platform/model-prompts.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
@@ -75,7 +76,7 @@ export interface AgentRoundMaterialsInput { session: AgentSessionRef; role_id: s
 export interface AgentRoundMaterialsResult { materials: Array<MaterialText & { id: string; title: string; quotes?: readonly MaterialRef[]; renews?: { version_uuid: string } }> }
 
 /** What a plugin's declaration holds its goals to (`agent.conversation.done`), kept with a goal as it is set. */
-export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
+export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number; wants?: string };
 
 /**
  * A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept.
@@ -185,6 +186,7 @@ const state = { type: "object", required: ["session", "step_pause_mode", "networ
   step_pause_mode: { enum: [...AGENT_STEP_PAUSE_MODES] }, network: { enum: ["on", "off"] },
   goal: { type: "object", required: ["description", "state"], properties: { description: { type: "string" }, task_id: id, with_open_steps: { const: true }, state: { enum: ["open", "met", "stalled"] } } } } } as const;
 const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
+const ofRun = { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } } as const;
 const write = { kind: "operation", effect: "local_write", ...own } as const;
 
 type OfSession = { session: AgentSessionRef };
@@ -258,9 +260,32 @@ export const agentConversationActions = {
   undo: {
     capability_id: "agent.conversation.undo", operation: "command",
     action: { title: "Take back a change", description: "Undo one change the AI made in a round of the caller's own conversation without asking the person first, named by that round's step. Only the person takes it back, from an open page or by their own action.",
-      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef; undo_id: string }>()({ type: "object", required: ["session", "run", "undo_id"], properties: { session, run: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } }, undo_id: id } }),
+      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef; undo_id: string }>()({ type: "object", required: ["session", "run", "undo_id"], properties: { session, run: ofRun, undo_id: id } }),
       output_schema: { type: "object", required: ["undo"], properties: { undo: AGENT_STEP_UNDO_SCHEMA } } },
   } as ActionDefinition<OfSession & { run: AgentRunRef; undo_id: string }, { undo: AgentStepUndo }>,
+  /**
+   * Have another AI look over the work that ended with a round (`AgentRunView.second_look`), again or for the first time, as the person asks: at all of it, or
+   * only at what changed since the last look. It answers once the look has begun; what it comes to is on the round, which can be followed meanwhile.
+   */
+  lookOver: {
+    capability_id: "agent.conversation.look-over", operation: "command",
+    action: { title: "Have another AI look over the work", description: "Have another AI look over the files changed in the caller's own conversation up to a round that is over, as the plugin's second look declares it. Only the person asks for it, from an open page or by their own action. It changes no file, and what it finds is on the round.",
+      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef } & AgentLookWish>()({ type: "object", required: ["session", "run"], properties: { session, run: ofRun, only: { const: "changed" } } }),
+      output_schema: { type: "object" } },
+  } as ActionDefinition<OfSession & { run: AgentRunRef } & AgentLookWish, Record<string, never>>,
+  stopLook: {
+    capability_id: "agent.conversation.look-stop", operation: "command",
+    action: { title: "Stop looking over the work", description: "End a look the person asked for in the caller's own conversation. What was found before stays.",
+      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef }>()({ type: "object", required: ["session", "run"], properties: { session, run: ofRun } }),
+      output_schema: { type: "object" } },
+  } as ActionDefinition<OfSession & { run: AgentRunRef }, Record<string, never>>,
+  /** The person's word on one thing that was found: to leave it as it is, so that it is not raised again in the conversation, or that it is to be put right after all. */
+  settleFinding: {
+    capability_id: "agent.conversation.finding.settle", operation: "command",
+    action: { title: "Leave a finding as it is", description: "Record the person's word on one finding about a round's work in the caller's own conversation: to leave it as it is, or to have it put right after all. Only the person says so, from an open page or by their own action.",
+      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef; finding: string; waived: boolean }>()({ type: "object", required: ["session", "run", "finding", "waived"], properties: { session, run: ofRun, finding: id, waived: { type: "boolean" } } }),
+      output_schema: { type: "object" } },
+  } as ActionDefinition<OfSession & { run: AgentRunRef; finding: string; waived: boolean }, Record<string, never>>,
   continue: {
     capability_id: "agent.conversation.continue", operation: "command",
     action: { title: "Continue in a fresh session", description: "Move one of the caller's own idle conversations to a fresh session with its task board, open goal and waiting inputs. The earlier session is archived and stays readable.",

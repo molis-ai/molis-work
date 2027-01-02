@@ -154,7 +154,10 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     }
     if (next === "form" && from === "name" && !again) {
       const wide = slot.querySelector<HTMLElement>("[data-giant]"), caret = wide?.querySelector<HTMLElement>(".meet-caret") ?? null;
-      slot.querySelector("input")!.disabled = true; slot.querySelector(".meet-under")?.classList.add("is-gone"); wide?.classList.add("is-set");
+      slot.querySelector("input")!.disabled = true;
+      // Out of sight, and out of reach with it.
+      const under = slot.querySelector<HTMLElement>(".meet-under"); if (under) { under.classList.add("is-gone"); under.inert = true; }
+      wide?.classList.add("is-set");
       says.querySelectorAll(".meet-line").forEach(line => line.classList.add("is-going")); stage.classList.add("is-crossing"); label(); go.focus({ preventScroll: true });
       if (!still()) { standing = false; later(() => { standing = true; }, 230); }
       later(() => figure.born(caret, me.face!, later), 520);

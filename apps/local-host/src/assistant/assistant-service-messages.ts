@@ -22,10 +22,10 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
     // From what is installed: a plugin that sleeps says the same as one that runs, and is started as it is asked.
     kinds: () => (existingPartitionPluginHost(home)?.declaring(one => one.kind === "source" && !!one.messages) ?? []).flatMap(plugin_uuid => {
       const { integrations = [], actions = [] } = installedPluginDeclaration(home, plugin_uuid)?.manifest ?? {};
-      return integrations.flatMap(({ kind: of, integration_id, service_id, messages = [] }) => of !== "source" || !service_id ? [] : messages.flatMap(({ kind, target, states, scopes = [], private_scopes }) => {
+      return integrations.flatMap(({ kind: of, integration_id, service_id, messages = [] }) => of !== "source" || !service_id ? [] : messages.flatMap(({ kind, target, settings, states, scopes = [], private_scopes }) => {
         const use = actions.find(({ action }) => action?.account?.service_id === service_id && isSubjectReader(action) && action.subject_kinds.includes(kind))?.action?.account;
         const named = syncIntegrationRegistry(home)?.connectionService(service_id), service = named?.word(named.declaration.title) ?? service_id;
-        return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
+        return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(settings ? { settings } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
       }));
     }),
     account: async (work, of, account) => chosen(await caller(work), of, account),
@@ -39,7 +39,7 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
       // An account is the person's and no project's: where its plugin may ask in their own space too, it is asked there, and no project is opened for it.
       const partitionId = host?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) && may_ask(PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
-        { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
+        { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? of.settings ? { settings: of.settings } : {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
           on();
           if (!asking.account_visible || asking.account_visible(connection_id)) chosen(asking, of, connection_id);
           else throw new ActionError("actions.forbidden", "This conversation uses another account of the service", { kind: "forbidden", text_key: "common.error.forbidden" });

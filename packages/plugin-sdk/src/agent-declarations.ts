@@ -27,6 +27,7 @@ export function inspectAgentDeclaration(
   agent: AgentManifest | undefined,
   prompts: unknown,
   actions: PluginManifest["actions"],
+  settings?: PluginManifest["person_settings"],
 ): Array<string | PluginDeclarationProblem> {
   const declared = reviewPrompts(prompts);
   if (!agent) return [...declared.problems, ...instructionRoleProblems(declared.instructions, new Set())];
@@ -39,7 +40,7 @@ export function inspectAgentDeclaration(
     ...declared.problems,
     ...instructionRoleProblems(declared.instructions, roles.ids),
     ...roles.problems,
-    ...conversationProblems(agent.conversation, roles.ids, promptIds, actions),
+    ...conversationProblems(agent.conversation, roles.ids, promptIds, actions, settings),
     ...agentSubagentProblems(agent, roles.ids, promptIds),
   ];
 }
@@ -62,7 +63,7 @@ const inFolder = (value: unknown) => isNonBlankText(value) && !/^[\\/]|^[a-z]:|(
  * `agent.conversation`, held to its fields: unlike the rest of the Agent block a field it does not have is refused, not ignored (S-105),
  * because a misspelt one would leave the conversation working some other way than its author wrote.
  */
-function conversationProblems(conversation: unknown, roles: ReadonlySet<string>, prompts: ReadonlySet<string>, actions: PluginManifest["actions"]): string[] {
+function conversationProblems(conversation: unknown, roles: ReadonlySet<string>, prompts: ReadonlySet<string>, actions: PluginManifest["actions"], settings: PluginManifest["person_settings"]): string[] {
   if (conversation === undefined) return [];
   const role = (value: unknown) => typeof value === "string" && roles.has(value);
   const said = isRecord(conversation) && isRecord(conversation.full) ? conversation.full.window_ratio : undefined, full = { window_ratio: share(said) ? said as number : CONVERSATION_FULL_AT };
@@ -82,6 +83,7 @@ function conversationProblems(conversation: unknown, roles: ReadonlySet<string>,
     } satisfies Record<keyof NonNullable<AgentConversationDeclaration["full"]>, FieldRule>),
     done: block({
       done_action: asked(GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE, "defineGoalCheckAction"),
+      wants: rule(isNonBlankText, "text for the AI: what done_action still wants"),
       changed_files: block({ paths: rule(filled(inFolder), "a list of files, each relative to the round's folder") }),
       checks_passed: rule(filled(check => isRecord(check) && isNonBlankText(check.command) && (check.args === undefined || Array.isArray(check.args) && check.args.every(arg => typeof arg === "string"))
         && Object.keys(check).every(key => key === "command" || key === "args")), "a list of commands, each { command, args? }"),
@@ -92,7 +94,8 @@ function conversationProblems(conversation: unknown, roles: ReadonlySet<string>,
     max_output_tokens: tokens,
     rounds_alone: whole(0, AGENT_ROUNDS_ALONE, `a whole number from 0 to ${AGENT_ROUNDS_ALONE}`),
     max_total_tokens: tokens,
-    second_look: block({ role_id: rule(role, "one of this plugin's roles") } satisfies Record<keyof AgentSecondLookDeclaration, FieldRule>),
+    second_look: block({ role_id: rule(role, "one of this plugin's roles"),
+      setting: rule(key => Array.isArray(settings?.keys) && settings.keys.some(one => one?.key === key && one.kind === "preference"), "a key of this plugin's person_settings of the kind preference") } satisfies Record<keyof AgentSecondLookDeclaration, FieldRule>),
     takes_work: block({
       role_ids: rule(value => Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every(role), "a list of this plugin's main roles (agent.roles), each once"),
     } satisfies Record<keyof AgentTakesWork, FieldRule>),

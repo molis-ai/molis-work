@@ -674,6 +674,14 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     await round();
     assert.deepEqual([calls, f.requests.length, await state()], [Array(2).fill({ capability_id: "notes.check", provider_id: owner.plugin_id }), 2, "met"]);
   } },
+  "done.wants": { says: { done: { done_action: "notes.check", wants: "the keeper's own signature under the notes" } }, async sees(f) {
+    const answers = ["continue", "met"];
+    Object.assign(f.authority, asked(async () => ({ status: answers.shift() })));
+    const { round, state } = await goal(f);
+    await round();
+    assert.match(JSON.stringify(f.requests[1]), /the keeper's own signature under the notes/, "told to go on, the round is told for what");
+    assert.equal(await state(), "met");
+  } },
   "done.changed_files": { says: { done: { changed_files: { paths: ["a.md", "b.md"] }, stuck_after: 1 } }, role: { execution: "text-edit", host_tools: ["read-file", "write"] },
     answer: turn => turn === 1 ? write("a.md") : turn === 4 ? write("b.md") : done(), async sees(f) {
       const { round, state } = await goal(f);

@@ -7,6 +7,7 @@ import { isRecord, nullableSchema, objectSchema, type ServiceCall, serviceSubjec
 import { accountFetch } from "../../account-fetch.js";
 import { closed, readPost } from "../../catalog-entry.js";
 import { str, stringSchema as text } from "../action-helpers.js";
+import { inLine, parts, quoted } from "../thing-text.js";
 import { classifyGithubLiveError, GithubLiveError, retryAfterAt, safeProviderTime, throwGithubResponseError, unsentRequest } from "./provider.js";
 import { answer, at, counted, COUNTS, graphql, type Json, lower, number, problems, refusal, rows, said, unreadable, yes } from "./pull-actions.js";
 
@@ -113,9 +114,6 @@ export function createGithubThings(config: Readonly<Record<string, unknown>>): I
 
 const PEOPLE = "author{login}", SAID = `body createdAt ${PEOPLE}`;
 const LAST = 20, LAST_IN_THREAD = 5;
-/** What somebody wrote, each line set in: nothing in it can be taken for what GitHub says, such as who approved. */
-const quoted = (words: string): string => words.replace(/^/gmu, "    ");
-const inLine = (words: string): string => words.replace(/\s+/gu, " ");
 /** One message as a model reads it: when, who, and then their words as they wrote them. */
 const line = (row: Json, verdict = ""): string => { const words = said(row, "body"); return `- ${said(row, "createdAt") ?? said(row, "submittedAt") ?? "?"} ${said(row, "author", "login") ?? "somebody"}${verdict}: ${words ? `\n${quoted(words)}` : "(no words)"}`; };
 const notHere = (thing: unknown, list: string): number => number(thing, list, "totalCount") - rows(thing, list).length;
@@ -126,7 +124,6 @@ function listed(title: string, thing: unknown, list: string, each: (row: Json) =
 }
 type Said = { readonly title: string; readonly content: string; readonly revision: string };
 const described = (thing: unknown): string | null => { const words = said(thing, "body") ?? said(thing, "description"); return words && `What its author wrote:\n${quoted(words)}`; };
-const parts = (...of: readonly (string | readonly string[] | null)[]): string => of.flat().filter((one): one is string => !!one).join("\n\n");
 
 /** The reader of one of these kinds: one fixed query, and its answer as text. */
 const reader = (kind: Kind, id: string, words: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text">, query: string, tell: (repository: Json, name: string) => Said | undefined) => serviceSubject(id, kind, {

@@ -261,7 +261,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     const all = lines(), at = all.findIndex(line => row.contains(line)), leaves = !!store.leaving(id);
     if (event.key === "ArrowDown") { event.preventDefault(); all[Math.min(all.length - 1, at + 1)]?.focus(); }
     else if (event.key === "ArrowUp") { event.preventDefault(); if (at === 0) root.querySelector<HTMLElement>("[data-memory-find]")?.focus(); else all[at - 1]?.focus(); }
-    else if (event.key.toLowerCase() === "x" && !leaves && !row.classList.contains("is-away")) { event.preventDefault(); select(id); }
+    else if (event.key.toLowerCase() === "x" && row.querySelector("[data-memory-act='select']")) { event.preventDefault(); select(id); }
     else if ((event.key === "Backspace" || event.key === "Delete") && !leaves) { event.preventDefault(); drop([id]); }
   }, { signal });
   // The directory on the left opens the page on one of its categories.

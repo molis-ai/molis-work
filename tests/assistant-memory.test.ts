@@ -1002,7 +1002,7 @@ test("MEM-WITHDRAWN-03: taking back a message stops a remember that quotes it, a
         assert.equal(options.sources?.length ?? 0, 0, "the message with the key is no source");
         if (during === "the write") withdraw(taken);
         caller.signal.throwIfAborted(); await control.beforeEffect(); control.assert_current();
-        return { outcome: "candidate", candidate: { candidate_id: "suggested" } };
+        return { outcome: "candidate", candidate: { candidate_id: "suggested", spaces: [space] } };
       } }),
     } as unknown as Parameters<typeof assistantMemoryTools>[0])!;
     const asked = tools.remember!({ text: "周报一律写成要点列表", said } as never, { signal: new AbortController().signal, operation_id: `${during}-${taken}` } as never);

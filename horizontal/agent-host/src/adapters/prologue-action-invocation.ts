@@ -303,6 +303,8 @@ export function actionClientFailure(view: ActionView, error: unknown, dispatched
   if (error instanceof ActionError) {
     const feedback = Object.hasOwn(SYSTEM_REFUSAL_FEEDBACK, error.code) ? SYSTEM_REFUSAL_FEEDBACK[error.code] : undefined;
     const coded = codeForModel(error);
+    // Where the input broke which rule is paths and keywords alone, never a value (`refusedFields`): with the whole contract and not that, a model sends the same again.
+    if (error.code === "actions.input_invalid" && error.details?.fields) Object.assign(coded, { details: { fields: error.details.fields } });
     return feedback ? toolFeedback(Object.assign(coded, { message: say(feedback) })) : coded;
   }
   const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";

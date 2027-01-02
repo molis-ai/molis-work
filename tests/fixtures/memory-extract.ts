@@ -27,10 +27,10 @@ export function isMemoryExtract(raw: string): boolean {
   } catch { return false; }
 }
 
-// Upkeep compares the memories once a Home is back after more than a day, or was never tidied: soon after a restart, in the middle of whatever the test does then.
-const TIDY = platformPromptBody("memory.tidy");
-/** An upkeep answer that finds nothing to merge or ask about. */
-export const MEMORY_TIDY_EMPTY = JSON.stringify({ duplicates: [], conflicts: [] });
-export function isMemoryTidy(raw: string): boolean {
-  try { return directCallOf(raw)?.system.startsWith(TIDY) === true; } catch { return false; }
+// Upkeep asks its questions once a Home is back after more than a day, or was never tidied: soon after a restart, in the middle of whatever the test does then.
+const NIGHT: readonly (readonly [string, object])[] = [["memory.tidy", { duplicates: [], conflicts: [] }], ["memory.patterns", { patterns: [], file: [], new_cards: [] }], ["memory.renames", {}], ["memory.matter", { accounts: [] }]];
+const NOTHING = NIGHT.map(([id, found]) => [platformPromptBody(id), JSON.stringify(found)] as const);
+/** The answer with nothing found to a question of upkeep's; undefined: it is none of those. */
+export function memoryUpkeepNothing(raw: string): string | undefined {
+  try { const system = directCallOf(raw)?.system; return system === undefined ? undefined : NOTHING.find(([body]) => system.startsWith(body))?.[1]; } catch { return undefined; }
 }

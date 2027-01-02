@@ -58,6 +58,12 @@ export function openPersonSettings(home: string, options: { now?: () => Date } =
   return new PersonSettingsStore(openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES), options.now ?? (() => new Date()));
 }
 
+/** Whether the person has something of an installation's turned off: what the Host itself goes by, and gives to nobody (S-person-settings-private). Kept nowhere, it is on. */
+export function personTurnedOff(home: string, installId: string, key: string): boolean {
+  const db = openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES);
+  try { return db.prepare("SELECT 1 FROM person_settings WHERE install_id = ? AND key = ? AND kind = 'preference' AND value_json = 'false'").get(installId, key) !== undefined; } finally { db.close(); }
+}
+
 /** One installation's settings, as they are, into another Home, where a copy of its plugin runs. What only names an account or a secret stays behind: neither is there. */
 export function copyPersonSettings(from: string, to: string, installId: string): void {
   const source = openHomeBlockDatabase(from, PERSON_SETTINGS_HOME_TABLES);

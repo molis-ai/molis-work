@@ -642,7 +642,7 @@ function wireAssistantCollaborators(
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changes: async (project, since) => await ports.proactive?.changes(project, since) ?? null, byHand: async (project, since) => await ports.proactive?.byHand(project, since) ?? [],
     settleUse: () => usage.today(),
-    reads: work => onlyReads(work), stop: async work => { await stop(work); },
+    reads: work => onlyReads(work), judge: work => ports.judge?.(work), stop: async work => { await stop(work); },
     erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },
     apart: run => { void hostStarted(run).catch(error => { if (!background.signal.aborted) hostLog.warn("assistant", "earlier_look_kept", error); }); } });
   // Switched off, whoever changed it: what is under way ends at once.

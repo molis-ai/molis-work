@@ -268,7 +268,9 @@ test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in 
   const sessionRef = { kind: "session" as const, id: "s1", revision: 1 };
   const savedIndex = {
     schema: 1, ref: sessionRef, title: "Test", owner: { ...owner, install_id: "i1" },
-    attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null } }],
+    attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null },
+      checks: { runs: [{ run_id: "k", check_id: "language-server", display_name: "tsserver", when: "after-changes", origin: "platform", files: [first], state: "failed", at: AT, output: `${first}:1 not "sk-checkout"`,
+        errors: { count: 1, files: 1, first: { path: first, line: 1, text: 'Type "sk-checkout" is not a number' } } }] } }],
   };
   const fakeRuntime = {
     listOpenWork: async () => ({ items: [], unavailable: [] }),
@@ -283,10 +285,12 @@ test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in 
     boards: { list: () => [] },
   };
   const fakeIndex = { read: async () => savedIndex };
-  const savedHistory = createPrologueSavedHistory(fakeRuntime as never, fakeIndex as never, { failures: async () => ({}), ends: async () => ({}) });
+  const savedHistory = createPrologueSavedHistory(fakeRuntime as never, fakeIndex as never, { failures: async () => ({}), ends: async () => ({}), before: async () => undefined, cutOff: () => [] });
   const exported = await savedHistory.read("s1", owner, () => {});
+  assert.ok(!/sk-(settings|checkout)/u.test(exported), "C-02: a key in what the language server found, or in the name of its file, stays on this device");
   const view = savedAgentHistoryView(exported);
   const run = view.runs[0]!;
+  assert.deepEqual([run.checks?.runs[0]?.errors?.count, run.checks?.runs[0]?.errors?.first.line], [1, 1]);
   const files = run.turn_changes!.flatMap(turn => turn.files);
   assert.equal(files.length, 2, "duplicate and post-terminal turn-changes must not break saved history readback");
   assert.notEqual(files[0]!.file_number, files[1]!.file_number);

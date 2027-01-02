@@ -3,8 +3,12 @@ import { askFramed, type BrowserHost, holdFramed } from "@molis-ai/molis-work-se
 
 type Page = ReturnType<BrowserHost["page"]>;
 
-/** Whether the draft's page says these words anywhere (`says`), or where a person can read them (`shows`). */
-export const pageSays = async (page: Page, how: "says" | "shows", words: string, current: () => void): Promise<boolean> => await askFramed(await page.session(current), how, words) === true;
+/** Whether the draft's page says these words anywhere (`says`), where a person can read them (`shows`), or on the screen as it is scrolled now (`seen`). */
+export const pageSays = async (page: Page, how: "says" | "shows" | "seen", words: string, current: () => void): Promise<boolean> => await askFramed(await page.session(current), how, words) === true;
+
+/** Where a passage, which may be part of a line, begins and ends on the screen; null while either end is out of sight. */
+export const passageOn = async (page: Page, passage: string, current: () => void) =>
+  await askFramed(await page.session(current), "where", passage) as { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } } | null;
 
 /** Whether it comes to be `so` in time and, asked again and again, stays so for as long as `lasting` says. */
 export async function comes(so: () => Promise<boolean>, current: () => void, within: number, lasting = 0): Promise<boolean> {

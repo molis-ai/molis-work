@@ -10,7 +10,7 @@ import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-brows
 import { openTestHome } from "./fixtures/test-home.js";
 
 test("IM-10 discussion notices go to the original words on the right, including from another project", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), home = homes.get(page)!, kim = await colleague(t, page);
+  const page = await discussion(t), home = homes.get(page)!, kim = await colleague(page);
   await page.viewport(1440, 900);
   await page.command("Page.enable");
   const project_id = await page.evaluate<string>("document.body.dataset.projectId");

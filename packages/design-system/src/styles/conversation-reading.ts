@@ -64,6 +64,7 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   .mw-process__words:has(> .mw-process__declined) { column-gap: 11px; }
   /* The words change from step to step and may be long: they give way, and what already did not come out is never cut with them. */
   .mw-process[data-state="live"] .mw-process__words { flex-wrap: nowrap; }
+  .mw-process__beside { flex: none; margin-inline-start: 10px; color: var(--muted); }
   .mw-process__amiss { flex: none; color: var(--red); }
   .mw-process__amiss::before { content: "· "; color: var(--faint); }
   .mw-process__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -133,6 +134,7 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   .mw-turn-end__left > .mw-turn-end__item { position: relative; min-width: 0; padding-inline-start: 20px; }
   .mw-turn-end__item::before { content: ""; position: absolute; inset-inline-start: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
   .mw-turn-end__item[data-failed]::before { background: var(--red); }
+  .mw-turn-end__item[data-read]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
   :is(.mw-turn-end__name, .mw-turn-end__fact) { min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
   button:is(.mw-turn-end__name, .mw-turn-end__fact) { cursor: pointer; }
   button:is(.mw-turn-end__name, .mw-turn-end__fact):focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
@@ -149,6 +151,7 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   .mw-turn-end__line > .mw-turn-end__fact { display: inline-flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 7px; box-sizing: border-box; min-height: 28px; padding-block: 4px; font-variant-numeric: tabular-nums; }
   button.mw-turn-end__fact:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
   .mw-turn-end .mw-did__behind > p { margin: 0; max-width: 60ch; }
+  .mw-turn-end__foot > .mw-check-row { min-height: 28px; margin-inline: 8px; gap: 10px; color: var(--muted); font-size: 13px; }
   .mw-turn-end__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-inline-start: -8px; }
   * + .mw-turn-end__foot { margin-top: 6px; }
   .mw-turn-end__foot > .mw-btn--ghost { border-color: transparent; background: none; box-shadow: none; color: var(--muted); font-weight: 400; }
@@ -190,6 +193,7 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
     button.mw-made__name { min-height: 44px; }
     .mw-made__acts > .mw-btn--icon-only { min-width: 44px; }
     :is(button.mw-turn-end__name, .mw-turn-end__line > button.mw-turn-end__fact, .mw-turn-end .mw-btn) { min-height: 44px; }
+    .mw-turn-end__foot > .mw-check-row { min-height: 44px; }
     button.mw-turn-end__name { align-content: center; }
     button:is(.mw-turn-end__name, .mw-turn-end__fact) > :first-child { text-decoration-color: var(--line-strong); }
   }

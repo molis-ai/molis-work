@@ -16,7 +16,7 @@ import { type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState, 
 import { type SessionIndexStore, sameSessionOwner, type SessionIndex } from "./prologue-session-index.js";
 import type { WorkLifetimes } from "../work-lifetimes.js";
 import type { RoundResourceExpiry } from "./prologue-round-setup.js";
-import type { AgentCommandOutputRef, AgentRunRef, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { childWork, type AgentCommandOutputRef, type AgentRunRef, type AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type ContinuationStarts, createCollaborationHost, type DispatchChecks } from "./prologue-collaboration.js";
 import { type createPrologueRecovery, conversationPort } from "./prologue-recovery.js";
 import type { createPrologueSchedule } from "./prologue-checkers.js";
@@ -383,10 +383,11 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     listenPictures(listen) { state.pictureListeners.add(listen); return () => { state.pictureListeners.delete(listen); }; },
     listenSurfaceWaits(listen) { state.surfaceWaits.add(listen); return () => { state.surfaceWaits.delete(listen); }; },
     listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
+    listenLooks(listen) { state.lookListeners.add(listen); return () => { state.lookListeners.delete(listen); }; },
     listenBackgroundEnds: listen => runtime.background.subscribe(({ type, task }) => { if (type === "ended" && task.run) listen(task.run.id); }),
     backgroundEnds: (run, activity) => backgroundEnds(runtime, run, activity),
     async workBefore({ ref, activity }) {
-      const children = activity.some(item => item.name === "subagent") ? await subagents?.list(ref) ?? [] : [], commands = [activity, ...children.map(child => child.activity ?? [])].flat().flatMap(item => item.activity_kind === "command" && item.target ? [item.target] : []);
+      const children = activity.some(item => item.name === "subagent") ? await subagents?.list(ref) ?? [] : [], commands = [activity, ...children.map(child => childWork(child).activity)].flat().flatMap(item => item.activity_kind === "command" && item.target ? [item.target] : []);
       return commands.length ? deps.workStandings.before(ref, commands) : undefined;
     },
     readPicture: (run, picture_id) => readPicture(deps, run, picture_id),

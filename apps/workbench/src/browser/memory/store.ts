@@ -22,7 +22,7 @@ export function watchElsewhere(): void {
 }
 const changed = () => { for (const listener of [...listeners]) listener(); };
 /** Said to the conversations and the settings after a change made here, which is read again here already. */
-const tellElsewhere = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "memory" } }));
+export const tellElsewhere = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "memory" } }));
 export const ours = (event: Event): boolean => (event as CustomEvent<{ from?: string }>).detail?.from === "memory";
 
 export const store = {

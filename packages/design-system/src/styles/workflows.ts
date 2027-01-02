@@ -486,7 +486,7 @@ export const LIST_PART_STYLES = `
   .mw-kanban__column > header > small { margin-left: auto; }
   .mw-kanban__column > ul { display: grid; align-content: start; gap: 8px; min-height: 64px; margin: 0; padding: 0; list-style: none; }
   .mw-kanban__card { position: relative; display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--paper); box-shadow: var(--lift-1); font-size: 13px; overflow-wrap: anywhere; cursor: grab; }
-  .mw-kanban__card > span { color: var(--muted); font-size: 12px; }
+  .mw-kanban__card > span:not(.mw-badge, .mw-status, [data-slot]) { color: var(--muted); font-size: 12px; }
   .mw-kanban__card > :is(.mw-badge, .mw-status) { justify-self: start; }
   .mw-kanban__card[data-held] { z-index: 2; box-shadow: var(--lift-2); cursor: grabbing; pointer-events: none; user-select: none; }
 

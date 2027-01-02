@@ -10,6 +10,13 @@ import { changeMcpClientCredential, createMcpClientProof } from "@molis-ai/molis
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 
+// Deleting a project opens the observation store and schedules its first retention sweep.
+// Flush on both sides so the sweep finishes before comparison and a refused request's queued writes would be visible.
+function snapshot(resident: Awaited<ReturnType<typeof homeContextHost>>) {
+  resident.host.observation!.layer.flush();
+  return homeStorageTree(resident.home);
+}
+
 test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tools, replay, restart restoration and late panel alias", { timeout: 180_000 }, async t => {
   const peers = storageOwnerProcesses(t), resident = await homeContextHost(t);
   const projects = await resident.catalog({ homeDirectory: resident.home }, async catalog => {
@@ -81,7 +88,7 @@ test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open 
     "x-molis-work-client-proof": createMcpClientProof(resident.home, "runtime:codex", resident.home, resident.host.instanceId),
     "x-molis-work-operation": typeof (body as { operation?: unknown }).operation === "string" ? (body as { operation: string }).operation : "context.tool", ...headers,
   }, body: raw ?? JSON.stringify(body) });
-  const original = homeStorageTree(resident.home);
+  const original = snapshot(resident);
   const badHeaders: Record<string, string>[] = [{ origin: "https://foreign.invalid" }, { "x-molis-work-control-token": "wrong-token" }, { "x-molis-work-control-token": "" }];
   for (const headers of badHeaders) assert.equal((await send(envelope, headers)).status, 403);
   for (const patch of [{ actor_id: "fixture-user" }, { database_path: join(resident.home, "projects", "untrusted.db") }, { operation: "sql" }, { operation: ["context.tool"] }, { operation: { toString: "context.tool" } },
@@ -99,7 +106,7 @@ test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open 
   const describe = { operation: "context.describe", home_id: homeId };
   assert.equal((await send(describe, { "x-molis-work-idempotency-key": key })).status, 200);
   assert.equal((await send(describe, { "x-molis-work-idempotency-key": key })).status, 409);
-  assert.deepEqual(homeStorageTree(resident.home), original);
+  assert.deepEqual(snapshot(resident), original);
 });
 
 test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untrusted requests and only the confirmed service records an actor", { timeout: 60_000 }, async t => {
@@ -115,7 +122,7 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
   const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
     "x-molis-work-client-proof": createMcpClientProof(resident.home, "runtime:codex", resident.home, resident.host.instanceId) });
   const post = (body: unknown, extra: Record<string, string> = {}) => fetch(endpoint, { method: "POST", headers: { ...headers(), ...extra }, body: JSON.stringify(body) });
-  const original = homeStorageTree(resident.home);
+  const original = snapshot(resident);
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
     const response = await fetch(endpoint, { method, headers: headers() });
     assert.equal(response.status, 405, method);
@@ -145,7 +152,7 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
     body: JSON.stringify({ home_id: homeId, client_id: "runtime:codex", ...input }) });
   assert.equal(retired.status, 400);
   assert.deepEqual(await retired.json(), { error: pageText("zh")("workbench.project-navigation.choose-molis-work-project-first"), code: "actions.project_required", text_key: "workbench.project-navigation.choose-molis-work-project-first" }, "the retired URL reaches the existing generic project guard, never a deletion handler");
-  assert.deepEqual(homeStorageTree(resident.home), original, "every refusal preserved all Home business bytes and wrote no deletion receipt");
+  assert.deepEqual(snapshot(resident), original, "every refusal preserved all Home business bytes and wrote no deletion receipt");
   const result = await post(envelope); assert.equal(result.status, 200);
   const response = await result.json() as { result: string };
   const receipt = JSON.parse(response.result) as { deletion: { actor_id: string }; replayed: boolean };
@@ -153,11 +160,11 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
   assert.equal(receipt.replayed, false);
   const replay = await post(envelope); assert.equal(replay.status, 200);
   assert.equal((JSON.parse((await replay.json() as { result: string }).result) as { replayed: boolean }).replayed, true);
-  const beforeConflict = homeStorageTree(resident.home);
+  const beforeConflict = snapshot(resident);
   const conflict = await post({ ...envelope, tool: { ...envelope.tool, arguments: { ...input, project_id: other.project_id } } });
   assert.equal(conflict.status, 400);
   assert.equal((await conflict.json() as { code: string }).code, "catalog.deletion_idempotency_conflict");
-  assert.deepEqual(homeStorageTree(resident.home), beforeConflict, "reusing the deletion key for another project does not delete or record anything");
+  assert.deepEqual(snapshot(resident), beforeConflict, "reusing the deletion key for another project does not delete or record anything");
 });
 
 test("S-07 a connection tool is the registered client's own: none without its proof, none for another client, and none once its connection is removed", { timeout: 60_000 }, async t => {

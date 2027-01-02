@@ -224,6 +224,8 @@
     "workflows.item.stopped": "Not run (next time)",
     "workflows.list.empty-hint": "Connect plugin actions into a repeatable workflow that runs manually, on a schedule, or when content changes. External sends always ask for your confirmation first.",
     "workflows.list.empty-title": "No workflows yet",
+    "workflows.list.failed-hint": "Please try again in a moment.",
+    "workflows.list.failed-title": "Couldn’t load the list",
     "workflows.mark.done": "Step {step}: completed",
     "workflows.mark.running": "Step {step}: running",
     "workflows.mark.you": "Step {step}: needs your action",

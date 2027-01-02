@@ -208,6 +208,32 @@ test("a picture comes from a document or this computer, shows on the card and on
   assert.equal((await deck()).slides[0]!.image, undefined);
 });
 
+test("a picture that cannot be read says so, and reading again brings it without opening the deck anew", { timeout: 120_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, open, choose, saved } = b, shown = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
+  await open();
+  await frame.click("[data-ppt-image-pick]");
+  await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
+  await choose("[data-ppt-picture-document]", "观影指南");
+  await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
+  await frame.click("[data-ppt-picture-dialog] [type=submit]");
+  await frame.waitFor(shown); await saved();
+  const off = b.on("Fetch.requestPaused", (event, session) => {
+    if (session === b.sessionId) void b.command("Fetch.failRequest", { requestId: String(event.requestId), errorReason: "ConnectionFailed" }, b.sessionId);
+  });
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: `*/ppt/${b.deckId}/images/*` }] }, b.sessionId);
+  const again = "[data-molis-failure-step]";
+  try {
+    await open();
+    await frame.waitFor(`document.querySelector('${again}')?.checkVisibility()`);
+    assert.equal(await frame.evaluate(shown), false);
+  } finally { off(); await b.command("Fetch.disable", {}, b.sessionId); }
+  await frame.click(again);
+  await frame.waitFor(shown);
+  assert.equal(await frame.evaluate(`Boolean(document.querySelector('${again}')?.checkVisibility())`), false, "what it said is over");
+});
+
 /** A JPEG as a phone held upright writes it: the picture on its side, and EXIF data that says to turn it. */
 function onItsSide(jpeg: Buffer): Buffer {
   const exif = Buffer.from("ffe100224578696600004d4d002a0000000800010112000300000001000600000000", "hex");

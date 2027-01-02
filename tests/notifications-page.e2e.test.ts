@@ -126,6 +126,12 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     const shows = (part: string) => `document.querySelector('[data-system-${part}]')?.checkVisibility() === true`, bound = "document.querySelector('[data-notification-settings]')?.dataset.bound === ''";
     await page.evaluate(`globalThis.asked = [], globalThis.delivery = "off", globalThis.molisWorkSystemNotices = { state: async () => delivery, sample: async () => { asked.push("sample"); return delivery; }, openSettings: async () => { asked.push("settings"); } }, ${open}`);
     await page.wait(`${bound} && ${shows("off")} && !(${shows("quiet")})`);
+    // The desktop part that opens them is not there: said in words, never as the error itself.
+    await page.evaluate("globalThis.opens = molisWorkSystemNotices.openSettings, molisWorkSystemNotices.openSettings = async () => { throw new TypeError('invoke is not a function'); }, undefined");
+    await page.click("[data-system-settings]");
+    await page.wait("document.querySelector('[data-toast]')?.textContent.includes('Open System Settings › Notifications manually')");
+    assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-toast]').textContent"), /invoke/u);
+    await page.evaluate("molisWorkSystemNotices.openSettings = opens, undefined");
     await page.click("[data-system-settings]");
     // Switch away while the system setting changes, then use the same notification form again.
     await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");

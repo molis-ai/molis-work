@@ -170,7 +170,7 @@ export interface SessionIndexStore {
   /** Already loaded Host metadata, joined to the SDK event without a second store read. */
   supplement(id: string, identity: string): SupplementContext | undefined;
   /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
-  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "handed_from" | "conversation" | "branch_of" | "network_off" | "compactions"> | undefined;
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "handed_from" | "looks_over" | "conversation" | "branch_of" | "network_off" | "compactions"> | undefined;
   /**
    * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
    * An index that cannot be read fails the call, unless it still plainly names another project.
@@ -275,7 +275,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   });
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
-    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}),
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}), ...(held.looks_over ? { looks_over: held.looks_over } : {}),
       ...(held.conversation ? { conversation: held.conversation } : {}), ...(held.branch_of ? { branch_of: held.branch_of } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(held.compactions ? { compactions: held.compactions } : {}) });
     // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
     // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).

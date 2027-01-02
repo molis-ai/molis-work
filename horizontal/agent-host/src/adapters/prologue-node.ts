@@ -608,10 +608,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const workRounds: WorkPorts = { rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
     stopped: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.stopped_by_person === true, ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls),
     background: session => runtime.background.list({ session }).map(task => { const end = backgroundEndOf(task); return { id: task.id, run_id: task.run?.id, going: end === undefined, ...(end === undefined || end === "unknown" ? {} : { end }) }; }) };
-  const looks = createLookDesk({ index, rounds: workRounds, reviews: options.reviewQueue, state, detach: effects.detach,
+  const looks = createLookDesk({ index, rounds: workRounds, reviews: options.reviewQueue, state, detach: effects.detach, kept: async id => { const saved = await index.read(id); return saved !== undefined && (await runtime.sessions.open(saved.ref))?.state === "active"; },
     printed: (run, call_id) => port.readCommandOutput!(run.session_id, { run_id: run.run_id, call_id }) });
   const workStandings = createWorkStandings(index, workRounds);
-  const port: ReturnType<typeof createNodePort> = createNodePort({ runtime, workRounds, workStandings, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
+  const port: ReturnType<typeof createNodePort> = createNodePort({ runtime, looks, workRounds, workStandings, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();

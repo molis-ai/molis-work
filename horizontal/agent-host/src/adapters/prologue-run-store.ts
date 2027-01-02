@@ -355,6 +355,9 @@ export class PrologueRunStore {
       if (checks) record.state.checks = checks;
       // From here on the record hears for itself. Kept, this would stand over what comes later, once the round is read back again.
       this.#heardChecks.delete(run_id);
+      // One that goes on with it is on no record as that: who follows the round would take it for over.
+      const look = this.#runtime.lookNow?.(run_id);
+      if (look) record.state.second_look = look;
       this.#following.delete(run_id);
       this.#runs.set(run_id, record);
     }

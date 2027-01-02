@@ -7,6 +7,7 @@ import test from "node:test";
 import { PartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import { parsePluginSyncDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import type { SqliteReplica } from "@molis-ai/molis-work-sync-journal";
@@ -52,6 +53,21 @@ test("120-4 what a device counts for itself is no change, what stands in another
   // Of this device's own, come back, nothing is looked at.
   for (const how of ["own", "acknowledge", "ignore", "cursor"]) assert.deepEqual(told(discarded, "UPDATE goals SET title = title || '.' WHERE id = 'b'", how), [], how);
   for (const gone of [{}, { column: "kept", is: [] }, { column: "kept", at: "life" }, { column: "kept", is: ["a"], at: "/b" }]) assert.throws(() => of(gone), { message: /schema_declaration_invalid/u }, JSON.stringify(gone));
+  db.close();
+});
+
+test("120-4 a link the collection carries is a change of the plugin's thing at either end of it, and none of anybody else's", () => {
+  const db = openSqliteConnection(":memory:"), own = "00000000-0000-4000-8000-00000000000a", other = "00000000-0000-4000-8000-00000000000b";
+  db.exec(`${CONTEXT_LEDGER_SCHEMA}; CREATE TABLE goals (id TEXT PRIMARY KEY, title TEXT); INSERT INTO goals VALUES ('a','甲'),('b','乙'),('c','丙')`);
+  const end = (plugin_id: string, id: string) => JSON.stringify({ module: "plugins", plugin_id, object_type: "goal", id, version: null, scope: { kind: "personal", id: "project" } });
+  const link = (key: string, source: string, target: string) => `INSERT INTO context_edges VALUES ('personal','project','${key}',1,'uses','${source}','${target}','person','said','2027-01-02T00:00:00.000Z','active')`;
+  const sections = { kind: "board", platform: ["relation-edges"], journal: false, business: [{ id: "goals", journalTypes: [], receiptOperations: [], sequenceFields: [], tables: [{ name: "goals", columns: ["id", "title"], keys: ["id"] }] }] };
+  const of = parsePluginSyncDeclaration({ protocol_version: 1, collections: [{ id: "all", title: "All", schema_version: 1, requires: [], adapter: { projection: "owner", conflict: "keep-both" }, sections, subjects: [{ kind: "goal", table: "goals", id: "id", record: "all" }] }] } as never).collections[0]!;
+  const told = (change: string) => { const said: SyncedChange[] = []; tellingReplica({ receive: () => { db.exec(change); } } as unknown as SyncReplicaAdapter, db as never, { ...of, plugin_uuid: own }, changes => { said.push(...changes); }).receive({ key: "[\"board\"]" } as never); return said; };
+  assert.deepEqual(told(link("one", end(own, "a"), end(other, "c"))), [{ kind: "goal", id: "a" }]);
+  assert.deepEqual(told(link("two", end(other, "a"), end(own, "b"))), [{ kind: "goal", id: "b" }]);
+  assert.deepEqual(told(link("three", end(other, "a"), end(other, "b"))), []);
+  assert.deepEqual(told("UPDATE context_edges SET state = 'removed' WHERE edge_key = 'one'"), [{ kind: "goal", id: "a" }]);
   db.close();
 });
 

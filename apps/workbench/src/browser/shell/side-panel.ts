@@ -590,12 +590,16 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   bindSideDivider(c);
   c.ctx = bindSideContext({ panel, tools });
   document.addEventListener("molis-work:plugins-changed", (event) => {
-    const next: Document | undefined = (event as CustomEvent).detail?.next;
+    const { next, replaced = [] } = ((event as CustomEvent).detail ?? {}) as { next?: Document; replaced?: readonly string[] };
+    const open = c.active ? availableBlocks(c).find(({ itemId }) => itemId === c.active) : undefined;
     if (next) views.adopt(next);
     c.ctx.refresh();
     settle();
     drawSidePanel(c);
     save();
+    // A version without the page they had open took the place of the one that has it: the page goes, and that is said.
+    if (open?.plugin && replaced.includes(open.plugin) && !availableBlocks(c).some(({ itemId }) => itemId === open.itemId))
+      window.molisToast?.(globalThis.t.text("workbench.side-panel.page-gone", { page: open.title ?? "" }));
   });
   new MutationObserver((records) => {
     if (records.some(({ target }) => (target as HTMLElement).dataset.sideTool)) drawSidePanel(c);

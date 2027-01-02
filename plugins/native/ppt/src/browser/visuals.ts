@@ -143,14 +143,26 @@ export function installVisuals(page: PptPage): void {
     return run;
   };
 
+  /** A picture for the open deck. One that cannot be read says so, and reading again asks for all that could not be. */
+  const fetchPicture = (record: Ppt, image: PptImage): void => {
+    read(record, image).catch((error: unknown) => {
+      if (isAbort(error) || s.selected?.id !== record.id) return;
+      failed.set(image.id, s.editorSeq);
+      page.showFailure(error, uiText.text("ppt.image.unreadable"), { retry: () => {
+        const open = s.selected;
+        if (open?.id !== record.id) return;
+        const images = open.slides.flatMap(slide => slide.image && failed.has(slide.image.id) ? [slide.image] : []);
+        failed.clear();
+        page.showNote("");
+        for (const one of images) fetchPicture(open, one);
+      } });
+    });
+  };
+
   page.pictureUrl = (record, image) => {
     const url = deck === record.id ? urls.get(image.id) : undefined;
     const asked = deck === record.id && (reading.has(image.id) || failed.get(image.id) === s.editorSeq);
-    if (!url && !asked) read(record, image).catch((error: unknown) => {
-      if (isAbort(error) || s.selected?.id !== record.id) return;
-      failed.set(image.id, s.editorSeq);
-      page.showFailure(error, uiText.text("ppt.image.unreadable"));
-    });
+    if (!url && !asked) fetchPicture(record, image);
     return url ?? "";
   };
 

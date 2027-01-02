@@ -55,7 +55,7 @@ export const V2 = `${V1}; CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY 
 export const every = "await db.transaction((tx: any) => tx.run(\"INSERT OR IGNORE INTO entries_2 (id, title, amount, note) SELECT id, title, amount, note FROM entries\"));";
 /** What is in the person's own library now, read from the file. */
 export const library = (home: string, plugin: string, space: string = PERSONAL_SPACE_PROJECT_ID) => join(home, "projects", space, "libraries", `${plugin}.db`);
-export const rowsIn = (file: string) => readSqliteStore(file, db => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
+export const rowsIn = (file: string) => readSqliteStore(file, db => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()] as const));
 
 /** The second version's table, and its rows copied there once as the handbook says. `ends`: what it does after that. */
 export const ONCE = { from: "entries", key: "id", to: "entries_2", to_key: "id" };

@@ -2,14 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { cliText } from "./cli-protocol.js";
 import { type ActionAvailability, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionReference, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type ClosedPluginPermission, type PluginEarlierKept, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type ClosedPluginPermission, type PluginEarlierKept, type PluginEarlierRows, type PluginInstalledView, type PluginInUseBy, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, trialKeepInput, uninstallInput, uninstallTarget, clearEarlierInput, earlierInput } from "./installed-plugin-consent-actions.js";
+import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, trialKeepInput, uninstallInput, uninstallTarget, clearEarlierInput, earlierInput, waitInput } from "./installed-plugin-consent-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -34,7 +34,7 @@ export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_
 /** Plugin install permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 
 const metadata = { audiences: ["user"], subject_kinds: [] } as const;
-const text = { type: "string" } as const;
+const text = { type: "string" } as const, places = { type: "array", items: { type: "integer", minimum: 0 } } as const;
 /** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
 const permissionView = { type: "object", required: ["permission", "reason"], properties: { permission: text, reason: text } };
 const consentRow = {
@@ -45,13 +45,13 @@ const consentRow = {
 const closedPermissions = { type: "array", items: { type: "object", required: ["permission", "scopes", "expected"],
   properties: { permission: text, scopes: { type: "array", items: { enum: ["project", "home"] } }, expected: text } } };
 const earlierKept = { type: "object", required: ["spaces", "clears", "held"], properties: {
-  previous: { type: "object", required: ["replaced_at"], properties: { replaced_at: text } }, went_back: { const: true }, clears: { type: "boolean" },
+  previous: { type: "object", required: ["replaced_at"], properties: { replaced_at: text } }, went_back: { const: true }, unopened: { type: "integer" }, clears: { type: "boolean" },
   spaces: { type: "array", items: { type: "object", required: ["project_id", "name", "state", "tables"], properties: { project_id: text, name: text, recycled: { const: true }, state: { enum: ["moved", "left", "waiting", "unreadable"] },
     tables: { type: "array", items: { type: "object", required: ["table", "to", "rows", "left"], properties: { table: text, to: text, rows: { type: "integer" }, left: { type: "integer" }, at: { type: "array", items: { type: "integer" } } } } } } } },
-  held: { type: "array", items: { type: "object", required: ["reason"], properties: { reason: { enum: ["went_back", "not_all_moved", "unreadable", "referred_to", "numbered"] }, project_id: text, table: text } } } } };
+  held: { type: "array", items: { type: "object", required: ["reason"], properties: { reason: { enum: ["went_back", "not_all_moved", "unreadable", "referred_to", "numbered", "not_open"] }, project_id: text, table: text } } } } };
 /** Who is in the middle of something with a plugin. */
 const inUseBy = { type: "object", required: ["by", "project_id"], properties: {
-  by: { enum: ["person", "assistant", "workflow", "outside_tool", "plugin", "background"] }, project_id: { type: ["string", "null"] }, plugin_id: text, session_id: text } };
+  by: { enum: ["person", "assistant", "workflow", "outside_tool", "plugin", "background"] }, project_id: { type: ["string", "null"] }, plugin_id: text, session_id: text, work_id: text } };
 const installedView = {
   type: "object",
   required: ["install_id", "plugin_id", "name", "state", "manifest_available", "has_views", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
@@ -62,11 +62,12 @@ const installedView = {
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
       properties: { port: text, source_plugin_id: text, source_name: text, source_port: text } } },
     recovery_error: { type: ["string", "null"] }, recovery_holder: { type: "string" }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" },
-    trial: { type: "object", required: ["since"], properties: { since: text } } },
+    local_reason: text, made_here: { type: "object", required: ["href"], properties: { href: text } }, made_elsewhere: { const: true }, trial: { type: "object", required: ["since"], properties: { since: text } } },
 };
 
 export const pluginInstallActions = {
-  preview: { capability_id: "plugins.install.preview", operation: "command", action: { ...metadata, scope: "project",
+  // It names the person's other spaces and what of theirs uses the plugin: for them alone, and no record of the work keeps it.
+  preview: { capability_id: "plugins.install.preview", operation: "command", action: { ...metadata, person_only: true, scope: "project",
     title: "预览插件包的安装", description: "检查一个插件包（带代码的代码包，或只有声明的内容包）：包的完整性、ID 有没有被占用、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么）；不安装。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和内容摘要），两者使用同一个预览入口。包不合格在这里就被拒，什么也不写。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: previewInput,
@@ -92,8 +93,13 @@ export const pluginInstallActions = {
       closed_permissions: closedPermissions,
       // What installing it does to a trial (batch 114-2): starts one, carries it on, or ends the one that stands.
       trial: { type: "object", required: ["state"], properties: { state: { enum: ["starts", "goes_on", "ends"] }, renews: { type: "boolean" } } },
-      goes_back: { type: "object", required: ["replaced_at"], properties: { replaced_at: text } },
-      own_work: { const: true },
+      goes_back: { type: "object", required: ["replaced_at"], properties: { replaced_at: text, untried: { const: true } } },
+      asks_here: { type: "array", items: text },
+      effects: { type: "object", required: ["removed", "affected", "spaces", "not_open", "unknown"], properties: {
+        removed: { type: "array", items: { type: "object", required: ["kind", "name"], properties: { kind: text, name: text, of: text } } },
+        affected: { type: "array", items: { type: "object", required: ["title", "how"], properties: { title: text, detail: text, href: text, space: text, how: { enum: ["gone", "changed"] } } } },
+        spaces: { type: "array", items: text }, not_open: { type: "array", items: text }, unknown: { type: "array", items: text }, numbered: { const: true }, again: { const: true }, kept: { const: true },
+        more: { type: "object", required: ["reads", "goes_by", "artifact_reads", "jobs"], properties: { files: { const: true }, network: { const: true }, reads: places, goes_by: places, artifact_reads: places, jobs: { type: "array", items: text } } } } },
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         dependencies: { type: "array", items: { type: "object", required: ["reason", "optional", "status"], properties: {
@@ -119,6 +125,10 @@ export const pluginInstallActions = {
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: confirmInput,
     output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text, in_use: { type: "array", items: inUseBy } } } } } as ActionDefinition<InferActionInput<typeof confirmInput>, PluginInstallConfirmResult>,
+  wait: { capability_id: "plugins.install.wait", operation: "query", action: { ...metadata, scope: "project", scheduling: "concurrent",
+    title: "等正在用它的做完", description: "本人同意换上一版、又有人正在用现在这版时，等到其中一个做完就回答还有谁在用。什么也不改，预览仍然有效；关掉页面就不再等。",
+    kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ], input_schema: waitInput,
+    output_schema: { type: "object", required: ["in_use"], properties: { in_use: { type: "array", items: inUseBy } } } } } as ActionDefinition<InferActionInput<typeof waitInput>, { in_use: readonly PluginInUseBy[] }>,
   homeInstalled: { capability_id: "plugins.home.installed.list", operation: "query", action: { ...metadata, scope: "home",
     title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：包里写的作者、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
@@ -161,8 +171,12 @@ export const pluginControlActions = {
   earlier: { capability_id: "plugins.installed.earlier.read", operation: "query",
     action: { ...metadata, scope: "project", scheduling: "concurrent", title: "查看上一版留下的", description: "说明一个已装插件的上一版还在不在、每个空间的旧数据抄过来了没有、没抄过来的是第几条，以及为什么现在不能清掉旧的。只给本人看。",
       kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ], input_schema: earlierInput, output_schema: earlierKept } } as ActionDefinition<InferActionInput<typeof earlierInput>, PluginEarlierKept>,
+  earlierRows: { capability_id: "plugins.installed.earlier.rows", operation: "query",
+    action: { ...metadata, scope: "project", scheduling: "concurrent", title: "看没抄过来的那几条", description: "本人在宿主设置入口，看一个已装插件的旧表里，这个空间没抄过来的那几条写了什么。只给本人看。",
+      kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ], input_schema: earlierInput, output_schema: { type: "object", required: ["tables"], properties: { tables: { type: "array", items: {
+        type: "object", required: ["table", "left", "rows"], properties: { table: text, left: { type: "integer" }, rows: { type: "array", items: { type: "object", additionalProperties: { type: ["string", "number", "null"] } } } } } } } } } } as ActionDefinition<InferActionInput<typeof earlierInput>, PluginEarlierRows>,
   clearEarlier: { capability_id: "plugins.installed.earlier.clear", operation: "command",
-    action: { ...controlled("清掉旧的那份", "本人在宿主设置入口，清空一个已装插件上一版的旧表，并删掉上一版的包。不能恢复，之后也不能再换回。有空间没抄完、正用着换回来的那版、旧表还有别的内容连着时不清。"),
+    action: { person_only: true, ...controlled("清掉旧的那份", "本人在宿主设置入口，清空一个已装插件上一版的旧表，并删掉上一版的包。不能恢复，之后也不能再换回。有空间没抄完、正用着换回来的那版、旧表还有别的内容连着时不清。"),
       effect: "destructive", scheduling: "concurrent", input_schema: clearEarlierInput, output_schema: earlierKept } } as ActionDefinition<InferActionInput<typeof clearEarlierInput>, PluginEarlierKept>,
   keepTrial: { capability_id: "plugins.trial.keep", operation: "command",
     action: { ...controlled("把试用中的插件转为正式", "本人在平台自己画的确认处，把试用中的插件留下来正式使用。数据、权限和安装都不变；之后的新版本每次都要本人确认。只认看到的那一份安装。"),
@@ -231,6 +245,7 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       return await service.confirm(input, who, caller);
     }),
+    bindActionHandler(pluginInstallActions.wait, (input, caller) => service.waitFree(input, pluginInstallPerson(caller), caller)),
     bindActionHandler(pluginControlActions.disable, async ({ plugin_id }, caller) => {
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       return { plugin_id, ...await service.control({ action: "disable", plugin_id, keep_data: false }, who, caller) };
@@ -250,6 +265,10 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       return service.permissions(input, pluginInstallPerson(caller).project_id, caller);
     }),
     bindActionHandler(pluginControlActions.earlier, (input, caller) => { pluginInstallPerson(caller); return service.earlier(input); }),
+    bindActionHandler(pluginControlActions.earlierRows, (input, caller) => {
+      pluginPermissionSettingsDoor.entryOf(caller);
+      return service.earlierRows(input, pluginInstallPerson(caller).project_id);
+    }),
     bindActionHandler(pluginControlActions.clearEarlier, (input, caller) => {
       pluginPermissionSettingsDoor.entryOf(caller);
       return service.clearEarlier(input, pluginInstallPerson(caller).project_id, caller);

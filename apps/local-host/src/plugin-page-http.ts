@@ -21,6 +21,7 @@ import { pageGrantCard } from "./plugin-grant-card-http.js";
 import { pageSendCard } from "./plugin-send-card-http.js";
 import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
+import { versionStaysOpen } from "./plugin-version-open.js";
 import type { HostActionClients, HostProjects } from "./project-host-ports.js";
 import { runReader } from "./web-mcp-action-settings.js";
 import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
@@ -492,7 +493,8 @@ async function handlePluginPageOpen(
   if (project && !settingsMount) await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project);
   await assertScope();
   markSyncUnchanged(response);
-  sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
+  sendLocalWebJson(response, 200, { ...pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id),
+    ...(project && versionStaysOpen(context.serverOptions.homeDirectory, body.plugin_id, project.project_id) ? { version_notice: true } : {}) });
 }
 
 /** Only the trusted shell calls this, after the owner transport checks. It never hands the returned id to plugin JavaScript. */

@@ -99,6 +99,8 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     childSlot: execution?.childSlot,
     informChild: execution?.informChild,
     ...(execution?.checkGoal ? { goal_check: execution.checkGoal } : {}),
+    ...(execution?.secondLook ? { second_look: execution.secondLook } : {}),
+    ...(execution?.refuseResult ? { refuse_result: execution.refuseResult } : {}),
     assertBeforeDispatch: execution?.assertBeforeDispatch,
     ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
     ...(execution?.readHeldText ? { readHeldText: execution.readHeldText } : {}),

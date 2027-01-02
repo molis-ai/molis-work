@@ -9,6 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isExpired, pairKey } from "./facts.js";
+import type { IntroductionNote } from "./introduction.js";
 import type { RenamesRun } from "./renames.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
 import type { NightlyAsk } from "./nightly.js";
@@ -33,6 +34,8 @@ export interface MemoryUpkeepOptions {
   patterns?: PatternsRun["ask"];
   /** 从改名里学 (`renames.ts`). */
   renames?: Pick<RenamesRun, "workName" | "ask">;
+  /** What the person said of themselves, as a note for each thing said on this card (`introduction.ts`). */
+  introduction?: { readonly card_id: string; sort(introduction: string): Promise<readonly IntroductionNote[] | null> };
   /** Told why a deletion decided earlier still could not be finished. */
   onUnfinished?: (error: unknown) => void;
   /** Told of what could not be tidied beside the first failure, which the run itself ends with. */
@@ -224,7 +227,7 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   const caller: MemoryCaller = { ...ports.operations.caller(rawCaller), project_id: null, person: true, purpose: "management" };
   caller.signal?.throwIfAborted();
   const now = ports.now(), at = now.toISOString();
-  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false, patterns: 0, filed: 0, new_cards: 0, overturned: 0 };
+  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false, patterns: 0, filed: 0, new_cards: 0, overturned: 0, sorted: 0 };
   const failures: unknown[] = [], aside = new Set<string>(), forGood = new Set<string>(), there = new Map<string, boolean>();
   /** One memory or space that cannot be tidied never keeps the others waiting; the run still says that something failed. */
   const attempt = async (work: () => Promise<void>): Promise<void> => {
@@ -264,6 +267,18 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   }
   await attempt(() => ports.candidates.expire(caller));
   await attempt(() => recordMissedRevisions(stepCtx, caller));
+  const run: UpkeepRunContext = { step: stepCtx, caller, options, now, at, report, failures, aside, forGood, attempt, waiting };
+  const { renames, introduction } = options;
+  await attempt(() => ports.introductions.settle({ caller, attempt }));
+  // Before the rest is tidied, so that what it becomes is among it.
+  if (introduction) await attempt(() => ports.introductions.sort({ caller, attempt, card_id: introduction.card_id,
+    // Without an answer it is asked again the next night.
+    ask: said => askTonight(run, "tidy", () => introduction.sort(said)).catch(error => { if (caller.signal?.aborted) throw error; return null; }),
+    putAway: async (whole, reason) => {
+      const away = await setUpkeepMemoryState(stepCtx, caller, aside, whole, "sorted", "disable", reason, "auto_disabled", { action: "enable" });
+      if (away) report.sorted += 1;
+      return away;
+    } }));
   const places = new Map<string, Place & { located: Located[] }>();
   await attempt(async () => {
     for (const one of await ports.scopes.located(caller)) {
@@ -271,11 +286,9 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
       places.set(key, { ...place, located: [...places.get(key)?.located ?? [], one] });
     }
   });
-  const run: UpkeepRunContext = { step: stepCtx, caller, options, now, at, report, failures, aside, forGood, attempt, waiting };
   // The one looked at longest ago comes first, for when the person allows only so many questions a night.
   const lookedAt = (tidyId: string) => ports.ledger.task("tidy", caller.actor_id, tidyId)?.at ?? "";
   for (const [tidyId, { spaces, located }] of [...places].sort(([a], [b]) => compareCodeUnits(lookedAt(a), lookedAt(b)))) if (await alive(spaces)) await attempt(() => upkeepPlace(run, tidyId, spaces, located));
-  const { renames } = options;
   if (renames) await attempt(() => ports.renames.learn({ caller, at, alive, attempt, workName: renames.workName, ask: (asked, projectId) => askTonight(run, "sum-up", () => renames.ask(asked, projectId)) }));
   caller.signal?.throwIfAborted();
   clearFinishedUpkeepTasks(ports.ledger, caller, now);

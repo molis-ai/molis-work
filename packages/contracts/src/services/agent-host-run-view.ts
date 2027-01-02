@@ -260,6 +260,7 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
     if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
     if (reminder.kind === "unsettled") return [read("common.agent.note.unsettled"), ...reminder.items.map(item => item.what === "unchecked" ? read("common.agent.note.unsettled-unchecked")
       : item.what === "command" ? read("common.agent.note.unsettled-command", { command: item.command }) : read(UNSETTLED_CHECK_KEYS[item.state], { name: item.name })), ...(reminder.more ? [read("common.agent.note.unsettled-more", { count: reminder.more })] : [])].join("\n");
+    if (reminder.kind === "second-look") return read("common.agent.note.second-look", { count: reminder.findings });
     if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
     const [first = "", ...more] = reminder.new_modules;
     return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });
@@ -299,6 +300,8 @@ export interface AgentTurnView {
   steer?: import("./agent-inputs.js").AgentTurnSteer;
   /** Only on an answer to a question of an earlier round: what the person wrote of it themselves, none of it where they picked. `text` is the whole answer. */
   said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
+  /** Beside `said`: the options of it the person picked. */
+  picked?: readonly string[];
 }
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
@@ -410,6 +413,8 @@ export interface AgentToolActivity {
   answers?: readonly { question_id?: string; values: readonly string[] }[];
   /** Of those answers, what the person wrote themselves, where the Host heard it from them. */
   said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
+  /** And the options the person picked, where the Host heard those from them too. */
+  picked?: readonly string[];
   /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;

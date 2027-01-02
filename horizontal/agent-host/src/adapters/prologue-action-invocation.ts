@@ -17,7 +17,7 @@ import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../start-materials.js";
-import { keptStart } from "./whole-keys.js";
+import { keptStart, pageEnd } from "./whole-keys.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash, randomUUID } from "node:crypto";
@@ -556,11 +556,16 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
      * stays readable through `next`: past the budget the SDK cuts the middle out of an answer, which leaves `next` skipping what was cut.
      */
     page<Extra extends object>(text: string, offset: number, length: number | undefined, extra: Extra): TextRange & Extra {
-      let size = length ?? Math.max(1, text.length - offset);
+      const asked = length ?? Math.max(1, text.length - offset);
+      let size = asked;
       for (;;) {
         const page = { ...readTextRange(text, offset, size), ...extra };
         const bytes = Buffer.byteLength(JSON.stringify(page));
-        if (bytes <= maxBytes) return page;
+        if (bytes <= maxBytes) {
+          // Where this, and not the model, says how long the page is, no key is split: half of one reads as none in the copy another device gets (C-02).
+          const end = offset + page.text.length, whole = size < asked ? pageEnd(text, offset, end) : end;
+          return whole === end ? page : { ...readTextRange(text, offset, whole - offset), ...extra };
+        }
         if (size <= 1) throw new Error(feedback("rangeBudget"));
         size = Math.max(1, Math.min(size - 1, Math.floor(page.text.length * maxBytes / bytes)));
       }

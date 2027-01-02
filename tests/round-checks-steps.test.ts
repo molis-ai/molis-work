@@ -209,6 +209,15 @@ test("a pass says less when the round changed what the command does", LIMIT, asy
   assert.deepEqual(view.checks?.runs.map(one => one.loosened_by), [["package.json"]]);
 });
 
+test("C-02 a key right after a line break in a result that is JSON does not leave with the copy, and neither does a local path", LIMIT, async t => {
+  const some = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zQ7", note = JSON.stringify({ text: `deploy key:\n${["sk", "proj", some].join("-")}\nthe other:\t${["ghp", some].join("_")}\n/Users/someone/acme-merger/plan.md\nkept words` });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "note.json": note }, turns: [run("cat note.json", "c1"), read("note.json", "c2"), say("done")] });
+  await round.written((await round.start(TOOLS)).ref);
+  const { project_id, plugin_id, actor_id } = OWNER, copy = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
+  assert.match(copy, /kept words/);
+  assert.doesNotMatch(copy, /Ab3dEf6h|acme-merger/);
+});
+
 test("closing the Host stops the check that runs beside a round and starts none of those after it", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", checks: [check("conversation", "echo one >> moments.log; sleep 30", { edge: "start" }), check("conversation", "echo two >> moments.log", { edge: "start" })], turns: [say("done")] }), log = join(round.project, "moments.log");
   await round.written((await round.start(TOOLS)).ref);

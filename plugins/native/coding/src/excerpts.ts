@@ -1,7 +1,7 @@
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { canonicalJsonValue, isRecord, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonValue, isRecord, redactSecrets, sha256Json, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { CODING_TEXT_EXCERPT_SCHEMA_VERSION, CODING_TEXT_EXCERPT_TYPE, type CodingTextExcerpt } from "./artifacts.js";
 import { type CodingActivation, selected } from "./route-activation.js";
@@ -21,9 +21,12 @@ import { codingText } from "./words.js";
 const LINE = "coding-text-excerpt:", OPENING_CHARS = 40;
 const digest = (value: unknown) => sha256Json(canonicalJsonValue(value));
 
-/** What it is called on the strip and in the round: where it is from and how it begins. Its own text is never cut. */
+/**
+ * What it is called on the strip and in the round: where it is from and how it begins. Its own text is never cut. Other devices read the name, so keys are
+ * taken out before it is cut: half of one would be known for none there (C-02).
+ */
 export function excerptTitle({ text, source }: CodingTextExcerpt): string {
-  const words = text.replace(/\s+/gu, " ").trim(), opening = words.length > OPENING_CHARS ? `${cutHead(words, OPENING_CHARS)}…` : words;
+  const words = redactSecrets(text).replace(/\s+/gu, " ").trim(), opening = words.length > OPENING_CHARS ? `${cutHead(words, OPENING_CHARS)}…` : words;
   return source.title ? codingText("coding.excerpt.title", { source: source.title, words: opening }) : opening;
 }
 

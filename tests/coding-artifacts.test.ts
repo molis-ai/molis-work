@@ -14,6 +14,7 @@ import {
 } from "@molis-ai/molis-work-plugin-coding";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { excerptTitle } from "../plugins/native/coding/dist/excerpts.js";
 
 /** C2 的验收：三个 Artifact 类型的形状、声明一致性，以及图的结构校验。 */
 
@@ -148,4 +149,13 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
   await host.start("probe", { ...base, role_id: "reader" } as never, authority as never);
   assert.deepEqual(seen[0], ["coding-base", ...WORK_POLICIES.map(policy => policy.prompt_id), "coding-reader"]);
   assert.equal(seen[0]?.includes("coding-builder"), false, "只读角色绝不能拿到「你可以改文件」那段");
+});
+
+test("C-02 the name of a kept excerpt has no part of a key in it: it is cut only once keys are out of it", () => {
+  const key = ["ghp", "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zQ7Zz"].join("_");
+  for (let pad = 0; pad < 45; pad++) {
+    const title = excerptTitle({ session_id: "s", text: `${"a".repeat(pad)} ${key} and what follows it`, source: { kind: "file", id: "f" } });
+    assert.ok(!/Ab3|ghp_/.test(title) && title.length <= 41, title);
+  }
+  assert.equal(excerptTitle({ session_id: "s", text: "Short words.", source: { kind: "file", id: "f" } }), "Short words.");
 });

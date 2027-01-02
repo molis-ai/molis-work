@@ -39,3 +39,26 @@ export function keptEnd(text: string, limit: number): string {
   while (!whole.endsWith(redactText(kept))) kept = kept.replace(/^\s*\S+|^\s+/u, "");
   return `… ${kept.trimStart()}`;
 }
+
+/** What stands between a key and its surroundings, or a run of what a key is written with. */
+const LAST_RUN = /[A-Za-z0-9._~+/=:@%-]+$|[^A-Za-z0-9._~+/=:@%-]+$/u;
+/** A key takes a few such runs at most: what is no key after as many is none. */
+const RUNS = 16;
+
+/**
+ * Where a page that ends at `end` may end, so that no key is split with the next one: each page is read alone when keys are taken out of it. `end` itself,
+ * where the page holds nothing but the key.
+ */
+export function pageEnd(text: string, from: number, end: number): number {
+  const before = text.slice(Math.max(from, end - AROUND), end), after = text.slice(end, end + AROUND);
+  const opened = [...before.matchAll(OPENED)].at(-1);
+  // A private key that is closed further on goes to the next page whole. A line that only names one is none.
+  if (opened && /-----END [A-Z0-9 ]*PRIVATE KEY-----/u.test(after)) { const at = end - before.length + opened.index; return at > from ? at : end; }
+  let kept = opened ? before.slice(opened.index + opened[0].length) : before;
+  const near = kept + after, whole = redactText(near), start = end - kept.length;
+  for (let left = RUNS; left > 0 && kept; left--) {
+    if (redactText(kept) + redactText(near.slice(kept.length)) === whole) return start + kept.length > from ? start + kept.length : end;
+    kept = kept.replace(LAST_RUN, "");
+  }
+  return end;
+}

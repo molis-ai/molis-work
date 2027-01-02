@@ -1,4 +1,5 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { createRequire } from "node:module";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { newsHere } from "../horizontal/agent-host/dist/dispatch/news.js";
@@ -23,6 +24,8 @@ import { response, until } from "./fixtures/prologue-reviewed-tool.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+
+const { redactText } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk")) as { redactText(text: string): string };
 
 /**
  * A core LocalHost has no permission service; the Host's own is put beside it (in memory), so what the Agent may call is that service's
@@ -564,6 +567,24 @@ test("the SDK gets stable provider ids, English effects and the original schema 
       assert.ok(!used.has(tool.name));
       used.add(tool.name);
     }
+  }
+});
+
+test("a page the Host makes smaller splits no key with the next one (C-02)", async () => {
+  const some = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zQ7", results = roundReadResults(new AbortController().signal, 2_000);
+  const pem = ["-----BEGIN RSA PRIVATE ", "KEY-----\n", `${some}${some.slice(0, 30)}\n`.repeat(8), "-----END RSA PRIVATE ", "KEY-----"].join("");
+  for (const key of [`ghp_${some}`, `Bearer ${some}`, `https://me:${some}@h.test/`, pem]) for (let pad = 0; pad < key.length + 30; pad += 5) {
+    // The first page ends some 1,970 characters in: at every pad in another place of the key.
+    const text = JSON.stringify({ text: `${"word ".repeat(420).slice(0, 1_980 - pad)} ${key} ${"more ".repeat(400)}` });
+    let joined = "";
+    for (let at: number | null = 0; at !== null;) {
+      const page: { text: string; next: number | null } = results.page(text, at, undefined, {});
+      assert.ok(page.text && Buffer.byteLength(JSON.stringify(page)) <= 2_000);
+      assert.ok(!redactText(page.text).includes(some.slice(4, 12)) && !redactText(page.text).includes(some.slice(-8)), `${key.slice(0, 8)} ${pad}: ${redactText(page.text).slice(0, 60)} … ${redactText(page.text).slice(-60)}`);
+      joined += page.text;
+      at = page.next;
+    }
+    assert.equal(joined, text);
   }
 });
 

@@ -47,8 +47,12 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
       .ppt-export-menu > summary { padding-inline: 6px; min-width: var(--compact-h); border-color: transparent; }
       > .plugin-stage-more { position: static; }
       .plugin-stage-more-actions { right: 12px; }
-      [data-stage-new] & > .plugin-stage-about { order: 1; flex: 1 0 100%; }
-      [data-stage-new] & > .ppt-export-menu { margin-inline-start: auto; }
+      [data-stage-new] & {
+        > .plugin-stage-back span { display: none; }
+        > .plugin-stage-about { order: 1; flex: 1 0 100%; }
+        > .ppt-export-menu { margin-inline-start: auto; }
+        > :is([data-ppt-present], [data-stage-discard-new]) { padding-inline: 5px; }
+      }
     }
     @container plugin-stage (370px < width <= 540px) { > .plugin-stage-back span { display: none; } }
     @container plugin-stage (max-width: 370px) {

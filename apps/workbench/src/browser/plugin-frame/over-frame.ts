@@ -5,6 +5,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
 import type { Rect } from "./card-cover.js";
 import { markLayer } from "./mark-layer.js";
+import { SANDBOX_ENDED } from "./sandbox-ended.js";
 import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Geometry, layout scheduler & child slot tracker ─── */
@@ -359,11 +360,11 @@ type EmbedEntry = { holder: HTMLDivElement; place: string; box: FrameBox | null;
 const embeddedViews = new WeakMap<HTMLElement, { open(target: EmbedTarget, view?: string): void; unavailable(itemId?: string): void }>();
 export const embeddedView = (root: HTMLElement) => embeddedViews.get(root);
 
-/** The sandbox's own pages and nothing else of the workbench: a draft's preview, or what QA looks at, each at its signed address. */
-const SANDBOX_VIEW = /^\/studio-(?:sandbox\/[0-9a-f-]{36}\?i=[0-9a-f-]{36}&k=[0-9a-f]{64}|qa\/[0-9a-f-]{36}\/view\?v=[0-9a-f-]{36}&k=[0-9a-f]{64})$/u;
+/** The sandbox's own pages and nothing else of the workbench: a draft's preview, on a copy of a space or not (`copy-`), or what QA looks at, each at its signed address. */
+const SANDBOX_VIEW = /^\/studio-(?:sandbox\/[0-9a-f-]{36}\?i=(?:copy-)?[0-9a-f-]{36}&k=[0-9a-f]{64}|qa\/[0-9a-f-]{36}\/view\?v=[0-9a-f-]{36}&k=[0-9a-f]{64})$/u;
 
-/** A draft's sandbox page in a frame of its own. It is served by the Host, which holds the draft's code in a frame with no origin (S-studio-sandbox-contained). */
-function sandboxView(holder: HTMLElement, address: string, title: string): NonNullable<EmbedEntry["object"]> {
+/** A draft's sandbox page in a frame of its own. It is served by the Host, which holds the draft's code in a frame with no origin (S-studio-sandbox-contained). `ended`: the page says that what it shows is gone. */
+function sandboxView(holder: HTMLElement, address: string, title: string, ended: () => void): NonNullable<EmbedEntry["object"]> {
   const root = document.createElement("div"), frame = document.createElement("iframe");
   root.dataset.sandboxView = "";
   frame.title = title; frame.referrerPolicy = "no-referrer";
@@ -371,7 +372,11 @@ function sandboxView(holder: HTMLElement, address: string, title: string): NonNu
   const ready = new Promise<boolean>(resolve => { frame.addEventListener("load", () => resolve(true), { once: true }); });
   frame.src = address;
   root.append(frame); holder.append(root);
-  return { root, ready, setVisible() {}, dispose() { frame.removeAttribute("src"); root.remove(); } };
+  const life = new AbortController();
+  addEventListener("message", ({ isTrusted, source, origin, data }: MessageEvent<{ type?: unknown } | null>) => {
+    if (isTrusted && source === frame.contentWindow && origin === location.origin && data?.type === SANDBOX_ENDED) ended();
+  }, { signal: life.signal });
+  return { root, ready, setVisible() {}, dispose() { life.abort(); frame.removeAttribute("src"); root.remove(); } };
 }
 
 function resolveEmbedTarget({ surface, itemId, title = "" }: Extract<EmbedTarget, { surface: string }>) {
@@ -449,7 +454,7 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
       holder.style.cssText = "position:absolute;overflow:hidden;z-index:1";
       holder.hidden = true;
       root.append(holder);
-      const object = entry.object = sandboxView(holder, sandbox, title);
+      const object = entry.object = sandboxView(holder, sandbox, title, () => { if (current()) failed(id); });
       object.root.style.cssText = "position:absolute;overflow:hidden;background:var(--surface)";
       layout();
       await object.ready;

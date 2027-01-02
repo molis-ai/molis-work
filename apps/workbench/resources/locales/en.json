@@ -1773,6 +1773,8 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-try.description": "Run the latest working version of the draft on a copy of the data in a space you pick. The space itself stays as it is, and nothing done on the copy is carried back.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.title": "Stop trying this copy",
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.description": "Delete the copy of your data this draft is running on, with everything done on it.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.title": "Add a draft’s plugin to a project",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.description": "Turn on this plugin, which you’ve kept, in one of your projects, where it works with your real data. Nothing you tried on a copy is carried over.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.title": "Reset the sandbox",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.description": "Stop this draft’s isolated sandbox and clear its database and files so the next startup begins clean.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-test.title": "Reset the sandbox and test startup",

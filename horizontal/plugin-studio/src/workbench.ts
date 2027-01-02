@@ -133,7 +133,9 @@ ${waysInColumn(".as-work[data-beside]")}
 .as-pad__hint{position:absolute;inset:0 0 auto;height:300px;display:grid;place-items:center;padding:0 24px!important;color:#666;font-size:13px;text-align:center;pointer-events:none}
 .as-tool{display:flex;flex-direction:column;min-height:0;padding:4px 8px var(--mw-bar-over,0px) 0}
 .as-work:not([data-beside])>.as-tool{display:none}
-.as-stage{flex:1;min-height:0}
+.as-stage{flex:1;min-height:0}.as-stage[data-covered]>[data-place]{display:none}
+.as-told{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:0 0 8px;color:var(--muted);font-size:13px}.as-told>span{flex:0 1 auto}.as-reason{max-width:100%;max-height:4.95em;overflow:auto;color:var(--ink-soft);font-size:13px;line-height:1.65;overflow-wrap:anywhere}.as-told>.as-reason{flex-basis:100%}
+.as-data{display:flex;flex-direction:column;gap:20px;box-sizing:border-box;width:min(100%,668px);margin:0 auto;padding:20px 24px calc(40px + var(--mw-bar-over,0px))}.as-data>div{display:grid;gap:6px}.as-data .mw-object-row__copy>span{white-space:normal}.as-cap [data-theirs]{color:var(--ink)}
 .as-tool[data-moving]{align-items:center;justify-content:center}.as-tool[data-moving]>.as-stage{display:none}.as-tool[data-moving]::before{content:attr(data-name);color:var(--muted);font-size:24px;font-weight:460}
 .as-card{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;box-sizing:border-box;min-height:100%;padding:26px 28px;text-align:center}.as-card .as-name{font-size:30px}.as-card .as-lines{text-align:start}
 .as-cap .mw-state-ring{flex:none;animation:as-wiring 1.6s ease-in-out infinite}
@@ -163,6 +165,8 @@ ${waysInColumn(".as-work")}
 .as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work>.as-sash{display:none}
 .as-bar{display:flex;gap:6px;padding-inline-end:48px}.as-bar__talk{flex:1;padding-inline-end:0}.as-bar__tool{padding:0}.as-work[data-beside] .as-sides{display:flex}
 .as-work[data-beside][data-side=tool]>.as-bar{flex-wrap:wrap;row-gap:0}.as-work[data-side=tool] .as-bar__tool{flex:1 1 100%;min-height:36px;padding-inline:20px 12px}
+/* Whose data it is, and that changes do not count, is read whole; what there is to press stands under it. */
+.as-bar__tool:has([data-data]:not([hidden])){flex-wrap:wrap;row-gap:0}.as-bar__tool:has([data-data]:not([hidden]))>.as-cap{flex-basis:100%}.as-bar__tool>.as-cap>span{white-space:normal}.as-bar__tool>[data-data]{margin-inline-start:-4px}
 .as-work:not([data-side=tool]) .as-bar__tool,.as-work[data-side=tool] .as-turns{display:none}
 .as-shell:has(>.as-work[data-beside]:not([hidden])) .as-more{inset-inline-end:8px}.as-shell:has(>.as-work[data-beside][data-side=tool]:not([hidden])) .as-more{display:none}
 .as-talk{padding-inline:16px}.as-tool{padding-inline:12px}

@@ -1669,6 +1669,8 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-try.description": "選んだスペースのデータをコピーし、下書きの動作する最新版をその上で実行します。元のスペースは変わらず、コピーでの変更も戻されません。",
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.title": "このコピーでの試用を終える",
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.description": "この下書きが使っているデータのコピーを、そこで行った内容ごと削除します。",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.title": "下書きのプラグインをプロジェクトに追加",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.description": "正式に使い始めたこのプラグインを、自分のプロジェクトの一つに追加します。そこでは実際のデータを使います。コピーで試した内容は引き継がれません。",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.title": "サンドボックスを初期化",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.description": "この下書きの隔離サンドボックスを停止し、データとファイルを初期化します。次回は空の状態から起動します。",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-test.title": "サンドボックスを初期化して起動テスト",

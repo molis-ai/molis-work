@@ -1,12 +1,12 @@
 import type { PluginAccountReader, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { DocumentReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountFetch, pluginDefinition } from "./account-fetch.js";
 import { CatalogLiveError, createCatalogHttp, type CatalogServiceSpec } from "./http.js";
-import { catalogAccountPresentation, catalogServiceIdentity, createCatalogServiceProvider } from "./provider.js";
+import { catalogAccountPresentation, catalogServiceIdentity, createCatalogServiceProvider, createCatalogThings } from "./provider.js";
 import type { ServiceActions } from "./service-actions.js";
 
 /** What the selected account's connection adds to a request: its sign-in context, and the site of a service reached per tenant. */
@@ -74,29 +74,26 @@ export function catalogPlugin(manifest: PluginManifest, spec: CatalogServiceSpec
   if (!service) throw new Error(`Unknown official integration UUID: ${manifest.plugin_uuid}`);
   const connectorId = service.service_id;
   return pluginDefinition({ manifest, async start(context) {
-    const source = manifest.integrations?.find(entry => entry.kind === "source");
+    const sources = manifest.integrations?.filter(entry => entry.kind === "source") ?? [], source = sources.find(entry => !entry.only_messages), waited_for = sources.find(entry => entry.only_messages), { things } = spec;
+    const calls = (binding: IntegrationBinding) => {
+      for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
+      context.requireGrant(`secret:${connectorId}`);
+      return { resolveToken: (control: ConnectorCallControl) => (binding.has_account && control.account ? "host-account" : null), fetchForCall: accountFetch, resolveAuthExtras: (control: ConnectorCallControl) => authExtras(service, control) };
+    };
     const web_search = catalogWebSearchReaders(spec);
     return {
       actions: own.actions?.actions.map(action => action.handler),
       accounts: catalogAccounts(service, spec),
       documents: own.documents?.(manifest) ?? {},
       ...(web_search ? { web_search } : {}),
-      ...(source ? { sources: { [source.integration_id]: pollingSource({
+      ...(sources.length ? { sources: { ...(waited_for && things ? { [waited_for.integration_id]: pollingSource({ manifest, createProvider: binding => createCatalogThings({ ...spec, things }, calls(binding), binding.config) }) } : {}), ...(source ? { [source.integration_id]: pollingSource({
         manifest,
-        createProvider(binding) {
-          for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
-          context.requireGrant(`secret:${connectorId}`);
-          return createCatalogServiceProvider(spec, {
-            resolveToken: control => (binding.has_account && control.account ? "host-account" : null),
-            fetchForCall: accountFetch,
-            resolveAuthExtras: control => authExtras(service, control),
-          });
-        },
+        createProvider: binding => createCatalogServiceProvider(spec, calls(binding)),
         presentAccount: (cursor, label) => {
           const locale = activeUiLocale();
           return catalogAccountPresentation(cursor, label, locale, spec.display_title?.(locale) ?? spec.title);
         },
-      }) } } : {}),
+      }) } : {}) } } : {}),
     };
   } });
 }

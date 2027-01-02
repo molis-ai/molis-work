@@ -9,17 +9,18 @@ import { AGENT_TOOLS, SURFACE_TOOLS } from "@molis-ai/molis-work-service-agent-h
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
+import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { HOST_GOVERNED_TOOLS } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { READ_ROLE_PROMPT } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";
 import { assertPageWords } from "./fixtures/page-text.js";
 import { SHIPPED_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 
-const PLUGINS = [todoManifest, issuesManifest, pagesManifest];
+const PLUGINS = [todoManifest, issuesManifest, pagesManifest, pptManifest];
 const methods = PLUGINS.flatMap(manifest => (manifest.methods ?? []).map(method => ({ plugin_id: manifest.plugin_uuid, method })));
 
-test("builtin-methods: the three built-in plugins declare their methods, each with its own id", () => {
-  assert.deepEqual(methods.map(item => item.method.skill_id).sort(), ["issues-capture", "issues-naming", "meeting-notes", "pages-writing", "todo-advance", "todo-find-work", "todo-organize"]);
+test("builtin-methods: built-in plugins declare their methods, each with its own id", () => {
+  assert.deepEqual(methods.map(item => item.method.skill_id).sort(), ["issues-capture", "issues-naming", "meeting-notes", "pages-writing", "ppt-compose", "todo-advance", "todo-find-work", "todo-organize"]);
 });
 
 // Ordinary English compounds can contain hyphens. Compare identifiers against the actual catalog.

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { ConversationAttachment } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
-import { PLUGIN_STUDIO_PERMISSIONS, type StudioBuildResult, type StudioKeptBuild, type StudioPlanState, type StudioUses } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_PERMISSIONS, StudioQa, type StudioBuildResult, type StudioKeptBuild, type StudioPlanState, type StudioUses } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { act, file, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
@@ -78,8 +78,11 @@ test("S-studio-sandbox-contained: what the person hands to one draft goes along 
 test("S-studio-sandbox-contained: going back to an earlier build stops the team first, and nothing it had under way is written over the source that came back", { timeout: 90_000 }, async t => {
   let draft = "", release = () => {}, reached = () => {};
   const held = new Promise<void>(resolve => { release = resolve; }), writing = new Promise<void>(resolve => { reached = resolve; });
-  const world = await studioWorld(t, {
-    lead: [look, () => file("src/index.ts", STUDIO_SERVER), () => act("plugin_builder.build", { build_uuid: draft }), () => "First one.",
+  // The first round is over once QA has passed what it built.
+  const checked = () => { const qa = new StudioQa(world.home); qa.record(draft, world.drafts.version(draft)!, "s", [{ requirement_id: qa.requirements(draft)[0]!.requirement_id, result: "passed", evidence: "Seen." }]); };
+  const world: Awaited<ReturnType<typeof studioWorld>> = await studioWorld(t, {
+    lead: [look, () => file("src/index.ts", STUDIO_SERVER), () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more" }] }),
+      () => act("plugin_builder.build", { build_uuid: draft }), () => { checked(); return "First one."; },
       look, () => file("src/index.ts", STUDIO_SERVER.replace("Not found", "Second")), () => act("plugin_builder.build", { build_uuid: draft }), async () => { reached(); await held; return file("src/index.ts", "too late"); }, () => "Never said."],
   });
   t.after(() => release());

@@ -129,7 +129,7 @@ export interface PptPage {
   setColor(root: Element | null, value: string): void;
   liveRecord(): Ppt;
   paintView(record: Ppt): void;
-  /** Brings the chosen slide into view in the preview, which scrolls by itself. */
+  /** Keeps the active thumbnail visible on either axis. */
   showCurrentCard(): void;
   renderSlideList(record: Ppt): void;
   syncSlideLabel(): void;

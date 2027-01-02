@@ -913,6 +913,21 @@ for (const [ends, gone, phase] of [["fails", "once", "failed"], ["ends well", un
     assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [[phase, "completed"], []]);
   });
 
+for (const [what, asks] of [["asks", true], ["is back", false]] as const)
+  test(`a conversation reported its step blocked while a role was at work for it, and that one ${what}: the conversation goes on with it by itself`, { timeout: 60_000 }, async t => {
+    const go = Promise.withResolvers<void>();
+    t.after(() => go.resolve());
+    const w = await world(t, { parent: [() => step, () => toRole("May"), body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }), body => boardReport(said(body), "figures", "blocked", "The person has to say which year"), () => "Which year?", ...finishes()],
+      part: [async () => { await go.promise; return asks ? { name: "ask-user", input: { purpose: "information", why: "Which May?" } } : "May is right."; }] });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await w.ended(ref);
+    assert.match(said(w.seen.parent.at(-1)!), /figures is blocked/u);
+    go.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of it");
+    assert.match(w.seen.parent.map(said).join("\n"), asks ? /Which May/u : /May is right/u);
+    assert.deepEqual([(await w.rounds()).length, w.failures], [2, []]);
+  });
+
 test("the round that handed a role its part fails before it hears what that asks, and the model stays gone: one more round is told, and then the question is the person's", { timeout: 60_000 }, async t => {
   const { w, ref, words, asks } = await asksUnheard(t, "for good");
   words.resolve();

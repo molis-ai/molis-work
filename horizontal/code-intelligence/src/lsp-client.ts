@@ -8,6 +8,7 @@
  */
 
 import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
@@ -423,7 +424,7 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
     const after = await document.errors().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }));
     const diagnostics: AgentWriteChecks["diagnostics"] = "cause" in after
       ? { state: "unchecked", ...after }
-      : newErrors(baseline, after, name);
+      : told(addedTo(baseline, after), name);
     return { text: formatted.text, checks: { diagnostics, formatting: formatted.fact } };
   } catch (error) {
     const { cause, reason } = unchecked(error, { cause: "failed", reason: "the language server stopped" });
@@ -444,7 +445,7 @@ export interface LandedText {
   /** The server was asked for those and did not answer in time. */
   missed?: boolean;
   /** Those of them the work before this round brought about and left standing: they are still its own. */
-  readonly left?: readonly AgentWriteCheckError[];
+  readonly left?: ErrorTally;
 }
 
 /**
@@ -453,9 +454,9 @@ export interface LandedText {
  * one at a time, the newest first, so whoever needs it meanwhile waits for one answer and not for all of them. Those whose errors from before are known
  * go first, and those the server was too slow for go last: one file it takes long over keeps nothing of the others from being told.
  */
-export async function checkLandedFiles(files: readonly LandedText[], { closeDocument, signal }: Pick<WriteCheckDeps, "closeDocument"> & { readonly signal: AbortSignal }): Promise<readonly AgentWriteChecks["diagnostics"][]> {
+export async function checkLandedFiles(files: readonly LandedText[], { closeDocument, signal }: Pick<WriteCheckDeps, "closeDocument"> & { readonly signal: AbortSignal }): Promise<readonly { readonly diagnostics: AgentWriteChecks["diagnostics"]; readonly standing: ErrorTally }[]> {
   const until = performance.now() + LANDED_MS, looks = files.map(file => ({ file, document: file.server ? shownDocument(file.server, file.absolute) : undefined,
-    found: { state: "unchecked", ...(file.server ? { cause: "silent", reason: "the language server was too slow to look at every file" } : { cause: "failed", reason: "the language server stopped" }) } as AgentWriteChecks["diagnostics"] }));
+    found: { state: "unchecked", ...(file.server ? { cause: "silent", reason: "the language server was too slow to look at every file" } : { cause: "failed", reason: "the language server stopped" }) } as AgentWriteChecks["diagnostics"], standing: new Map() as ErrorTally }));
   const show = (text: (file: LandedText) => string | undefined) => { for (const { file, document } of looks) { const shown = text(file); if (shown === undefined) document?.hide(); else document?.show(shown); } };
   const ask = async ({ document }: typeof looks[number]): Promise<readonly DiagnosticLike[] | Unchecked | undefined> => {
     if (!document || performance.now() > until) return undefined;
@@ -473,10 +474,13 @@ export async function checkLandedFiles(files: readonly LandedText[], { closeDocu
       show(file => file.text);
       for (const one of group) {
         const { had, server } = one.file, now = had && await ask(one);
-        if (now) one.found = "cause" in now ? { state: "unchecked", ...now } : newErrors(withoutLeft(had!, one.file.left), now, server!.name);
+        if (!now) continue;
+        if ("cause" in now) { one.found = { state: "unchecked", ...now }; continue; }
+        const added = addedTo(withoutLeft(had!, one.file.left), now);
+        one.found = told(added, server!.name); one.standing = tallyOf(added);
       }
     }
-    return looks.map(({ found }) => found);
+    return looks.map(({ found, standing }) => ({ diagnostics: found, standing }));
   } finally {
     for (const { document } of looks) document?.close();
   }
@@ -521,17 +525,30 @@ const isError = (one: DiagnosticLike) => one.severity === undefined || one.sever
 const keyOf = (one: DiagnosticLike) => `${one.code ?? ""}\u0000${one.message ?? ""}`;
 
 const toldOf = (one: DiagnosticLike): Omit<AgentWriteCheckError, "line"> => ({ code: String(one.code ?? ""), text: String(one.message ?? "").split("\n")[0]!.slice(0, 300) });
+/** How many of each error there are, by a mark of what it says: all of them, however many of them are ever told of. */
+export type ErrorTally = ReadonlyMap<string, number>;
+const markOf = (one: DiagnosticLike) => createHash("sha256").update(keyOf(one)).digest("base64url").slice(0, 16);
+function tallyOf(errors: readonly DiagnosticLike[]): ErrorTally {
+  const tally = new Map<string, number>();
+  for (const mark of errors.map(markOf)) tally.set(mark, (tally.get(mark) ?? 0) + 1);
+  return tally;
+}
 /** What a file had before, but for as many of each kind as were left in it. */
-function withoutLeft(had: readonly DiagnosticLike[], left: readonly AgentWriteCheckError[] = []): readonly DiagnosticLike[] {
-  const open = left.map(({ code, text }) => JSON.stringify([code, text]));
-  return open.length ? had.filter(one => { const { code, text } = toldOf(one), at = open.indexOf(JSON.stringify([code, text])); if (at >= 0) open.splice(at, 1); return at < 0; }) : had;
+function withoutLeft(had: readonly DiagnosticLike[], left?: ErrorTally): readonly DiagnosticLike[] {
+  if (!left?.size) return had;
+  const open = new Map(left);
+  return had.filter(one => { const mark = markOf(one), still = open.get(mark) ?? 0; if (still > 0) open.set(mark, still - 1); return still === 0; });
 }
 
 /** Errors in the new text that the old one did not have, counted per kind so a moved error is not a new one. */
-function newErrors(before: readonly DiagnosticLike[], after: readonly DiagnosticLike[], source: string): AgentWriteChecks["diagnostics"] {
+function addedTo(before: readonly DiagnosticLike[], after: readonly DiagnosticLike[]): readonly DiagnosticLike[] {
   const held = new Map<string, number>();
   for (const one of before) held.set(keyOf(one), (held.get(keyOf(one)) ?? 0) + 1);
-  const added = after.filter(one => { const left = held.get(keyOf(one)) ?? 0; if (left > 0) { held.set(keyOf(one), left - 1); return false; } return true; });
+  return after.filter(one => { const left = held.get(keyOf(one)) ?? 0; if (left > 0) { held.set(keyOf(one), left - 1); return false; } return true; });
+}
+
+/** The first of them, with how many more there are. */
+function told(added: readonly DiagnosticLike[], source: string): AgentWriteChecks["diagnostics"] {
   if (!added.length) return { state: "clean", source };
   const errors: AgentWriteCheckError[] = added.slice(0, MAX_ERRORS).map(one => ({ ...toldOf(one), line: (one.range?.start?.line ?? 0) + 1 }));
   return { state: "errors", source, errors, more: added.length - errors.length };

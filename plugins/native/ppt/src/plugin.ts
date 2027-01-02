@@ -2,7 +2,7 @@ import { actionReferenceOf, createPartitionStores, createPluginRouteBinder, isAc
 import { ActionError, type ActionExecutionContext, type WorkflowContentRole, type WorkflowPayload, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OutlineDocument } from "./contract.js";
-import { pptManifest } from "./manifest.js";
+import { pptManifest, pptMethods } from "./manifest.js";
 import { createPptActionHandlers, createPptContentHandlers, pptActions, type PptActionPorts } from "./actions.js";
 import { createPptCharts } from "./charts.js";
 import { contentStations, stationItems, stationOf } from "./stations.js";
@@ -26,7 +26,7 @@ export function createPptPlugin(): PluginDefinition {
         return {kind:"slides",title:record.title,content:slides.map(s=>[s.title,...s.bullets,s.notes].join("\n")).join("\n\n")};
       },
     }),
-    prompt_bodies: promptBodies, async start(context) {
+    prompt_bodies: promptBodies, methods: pptMethods, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;
     if (!database) throw new ActionError("actions.unredeemed", "PPT needs its plugin database", { text_key: "common.error.unavailable" });
@@ -76,6 +76,8 @@ function pptRoutes(context: PluginStartContext) {
     route(pptActions.export, "ppt.export", identified),
     route(pptActions.pptx, "ppt.pptx", identified),
     route(pptActions.artifactPin, "ppt.pin", (request, fields) => ({ ...fields, subject_id: request.params.id })),
+    route(pptActions.preview, "ppt.preview", identified),
+    route(pptActions.previewAi, "ppt.preview_ai", identified),
     route(pptActions.outline, "ppt.outline", identified),
     route(pptActions.outlineAi, "ppt.outline_ai", identified),
     route(pptActions.imageSources, "ppt.images.sources", page),

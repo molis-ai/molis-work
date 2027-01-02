@@ -82,7 +82,7 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
   const upTo = (session_id: string, place?: number): Promise<{ readonly attempts: SessionIndex["attempts"]; readonly standings: ReadonlyMap<string, Standing> } | undefined> => inTurn(session_id, async () => {
     const saved = await index.read(session_id);
     if (!saved) return undefined;
-    const { attempts } = saved, to = place ?? attempts.length, was = JSON.stringify(saved.work ?? null), tasks = ports.background(session_id);
+    const { attempts } = saved, to = place ?? attempts.length, tasks = ports.background(session_id);
     // A session that took over goes on with what the one before it had come to, its last round included; none of its rounds are this one's.
     const earlier = saved.work || !saved.continues ? undefined : (await upTo(saved.continues).catch(() => undefined))?.standings;
     const work: KeptWork | undefined = saved.work ?? (earlier && { through: 0, folders: Object.fromEntries([...earlier].map(([folder, standing]) => { const { open: _open, ...kept } = standing.kept(); return [folder, { ...kept, failing: kept.failing.map(([command, own]) => [command, own, -1] as const) }]; })) });
@@ -112,9 +112,10 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
           return task && !activity.slice(place + 1).some(later => later.activity_kind === "command" && later.target === item.target) ? [{ task: task.id, command: markOf(item.target), at, own: standing.begun.get(markOf(item.target)) ? 1 : 0 }] : [];
         })];
       }
-      if (settled) kept = keep(at + 1);
+      // The newest is taken in with the one after it. Kept sooner, a look at a step would count as something done in the conversation.
+      if (settled && at < attempts.length - 1) kept = keep(at + 1);
     }
-    if (JSON.stringify(kept) !== was) await index.update(session_id, now => {
+    if (kept.through > (saved.work?.through ?? 0)) await index.update(session_id, now => {
       if ((now.work?.through ?? 0) > kept.through) return;
       now.work = kept;
       for (const [at, before] of stood) { const attempt = now.attempts[at]; if (attempt) attempt.work_before ??= before; }

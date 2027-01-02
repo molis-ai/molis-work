@@ -7,7 +7,8 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { AGENT_ROUNDS_ALONE, type AgentCollaborationSessionView, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS, StudioQa } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { act, file, finish, handTo, look, openStep, STUDIO_CATALOG, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
+import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_CATALOG, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
 // S-studio-sandbox-contained: what the Studio's team may do without being asked reaches one draft and nothing else of the person's.
 
@@ -59,6 +60,54 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
   assert.deepEqual(requirements.map(({ statement, result }) => [statement, result]), [["It counts", null]]);
   assert.equal(world.drafts.version(other), null, "the other draft was not built");
   assert.equal(world.drafts.list().length, 2);
+});
+
+test("S-studio-sandbox-contained: a draft without a requirement list gets its first in a turn the team went on with by itself, from the creation assistant alone, and that one stands from then on", { timeout: 90_000 }, async t => {
+  let draft = "";
+  const told: Record<string, string> = {}, keep = (name: string, next: StudioTurn): StudioTurn => body => { told[name] = answer(body.messages); return next(body); };
+  const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement, expected: "Seen" }] });
+  const world = await studioWorld(t, {
+    lead: [() => openStep("check"), () => handTo("qa", "Look at it"), () => "Handed out.", () => list("It counts"), keep("first", () => list("Something easier")), keep("second", finish), finish, finish],
+    qa: [() => list("Mine"), keep("member", () => "Nothing to verify.")],
+  });
+  draft = (await world.draft("Counter")).build_uuid;
+  const { run_id } = await world.send(draft, "Make a counter");
+  await world.until(() => told.second !== undefined, 60_000);
+  assert.ok(told.member!.includes("actions.missing"), told.member);
+  assert.doesNotMatch(told.first!, /requirements_locked/u);
+  assert.match(told.second!, /requirements_locked/u);
+  assert.deepEqual([(await world.qa(draft)).requirements.map(({ statement }) => statement), (await world.goal(draft))?.description], [["It counts"], "Make a counter"]);
+  assert.notEqual((await world.session(draft)).latest_run!.ref.run_id, run_id, "it was a turn of the team's own");
+});
+
+test("S-studio-sandbox-contained: in a list that stands a turn of the team's own puts right the name of an action the build does not have, and nothing else with it or instead of it", { timeout: 90_000 }, async t => {
+  let draft = "";
+  // After several refusals in a row the runtime adds a word of its own, so it is the last tool's answer that is read.
+  const came = (body: Parameters<StudioTurn>[0]) => answer([body.messages.findLast(({ content }) => JSON.stringify(content).includes("tool_result"))!]);
+  const over = Promise.withResolvers<void>(), told: string[] = [], list = [{ via: "action", capability_id: "books.add", statement: "It adds", expected: "One more" }, { via: "saved", capability_id: "book.add", statement: "It stays", expected: "There after reopening" }];
+  const save = (requirements: object[], more: object = {}): StudioTurn => body => { told.push(came(body)); return act("plugin_builder.requirements.save", { build_uuid: draft, requirements, ...more }); };
+  const [add, stays] = list as [typeof list[number], typeof list[number]], right = { ...add, capability_id: "book.add" };
+  const tries: [requirements: object[], more?: object][] = [[[{ ...right, expected: "Anything" }, stays]], [[right]], [[stays, right]], [[{ ...add, capability_id: "book.gone" }, stays]], [[{ via: add.via, statement: add.statement, expected: add.expected }, stays]],
+    [[right, stays], { look: "Green" }], [[right, { ...stays, capability_id: "book.read" }]], [[right, stays]], [[{ ...right, capability_id: "book.read" }, stays]]];
+  const world = await studioWorld(t, {
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: list }), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.",
+      ...tries.map(([requirements, more]) => save(requirements, more)), body => { told.push(came(body)); return finish(body); }, finish],
+    qa: [async () => { await over.promise; return "Not verified."; }],
+  });
+  t.after(() => over.resolve());
+  draft = (await world.draft("Books")).build_uuid;
+  const manifest = join(world.drafts.folders(draft).draft, "manifest.json");
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, "utf8")), actions: [declaredAction("book.add"), declaredAction("book.read")] }));
+  await world.send(draft, "Keep my books");
+  // The turn the person began is over before QA answers.
+  await world.until(async () => (await world.session(draft)).latest_run?.ended_at, 30_000);
+  over.resolve();
+  await world.until(() => told.length === tries.length + 1, 60_000);
+  // Each is told by the turn after it. Only the one that put the name right, and left all else as it was, went in.
+  assert.deepEqual(told.slice(1).map(one => !/requirements_locked/u.test(one)), tries.map((_, at) => at === 7), told.join("\n"));
+  const { requirements } = await world.qa(draft);
+  assert.deepEqual(requirements.map(({ via, capability_id, statement, expected }) => ({ via, capability_id, statement, expected })), [right, stays]);
+  assert.equal((await world.goal(draft))?.description, "Keep my books");
 });
 
 test("S-studio-sandbox-contained: the creation assistant asks the person what may go in its own turn, a member may not ask, and neither answers for them", { timeout: 90_000 }, async t => {
@@ -273,6 +322,24 @@ async function trialWorld(t: TestContext, script: (turns: { build: StudioTurn; c
   };
   return { world, build_uuid, outside, replaced, version, pass, change, over, own: () => world.drafts.builds(build_uuid).map(({ own }) => own) };
 }
+
+test("S-agent-handout what a member asks the person the lead cannot settle, whatever it says and however it learnt of the question", { timeout: 90_000 }, async t => {
+  const known = Promise.withResolvers<{ work_id: string; pending_id: string }>();
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), async () => ({ name: "follow-up-delegated-work", input: { ...await known.promise, facts: ["Write it"] } }), finish, finish],
+    backend: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), () => "Written."],
+  });
+  t.after(() => known.resolve({ work_id: "", pending_id: "" }));
+  const { build_uuid } = await world.draft("Theirs to say");
+  await world.send(build_uuid, "Make it");
+  type Waits = { waits: { asks?: { subagent_id: string; question: { pending_id: string; prompt: string } }[] } | null };
+  const asks = async () => (await world.call<Waits>("session.get", { build_uuid })).waits?.asks ?? [];
+  const [theirs] = await world.until(async () => { const now = await asks(); return now.length ? now : undefined; }, 30_000);
+  known.resolve({ work_id: theirs!.subagent_id, pending_id: theirs!.question.pending_id });
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at, 30_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), /handout_changed|no longer/u);
+  assert.deepEqual([(await asks()).map(({ question }) => question.pending_id), world.calls.filter(({ who }) => who === "backend").length], [[theirs!.question.pending_id], 1]);
+});
 
 test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 90_000 }, async t => {
   const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), build, checked("Two."), build, checked("Three.")] }));

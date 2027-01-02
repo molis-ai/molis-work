@@ -1,6 +1,8 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { localizeManifestActions, localizeManifestPermissions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
+import { methodBody } from "./native-markdown.js";
 import {
   PPT_ARTIFACT_SCHEMA_VERSION,
   PPT_ARTIFACT_TYPE_ID,
@@ -14,7 +16,16 @@ import { PPT_DATABASE, pptSync } from "./store.js";
 
 export { PPT_PLUGIN_ID };
 
-/** Everything PPT tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+const compose = "Create or revise an editable slide deck for a particular audience, using the supplied material, charts and speaker notes.";
+export const pptMethods: readonly PluginMethodDefinition[] = [{
+  skill_id: "ppt-compose", name: "Make a presentation", summary: compose, description: compose,
+  when_to_use: "Turn a brief or document into slides, revise a presentation, prepare speaker notes, check a deck or export it to PowerPoint.",
+  when_not_to_use: "For an ordinary document summary, a speech without slides or a standalone chart outside a deck, use the corresponding writing or analysis tools.",
+  tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
+  applies_to: "assistant", body: methodBody("ppt-compose"),
+}];
+
+/** The outline generator's prompt is independent of the Assistant's deck-making method. */
 export const pptPrompts: readonly PromptDeclaration[] = [
   // A slide outline drafted from text the person pasted. The text is the data.
   { prompt_id: "ppt.draft-outline", kind: "instruction", class: "editable", reply_language: "follow",
@@ -35,6 +46,8 @@ const ACTION_TEXT = {
   "ppt.restore": ["ppt.cap.restore.title", "ppt.cap.restore.description"],
   "ppt.export": ["ppt.cap.export.title", "ppt.cap.export.description"],
   "ppt.pptx": ["ppt.cap.pptx.title", "ppt.cap.pptx.description"],
+  "ppt.preview": ["ppt.cap.preview.title", "ppt.cap.preview.description"],
+  "ppt.preview_ai": ["ppt.cap.preview-ai.title", "ppt.cap.preview-ai.description"],
   "ppt.outline": ["ppt.cap.outline.title", "ppt.cap.outline.description"],
   "ppt.outline_ai": ["ppt.cap.outline-ai.title", "ppt.cap.outline-ai.description"],
   "ppt.outline_pages": ["ppt.cap.outline-pages.title", "ppt.cap.outline-pages.description"],
@@ -71,6 +84,7 @@ const PERMISSION_REASONS = {
 const PPT_BODY_BYTES = 1_000_000;
 
 export const pptManifest: PluginManifest = {
+  methods: pptMethods.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools], body: skillBodyPath(method.skill_id) })),
   prompts: pptPrompts,
   plugin_uuid: PPT_PLUGIN_ID,
   sync: pptSync,
@@ -95,6 +109,8 @@ export const pptManifest: PluginManifest = {
     { route_id: "ppt.export", method: "GET", path: "/ppt/:id/export" },
     { route_id: "ppt.pptx", method: "GET", path: "/ppt/:id/pptx" },
     { route_id: "ppt.pin", method: "POST", path: "/ppt/:id/pin", max_body_bytes: PPT_BODY_BYTES },
+    { route_id: "ppt.preview", method: "POST", path: "/ppt/:id/preview", max_body_bytes: PPT_BODY_BYTES },
+    { route_id: "ppt.preview_ai", method: "POST", path: "/ppt/:id/preview-ai", max_body_bytes: PPT_BODY_BYTES },
     { route_id: "ppt.outline", method: "POST", path: "/ppt/:id/outline", max_body_bytes: PPT_BODY_BYTES },
     { route_id: "ppt.outline_ai", method: "POST", path: "/ppt/:id/outline-ai", max_body_bytes: PPT_BODY_BYTES },
     { route_id: "ppt.images.add", method: "POST", path: "/ppt/:id/images", max_body_bytes: PPT_PICTURE_BODY_BYTES },

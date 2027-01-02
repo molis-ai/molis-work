@@ -54,7 +54,9 @@ export async function stopAutomatic(caller: ActionCallContext, client: ActionCli
   const { views, source } = await sourceOf(caller, client, request.source), stop = (await itemsOf(caller, client, source)).find(item => item.id === request.id)?.stop;
   if (!stop || (stop.action.provider_id ?? source.provider_id) !== source.provider_id) throw mainlineErrors.task_changed("This no longer runs by itself, or its owner stops it", { key: "workbench.mainline.error.task-changed" });
   const output = await run(caller, client, source, stop.action.capability_id, stop.input), view = views.find(({ capability_id, provider }) => capability_id === stop.action.capability_id && provider.provider_id === source.provider_id), undo = view && declaredUndo(view, output);
-  return { stopped: true, ...(undo ? { back: { capability_id: undo.reference.capability_id, input: undo.input } } : {}) };
+  // An undo its owner keeps for its own page is not offered from here.
+  const offered = undo && views.some(({ capability_id, provider, action, availability }) => capability_id === undo.reference.capability_id && provider.provider_id === source.provider_id && availability.available && action.audiences.includes(caller.audience));
+  return { stopped: true, ...(offered ? { back: { capability_id: undo.reference.capability_id, input: undo.input } } : {}) };
 }
 
 /** Takes such a stop back. Nothing but what an action of that owner declares as its undo is run so. */

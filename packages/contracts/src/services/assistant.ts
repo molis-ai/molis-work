@@ -397,8 +397,8 @@ export interface AssistantRound {
   goes_on?: true;
   /** What it had waited for and is here, where the round is told of that (120-4). */
   arrived?: readonly AssistantArrival[];
-  /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
-  trigger?: "subtask-update";
+  /** What woke this same conversation: a background child, or only what it waited for to appear or change (`arrived`). The Host opening is context for that, not another request. */
+  trigger?: "subtask-update" | "arrived";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;
   context: AssistantContextSnapshot | null;
   started_at: string;
@@ -570,6 +570,8 @@ export interface AssistantWaitedChange {
   looked: readonly (AssistantWaitedObject & { readonly unsure?: true })[];
   /** What came and was not looked at yet, those it could be told the names of by name. */
   came: readonly AssistantWaitedObject[];
+  /** It is here: what was found to be it, or the person said is. */
+  here?: AssistantWaitedObject;
   /** Why they were not: no text model is set up, the call did not succeed, they cannot be read now; or nothing is heard until the person sees to the account (`cut_off`, and of what). */
   problem?: "no_model" | "failed" | "unreadable" | "cut_off";
   cut_off?: "account" | "thing";
@@ -589,8 +591,10 @@ export interface AssistantWaitView {
   reason: string;
   since: string;
   until?: string;
-  /** `paused`: it is here, and what runs by itself is held back. `expired`: its time ran out. `unread`: it is here, and the person said something no round has read. `blocked`: it did not go on by itself (`note`). */
-  stands: "waiting" | "paused" | "expired" | "unread" | "blocked";
+  /** `here`: it is here, and the conversation goes on in a moment. `paused`: it is here, and what runs by itself is held back. `expired`: its time ran out. `unread`: it is here, and the person said something no round has read. `blocked`: it did not go on by itself (`note`). */
+  stands: "waiting" | "here" | "paused" | "expired" | "unread" | "blocked";
+  /** Given up, or with its time run out, it can be had wait for the same again. */
+  returns?: true;
   note?: string;
   changes: readonly AssistantWaitedChange[];
 }

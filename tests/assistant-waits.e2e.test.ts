@@ -8,7 +8,7 @@ import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
 const AT = (minute: number) => new Date(new Date().setHours(14, minute, 0, 0)).toISOString();
 const change = (more: object = {}) => ({ change_id: "quote", since: AT(32), looked: [], came: [], ...more });
-const wait = (more: object = {}) => ({ wait_id: "w-quote", node_id: "update", reason: "小王的报价", since: AT(32), stands: "waiting", changes: [change()], ...more });
+const wait = (more: object = {}) => ({ wait_id: "w-quote", node_id: "update", reason: "小王的报价", since: AT(32), stands: "waiting", returns: true, changes: [change()], ...more });
 const LOOKED = [{ kind: "gmail_thread", id: "a:1", title: "小王：周六几点到？", icon: "mail", at: AT(41), opens: "read" }, { kind: "gmail_thread", id: "a:2", title: "设备清单（扫描件）", icon: "mail", at: AT(50), opens: "read", unsure: true }];
 
 /** Answers what the lines ask for with the page's own copy of the conversation, and keeps what was asked. */
@@ -45,15 +45,18 @@ test("120-4 each thing a conversation waits for is a line at its end: what, sinc
     [wait({ changes: [change({ problem: "no_model", came: LOOKED })] }), "来了 2 样，暂时没法判断是不是在等的：小王的报价", "没有可用的模型", ["设置模型", "不等了"]],
     [wait({ changes: [change({ problem: "cut_off", cut_off: "account", service: "Gmail" })] }), "收不到 Gmail 的新消息", "在等：小王的报价。账号要重新登录，登录后从断开的地方补看", ["重新登录", "不等了"]],
     [wait({ stands: "expired", until: AT(59) }), /^等到了 .*14:59，没等来：小王的报价$/u, "到时间就停了，后面的还没做", ["接着等", "不等了"]],
+    [wait({ stands: "expired", until: AT(59), returns: undefined }), /^等到了 .*14:59，没等来：小王的报价$/u, "到时间就停了，后面的还没做", ["现在就办", "不等了"]],
     [wait({ stands: "unread" }), "到了：小王的报价", /先停在这里$/u, ["连同那句一起办", "先不办"]],
   ] as const) {
     await show(stands);
+    await waitFor(`JSON.stringify(waits()[0][2]) === ${JSON.stringify(JSON.stringify(keys))}`);
     const [[said, why, ways, needs]] = await shown() as [[string, string, string[], boolean]];
     if (typeof text === "string") assert.equal(said, text); else assert.match(said, text);
     if (typeof under === "string") assert.equal(why, under); else assert.match(why, under);
     assert.deepEqual([ways, needs], [keys, true]);
   }
-  assert.deepEqual(await evaluate("(show(sample.waits.map(one => ({ ...one, stands: 'waiting', changes: [{ ...one.changes[0], problem: 'no_model', came: [] }] }))), [...document.querySelectorAll('.assistant-wait-keys > a')].map(key => key.getAttribute('href')))"), ["/settings/models"]);
+  await show(wait({ changes: [change({ problem: "no_model", came: LOOKED })] }));
+  await waitFor("document.querySelector('.assistant-wait-keys > a')?.getAttribute('href') === '/settings/models'");
 
   // What was looked at opens in place, and one of them is the one after all.
   await show(wait({ changes: [change({ looked: LOOKED })] }));
@@ -97,11 +100,12 @@ test("120-4 the step that waits has a still clock and says what for, and a press
   await waitFor("row()?.dataset.state === 'waiting'");
   assert.deepEqual(await evaluate("mark()"), [false, "waiting", "到期了"]);
 
-  await evaluate(`(() => { const last = sample.rounds.at(-1); last.written_by = "host"; last.text = "小王的报价"; last.turns = last.turns.map(turn => turn.kind === "user" ? { ...turn, text: "小王的报价" } : turn);
+  await evaluate(`(() => { const last = sample.rounds.at(-1); last.written_by = "host"; last.trigger = "arrived"; last.text = "小王的报价"; last.turns = last.turns.map(turn => turn.kind === "user" ? { ...turn, text: "小王的报价" } : turn);
     last.arrived = [{ kind: "gmail_thread", id: "a:3", title: "小王的报价", icon: "mail", at: ${JSON.stringify(AT(6))}, opens: "read", what: "came" }]; show([]); })()`);
   await waitFor("document.querySelector('[data-arrival]')");
   assert.match(await evaluate<string>("document.querySelector('.assistant-arrivals').innerText"), /^到了：小王的报价，.*14:06$/u);
   assert.equal(await evaluate("document.querySelector('.assistant-msg--host')"), null, "what it waited for is not said a second time");
-  await evaluate("asked.length = 0"); await click("[data-arrival]"); await waitFor("asked.length === 1");
+  await evaluate("asked.length = 0"); await click("[data-arrival]");
+  await waitFor("asked.length === 1").catch(async error => { throw new Error(JSON.stringify(await evaluate("[asked, document.querySelector('.assistant-arrivals')?.outerHTML.slice(0, 500), document.body.dataset.sideOpen, [...document.querySelectorAll('.mw-toast')].map(one => one.innerText)]")), { cause: error }); });
   assert.deepEqual(await evaluate("asked[0][0]"), "/works/W/waited?kind=gmail_thread&id=a%3A3");
 });

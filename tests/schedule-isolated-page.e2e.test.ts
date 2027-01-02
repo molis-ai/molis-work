@@ -376,7 +376,7 @@ test("R-46 the page lists what others in the project run by themselves, stops on
 test("120-4 what conversations wait for stands in a group of its own, with since when and what came so far; one is given up without being asked first and had back from the toast", { timeout: 120_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page, project = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: page.projectId }), done: string[] = [], given = new Set<string>();
-  const row = (id: string, title: string, so_far?: string): SelfRunning => ({ id, title, when: { awaits: title }, next_at: null, state: "on", since: "2026-12-01T06:32:00.000Z", ...(so_far ? { so_far } : {}), open: { kind: "item", surface: "assistant", id: "work-1", title: "放映会预算", label: "助理" }, stop: { action: { capability_id: "waiting.stop" }, input: { id } } });
+  const row = (id: string, title: string, so_far?: string): SelfRunning => ({ id, title, when: { awaits: title }, next_at: null, state: "on", since: id === "quote" ? "2026-12-01T06:32:00.000Z" : "2026-12-01T06:40:00.000Z", ...(so_far ? { so_far } : {}), open: { kind: "item", surface: "assistant", id: "work-1", title: "放映会预算", label: "助理" }, stop: { action: { capability_id: "waiting.stop" }, input: { id } } });
   const one = { type: "object", properties: { id: { type: "string" } }, required: ["id"] } as const, change = (name: string, more: object = {}) => createActionDefinition<{ id: string }, { id: string }>(`waiting.${name}`, "local_write", { title: name, description: name, scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: one, output_schema: one, ...more });
   const running = defineSelfRunningAction("waiting.running", "waiting", []), stop = change("stop", { undo: { capability_id: "waiting.again", input: { id: "id" } } }), again = change("again");
   const off = browser.localHost!.actionRegistry(project).registerProvider({ provider: { provider_id: "waiting", title: "助理", kind: "system", project_id: page.projectId }, definitions: [running, stop, again], handlers: [
@@ -387,7 +387,7 @@ test("120-4 what conversations wait for stands in a group of its own, with since
   await page.open();
   const quote = "[data-schedule-row='waiting:quote']", listed = () => child.evaluate<string[]>("[...document.querySelectorAll('.sch-rows .sch-title')].map(name => name.textContent)");
   await child.waitFor(`document.querySelector("${quote}")`);
-  assert.deepEqual([await page.text(".sch-heading"), await listed()], ["在等的事", ["晨报", "报名页的检查通过", "小王的报价"]]);
+  assert.deepEqual([await page.text(".sch-heading"), await listed()], ["在等的事", ["晨报", "小王的报价", "报名页的检查通过"]]);
   assert.match(await page.text(`${quote} .sch-when`), / 起$/u);
   assert.deepEqual([await page.text(`${quote} .sch-last`), await page.text("[data-schedule-row='waiting:checks'] .sch-last")], ["看过 3 样", "还没来"]);
   await shot(browser, "waiting");

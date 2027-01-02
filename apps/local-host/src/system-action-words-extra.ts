@@ -509,6 +509,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.assistant-panel/assistant.panel.works.subtask.check": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-check.title" } },
   "system.assistant-panel/assistant.panel.works.subtask.command": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-command.title" } },
   "system.assistant-panel/assistant.panel.works.subtask.review": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-review.title" } },
+  "system.assistant-panel/assistant.panel.works.waits.change": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-waits-change.title" } },
   "system.assistant-panel/assistant.panel.works.tools.stop": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-tools-stop.title" } },
   "system.assistant-panel/assistant.panel.works.undo": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-undo.title" } },
   "system.assistant-settings/assistant.preferences.write": { title: { key: "workbench.capability-library.system-assistant-settings--assistant-preferences-write.title" } },

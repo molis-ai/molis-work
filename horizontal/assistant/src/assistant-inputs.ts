@@ -93,7 +93,7 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
 
 /** The page's `id` identifies the same supplement across retries, even if the Host lost its receipt.
  * `byHost` marks words from a page or the Host. `about` links a correction to the earlier input (D34). */
-export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update"; reask?: true;
+export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update" | "arrived"; reask?: true;
   folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
   /** The person sent this in the workbench and named no folder: the round works in the default one. */
   default_folder?: true;

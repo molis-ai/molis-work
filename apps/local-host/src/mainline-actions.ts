@@ -2,7 +2,7 @@ import {
   ActionError, actionSubjectKey, bindActionHandler, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent, type ActionDefinition,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman, isDirectLocalPerson, isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman, isDirectLocalPerson, isPersonsPress } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { automaticActions, MAINLINE_PROVIDER_ID, mainlineActions, mainlineErrors, mainlineItemActions, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -131,10 +131,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(automaticActions.resume, (input, caller) => resumeAutomatic(caller, clientFor(caller), input)),
     bindActionHandler(automaticActions.hold, async (input, caller) => {
       // What the person paused, nobody else lets go: only the person acting directly, or a plugin delegating the person's own call (`actions:delegate`, e.g. Schedule's page); a judgment, bare workflow, agent or plugin by itself is refused (C-11).
-      const directPerson = isDirectPerson(caller);
-      const delegatedPerson = caller.principal?.kind === "human" && caller.judgment_use === undefined
-        && caller.audience === "workflow" && caller.delegated_by !== undefined && caller.delegated_audience === "user";
-      if (!directPerson && !delegatedPerson) throw new ActionError("actions.person_required", "Only the person pauses what runs by itself", { text_key: "common.error.forbidden" });
+      if (!isPersonsPress(caller)) throw new ActionError("actions.person_required", "Only the person pauses what runs by itself", { text_key: "common.error.forbidden" });
       await caller.beforeEffect?.();
       requireSynchronous(caller.assert_authority_current?.());
       return { held_until: holdPartition(host.homeDirectory, caller.project_id!, input.until) };

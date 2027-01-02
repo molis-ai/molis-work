@@ -207,7 +207,7 @@ test("R-46 120-4 what a conversation waits for is in the list of what runs by it
   const hidden = await listed();
   assert.ok(!/投影仪/u.test(hidden.title) && "awaits" in hidden.when && !/投影仪/u.test(hidden.when.awaits));
   await assert.rejects(c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.waits.stop", provider_id: RULES }, row!.stop!.input), { code: "actions.forbidden" });
-  assert.deepEqual(await c.call(MAINLINE, automaticActions.stop.capability_id, { source: { capability_id: "assistant.followups.running", provider_id: RULES }, id: row!.id }), { stopped: true });
+  assert.deepEqual(await c.call(MAINLINE, automaticActions.stop.capability_id, { source: { capability_id: "assistant.followups.running", provider_id: RULES }, id: row!.id }), { stopped: true, back: { capability_id: "assistant.waits.again", input: row!.stop!.input } });
   assert.deepEqual([await c.waits(), await c.running(), (await c.read()).work.state], [[], [], "completed"]);
   await assert.rejects(c.call(RULES, "assistant.waits.stop", row!.stop!.input as object), { code: "assistant.not_found" });
   await c.done(); await c.fire(3);

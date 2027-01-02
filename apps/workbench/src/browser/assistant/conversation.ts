@@ -225,7 +225,7 @@ type RoundEntry = { key: string; order: number } & ({ turn: Round["turns"][numbe
 
 function collectRoundEntries(node: HTMLElement, round: Round, view: View | null) {
   // What a round that went on by itself began with is said by the line of what came of its sub-task, or of what arrived.
-  const update = round.trigger === "subtask-update" || round.written_by === "host" && !!round.arrived?.length, opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
+  const update = round.trigger === "subtask-update" || round.trigger === "arrived" && !!round.arrived?.length, opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
   const entries: RoundEntry[] = [], current = new Set<string>(), reports = new Map<string, string[]>();
   const children = new Set(round.activity.filter(item => item.verb === "child").map(item => item.call_id));
   round.turns.forEach((turn, index) => {
@@ -603,7 +603,7 @@ export function createConversation(options: Options) {
   /** What the person has to say to what works below this conversation, at its end: it stays where it is whatever this conversation goes on with. */
   const putTools = toolParts({ session, api, host, readText, adoptView, showWorkError, removed: removeReview });
   const putBelow = (parent: HTMLElement, work: AssistantWork | null, put: Put) => { putTools(parent, work, put); putAsked(parent, work, put); };
-  const waits = createWaits({ session, api, host, thread, glyph: kit.objectGlyph, reload: options.reload, adoptView, showWorkError, showObject, preview: sidePreview });
+  const waits = createWaits({ session, api, host, thread, glyph: kit.objectGlyph, reload: options.reload, removed: removeReview, adoptView, showWorkError, showObject, preview: sidePreview });
   const putAsked = (parent: HTMLElement, work: AssistantWork | null, put: Put) => putQuestions(parent, work!, work ? session.view?.delegated_questions ?? [] : [], question => question.delegated_from!.run_id, put);
   const sayOfWrite = async (card: HTMLElement, work: AssistantWork, action: string) => {
     const row = card.querySelector<HTMLElement>(".assistant-card-actions")!, press = (busy: boolean) => { row.ariaBusy = String(busy); for (const one of row.querySelectorAll("button")) one.ariaDisabled = String(busy); };

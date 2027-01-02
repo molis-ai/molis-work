@@ -7,7 +7,7 @@ import type { Api, Host, Put, Session, View } from "./types.js";
 import { waitNeedsPerson, waitStands } from "./wait-words.js";
 import { goOnRequest } from "./work-objects.js";
 
-const say: typeof globalThis.t.text = (...words) => globalThis.t.text(...words);
+const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
 /** When something was: its time today, with its day otherwise. */
 const moment = (iso: string): string => globalThis.format.date(iso, new Date(iso).toDateString() === new Date().toDateString() ? "time" : "datetime");
 
@@ -24,10 +24,11 @@ function lineOf(wait: AssistantWaitView, running: boolean): Line {
     case "cant-tell": return { text: say("workbench.assistant-wait.cant-tell", { count, what }), under: say("workbench.assistant-wait.no-model"), listed: came, keys: [link(say("workbench.settings-knowledge.set-up-model"), "/settings/models"), stop] };
     case "account": return { text: say("workbench.assistant-wait.account", { service }), under: say("workbench.assistant-wait.account-why", { what }), listed: looked, keys: [link(say("workbench.connection-lines.sign-in-again"), "/settings/connections"), stop] };
     case "thing": return { text: say("workbench.assistant-wait.thing", { service }), under: say("workbench.assistant-wait.thing-why", { what }), listed: looked, keys: [link(say("workbench.assistant-wait.see-account"), "/settings/connections"), stop] };
+    case "here": return { text: say("workbench.assistant-wait.here", { what }), under: say("workbench.assistant-wait.going-on"), listed: [], keys: [stop] };
     case "paused": return { text: say("workbench.assistant-wait.here", { what }), under: say("workbench.assistant-wait.paused"), listed: [], keys: [...now, stop] };
     case "unread": return { text: say("workbench.assistant-wait.here", { what }), under: say("workbench.assistant-wait.unread"), listed: [], keys: [...running ? [] : [key(say("workbench.assistant-wait.with-words"), { "data-wait-now": true }, "secondary")], key(say("workbench.assistant-wait.not-now"), { "data-wait-stop": true })] };
     case "blocked": return { text: say("workbench.assistant-wait.blocked", { what }), ...(wait.note ? { under: wait.note } : {}), listed: [], keys: [...now, stop] };
-    case "expired": return { text: say("workbench.assistant-wait.expired", { until: moment(until ?? since), what }), under: say("workbench.assistant-wait.expired-why"), listed: looked, keys: [key(say("workbench.assistant-wait.again"), { "data-wait-again": true }, "secondary"), stop] };
+    case "expired": return { text: say("workbench.assistant-wait.expired", { until: moment(until ?? since), what }), under: say("workbench.assistant-wait.expired-why"), listed: looked, keys: [...wait.returns ? [key(say("workbench.assistant-wait.again"), { "data-wait-again": true }, "secondary")] : now, stop] };
     case "waiting": {
       const [change] = changes, problem = changes.find(({ problem }) => problem)?.problem;
       if (count && problem) return { text: waiting, under: say(problem === "unreadable" ? "workbench.assistant-wait.unreadable" : "workbench.assistant-wait.failed", { count }), listed: [...looked, ...came.filter(({ title }) => title)], keys: [...now, stop] };
@@ -38,16 +39,18 @@ function lineOf(wait: AssistantWaitView, running: boolean): Line {
   }
 }
 
+/** Which of the things it is, whatever comes before it in the list by then. */
+const listedKey = ({ change_id, kind, id, at }: Line["listed"][number]): string => JSON.stringify([change_id, kind, id, at]);
 const glyphOf = (one: AssistantWaitedObject, glyph: (object: { subject: { kind: string } }) => string) => icon((one.icon ?? glyph({ subject: one })) as PluginIconName);
 /** One thing that was looked at: what it is called, and that it is the one after all. Without a name it is not shown: nobody could tell which one it is. */
-function drawListed(one: Line["listed"][number], at: number, glyph: Parameters<typeof glyphOf>[1]): string {
-  const name = escapeHtml(one.title!);
-  return `<li>${glyphOf(one, glyph)}${one.opens ? `<button type="button" class="assistant-wait-name" data-wait-open="${at}">${name}</button>` : `<span class="assistant-wait-name">${name}</span>`}${one.unsure ? `<span class="assistant-wait-unsure">${escapeHtml(say("workbench.assistant-wait.unsure"))}</span>` : ""}<time datetime="${escapeHtml(one.at)}">${escapeHtml(moment(one.at))}</time>${key(say("workbench.assistant-wait.this-one"), { "data-wait-pick": String(at), "aria-label": say("workbench.assistant-wait.this-one-named", { name: one.title! }) })}</li>`;
+function drawListed(one: Line["listed"][number], glyph: Parameters<typeof glyphOf>[1]): string {
+  const name = escapeHtml(one.title!), which = listedKey(one);
+  return `<li>${glyphOf(one, glyph)}${one.opens ? `<button type="button" class="assistant-wait-name" data-wait-open="${escapeHtml(which)}">${name}</button>` : `<span class="assistant-wait-name">${name}</span>`}${one.unsure ? `<span class="assistant-wait-unsure">${escapeHtml(say("workbench.assistant-wait.unsure"))}</span>` : ""}<time datetime="${escapeHtml(one.at)}">${escapeHtml(moment(one.at))}</time>${key(say("workbench.assistant-wait.this-one"), { "data-wait-pick": which, "aria-label": say("workbench.assistant-wait.this-one-named", { name: one.title! }) })}</li>`;
 }
 function drawWait(wait: AssistantWaitView, line: Line, open: boolean, glyph: Parameters<typeof glyphOf>[1]): string {
   const listed = line.listed.some(({ title }) => title), id = `assistant-wait-${wait.wait_id}`;
   const under = !line.under ? "" : listed ? `<button type="button" class="assistant-wait-under" data-wait-list aria-expanded="${open}" aria-controls="${escapeHtml(id)}">${escapeHtml(line.under)}${icon("chevron-down")}</button>` : `<span class="assistant-wait-under">${escapeHtml(line.under)}</span>`;
-  return `<div class="assistant-wait-line">${icon("clock")}<div class="assistant-wait-said"><span>${escapeHtml(line.text)}</span>${under}</div><div class="assistant-wait-keys">${line.keys.join("")}</div></div>${listed ? `<ul id="${escapeHtml(id)}"${open ? "" : " hidden"}>${line.listed.map((one, at) => one.title ? drawListed(one, at, glyph) : "").join("")}</ul>` : ""}`;
+  return `<div class="assistant-wait-line">${icon("clock")}<div class="assistant-wait-said"><span>${escapeHtml(line.text)}</span>${under}</div><div class="assistant-wait-keys">${line.keys.join("")}</div></div>${listed ? `<ul id="${escapeHtml(id)}"${open ? "" : " hidden"}>${line.listed.map(one => one.title ? drawListed(one, glyph) : "").join("")}</ul>` : ""}`;
 }
 
 /** What arrived, over what the Assistant made of it: one line that opens the thing itself. */
@@ -61,8 +64,9 @@ function arrivalText({ what, title, at, stands, picked }: AssistantArrival): str
  * What a conversation waits for (120-4), at its end: a line each, which stays the last whatever else is talked about, with the ways out on the line itself. And the line that says
  * what arrived, at the head of the round that goes on from it.
  */
-export function createWaits({ session, api, host, thread, glyph, reload, adoptView, showWorkError, showObject, preview }: { session: Session; api: Api; host: Host; thread: HTMLElement; glyph: Parameters<typeof glyphOf>[1]; reload(): Promise<void>;
-  adoptView(id: string, view: View): boolean; showWorkError(id: string, error: unknown): void; showObject(object: { subject: { kind: string; id: string }; title: string; open?: { surface: string; id: string } }): void; preview(target: object): boolean }) {
+export function createWaits({ session, api, host, thread, glyph, reload, removed, adoptView, showWorkError, showObject, preview }: { session: Session; api: Api; host: Host; thread: HTMLElement; glyph: Parameters<typeof glyphOf>[1]; reload(): Promise<void>;
+  /** Takes a line away without losing the place of whoever was on it. */
+  removed(line: HTMLElement): void; adoptView(id: string, view: View): boolean; showWorkError(id: string, error: unknown): void; showObject(object: { subject: { kind: string; id: string }; title: string; open?: { surface: string; id: string } }): void; preview(target: object): boolean }) {
   /** The one list that is open, by its wait. */
   let opened: string | undefined;
   const path = (work: string, rest: string) => `/works/${encodeURIComponent(work)}${rest}`;
@@ -87,15 +91,13 @@ export function createWaits({ session, api, host, thread, glyph, reload, adoptVi
   };
   const pressed = (event: Event, node: HTMLElement, work: string, wait: AssistantWaitView, line: Line) => {
     const on = (name: string) => (event.target as Element).closest<HTMLElement>(`[data-wait-${name}]`), { wait_id, reason: what } = wait;
-    const listed = on("open") ?? on("pick"), one = listed && line.listed[Number(listed.dataset.waitOpen ?? listed.dataset.waitPick)];
+    const listed = on("open") ?? on("pick"), one = listed && line.listed.find(one => listedKey(one) === (listed.dataset.waitOpen ?? listed.dataset.waitPick));
     if (on("list")) { opened = opened === wait_id ? undefined : wait_id; draw(node, work, wait, line); node.querySelector<HTMLElement>("[data-wait-list]")?.focus({ preventScroll: true }); }
     else if (on("now")) press(node, work, async () => { await api("/send", "POST", { ...goOnRequest(session, say("workbench.assistant-wait.now-words", { what })), gives_up_wait: wait_id }); if (session.curId === work) await reload(); });
     else if (on("again")) press(node, work, () => again(work, wait_id));
     else if (on("stop")) press(node, work, async () => {
       await change(work, wait_id, { change: "stop" });
-      // What is here already is not waited for again.
-      const back = wait.stands === "waiting" || wait.stands === "expired";
-      window.molisToast?.(say("workbench.assistant-wait.stopped", { what }), back ? { undoLabel: say("workbench.assistant-wait.again"), undo: () => again(work, wait_id).catch(error => { host.showToast?.(error, true); }) } : {});
+      window.molisToast?.(say("workbench.assistant-wait.stopped", { what }), wait.returns ? { undoLabel: say("workbench.assistant-wait.again"), undo: () => again(work, wait_id).catch(error => { host.showToast?.(error, true); }) } : {});
     });
     else if (one && on("pick")) press(node, work, () => change(work, wait_id, { change: "pick", picked: { change_id: one.change_id, kind: one.kind, id: one.id, at: one.at } }));
     else if (one) press(node, work, () => open(work, one));
@@ -116,9 +118,9 @@ export function createWaits({ session, api, host, thread, glyph, reload, adoptVi
     put(work: AssistantWork | null, put: Put): void {
       const waits = work && !work.archived ? session.view?.waits ?? [] : [], group = waits.length ? keyed(thread, "data-waits", "", () => { const made = el("div", "assistant-waits"); made.setAttribute("role", "group"); made.setAttribute("aria-label", say("workbench.assistant-wait.list")); return made; }) : thread.querySelector<HTMLElement>(":scope > [data-waits]");
       if (!group) return;
-      if (!waits.length) { group.remove(); return; }
+      if (!waits.length) { removed(group); return; }
       const last = session.view!.rounds.at(-1), running = last !== undefined && !last.ended_at;
-      for (const node of [...group.children] as HTMLElement[]) if (!waits.some(({ wait_id }) => wait_id === node.dataset.wait)) node.remove();
+      for (const node of [...group.children] as HTMLElement[]) if (!waits.some(({ wait_id }) => wait_id === node.dataset.wait)) removed(node);
       const inOrder = placer(group);
       for (const wait of waits) { const node = keyed(group, "data-wait", wait.wait_id, () => el("div", "assistant-wait")); draw(node, work!.work_id, wait, lineOf(wait, running)); inOrder(node); }
       put(group);

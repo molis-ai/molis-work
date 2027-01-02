@@ -14,7 +14,7 @@ import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { hostWorkTitler } from "../work-titles.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { hostTextOrigin } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, hostTextOrigin } from "@molis-ai/molis-work-service-models";
 import { hostJudgment } from "../model-draft.js";
 import { attachPlatformDue, partitionHeldUntil, platformDueEntries } from "../partition-platform-services.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
@@ -223,7 +223,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     folderAt: (project, path) => ports.localHost.projectFolderAt(project, path),
     folderLetGo: (project, folder) => ports.localHost.assistantFolderReplaced(project, folder),
     changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
-    judge: work => hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),
+    judge: work => hostTextGeneration({ homeDirectory: ports.homeDirectory }) && hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
     acquaintance: () => assistantAcquaintance(ports.homeDirectory),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: ports.workTitle ?? hostWorkTitler(ports.homeDirectory),

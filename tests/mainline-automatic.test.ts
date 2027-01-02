@@ -113,4 +113,9 @@ test("R-46 a stop whose action says how it is taken back can be taken back, by n
   await assert.rejects(resumeAutomatic({ ...person, permissions: ["notes:read"] }, service, { source, back: back! }), { code: "mainline.task_changed" }, "who may not do it is not offered it");
   assert.deepEqual(await resumeAutomatic(person, service, { source, back: back! }), { resumed: true });
   assert.deepEqual(done, ["alpha.stop/one", "alpha.again/one"]);
+  // What its owner keeps for its own page is not offered from a page that asks through a plugin.
+  const kept = new ActionService(), own = define("again", { audiences: ["user"] });
+  kept.registerProvider({ provider: { provider_id: "alpha", plugin_id: "alpha", title: "alpha", kind: "plugin", project_id: PROJECT }, definitions: [running, stop, own],
+    handlers: [bindActionHandler(running, () => ({ items: [item] })), ...[stop, own].map(action => bindActionHandler(action, ({ id }) => ({ id })))] as ActionHandlerBinding[] });
+  assert.deepEqual(await stopAutomatic({ ...person, audience: "workflow" }, kept, { source, id: "one" }), { stopped: true });
 });

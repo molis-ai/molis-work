@@ -1,3 +1,4 @@
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { randomUUID } from "node:crypto";
 import { askingNobody, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -38,6 +39,7 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
   assertRoundToAddress(Boolean(latest), intent);
 }
 
+const GOES_ON_NOW = "The user had it go on now";
 function opening(intent: SendIntent | undefined, title: string): StoredRound["opening"] {
   if (intent?.schedule_label) return { kind: "scheduled", label: intent.schedule_label };
   const event = pageEventOf(intent);
@@ -50,7 +52,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.event?.source === "delegation" && intent.event.person_said?.length) return { kind: "delegation", person_said: intent.event.person_said };
   if (intent?.event?.source === "folder-answer") return { kind: "folder-answer" };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
-  if (intent?.resume_wait === "subtask-update") return { kind: "subtask-update" };
+  if (intent?.resume_wait === "subtask-update" || intent?.resume_wait === "arrived") return { kind: intent.resume_wait };
   if (intent?.reask) return { kind: "reask" };
 }
 
@@ -330,8 +332,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const waiting = intent?.byHost && !intent.only_after ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
   if (intent?.only_after && waiting.length)
     throw assistantErrors.stale("The conversation is waiting for a reply", { key: "workbench.assistant-send.run-changed" });
-  // The person has it go on now: that wait is over with the round that begins, which is told of it.
-  const now_given_up = intent?.gives_up_wait, over = now_given_up !== undefined ? await link.continuations.withdraw(work, "The user had it go on now", inputEffect, ({ wait }) => wait.wait_id === now_given_up, true) : intent?.byHost ? [] : await link.continuations.heard(work, inputEffect);
+  // The person has it go on now: that wait is over as the round begins, which is told of it. It stands until the runtime has the round, so that one that cannot begin loses them nothing.
+  const gives_up = intent?.gives_up_wait, named = gives_up === undefined ? undefined : (await link.continuations.waits(work)).find(({ wait }) => wait.wait_id === gives_up);
+  const over = intent?.byHost && !named ? [] : [...await link.continuations.heard(work, inputEffect, gives_up), ...(named ? [{ ...named, wait: { ...named.wait, ...(named.wait.state === "waiting" ? { state: "cancelled" as const } : {}), note: GOES_ON_NOW } }] : [])];
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
@@ -342,7 +345,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
-    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, { open: await link.continuations.waits(work), over, here: !intent?.byHost || intent.given !== undefined || byPerson(intent, writtenBy) }, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
+    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, { open: (await link.continuations.waits(work)).filter(({ wait }) => wait.wait_id !== gives_up), over, here: !intent?.byHost || intent.given !== undefined || byPerson(intent, writtenBy) }, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
     prepared = ready;
     deps.prepared(ready);
     authority = { ...authority, ...(ready.earlierText ? { readHeldText: ready.earlierText } : {}), ...(ready.sourceStands ? { sourceStands: ready.sourceStands } : {}) };
@@ -404,6 +407,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     throw error;
   }
   await deps.accepted();
+  // Where it cannot be given up just then, it still stands and shows as it does: the round is the person's all the same.
+  if (named) await link.continuations.withdraw(work, GOES_ON_NOW, inputEffect, ({ wait }) => wait.wait_id === gives_up, true).catch(error => hostLog.warn("assistant", "wait_not_given_up", error, { work_id: work.work_id }));
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, work.work_id, prepared.told);
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...prepared.receipts,

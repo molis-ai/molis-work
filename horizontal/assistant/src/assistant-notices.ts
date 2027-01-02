@@ -24,7 +24,7 @@ const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { changeWaits: Pick<ChangeWaits, "attach">; continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts" | "waiting" | "personsWaits">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork): void };
+export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { changeWaits: Pick<ChangeWaits, "attach">; continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts" | "waiting" | "personsWaits">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork, state: AssistantWorkState): void };
 
 /** One thing a work waits for that the person has to bring about, as a notice of it is named: apart from what its rounds ask (`<work>:<round>:…`). */
 const waitKey = (work: Pick<StoredWork, "work_id">, wait: string): string => `${work.work_id}/wait:${wait}`;
@@ -51,7 +51,7 @@ export class AssistantNotices {
     // A state that could not be read says nothing happened: no notice is raised or settled, and the last seen state stays.
     if (assistantStateUnknown(state)) return;
     // A look the Assistant took by itself is told of nowhere and teaches it nothing: what it found is in the list of suggestions.
-    if (work.look) { if (!assistantRoundOpen(state)) this.link.lookOver(work); return; }
+    if (work.look) { if (!assistantRoundOpen(state)) this.link.lookOver(work, state); return; }
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
     if ((state === "running" || state === "waiting" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);

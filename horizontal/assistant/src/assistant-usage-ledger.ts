@@ -23,11 +23,13 @@ export function assistantTokenUsage(usage?: AgentRunUsage): AssistantTokenUsage 
 /** `fresh`: what was read at full price, when the provider's own count tells it apart from what came out of its cache. */
 export type RoundUsage = AssistantTokenUsage & { work_id: string; run_id: string; ended_at: string; fresh?: number };
 
-/** Input read at full price: the count itself where it leaves the cached part out, else what is left without it. None when either is not told. */
-export function freshInput(usage: AssistantTokenUsage, includesCache: boolean | undefined): number | undefined {
-  if (includesCache === undefined || usage.coverage.input === "unknown") return undefined;
+/** A round can count towards a limit, so every field used to price its input must be complete.
+ * Calls outside rounds contribute the reported subtotal with its original coverage to the conversation. */
+export function freshInput(usage: AssistantTokenUsage, includesCache: boolean | undefined, kind: "round" | "call"): number | undefined {
+  const usable = (source: AgentUsageCoverage) => kind === "call" ? source !== "unknown" : source === "reported" || source === "estimated";
+  if (includesCache === undefined || !usable(usage.coverage.input)) return undefined;
   if (!includesCache) return usage.input;
-  return usage.coverage.cached_input === "unknown" ? undefined : Math.max(0, usage.input - usage.cached_input);
+  return usable(usage.coverage.cached_input) ? Math.max(0, usage.input - usage.cached_input) : undefined;
 }
 
 /** What a model call outside any round used, kept beside the rounds of the conversation it was made for and not counted as one. */
@@ -37,7 +39,7 @@ export function callUsage(receipts: readonly Pick<PrologueUsageReceipt, "input" 
   const told = (field: "input" | "output" | "cacheRead") => receipts.map(receipt => receipt[field]), sum = (field: "input" | "output" | "cacheRead") => told(field).reduce((all, { tokens = 0 }) => all + tokens, 0);
   const coverage = (field: "input" | "output" | "cacheRead") => combineAgentUsageCoverage(told(field).map(({ source, tokens }) => tokens === undefined ? "unknown" : source));
   const usage: AssistantTokenUsage = { input: sum("input"), output: sum("output"), cached_input: sum("cacheRead"), coverage: { input: coverage("input"), output: coverage("output"), cached_input: coverage("cacheRead") } };
-  const fresh = freshInput(usage, receipts.length ? receipts.every(receipt => receipt.promptIncludesCache === true) : undefined);
+  const fresh = freshInput(usage, receipts.length ? receipts.every(receipt => receipt.promptIncludesCache === true) : undefined, "call");
   return { ...usage, ...(fresh === undefined ? {} : { fresh }) };
 }
 
@@ -144,7 +146,7 @@ export function createUsageStats(
     for (const { work_id, session_id, run_id } of pending) {
       const view = await adapter.read({ session_id, run_id }).catch(() => null);
       if (!view || !agentRoundOver(view)) continue;
-      const usage = assistantTokenUsage(view.usage), fresh = freshInput(usage, view.frozen.model_context?.prompt_includes_cache);
+      const usage = assistantTokenUsage(view.usage), fresh = freshInput(usage, view.frozen.model_context?.prompt_includes_cache, "round");
       store.usage.record(actorId, { work_id, run_id, ended_at: view.ended_at ?? now().toISOString(), ...usage, ...(fresh === undefined ? {} : { fresh }) });
     }
   };

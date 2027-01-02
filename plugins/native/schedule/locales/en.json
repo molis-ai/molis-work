@@ -24,6 +24,8 @@
     "schedule.run.waiting": "Awaiting reply",
     "schedule.run.succeeded": "Succeeded",
     "schedule.run.failed": "Failed",
+    "schedule.run.stopped": "Stopped",
+    "schedule.run.unknown": "Result unconfirmed",
     "schedule.run.missed": "Missed (not run automatically)",
     "schedule.run.gone": "Ran (conversation deleted)",
     "schedule.run.open": "Open conversation",

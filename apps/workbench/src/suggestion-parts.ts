@@ -5,7 +5,9 @@ import { escapeHtml, format, icon, listArg, type PluginIconName, renderButton, t
 const daysOf = (occasions: ProactiveSuggestion["occasions"]): string[] => [...new Set([...occasions].sort((a, b) => a.at < b.at ? -1 : 1).map(({ at }) => format.date(at, "month-day")))];
 
 /** What one rests on, what of it is the Assistant's own conclusion, what Start does first, and the three answers. */
-export function renderSuggestion({ sources, occasions, inferred, first_step }: ProactiveSuggestion, glyphs: Readonly<Record<string, string>>): string {
+export function renderSuggestion({ sources, occasions, inferred, first_step, resume }: ProactiveSuggestion, glyphs: Readonly<Record<string, string>>): string {
+  if (resume) return `${resume === "unconfirmed" ? `<p class="suggestion-note">${t("workbench.assistant.error.pending-request")}</p>` : ""}
+    <footer>${renderButton({ variant: "primary", size: "sm", label: t.text("workbench.suggestions.resume"), attrs: { "data-suggestion": "start" } })}</footer>`;
   const row = (glyph: PluginIconName, name: string, said: string) => `${icon(glyph)}<b>${escapeHtml(name)}</b><span>${escapeHtml(said)}</span>`;
   const from = sources.map(({ subject, title, quote }, at) => `<button type="button" class="suggestion-source" data-suggestion="open:${at}" title="${escapeHtml(quote ?? title)}">${
     row((Object.hasOwn(glyphs, subject.kind) ? glyphs[subject.kind] : "note") as PluginIconName, title, quote === undefined ? t.text("workbench.suggestions.source-unread") : t.text("workbench.suggestions.quote", { words: quote }))}</button>`).join("");

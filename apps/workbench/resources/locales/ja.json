@@ -13355,7 +13355,7 @@
     "workbench.package-install-card.into-your-own-space": "マイワークベンチにインストール",
     "workbench.package-install-card.agree-and-try": "同意して試用を始める",
     "workbench.package-install-card.not-trying-now": "今は試さない",
-    "workbench.package-install-card.trial-renews": "試用中は、依頼した変更が完了すると自動で適用されます。新しい権限が必要な場合は、事前に確認します。",
+    "workbench.package-install-card.trial-renews": "試用中は、依頼した変更が完了すると自動で適用されます。新しい権限が必要な場合や、既存のデータとの違いが見つかった場合は、事前に確認します。",
     "workbench.package-install-card.trial-ends": "試用中のプラグインを置き換え、試用を終了します。以後の新しい版は、毎回確認します。",
     "workbench.package-install-card.trial-started": "試用を始めました",
     "workbench.package-install-card.trial-started-note": "マイワークベンチですぐに使えます。データはそのまま保持されます。",

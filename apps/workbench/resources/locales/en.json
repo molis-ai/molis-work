@@ -14847,7 +14847,7 @@
     "workbench.package-install-card.into-your-own-space": "Into My Workbench",
     "workbench.package-install-card.agree-and-try": "Agree and start trying",
     "workbench.package-install-card.not-trying-now": "Not now",
-    "workbench.package-install-card.trial-renews": "During the trial, updates you request apply automatically when ready. Any new permission will ask for your approval first.",
+    "workbench.package-install-card.trial-renews": "During the trial, updates you request apply automatically when ready. Updates that need new permissions or show differences with your existing data will ask for your approval first.",
     "workbench.package-install-card.trial-ends": "This replaces the plugin you’re trying and ends the trial. You’ll confirm every new version after that.",
     "workbench.package-install-card.trial-started": "Trial started",
     "workbench.package-install-card.trial-started-note": "It’s ready in My Workbench, and your data will be kept.",

@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { SourceMap } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema, PERSONAL_SPACE_PROJECT_ID, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -255,6 +255,13 @@ function stagedBuildDigest(root: string): string {
 }
 
 const DATA_PREFIX = "molis-work-studio-sandbox-";
+const DATA_DIR_PATTERN = /^molis-work-studio-sandbox-[0-9a-f]{16}-/u;
+const PID_PREFIX = ".molis-work-studio-pid-";
+const pidFile = (parent: string, name: string) => join(parent, `${PID_PREFIX}${name}`);
+function isPidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
 const removeEmpty = (folder: string) => { try { rmdirSync(folder); } catch { /* not empty, or gone */ } };
 
 /** The id must be a UUID before it is a path segment (C-03). */
@@ -459,6 +466,7 @@ class StudioSandbox implements StudioSandboxPort {
   #leaving: Promise<void> = Promise.resolve();
   readonly #stopLooking: () => void;
   #held = 0;
+  #endingCopies: Promise<void> = Promise.resolve();
   readonly #stopping = new Set<Promise<void>>();
   readonly #queues = new Map<string, DraftQueue>();
   #closed = false;
@@ -474,7 +482,10 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   #data(): string {
-    return this.#dataRoot ??= realpathSync(mkdtempSync(join(this.#tempParent, this.#prefix)));
+    if (this.#dataRoot) return this.#dataRoot;
+    const dir = realpathSync(mkdtempSync(join(this.#tempParent, this.#prefix)));
+    try { writeFileSync(pidFile(this.#tempParent, basename(dir)), `${process.pid}\n`, { mode: 0o600, flag: "wx" }); } catch { /* best-effort owner marker */ }
+    return this.#dataRoot = dir;
   }
 
   #queued<T>(sandbox: StudioSandboxRef, work: (queue: DraftQueue) => Promise<T>): Promise<T> {
@@ -577,6 +588,8 @@ class StudioSandbox implements StudioSandboxPort {
     this.#told.delete(build_uuid);
     const own = this.#folders(build_uuid), { code } = own, folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true });
     const ports = this.#onCopies, letGo = this.#holdCopies();
+    const killOnAbort = () => { void this.#killCopiesIfSole(); };
+    signal.addEventListener("abort", killOnAbort, { once: true });
     try {
       const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports);
       const spaces: StudioRehearsalView["spaces"][number][] = [], otherwise = new Map<string, ReadonlySet<string>>();
@@ -596,7 +609,10 @@ class StudioSandbox implements StudioSandboxPort {
       const view: StudioRehearsalView = { spaces };
       this.#told.set(build_uuid, { view, otherwise });
       return view;
-    } finally { discardSandboxDirs(own); await letGo(); }
+    } finally {
+      signal.removeEventListener("abort", killOnAbort);
+      try { await letGo(); } finally { discardSandboxDirs(own); }
+    }
   }
 
   readRehearsal(buildUuid: string, locale: string | null): StudioRehearsalView | null {
@@ -630,6 +646,8 @@ class StudioSandbox implements StudioSandboxPort {
   /** Puts the names in `names` as it finds them, until `over`. */
   async #findShutOut(plugin: { readonly plugin_uuid: string; readonly install_id: string }, definition: PluginDefinition, spaces: readonly CopiedSpace[], names: string[], over: AbortSignal): Promise<void> {
     const letGo = this.#holdCopies();
+    const killOnAbort = () => { void this.#killCopiesIfSole(); };
+    over.addEventListener("abort", killOnAbort, { once: true });
     const startIn = async (space: CopiedSpace) => {
       const into = realpathSync(mkdtempSync(join(this.#data(), "copy-")));
       try {
@@ -649,7 +667,7 @@ class StudioSandbox implements StudioSandboxPort {
           if (here.starts && !wantedMore(there, here)) names.push(space.name);
         } catch { /* There was no room for it, or no time. */ }
       }
-    } finally { await letGo(); }
+    } finally { over.removeEventListener("abort", killOnAbort); await letGo(); }
   }
 
   /** The spaces the person may pick, and in which of them each of the plugins the draft declares it works with is used. */
@@ -703,7 +721,8 @@ class StudioSandbox implements StudioSandboxPort {
     held.control.abort(stopped());
     held.running.active = false;
     held.running.ended.abort();
-    const gone = held.work.then(() => this.#remove(held.running)).catch(() => hostLog.warn("plugin-studio", "space_copy_close_failed"));
+    const killing = this.#killCopiesIfSole();
+    const gone = Promise.all([killing, held.work]).then(() => this.#remove(held.running)).catch(() => hostLog.warn("plugin-studio", "space_copy_close_failed"));
     return this.#leaving = Promise.all([this.#leaving, gone]).then(() => undefined);
   }
 
@@ -977,17 +996,58 @@ class StudioSandbox implements StudioSandboxPort {
 
   clearLeftovers(): void {
     rmSync(this.#codeRoot, { recursive: true, force: true });
-    for (const name of readdirSync(this.#tempParent)) {
-      if (!name.startsWith(this.#prefix)) continue;
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    const owned = (stat: ReturnType<typeof lstatSync>) => stat !== undefined && !stat.isSymbolicLink() && (uid === null || stat.uid === uid);
+    const unlinkBestEffort = (target: string, recursive = false) => {
+      try { rmSync(target, { recursive, force: true }); } catch { /* raced with another process or not owned */ }
+    };
+    const entries = readdirSync(this.#tempParent);
+    const removed = new Set<string>();
+    for (const name of entries) {
+      if (!DATA_DIR_PATTERN.test(name)) continue;
       const path = join(this.#tempParent, name), stat = lstatSync(path, { throwIfNoEntry: false });
-      if (stat?.isDirectory() && !stat.isSymbolicLink() && (typeof process.getuid !== "function" || stat.uid === process.getuid())) rmSync(path, { recursive: true, force: true });
+      if (!owned(stat) || !stat!.isDirectory()) continue;
+      const marker = pidFile(this.#tempParent, name);
+      if (name.startsWith(this.#prefix)) {
+        rmSync(path, { recursive: true, force: true });
+        const mStat = lstatSync(marker, { throwIfNoEntry: false });
+        if (owned(mStat) && mStat!.isFile()) unlinkBestEffort(marker);
+        removed.add(name);
+        continue;
+      }
+      // A crashed sandbox temp dir from another Home that never signed back in: remove once its owner process is dead.
+      const mStat = lstatSync(marker, { throwIfNoEntry: false });
+      if (!owned(mStat) || !mStat!.isFile()) continue;
+      let pidText = "";
+      try { pidText = readFileSync(marker, "utf8").trim(); } catch { continue; }
+      if (!/^\d+$/u.test(pidText)) continue;
+      const pid = Number.parseInt(pidText, 10);
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !isPidAlive(pid)) {
+        unlinkBestEffort(path, true);
+        unlinkBestEffort(marker);
+        removed.add(name);
+      }
+    }
+    for (const name of entries) {
+      if (!name.startsWith(PID_PREFIX)) continue;
+      const dirName = name.slice(PID_PREFIX.length);
+      if (removed.has(dirName) || existsSync(join(this.#tempParent, dirName))) continue;
+      const path = join(this.#tempParent, name), stat = lstatSync(path, { throwIfNoEntry: false });
+      if (owned(stat) && stat!.isFile()) unlinkBestEffort(path);
     }
     this.#dataRoot = undefined;
   }
 
   readonly #extensionHost = () => (this.options.extensionHost ?? (() => homeExtensionHost(this.#home)))();
   /** What runs on a copy runs in a process of its own (`copiesExtensionHost`), for as long as one stands. */
-  readonly #onCopies: CodeDefinitionPorts = { host: () => copiesExtensionHost(this.#home), quiet: true };
+  readonly #onCopies: CodeDefinitionPorts = { host: () => copiesExtensionHost(this.#home), quiet: true, skipStopHook: true };
+
+  /** When no other copy shares the copies ExtensionHost, kill it directly rather than waiting for graceful plugin stop. */
+  #killCopiesIfSole(): Promise<void> {
+    if (this.#held !== 1) return Promise.resolve();
+    const stopping = endCopiesExtensionHost(this.#home).catch(() => undefined);
+    return this.#endingCopies = this.#endingCopies.then(() => stopping);
+  }
 
   /** Something runs on a copy from here until the answer is called. The last to end takes the process along. */
   #holdCopies(): () => Promise<void> {
@@ -996,7 +1056,7 @@ class StudioSandbox implements StudioSandboxPort {
     return async () => {
       if (over) return;
       over = true;
-      if (--this.#held === 0) await endCopiesExtensionHost(this.#home);
+      if (--this.#held === 0) await Promise.all([this.#endingCopies, endCopiesExtensionHost(this.#home)]);
     };
   }
 

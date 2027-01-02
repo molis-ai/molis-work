@@ -13430,7 +13430,7 @@
     "workbench.package-install-card.into-your-own-space": "安装到我的工作台",
     "workbench.package-install-card.agree-and-try": "同意并开始试用",
     "workbench.package-install-card.not-trying-now": "暂不试用",
-    "workbench.package-install-card.trial-renews": "试用期间，你要求的修改完成后会自动更新；需要新增权限时，会先征得你同意。",
+    "workbench.package-install-card.trial-renews": "试用期间，你要求的修改完成后会自动更新；需要新增权限，或与已有内容出现差异时，会先征得你同意。",
     "workbench.package-install-card.trial-ends": "这会替换你正在试用的插件，试用随之结束。之后的新版本都由你确认。",
     "workbench.package-install-card.trial-started": "已开始试用",
     "workbench.package-install-card.trial-started-note": "现可在我的工作台中使用，你的数据会一直保留。",

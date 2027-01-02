@@ -105,6 +105,8 @@ export interface CodeDefinitionPorts {
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
   /** It runs on a copy of the person's data (`copiesExtensionHost`): what it throws is not written to the Host's log (S-studio-sandbox-contained). */
   readonly quiet?: true;
+  /** Runs on a throwaway copy: end the worker directly without waiting for its graceful stop hook. */
+  readonly skipStopHook?: true;
   /** Its errors say where in its own code they were thrown: the sandboxes of Plugin Studio's team only, and none on a copy. */
   readonly traced?: boolean;
 }
@@ -525,7 +527,7 @@ async function stopExtensionInstance(state: ExtensionCodeState, context: PluginS
   state.instances.delete(key);
   const running = isWorkerLive(instance);
   instance.stopped = true;
-  try { if (running) await awaitPluginStopHook({ ...instance.loaded!, manifest: state.manifest }, context, context.project_id ? "project" : "home", "host"); }
+  try { if (running && !state.ports.skipStopHook) await awaitPluginStopHook({ ...instance.loaded!, manifest: state.manifest }, context, context.project_id ? "project" : "home", "host"); }
   catch (error) { if (!instance.ending || !(error instanceof ActionError) || error.code !== "extension_host.plugin_stopped") throw error; }
   finally {
     await instance.retiring;

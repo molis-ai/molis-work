@@ -182,9 +182,8 @@ const within = (since: string, days: number) => {
  * service told of stands there for whoever waits for it: it is nothing of the project's, a look may not read it, and much of it would leave no room for what did change here.
  */
 export function changedSince(home: string, project: string, since: string): ChangedSince | null {
-  const found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7)), outside = found && serviceKinds(home);
-  const changed = found?.changes.filter(({ subject }) => !outside!.some(({ plugin_uuid, kind }) => plugin_uuid === subject.plugin_uuid && kind === subject.kind)) ?? [], times = changed.map(({ at }) => at).sort();
-  return !found || !changed.length ? null : changed.length === found.changes.length ? { changed, first_at: found.first_at, last_at: found.last_at } : { changed, first_at: times[0]!, last_at: times.at(-1)! };
+  const outside = serviceKinds(home), found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7), subject => !outside.some(({ plugin_uuid, kind }) => plugin_uuid === subject.plugin_uuid && kind === subject.kind));
+  return found && { changed: found.changes, first_at: found.first_at, last_at: found.last_at };
 }
 /** What changed in another project since by the Assistant alone: an overview does not say whose a change is. */
 export const ownChangesSince = (home: string, project: string, since: string) => platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).ownSince(project, within(since, 7));

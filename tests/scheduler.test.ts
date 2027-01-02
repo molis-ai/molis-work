@@ -727,6 +727,9 @@ test("117-7 a part of the platform that looks by itself reads what changed since
   assert.deepEqual(found.changes.map(({ subject, what, state }) => [subject.id, what, state]), [["a", "made", "open"], ["c", "changed", undefined]], "made since is new, whatever was done to it after; what its own work only set off is somebody else's");
   assert.deepEqual([found.first_at, found.last_at], ["2027-01-01T10:00:00.000Z", "2027-01-01T10:20:00.000Z"]);
   assert.equal(due.changesSince("p1", found.last_at, MINE), null, "nothing after the last one");
+  const only = due.changesSince("p1", "2027-01-01T09:30:00.000Z", MINE, ({ id }) => id === "a")!;
+  assert.deepEqual([only.changes.map(({ subject }) => subject.id), only.first_at, only.last_at], [["a"], "2027-01-01T10:00:00.000Z", "2027-01-01T10:20:00.000Z"], "of what counts only, from when it first changed");
+  assert.equal(due.changesSince("p1", "2027-01-01T09:30:00.000Z", MINE, () => false), null);
   assert.throws(() => due.changesSince("p1", "2027-01-01", MINE), { code: "actions.input_invalid" });
   assert.deepEqual(due.ownSince("p1", "2027-01-01T09:30:00.000Z", MINE).map(({ id }) => id), ["b"], "what its own work alone changed");
   at("10:30"); due.report("p1", [{ subject: note("b") }]);

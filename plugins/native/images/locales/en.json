@@ -98,7 +98,7 @@
     "images.result.delete-confirm": {
       "plural_arg": "count",
       "forms": {
-        "one": "This entry and its image will move to Recently deleted. You can restore them for 30 days.",
+        "one": "This entry and {count} image will move to Recently deleted. You can restore them for 30 days.",
         "other": "This entry and all {count} images will move to Recently deleted. You can restore them for 30 days."
       }
     },

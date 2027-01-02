@@ -4,7 +4,7 @@ import { actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentMemoryCaller, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
@@ -16,10 +16,10 @@ import {
 import {
   memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   prepareMatterAccounts, projectMatterAccounts, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
-  switchesOf, type MatterModelAccount, type PatternsTold, type RenamesTold, type AssistantMemorySourcePort, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
+  switchesOf, type MatterModelAccount, type PatternsTold, type HabitTold, type AssistantMemorySourcePort, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
 } from "@molis-ai/molis-work-service-memory";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_PATTERNS, MEMORY_RENAMES, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
+import { MEMORY_EXTRACT, MEMORY_LAYOUTS, MEMORY_MATTER, MEMORY_PATTERNS, MEMORY_RENAMES, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { localOwnerContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
@@ -175,12 +175,12 @@ function patternsTold(structured: unknown): PatternsTold | null {
 }
 
 /** Whether the names were changed in one way, and which show it. */
-const RENAMES_SCHEMA = { type: "object", properties: { habit: { type: "object", properties: { text: { type: "string" }, shown_by: { type: "array", items: { type: "string" }, description: "ids from renames" } } } } } satisfies PrologueStructuredRequest["schema"];
+const habitSchema = (ids: string) => ({ type: "object", properties: { habit: { type: "object", properties: { text: { type: "string" }, shown_by: { type: "array", items: { type: "string" }, description: ids } } } } }) satisfies PrologueStructuredRequest["schema"];
 const habitFormed = compileActionSchema({ type: "object", required: ["text", "shown_by"], properties: { text: word, shown_by: { type: "array", minItems: 1, items: word } } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
-function renamesTold(structured: unknown): RenamesTold | null {
+function habitTold(structured: unknown): HabitTold | null {
   if (!structured || typeof structured !== "object") return null;
   const habit = saidOf((structured as { habit?: unknown }).habit);
-  return habitFormed(habit) ? { habit: habit as NonNullable<RenamesTold["habit"]> } : {};
+  return habitFormed(habit) ? { habit: habit as NonNullable<HabitTold["habit"]> } : {};
 }
 
 /**
@@ -199,6 +199,18 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
+  /** One question about what the person changed of an AI's, by either prompt (`habits.ts`). Null: the answer was none. */
+  const askHabit = async (prompted: OwnedPrompt, structured: { name: string; schema: NonNullable<PrologueStructuredRequest["schema"]> }, asked: object, project_id: string | null): Promise<HabitTold | null> => {
+    signal?.throwIfAborted();
+    const prompt = materialPrompt(input.homeDirectory, prompted, fencedMaterials(asked, randomBytes(8).toString("hex")));
+    const result = await generate!(prompt.user, promptRequest(prompt, { structured, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
+      ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}), origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }) }));
+    signal?.throwIfAborted();
+    result.validateResult();
+    const told = habitTold(result.structured);
+    if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, prompted.prompt_id, result);
+    return told;
+  };
   return service.upkeep(caller, {
     ...(input.asked ? { asked: true as const } : {}),
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
@@ -248,19 +260,9 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
         const choice = input.assistantSources?.choiceOf(caller.actor_id, id);
         return choice?.renamed && !choice.remembering?.incognito && !choice.remembering?.ended_at && (!choice.session_id || service.keeps({ ...caller, person: undefined, consumer: "assistant", session_id: choice.session_id })) ? choice.title : undefined;
       } catch { return undefined; }
-    }, ask: async (asked, project_id) => {
-      signal?.throwIfAborted();
-      const prompt = materialPrompt(input.homeDirectory, MEMORY_RENAMES, fencedMaterials(asked, randomBytes(8).toString("hex")));
-      const result = await generate(prompt.user, promptRequest(prompt, {
-        structured: { name: "memory_renames", schema: RENAMES_SCHEMA }, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
-        ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}), origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }),
-      }));
-      signal?.throwIfAborted();
-      result.validateResult();
-      const told = renamesTold(result.structured);
-      if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_RENAMES.prompt_id, result);
-      return told;
-    } } } : {}),
+    }, ask: (asked, project_id) => askHabit(MEMORY_RENAMES, { name: "memory_renames", schema: habitSchema("ids from renames") }, asked, project_id) },
+    layouts: { ask: (asked, project_id) => askHabit(MEMORY_LAYOUTS, { name: "memory_layouts", schema: habitSchema("ids from changes") }, asked, project_id) } } : {}),
+    keptFromAi: ({ project_id, kind, id }) => !!project_id && input.localHost.search?.keptFromAi(project_id, { kind, id }) === true,
     objectState: ref => objectState(input.localHost, ref, contextFor, signal),
   });
 }

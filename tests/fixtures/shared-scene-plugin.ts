@@ -5,8 +5,6 @@ import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/moli
 import {
   MEMORY_SESSION_BINDING_INPUT_TYPE,
   MEMORY_SESSION_BINDING_OUTPUT_TYPE,
-  memoryLearningActions,
-  type MemoryLearningOwnedSource,
 } from "@molis-ai/molis-work-contracts/services/memory";
 
 export const ALT_CODER_PLUGIN_ID = "3f52cc3e-c84a-4602-96ec-9309f2eaa4a0";
@@ -84,34 +82,7 @@ const runAction: ActionDefinition<AltCoderRunInput, { session_id: string; runtim
   },
 };
 
-const enqueueAction: ActionDefinition<{ session_id: string; run_id: string }, { outcome: "queued" | "skipped"; task_key: string | null }> = {
-  capability_id: "altcoder.sessions.learn",
-  operation: "command",
-  action: {
-    title: "提交 Alt Coder 自动记忆学习",
-    description: "将已完成的 Alt Coder 轮次交入平台持久记忆学习队列。",
-    kind: "operation",
-    effect: "local_write",
-    scope: "project",
-    audiences: ["user"],
-    permissions: ["artifact:read"],
-    subject_kinds: [],
-    scheduling: "concurrent",
-    input_schema: { type: "object", properties: { session_id: idSchema, run_id: idSchema }, required: ["session_id", "run_id"] },
-    output_schema: {
-      type: "object",
-      properties: { outcome: { enum: ["queued", "skipped"] }, task_key: { anyOf: [{ type: "string" }, { type: "null" }] } },
-      required: ["outcome", "task_key"],
-    },
-  },
-};
-
-const learningRunAction = {
-  ...memoryLearningActions.run,
-  capability_id: "altcoder.memory.learning.run",
-} as typeof memoryLearningActions.run;
-
-export const ALT_CODER_ACTIONS = { binding: bindingAction, run: runAction, learn: enqueueAction, learningRun: learningRunAction } as const;
+export const ALT_CODER_ACTIONS = { binding: bindingAction, run: runAction } as const;
 
 interface StoredSession {
   session_id: string;
@@ -132,11 +103,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
   const scene = options.scene ?? "coding";
   const sessions = new Map<string, StoredSession>();
   const bindingCalls: string[] = [];
-  const checkedSourceSessions: string[] = [];
   const contexts = new Map<string, PluginStartContext>();
-
-  const byRuntimeSession = (projectId: string, runtimeSessionId: string) =>
-    [...sessions.values()].find(row => row.project_id === projectId && row.runtime_session_id === runtimeSessionId);
 
   const manifest: PluginManifest = {
     plugin_uuid: pluginId,
@@ -160,7 +127,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     agent: {
       roles: [{ role_id: "reader", name: "Alt Coder Reader", execution: "read-only", host_tools: ["read-file"] }],
     },
-    actions: [bindingAction, runAction, enqueueAction, learningRunAction],
+    actions: [bindingAction, runAction],
     routes: [
       { route_id: "altcoder.sessions.run", method: "POST", path: "/sessions/:sessionId/runs" },
     ],
@@ -172,16 +139,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     async start(context) {
       const projectId = context.project_id!;
       contexts.set(projectId, context);
-      const sourceCheck = (assertCurrent?: () => void) => (sources: readonly MemoryLearningOwnedSource[]) => {
-        assertCurrent?.();
-        for (const source of sources) checkedSourceSessions.push(source.session_id);
-        for (const sessionId of new Set(sources.map(source => source.session_id))) {
-          const record = byRuntimeSession(projectId, sessionId);
-          if (!record || record.archived || record.project_id !== projectId || record.runtime_session_id !== sessionId)
-            throw new ActionError("actions.forbidden", "Alt Coder 来源会话已归档或不属于本插件", { text_key: "" });
-        }
-        assertCurrent?.();
-      };
       const handlers: ActionHandlerBinding[] = [
         {
           capability_id: bindingAction.capability_id,
@@ -238,41 +195,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
             return { session_id: record.session_id, runtime_session_id: record.runtime_session_id, run: started.ref };
           },
         },
-        {
-          capability_id: enqueueAction.capability_id,
-          handle: async (call, raw) => {
-            const body = recordOf(raw);
-            const check = sourceCheck(() => { call.assert_authority_current?.(); });
-            return await context.services!.actions!.invoke(memoryLearningActions.enqueue, {
-              session_id: String(body.session_id),
-              run_id: String(body.run_id),
-            }, {
-              assert_memory_sources_current: check,
-              beforeEffect: call.beforeEffect,
-              assert_authority_current: () => { call.assert_authority_current?.(); },
-              ...(call.signal ? { signal: call.signal } : {}),
-            });
-          },
-        },
-        {
-          capability_id: learningRunAction.capability_id,
-          handle: async (call, raw) => {
-            const body = recordOf(raw);
-            const sessionId = String(body.session_id);
-            const check = sourceCheck(() => { call.assert_authority_current?.(); });
-            check([{ event_id: "", version: "1", session_id: sessionId }]);
-            return await context.services!.actions!.invoke(memoryLearningActions.form, {
-              task_key: String(body.task_key),
-              session_id: sessionId,
-              run_id: String(body.run_id),
-            }, {
-              assert_memory_sources_current: check,
-              beforeEffect: call.beforeEffect,
-              assert_authority_current: () => { call.assert_authority_current?.(); },
-              ...(call.signal ? { signal: call.signal } : {}),
-            });
-          },
-        },
       ];
       return {
         actions: handlers,
@@ -298,7 +220,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     scene,
     definition,
     bindingCalls,
-    checkedSourceSessions,
     context: (projectId: string) => contexts.get(projectId),
     installId: (projectId: string) => contexts.get(projectId)?.install_id,
     providerId: (projectId: string) => contexts.get(projectId)?.provider_id ?? contexts.get(projectId)?.install_id,

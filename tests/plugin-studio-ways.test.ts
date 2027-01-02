@@ -7,7 +7,7 @@ import { PLUGIN_STUDIO_HOME_TABLES, StudioDrafts, StudioQa, type StudioRequireme
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 
-// Batch 114-3, decision 164: how each requirement comes about is settled before any code, held against what there is as it is saved and
+// Batch 114-3, decision 167: how each requirement comes about is settled before any code, held against what there is as it is saved and
 // against the build as soon as there is one. What the person is to get stays theirs; how it is met is the team's to put right.
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);

@@ -32,6 +32,8 @@ export interface Bundled {
 export interface Preview {
   already_installed: boolean;
   already_installed_here: boolean;
+  /** What of it nobody has agreed to in this space yet. */
+  asks_here?: readonly string[];
   replacing: boolean;
   replacing_author?: string;
   takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };

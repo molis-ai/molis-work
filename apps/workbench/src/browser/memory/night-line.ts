@@ -2,7 +2,7 @@ import type { MemoryKept, MemoryKeptHere, MemorySessionTarget } from "@molis-ai/
 import { conversationPath } from "./open.js";
 
 /**
- * What the night added, for the Assistant's page. It is asked for once the latest answer is there to be read, as a plugin's page does (`mountNoted`): the
+ * What the night added, and what was drawn from a call of a plugin's, for the Assistant's page. It is asked for once the latest answer is there to be read, as a plugin's page does (`mountNoted`): the
  * service tells it under the first answer it is asked for, and nowhere else.
  */
 export function nightLine({ drawn, signal }: { /** There is something to draw now. */ drawn(): void; signal: AbortSignal }) {
@@ -12,7 +12,7 @@ export function nightLine({ drawn, signal }: { /** There is something to draw no
     if (!about) return;
     const mine = ++asking, found = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since), { signal });
     if (mine !== asking || signal.aborted) return;
-    kept = found.kept.filter(one => one.night);
+    kept = found.kept.filter(one => one.away);
     drawn();
   };
   return {

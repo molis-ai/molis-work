@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
-import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, checkName, cutAtSpace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type PrologueUsageReceipt, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
 import { createPrologueSavedHistory } from "../horizontal/agent-host/dist/adapters/prologue-recovery.js";
 import { confirmedSteps } from "../horizontal/agent-host/dist/adapters/prologue-unknown-writes.js";
@@ -234,6 +234,14 @@ test("CUI-26: a long write target uses the same redaction on screen and in saved
   assert.equal(target, savedRound(events).activity[0]!.target);
 });
 
+test("115-7: what a long command is listed by has no part of a key at its cut, for the page hands it on to the next round (C-02)", () => {
+  const target = (input: object) => { const state = emptyPrologueStreamState(); apply(state, { type: "tool-call", call: { id: "c", name: "run-command", input } } as PrologueEvent); return state.activity[0]!.target; };
+  const words = "check ".repeat(29), long = (rest: string) => target({ executable: words + rest });
+  assert.match(long(`https://me:${"hunter2".repeat(3)}@example.test/`), /check …$/u);
+  const path = `/Users/someone/${"deep/".repeat(60)}a.ts`;
+  assert.match(long(path), /^.{200}…$/u, "a path is cut where it always was: what is left of it still reads as one");
+});
+
 test("CUI-26: a saved copy can distinguish two files with one safe name and a later edit of the first", () => {
   const paths = ["src/sk-settings.ts", "src/sk-checkout.ts", "src/sk-settings.ts"];
   const events = [...paths.map((path, turn) => ({ type: "turn-changes", turn,
@@ -253,6 +261,47 @@ test("115-7: a saved copy whose notes, or what stood before its round, are not w
   for (const wrong of [told({ ...check, state: "bogus" }), told({ what: "command", command: "x", end: "bogus" }), told(null), { told: { s: { kind: "macro", changes: [] } } }, { before: { commands: { c: "mine" } } }, { before: null }, { cut_off: [1] }]) assert.throws(() => savedRound([{ type: "completed" }], wrong), { code: "agent.history_invalid" }, JSON.stringify(wrong));
 });
 
+/** What another device gets of a round with these events. */
+async function savedCopy(rawEvents: readonly object[], checks?: object): Promise<string> {
+  const owner = { project_id: "p", plugin_id: "coding", actor_id: "person" };
+  const sessionRef = { kind: "session" as const, id: "s1", revision: 1 };
+  const savedIndex = {
+    schema: 1, ref: sessionRef, title: "Test", owner: { ...owner, install_id: "i1" },
+    attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null }, ...(checks ? { checks } : {}) }],
+  };
+  const fakeRuntime = {
+    listOpenWork: async () => ({ items: [], unavailable: [] }),
+    sessions: {
+      open: async () => ({
+        exportPackage: async () => buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: rawEvents as never }] }),
+        replay: async () => rawEvents,
+        terminalRuns: async () => [{ kind: "run", id: "r1", revision: 1 }],
+      }),
+    },
+    effects: { openEffects: () => [], pendings: { readByOrigin: async () => [] } },
+    boards: { list: () => [] },
+  };
+  const savedHistory = createPrologueSavedHistory(fakeRuntime as never, { read: async () => savedIndex } as never, { failures: async () => ({}), ends: async () => ({}), before: async () => undefined, cutOff: () => [] });
+  return savedHistory.read("s1", owner, () => {});
+}
+
+test("115-7: a key that streamed in pieces is taken out of the copy whatever lies between them, and what is said and done stays in its order (C-02)", async () => {
+  const text = (said: string) => ({ type: "text-delta", text: said }), thought = (said: string) => ({ type: "reasoning-delta", text: said });
+  const tokens = { source: "reported", tokens: 1 }, usage = { type: "usage", receipt: { input: tokens, output: tokens, cacheRead: tokens, cacheWrite: tokens, cost: { source: "unknown" } } }, call = { type: "tool-call", call: { id: "r", name: "read", input: { path: "a.ts" } } }, result = { type: "tool-result", callId: "r", name: "read", outcome: "returned", text: "" };
+  const pieces = ["https://me:hun", "ter2hun", "ter2@example.test/"], [one, two, three] = pieces as [string, string, string];
+  const told = async (...events: object[]) => {
+    const copy = await savedCopy([...events, { type: "completed" }]), run = savedAgentHistoryView(copy).runs[0]!;
+    assert.doesNotMatch(copy, /hun|ter2/u);
+    return [...run.turns.filter(turn => turn.text).map(turn => [turn.sequence!, turn.text] as const), ...run.activity.map(item => [item.sequence!, item.name === "reasoning" ? `(${item.output})` : item.name] as const)].sort((a, b) => a[0] - b[0]).map(([, said]) => said);
+  };
+  const hidden = "https://[redacted]@example.test/";
+  assert.deepEqual(await told(text("Use "), text(one), text(two), text(three)), [`Use ${hidden}`]);
+  assert.deepEqual(await told(text(one), usage, text(two), usage, text(three), usage, call, result, text("Read.")), [hidden, "read", "Read."], "a service that counts after every piece");
+  assert.deepEqual(await told(thought(one), usage, thought(two), usage, thought(three), text("Done.")), [`(${hidden})`, "Done."]);
+  assert.deepEqual(await told(text(one), usage, { type: "runtime-said", text: "Go on." }, { type: "model-response-repair", reason: "output-truncated" }, thought("Where was I?"), text(two), text(three)), [hidden, "continue-writing", "(Where was I?)"], "an answer continued past the output limit");
+  assert.deepEqual(await told(text("First."), call, result, text("Second."), thought("Hm."), text("Third.")), ["First.", "read", "Second.", "(Hm.)", "Third."]);
+});
+
 test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in fileNumbers and binds write_file_numbers", async () => {
   const first = "src/sk-settings.ts", second = "src/sk-checkout.ts";
   const rawEvents = [
@@ -270,31 +319,10 @@ test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in 
     { type: "turn-changes", turn: 2, changes: [{ path: second, byteLength: 6, digest: "d2", checkpointId: "cp2" }] },
     { type: "completed" },
   ];
-  const owner = { project_id: "p", plugin_id: "coding", actor_id: "person" };
-  const sessionRef = { kind: "session" as const, id: "s1", revision: 1 };
-  const savedIndex = {
-    schema: 1, ref: sessionRef, title: "Test", owner: { ...owner, install_id: "i1" },
-    attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null },
-      checks: { runs: [{ run_id: "k", check_id: "language-server", display_name: "tsserver", when: "after-changes", origin: "platform", files: [first], state: "failed", at: AT, output: `${first}:1 not "sk-checkout"`,
-        errors: { count: 1, files: 1, first: { path: first, line: 1, text: 'Type "sk-checkout" is not a number' } } },
-        { run_id: "k2", check_id: "own", display_name: `curl ${"x".repeat(100)} https://me:${"hunter2".repeat(3)}@example.test/`.slice(0, 120), when: "after-changes", origin: "own", files: [second], state: "failed", at: AT,
-          errors: { count: 1, files: 1, first: { path: second, line: 2, text: `${"wrong ".repeat(46)}https://me:${"hunter2".repeat(3)}@example.test/`.slice(0, 300) } } }] } }],
-  };
-  const fakeRuntime = {
-    listOpenWork: async () => ({ items: [], unavailable: [] }),
-    sessions: {
-      open: async () => ({
-        exportPackage: async () => buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: rawEvents }] }),
-        replay: async () => rawEvents,
-        terminalRuns: async () => [{ kind: "run", id: "r1", revision: 1 }],
-      }),
-    },
-    effects: { openEffects: () => [], pendings: { readByOrigin: async () => [] } },
-    boards: { list: () => [] },
-  };
-  const fakeIndex = { read: async () => savedIndex };
-  const savedHistory = createPrologueSavedHistory(fakeRuntime as never, fakeIndex as never, { failures: async () => ({}), ends: async () => ({}), before: async () => undefined, cutOff: () => [] });
-  const exported = await savedHistory.read("s1", owner, () => {});
+  const exported = await savedCopy(rawEvents, { runs: [{ run_id: "k", check_id: "language-server", display_name: "tsserver", when: "after-changes", origin: "platform", files: [first], state: "failed", at: AT, output: `${first}:1 not "sk-checkout"`,
+    errors: { count: 1, files: 1, first: { path: first, line: 1, text: 'Type "sk-checkout" is not a number' } } },
+    { run_id: "k2", check_id: "own", display_name: checkName(`curl ${"x".repeat(100)} https://me:${"hunter2".repeat(3)}@example.test/`), when: "after-changes", origin: "own", files: [second], state: "failed", at: AT,
+      errors: { count: 1, files: 1, first: { path: second, line: 2, text: cutAtSpace(`${"wrong ".repeat(46)}https://me:${"hunter2".repeat(3)}@example.test/`, 300) } } }] });
   assert.ok(!/sk-(settings|checkout)/u.test(exported), "C-02: a key in what the language server found, or in the name of its file, stays on this device");
   assert.ok(!exported.includes("hunter2"), "and so does one where a name or an error was cut, which reads as no key any more");
   const view = savedAgentHistoryView(exported);

@@ -674,6 +674,24 @@ test("120-4 whoever compared a thing with how it stood at a time tells what beca
   assert.deepEqual([told({ gone: true, since }), told({ gone: true, since })], [true, false]);
 });
 
+test("120-4 what somebody has to be asked about says since when that counts: from when it is waited for, and then from when it was last heard, also once the register is opened again", t => {
+  const { registry, owner, times, of, later, minutes, at } = changeRegister(t), plugin = { install_id: "git", plugin_id: "git", partition_id: "p1" }, since = () => registry.asked().map(one => [one.entry_key, one.subject.id, one.since]);
+  const began = at();
+  registry.watch(plugin, "pulls", { subject: of("slot:a"), ...times, asked: true });
+  registry.watch(plugin, "own", { subject: of("b", "form", "git"), ...times });
+  registry.subscribe(owner, "all", { to: "project", ...times });
+  later(5 * minutes);
+  registry.watch(plugin, "pulls", { subject: of("slot:a"), ...times, asked: true });
+  assert.deepEqual(since(), [["pulls", "slot:a", began]], "the same again changes nothing");
+  registry.askedUntil(plugin, "pulls", at());
+  assert.deepEqual(since(), [["pulls", "slot:a", at()]]);
+  later(minutes);
+  registry.watch(plugin, "pulls", { subject: of("slot:c"), ...times, asked: true });
+  assert.deepEqual(since(), [["pulls", "slot:c", at()]], "another thing begins anew");
+  registry.cancel(plugin, "pulls");
+  assert.deepEqual(since(), []);
+});
+
 test("120-4 a wake that ends after a later one does not bring back what that one was handed", async t => {
   const { registry, owner, times, of, later, minutes, at } = changeRegister(t), plugin = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
   registry.watch(plugin, "mine", { subject: of("a"), ...times }); registry.subscribe(owner, "all", { to: "project", ...times });
@@ -709,6 +727,9 @@ test("117-7 a part of the platform that looks by itself reads what changed since
   assert.deepEqual(found.changes.map(({ subject, what, state }) => [subject.id, what, state]), [["a", "made", "open"], ["c", "changed", undefined]], "made since is new, whatever was done to it after; what its own work only set off is somebody else's");
   assert.deepEqual([found.first_at, found.last_at], ["2027-01-01T10:00:00.000Z", "2027-01-01T10:20:00.000Z"]);
   assert.equal(due.changesSince("p1", found.last_at, MINE), null, "nothing after the last one");
+  const only = due.changesSince("p1", "2027-01-01T09:30:00.000Z", MINE, ({ id }) => id === "a")!;
+  assert.deepEqual([only.changes.map(({ subject }) => subject.id), only.first_at, only.last_at], [["a"], "2027-01-01T10:00:00.000Z", "2027-01-01T10:20:00.000Z"], "of what counts only, from when it first changed");
+  assert.equal(due.changesSince("p1", "2027-01-01T09:30:00.000Z", MINE, () => false), null);
   assert.throws(() => due.changesSince("p1", "2027-01-01", MINE), { code: "actions.input_invalid" });
   assert.deepEqual(due.ownSince("p1", "2027-01-01T09:30:00.000Z", MINE).map(({ id }) => id), ["b"], "what its own work alone changed");
   at("10:30"); due.report("p1", [{ subject: note("b") }]);

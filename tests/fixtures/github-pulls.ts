@@ -124,6 +124,8 @@ export function fakeGithub() {
     world.requests.push({ kind, variables });
     const viewer = { login: world.viewer }, one = world.pulls.find(each => each.number === variables.number);
     if (kind === "PullList") return Response.json({ data: { viewer, repository: { open: { totalCount: world.pulls.filter(each => each.state === "OPEN").length, nodes: world.pulls.filter(each => each.state === "OPEN").map(each => row(each, each)) }, merged: { nodes: world.pulls.filter(each => each.state === "MERGED").map(each => row(each, each)) } } } });
+    // What the platform asks for whoever waits for the repository's activity (S-97).
+    if (kind === "PullsNow") { const [latest] = [...world.pulls].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)); return Response.json({ data: { repository: { pullRequests: { nodes: latest ? [{ number: latest.number, title: latest.title, url: latest.url, updatedAt: latest.updatedAt }] : [] } } } }); }
     if (kind === "CheckRead") return Response.json({ data: { node: { id: variables.id, name: "check", detailsUrl: "https://github.com/corner-coffee/shop-site/actions/runs/1", ...world.checkDetail } } });
     if (!one) return Response.json({ data: { viewer, repository: { pullRequest: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });
     if (kind === "PullRead" && one.number === world.unread) return new Response("Bad gateway", { status: 502 });

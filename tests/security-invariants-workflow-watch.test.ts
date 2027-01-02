@@ -177,7 +177,7 @@ test("S-partition-wake-scope another plugin's object is watched, and what happen
   assert.equal(asked.length, 1, "its own needs none");
 
   const id = await s.watching("报名变了就记一笔", item, [s.step("step-note", "update", { id: item, notes: "看过了" })]), change = { works: [], led: [], others: true };
-  const hand = (needs: string) => platform.deliverDue(WORKFLOWS_PLUGIN_ID, { entry_key: `watch:${id}`, due_at: new Date().toISOString(), source: "plugin", late: false, delivered_at: new Date().toISOString(), change }, { needs });
+  const hand = (needs: string) => platform.deliverDue(WORKFLOWS_PLUGIN_ID, { entry_key: `watch:${id}`, due_at: new Date().toISOString(), source: "plugin", late: false, delivered_at: new Date().toISOString(), change }, { needs: [needs] });
   await hand("not:held");
   assert.deepEqual(await s.runs(id), []);
   await hand("actions:delegate");

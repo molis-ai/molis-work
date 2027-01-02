@@ -40,6 +40,9 @@ test("S-closed-permissions S-plugin-earlier-version going back, or on, says what
   const there = await (await h.page(h.maker, base))(back), here = await (await h.page(h.maker))(back);
   assert.deepEqual([there.status, fresh(there.body)], [200, [["vcs:run"], true]], JSON.stringify(there.body));
   assert.deepEqual([here.status, fresh(here.body)], [200, [[], undefined]]);
+  // In a space it is added to, the sheet over a page lists the same, and not that there is nothing to confirm.
+  const third = await h.f.project("Third", [h.maker]), added = await (await h.page(h.maker, `/projects/${third.project_id}`))<{ installed_elsewhere?: true; asks_here?: string[] }>({ operation: "preview", bundle: await h.bundle() });
+  assert.deepEqual([added.status, added.body.installed_elsewhere, added.body.asks_here?.toSorted()], [200, true, ["local:network", "vcs:run"]]);
 });
 
 test("S-package-install-sheet what the sheet says of the person's other spaces stays out of the work records", slow, async t => {

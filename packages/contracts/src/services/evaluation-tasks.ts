@@ -12,7 +12,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "patterns", "mainline", "scenes", "longmemeval", "locomo", "studio"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "surfaces", "memory", "matters", "patterns", "mainline", "scenes", "corrections", "longmemeval", "studio"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
 /** Sets a round of everything leaves out, because one question of theirs takes as long as a whole set of the others: they are done when they are asked for. */
 export const EVALUATION_SETS_APART: ReadonlySet<EvaluationSetId> = new Set(["studio"]);

@@ -1281,7 +1281,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     assert.deepEqual(stopped, [b, a], "A's stop hook genuinely ran after B had already stopped");
     await assert.rejects(actionsA.client.invoke(callerFor(a), ref, { id: "a-after-stop" }), { code: "actions.missing" });
 
-    // Direct check on createPluginPlatform: invokeOwnedAction in A stays alive after B stops, and B's DB still has only its own row.
+    // Direct check on createPluginPlatform: A answers after B stops, and B's DB still has only its own row.
     const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
     const makePlatform = (projectId: string, store: LocalProjectDatabase, storage: SqlitePluginPrivateStorage, scope: PartitionPluginScope) =>
       createPluginPlatform({
@@ -1300,13 +1300,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
       await platformB.runtime.stop(installId, { preserve_enabled: true });
       assert.equal(platformB.runtime.get(installId).state, "installed");
       assert.equal(platformA.runtime.get(installId).state, "running", "A's platform still sees its own running state after B stopped");
-      const invoked = await platformA.invokeOwnedAction(
-        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: a, plugin_id: PLUGIN, install_id: installId, installation_generation: recA.installation_generation },
-        ref,
-        { id: "a-owned" },
-        { beforeEffect: async () => {} },
-      );
-      assert.deepEqual(invoked, { count: 4, partition: a }, "invokeOwnedAction on A succeeds after B stopped");
+      const invoked = await pluginActions(storeA, a).client.invoke(callerFor(a), ref, { id: "a-owned" });
+      assert.deepEqual(invoked, { count: 4, partition: a }, "A answers after B stopped");
       await platformB.runtime.start(installId);
       await platformB.runtime.reportCrash(installId, "plugin.process_crashed");
       assert.equal(platformB.runtime.get(installId).state, "crashed");

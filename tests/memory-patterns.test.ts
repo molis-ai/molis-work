@@ -85,7 +85,7 @@ test("116-4: several memories are summed up on their card, marked as the AI's ow
 
 test("116-4: what the night added is told once, under the first answer after it where it is used, for as long as that is the latest", { timeout: 60_000 }, async t => {
   const { service, now, pass, card, write, tell, night, list, prefs } = await nights(t, { crosses: project => project === PROJECT });
-  const under = async (session_id: string, since: number, more: Partial<MemoryCaller> = {}) => (await service.addedAtNight({ ...person, project_id: null }, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "assistant", session_id, ...more }, new Date(since).toISOString())).map(one => [one.text, one.now, one.night]);
+  const under = async (session_id: string, since: number, more: Partial<MemoryCaller> = {}) => (await service.addedAway({ ...person, project_id: null }, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "assistant", session_id, ...more }, new Date(since).toISOString())).map(one => [one.text, one.now, one.away === "night"]);
   await write(TIME, card); await write(ASK, card);
   const evening = now();
   tell(data => ({ ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: data.memories.map(one => one.id) }] }));

@@ -18,17 +18,17 @@ const FIND_WORK = [{ source: { kind: "plugin" as const, plugin_id: TODO_PLUGIN_I
 
 /** Everything Todo tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const todoPrompts: readonly PromptDeclaration[] = [
-  { prompt_id: "todo.organize.basic", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "todo.organize.basic", kind: "instruction", class: "editable", reply_language: "follow", person_words: true,
     title: { key: "todo.agent-prompt.todo-organize-basic.title" }, purpose: { key: "todo.agent-prompt.todo-organize-basic.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-organize-basic.used-by-1" }, { key: "todo.agent-prompt.todo-organize-basic.used-by-2" }, { key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }],
     skills: FIND_WORK },
-  { prompt_id: "todo.organize.organizer", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "todo.organize.organizer", kind: "instruction", class: "editable", reply_language: "follow", person_words: true,
     title: { key: "todo.agent-prompt.todo-organize-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organize-organizer.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }], skills: FIND_WORK },
-  { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
-  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "none",
+  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "none", person_words: false,
     title: { key: "todo.agent-prompt.todo-nudge-draft.title" }, purpose: { key: "todo.agent-prompt.todo-nudge-draft.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-nudge-draft.used-by-1" }] },
   { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",

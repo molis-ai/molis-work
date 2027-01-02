@@ -16,11 +16,12 @@ import { testPermissionService } from "./test-permissions.js";
 
 /** Checks run in the command sandbox: macOS has it, and so does CI's Linux. */
 export const LIMIT = { timeout: 60_000, skip: process.platform !== "darwin" && !(process.platform === "linux" && process.env.CI) && "no system sandbox on this platform" };
-export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string } | { readonly all: readonly Extract<Turn, { tool: string }>[] } | { /** The model refuses the request. */ readonly broken: true };
+export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string; /** As it streams, one delta each. */ readonly pieces?: readonly string[] } | { readonly all: readonly Extract<Turn, { tool: string }>[] } | { /** The model refuses the request. */ readonly broken: true };
 /** What the model answers once it has read the results before it. */
 type Reading = (result: (callId: string) => string | undefined) => Turn;
 export const write = (path: string, text: string, id?: string): Extract<Turn, { tool: string }> => ({ tool: "write", input: { path, text }, ...(id ? { id } : {}) });
-export const say = (text: string): Turn => ({ text });
+/** In one piece, or streamed in several. */
+export const say = (...pieces: readonly string[]): Turn => ({ text: pieces.join(""), pieces });
 export const run = (command: string, id?: string): Extract<Turn, { tool: string }> => ({ tool: "run-command", input: { executable: "bash", argv: ["-c", command] }, ...(id ? { id } : {}) });
 /** Several steps in one reply. */
 export const together = (...all: readonly Extract<Turn, { tool: string }>[]): Turn => ({ all });
@@ -68,7 +69,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
     });
     if ("text" in turn) {
       emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-      emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: turn.text } });
+      for (const text of turn.pieces ?? [turn.text]) emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
       emit("content_block_stop", { index: 0 });
     }
     emit("message_delta", { delta: { stop_reason: steps.length ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });

@@ -71,8 +71,8 @@ export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
 const nameGiven = (row: Record<string, unknown>): MemoryNameGiven => ({ name: String(row.name), at: String(row.at), by: String(row.owner) || null, project_id: String(row.project_id) || null, kind: String(row.kind), id: String(row.id) });
 const forgetProjectNames = (db: SqliteBaselineDatabase, projectId: string): void => {
   db.prepare("DELETE FROM memory_names WHERE project_id=?").run(projectId);
-  // What the person changed them to is beside the switches, keyed by the project first (`renames.ts`).
-  for (const profile of ["renamed", "naming-card"]) { const start = prefsNotePrefix(profile) + JSON.stringify([projectId]).slice(0, -1) + ","; db.prepare("DELETE FROM memory_switches WHERE substr(key,1,?)=?").run(start.length, start); }
+  // What the person changed them to, how they laid out what an AI wrote, and what they said in a call of a plugin's, is beside the switches, keyed by the project first (`habits.ts`, `calls.ts`).
+  for (const profile of ["renamed", "naming-card", "ai-wrote", "laid-out", "said-in-call"]) { const start = prefsNotePrefix(profile) + JSON.stringify([projectId]).slice(0, -1) + ","; db.prepare("DELETE FROM memory_switches WHERE substr(key,1,?)=?").run(start.length, start); }
 };
 
 /** A row's identity inside its own kind of entry: a memory's version, and one memory in one piece of work. */

@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { StudioCapability } from "./uses.js";
 import { nameable, type VerificationRoute } from "./verification.js";
 
-// How the team means to meet each requirement, settled before any code (decision 164): where it is done, what of the platform it takes, where
+// How the team means to meet each requirement, settled before any code (decision 167): where it is done, what of the platform it takes, where
 // that is kept and what has to be there first. What the person asked for, what they will see and how it is checked are the requirement itself,
 // which only they move. This is the team's own, put right whenever it was wrong; what was found before then counts no more.
 

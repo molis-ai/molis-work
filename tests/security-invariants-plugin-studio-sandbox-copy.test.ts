@@ -89,7 +89,7 @@ test("S-studio-sandbox-contained: a version on a copy has no model, no account, 
     await attempt("notice", () => services.notifications.send({ channel_id: "word", key: word, title: word }));
     services.storage.set("tried", JSON.stringify(tried));`;
   const outward = ["actions:invoke", "actions:delegate", "model:invoke", "agent:run", "connections:use"];
-  const asks = { permissions: outward, declared: { requires: [{ capability_id: "todo.items.list", optional: true, reason: "what is left" }], prompts: [{ prompt_id: "word", kind: "instruction", class: "editable", reply_language: "follow", title: { literal: "Word" }, purpose: { literal: "Says it" } }] }, prompts: { word: "Say it." },
+  const asks = { permissions: outward, declared: { requires: [{ capability_id: "todo.items.list", optional: true, reason: "what is left" }], prompts: [{ prompt_id: "word", kind: "instruction", class: "editable", person_words: false, reply_language: "follow", title: { literal: "Word" }, purpose: { literal: "Says it" } }] }, prompts: { word: "Say it." },
     actions: [declaredAction("money.tried", { query: true, permissions: ["money:read"] })], more: `{ capability_id: "money.tried", handle() { return JSON.parse(services.storage.get("tried") ?? "{}"); } },` };
   t.mock.method(process.stderr, "write", (line: string | Uint8Array) => { logged.push(String(line)); return true; });
   // What it could do is read through the copy the person looks at: the same sandbox, on the same terms.

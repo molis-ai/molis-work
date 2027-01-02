@@ -3,7 +3,7 @@ export { OWN_SOURCES, ownSource, UNFILED } from "../filters.js";
 import type { PluginDirectoryGrant } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import type { UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { afterPress, isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, isAbort, PRESSED_HEADERS, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { escapeHtml as esc, formatDirectoryDate, mountReadingIndex, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -64,8 +64,8 @@ export interface Editing {
   follow(): void;
 }
 
-/** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. `key` is the write's one-time key. */
-export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) => Promise<T>;
+/** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. `key` is the write's one-time key; `pressed`: the person has just pressed for it. */
+export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string, pressed?: boolean) => Promise<T>;
 
 /** The page's state and the few things every part of it needs. The parts (list, reader, editor, dialogs, asks) each own their DOM. */
 export interface CogniaPage {
@@ -171,8 +171,8 @@ export const libraryUrl = (host: CogniaClientHost, path: string): string => host
  * Host's `code` and `status`, and its message is what the person reads (translated where the Host's message has an English).
  */
 export function cogniaApi(host: CogniaClientHost): CogniaApi {
-  return <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) =>
-    molisWorkRequest<T>(libraryUrl(host, path), { body, signal, scope: host.scope, ...(key ? { key } : {}) });
+  return <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string, pressed?: boolean) =>
+    molisWorkRequest<T>(libraryUrl(host, path), { body, signal, scope: host.scope, ...(key ? { key } : {}), ...(pressed ? { headers: PRESSED_HEADERS } : {}) });
 }
 
 /** The Host's answer to "may Cognia read a folder of this machine": a grant to scan, or the person's cancel. */

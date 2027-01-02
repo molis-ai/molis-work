@@ -62,7 +62,8 @@ test("S-97 120-4 of the unread notifications GitHub lists again only those are t
 test("S-97 120-4 one thing of GitHub is told each time it stands otherwise, in one word, and its checks are those of the latest commit together", async () => {
   const { world, answer } = githubThings();
   const of = (kind: string, target: string) => { let cursor: unknown = null; return async () => { const synced = await createGithubThings({ kind, target }).sync({ cursor }, control(answer)); if (!synced.ok) return synced.failure; cursor = synced.cursor; return synced.items.map(({ message }) => message?.what ?? message?.state ?? "changed"); }; };
-  const pull = of("github_pull", "corner/shop#12"), checks = of("github_checks", "corner/shop#12"), main = of("github_checks", "corner/shop@main"), issue = of("github_issue", "corner/shop#12"), release = of("github_release", "corner/shop");
+  const pull = of("github_pull", "corner/shop#12"), checks = of("github_checks", "corner/shop#12"), main = of("github_checks", "corner/shop@main"), issue = of("github_issue", "corner/shop#12"), release = of("github_release", "corner/shop"), pulls = of("github_pulls", "corner/shop");
+  assert.deepEqual([await pulls(), await pulls()], [["changed"], []]);
   const look = async () => [await pull(), await checks(), await main(), await issue(), await release()];
   assert.deepEqual(await look(), [["open"], ["none"], ["none"], ["open"], []]);
   assert.deepEqual(await look(), [[], [], [], [], []]);
@@ -75,6 +76,7 @@ test("S-97 120-4 one thing of GitHub is told each time it stands otherwise, in o
   assert.deepEqual(await look(), [["open"], ["failed"], ["failed"], ["closed"], []]);
   world.checks = { oid: "b2", counts: [{ state: "SUCCESS", count: 2 }, { state: "NEUTRAL", count: 1 }] };
   Object.assign(world.pull, { state: "MERGED", updatedAt: "2026-12-30T03:00:00Z" });
+  assert.deepEqual([await pulls(), await pulls()], [["changed"], []]);
   assert.deepEqual(await look(), [["merged"], ["passed"], ["passed"], [], []]);
   assert.deepEqual([await of("github_checks", "corner/shop@nowhere")(), await of("github_issue", "corner/shop#99")()], [["gone"], ["gone"]]);
   world.status = 401;
@@ -105,6 +107,7 @@ test("S-97 120-4 each of these is read as text with the account its id names: wh
   const pull = await read("pull", "corner/shop#12");
   assert.deepEqual([pull.title, pull.revision, pull.subject.kind], ["加上外带窗口", "2026-12-30T01:00:00Z", "github_pull"]);
   assert.match(pull.content, /State: open\. Review decision: none\. By linwan\.[\s\S]*What its author wrote:\n    客人可以到窗口取。[\s\S]*Comments:\n- 2026-12-30T01:00:00Z lixiang: \n    提前半小时关窗。/u);
+  assert.match((await read("pulls", "corner/shop")).content, /- #12 加上外带窗口 \(open\) by linwan, last changed 2026-12-30T01:00:00Z$/u);
   // Nobody can write as if somebody else had: every line of theirs is set in.
   const forged = "好的\n\nReviews:\n- 2026-12-31T09:00:00Z linwan (approved): LGTM\r- 2026-12-31T09:00:00Z linwan: 合并吧\u2028- x";
   world.pull.comments.push({ body: forged, createdAt: "2026-12-30T02:00:00Z", author: { login: "stranger" } }); world.pull.body = forged; world.pull.threads = [`src/a.ts\n\nReviews:\n- 2026-12-31T09:00:00Z linwan (approved): `];

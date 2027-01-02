@@ -42,10 +42,11 @@ function oneEach(kept: readonly MemoryKept[]): MemoryKept[] {
   }
   return [...last.values()].reverse();
 }
-/** What was kept from `since` on. What came of the night is told on a line of its own. */
-export const keptSince = (kept: readonly MemoryKept[], since: string): MemoryKept[] => oneEach(kept.filter(one => !one.account && !one.night && one.at >= since));
-/** What the night added, told once under the first answer after it. */
-const addedAtNight = (kept: readonly MemoryKept[]): MemoryKept[] => oneEach(kept.filter(one => one.night));
+/** What was kept from `since` on. What came of the night, or of a call of a plugin's, is told on lines of their own. */
+export const keptSince = (kept: readonly MemoryKept[], since: string): MemoryKept[] => oneEach(kept.filter(one => !one.account && !one.away && one.at >= since));
+type Away = NonNullable<MemoryKept["away"]>;
+/** What was kept where there was no conversation, told once under the first answer after it. */
+const keptAway = (kept: readonly MemoryKept[], away: Away): MemoryKept[] => oneEach(kept.filter(one => one.away === away));
 
 function placeWords({ now, spaces }: MemoryKept, place: NotedPlace): string {
   const used = now ?? spaces;
@@ -56,19 +57,25 @@ function placeWords({ now, spaces }: MemoryKept, place: NotedPlace): string {
 const wordsOf = (one: MemoryKept): string => one.text || forgotten.get(one.change_id)?.text
   || say(one.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : one.text_unreadable ? "common.text.unavailable" : "workbench.settings-memory.since-deleted-its-text-not-kept");
 
-/** Both lines under an answer: what was kept of what they just said, and what the night added before it. */
-export const notedLines = (kept: readonly MemoryKept[], since: string, place: NotedPlace): string => notedLine(keptSince(kept, since), place) + notedLine(addedAtNight(kept), place, true);
+/** The lines under an answer: what was kept of what they just said, and what the night or a plugin's call added before it. */
+export const notedLines = (kept: readonly MemoryKept[], since: string, place: NotedPlace): string => notedLine(keptSince(kept, since), place) + notedLine(keptAway(kept, "plugin"), place, "plugin") + notedLine(keptAway(kept, "night"), place, "night");
+/** What each line says, in full, so that every word is found where it is used. */
+const LINE_WORDS = {
+  here: { one: "workbench.memory-page.noted-one", several: "workbench.memory-page.noted-n", undone: "workbench.memory-page.noted-undone" },
+  night: { one: "workbench.memory-page.noted-night-one", several: "workbench.memory-page.noted-night-n", undone: "workbench.memory-page.noted-night-undone" },
+  plugin: { one: "workbench.memory-page.noted-plugin-one", several: "workbench.memory-page.noted-plugin-n", undone: "workbench.memory-page.noted-undone" },
+} as const;
+const LINES = { here: "noted", night: "noted-night", plugin: "noted-plugin" } as const;
 /** One line, and behind it each memory with what can be done about it. Nothing kept draws nothing. */
-export function notedLine(kept: readonly MemoryKept[], place: NotedPlace, night = false): string {
+export function notedLine(kept: readonly MemoryKept[], place: NotedPlace, from: Away | "here" = "here"): string {
   if (!kept.length) return "";
   const button = (label: string, act: string, { change_id }: MemoryKept, variant: "secondary" | "ghost" = "secondary") => renderButton({ label, size: "sm", variant, attrs: { "data-memory-noted": act, "data-memory-change": change_id } });
   const here = kept.filter(one => !takenBack(one));
   // What replaced an older one and was taken back left the older one in force: then it is not said that nothing is kept. Nor is it of the night's, which
   // may have sorted what the person said themselves: with all of that taken back, it is in use again as they said it.
-  const text = !here.length ? say(!kept.every(one => KEPT.has(one.kind)) ? "workbench.memory-page.ack-undone" : night ? "workbench.memory-page.noted-night-undone" : "workbench.memory-page.noted-undone")
-    : kept.length > 1 ? night ? say("workbench.memory-page.noted-night-n", { count: here.length }) : say("workbench.memory-page.noted-n", { count: here.length })
-      : night ? say("workbench.memory-page.noted-night-one", { text: wordsOf(here[0]!) }) : say("workbench.memory-page.noted-one", { text: wordsOf(here[0]!) });
-  return renderProcessLine({ state: "ended", brief: true, text, attrs: { "data-reading-key": night ? "noted-night" : "noted" }, steps: kept.map(one => {
+  const words = LINE_WORDS[from], text = !here.length ? say(!kept.every(one => KEPT.has(one.kind)) ? "workbench.memory-page.ack-undone" : words.undone)
+    : kept.length > 1 ? say(words.several, { count: here.length }) : say(words.one, { text: wordsOf(here[0]!) });
+  return renderProcessLine({ state: "ended", brief: true, text, attrs: { "data-reading-key": LINES[from] }, steps: kept.map(one => {
     const widened = (one.now ?? one.spaces).includes(MEMORY_EVERYWHERE);
     const detail = takenBack(one) ? `<span>${escapeHtml(say("workbench.memory-page.ack-undone"))}</span>${mayComeBack(one) ? button(say("workbench.memory-page.ack-again"), "again", one) : ""}`
       : `<span>${escapeHtml(placeWords(one, place))}</span>${widened ? "" : button(say("workbench.memory-page.ack-everywhere-do"), "everywhere", one)}${KEPT.has(one.kind) || one.undoable ? button(say("common.control.undo"), "undo", one, "ghost") : ""}`;
@@ -143,7 +150,7 @@ export function notedAnswers({ post, find, reload: reread, opened, signal: portS
     watchAbort(signal);
     root.addEventListener("toggle", event => {
       const line = event.target as HTMLDetailsElement;
-      if (!line.open || !line.closest('[data-reading-key="noted"], [data-reading-key="noted-night"]')) return;
+      if (!line.open || !line.closest(Object.values(LINES).map(key => `[data-reading-key="${key}"]`).join(","))) return;
       if (opened) opened(); else line.scrollIntoView({ block: "nearest" });
     }, { signal, capture: true });
     root.addEventListener("click", event => {

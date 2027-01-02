@@ -6,7 +6,7 @@ import test from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LIMIT, afterWriteRound, run, say, together, write, type Turn } from "./fixtures/after-write-round.ts";
+import { LIMIT, OWNER, afterWriteRound, run, say, together, write, type Turn } from "./fixtures/after-write-round.ts";
 
 const TOOLS = ["read-file", "write", "run-command"];
 const text = (path: string) => readFile(path, "utf8").catch(() => undefined);
@@ -24,6 +24,34 @@ test("a check before a step stops the one it names, tells the model why, and let
   assert.equal(await text(join(round.project, "src/a.ts")), "1;\n");
   assert.match(round.result("w1") ?? "", /Release config goes through review/);
   assert.deepEqual(view.checks?.runs.map(one => [one.state, one.call_id, one.files]), [["stopped-step", "w1", ["deploy/prod.yml"]], ["passed", "w2", ["src/a.ts"]]]);
+});
+
+// Put together from pieces, so that the scan for secrets does not take these for real ones.
+const password = "hunter2".repeat(3), address = `https://me:${password}@example.test/`, keyLine = "Zq9x".repeat(16);
+const privateKey = [`-----BEGIN RSA PRIVATE ${"KEY"}-----`, ...Array<string>(30).fill(keyLine), `-----END RSA PRIVATE ${"KEY"}-----`].join("\n");
+/** What a check wrote, longer than is kept, with `before` at the cut: `kept` characters of it are left. */
+const cutIn = (before: string, kept: number) => `start ${before} ${"more ".repeat(1000).slice(0, 4000 - kept - 1)}`;
+
+test("what a check that stopped a step is called and says leaves no part of a key in the copy, wherever it was cut (C-02)", LIMIT, async t => {
+  const says = (said: string) => ({ files: { said }, checks: [check("before-step", "cat said >&2; exit 2", { steps: "command" })] });
+  for (const [what, setup] of Object.entries({
+    "its name, which is its command": { files: {}, checks: [check("before-step", `exit 2 # ${"x ".repeat(44)}${address}`, { steps: "command", display_name: "" })] },
+    "an address": says(cutIn(address, 30)), "a private key": says(cutIn(privateKey, 1000)), "one that is never closed": says(cutIn(privateKey.replace(/\n-----END.*$/u, "\nZq9x==\n1\n2\n3\nand then"), 1000)), "one in short lines with others between": says(cutIn(`${privateKey.split("\n")[0]}\n${`${keyLine.slice(16)}\n${keyLine.slice(16)}\n[12:00] worker 2 ok\n`.repeat(20)}Zq9x==\n1\n2\n3\nand then`, 1000)), "a header": says(cutIn(`Bearer ${password}`, password.length + 3)), "and its last words": says(cutIn(`Bearer ${password}`, password.length)) })) {
+    const round = await afterWriteRound(t, { tier: "efficient", execution: "operate", ...setup, turns: [run("true", "c1"), say("done")] }), { project_id, plugin_id, actor_id } = OWNER;
+    const view = await round.written((await round.start(TOOLS)).ref);
+    assert.equal(view.checks?.runs[0]?.state, "stopped-step", what);
+    const copy = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
+    assert.match(copy, /stopped this step before it ran/u, what);
+    assert.doesNotMatch(copy, /hunter2|Zq9x/u, what);
+    if ("said" in setup.files) assert.match(round.result("c1") ?? "", /What it said[^…]*… (?:[\d\n]*and then )?(?:more )+mor?e?/u, `${what}: the rest is kept`);
+  }
+});
+
+test("a check that only names the first line of a private key still has the end of what it wrote read by the model", LIMIT, async t => {
+  const said = `config/test.pem: ${privateKey.split("\n")[0]}\n${`src/company/product/component/tests/a.ts is wrong since ${"3f9a".repeat(10)}\n`.repeat(100)}LAST 400 problems`;
+  const round = await afterWriteRound(t, { tier: "efficient", execution: "operate", files: { said }, checks: [check("before-step", "cat said >&2; exit 2", { steps: "command" })], turns: [run("true", "c1"), say("done")] });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.match(round.result("c1") ?? "", /What it said[^…]*… [\s\S]*tests\/a\.ts is wrong since \w+\nLAST 400 problems\nDo not work around it/u);
 });
 
 test("a check stops at its own limit, and the model is told it was the limit", LIMIT, async t => {

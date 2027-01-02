@@ -52,11 +52,11 @@ test("C-09 C-11 what the person took back stays off through a restore, is named,
   const f = await person(t, [GIT]);
   await f.uninstallAndRevoke(GIT);
   await f.restore(GIT);
-  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"], "the restored plugin's row names both");
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "vcs:run"], "the restored plugin's row names them all");
   const { install_id, installation_generation, manifest_digest, uninstall_target: target } = (await f.row(GIT))!;
   await f.home.web.post(f.base + "/installed/disable", { plugin_id: GIT });
   await f.home.web.post(f.base + "/installed/enable", { plugin_id: GIT, expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } });
-  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"], "switching the plugin off and on turns nothing on");
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "vcs:run"], "switching the plugin off and on turns nothing on");
   assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [false, false]);
 
   const shown = (await f.row(GIT))!.closed_permissions!.find(item => item.permission === "vcs:run")!;
@@ -64,14 +64,14 @@ test("C-09 C-11 what the person took back stays off through a restore, is named,
   const opened = await f.send(f.base + "/installed/permissions", { plugin_id: GIT, target, open: [{ permission: shown.permission, expected: shown.expected }] });
   assert.deepEqual([opened.status, opened.body.permissions?.map(item => item.permission)], [200, ["vcs:run"]], JSON.stringify(opened.body));
   assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [true, false], "only the one they pressed");
-  assert.deepEqual(await f.off(GIT), ["connections:use"]);
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector"]);
 
   // 「撤销」 takes the press back, and what is running on it hears so at once.
   const told: string[] = [];
   t.after(f.home.host.permissions!.service.onRevoked(event => { told.push(event.capability); }));
   assert.equal((await f.send(f.base + "/installed/permissions", { plugin_id: GIT, target, close: [{ permission: "vcs:run", scopes: ["project"] }] })).status, 200);
   assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), told], [false, ["service:vcs:run"]]);
-  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run"]);
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "vcs:run"]);
 });
 
 test("C-09 C-11 a permission comes on again only where it was off: this project never agrees for the whole Home, and taking the press back leaves what was there", { timeout: 90_000 }, async t => {
@@ -303,6 +303,29 @@ test("C-09 C-11 the sheet of a version that takes the installed one's place turn
   assert.deepEqual([await off(), f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec"), f.holds(PACKAGE_PLUGIN_ID, "connections:use", "external_send")], [["vcs:run"], false, true]);
   await put({ previous: { plugin_id: PACKAGE_PLUGIN_ID, target: (await f.row(PACKAGE_PLUGIN_ID))!.uninstall_target } });
   assert.deepEqual([await off(), f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec")], [["vcs:run"], false]);
+});
+
+test("C-09 C-11 adding the installed plugin to one more space agrees for that space alone: the sheet lists what it still asks there, and every other space is as it was", sandboxTimeout, async t => {
+  const f = await person(t, []), publisher = packageAuthor(), id = PACKAGE_PLUGIN_ID, service = f.home.host.permissions!.service;
+  const make = async (name: string) => (await f.home.createProject(name, [])).project_id, other = await make("Another one"), third = await make("A third one"), fourth = await make("A fourth one");
+  const at = (project: string) => `/projects/${encodeURIComponent(project)}/api/plugin-trust`;
+  const rowIn = async (project: string) => (await f.home.web.get<Overview>(at(project) + "/overview")).plugins.find(item => item.plugin_id === id && item.state !== "uninstalled")!;
+  const show = (project: string, bundle: object) => f.home.web.post<{ preview_id: string; asks_here?: string[]; already_installed: boolean; replacing: boolean }>(at(project) + "/install/preview", { bundle });
+  const put = async (project: string, bundle: object) => { const shown = await show(project, bundle); await f.home.web.post(at(project) + "/install/confirm", { preview_id: shown.preview_id, consent: true }); return shown; };
+  const first = asking(publisher, "1"), second = asking(publisher, "2", "commands:read", "vcs:run");
+  const held = (project: string) => ["commands:read", "vcs:run"].filter(permission => service.holdsService({ plugin_uuid: id, space: project, permission, effect: "exec" }));
+  const home = () => service.listGrantsSync({ subjectKey: `plugin:${id}` }).filter(grant => grant.scope.kind === "home").length;
+  await put(f.project, first); await put(other, first);
+  await put(f.project, second);
+  const before = { unagreed: (await rowIn(other)).unagreed_permissions?.toSorted(), held: held(other), home: home() };
+  assert.deepEqual(before, { unagreed: ["commands:read", "vcs:run"], held: [], home: before.home });
+  const added = await put(third, second);
+  assert.deepEqual([added.already_installed, added.replacing, added.asks_here?.toSorted()], [true, false, ["commands:read", "vcs:run"]], "it is the one installed already, and what it asks here is on the sheet");
+  assert.deepEqual([held(third), (await rowIn(third)).unagreed_permissions], [["commands:read", "vcs:run"], undefined]);
+  assert.deepEqual({ unagreed: (await rowIn(other)).unagreed_permissions?.toSorted(), held: held(other), home: home() }, before, "where the person did not press, nothing was agreed to");
+  // What the person takes back in the space it is added to stays off, and is not asked for as if it were new.
+  service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: fourth }, { scope: { kind: "partition", partitionId: fourth }, subjectKey: `plugin:${id}`, capability: "service:vcs:run", enabled: false });
+  assert.deepEqual([(await put(fourth, second)).asks_here, held(fourth)], [["commands:read"], ["commands:read"]]);
 });
 
 test("C-05 C-09 C-11 what a version asks for besides is agreed to where the person pressed; elsewhere its row names it, and only their press there gives it, there alone", sandboxTimeout, async t => {

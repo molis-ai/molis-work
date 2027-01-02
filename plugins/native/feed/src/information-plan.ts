@@ -83,7 +83,9 @@ export function feedInformationPlanContext(state: FeedInformationPlanState, proj
 
 /** The host fences project content separately from the person's request. */
 export function feedInformationPlanPrompt(context: ReturnType<typeof feedInformationPlanContext>, prompt: string): PromptCall {
-  return { prompt_id: "feed.information-plan", data: redactSecrets(prompt), materials: { source: "feed.information-plan", ...context } };
+  // With a secret taken out it is no longer what they wrote, and is not learned from.
+  const data = redactSecrets(prompt);
+  return { prompt_id: "feed.information-plan", data, materials: { source: "feed.information-plan", ...context }, person_words: [data] };
 }
 
 function planSummary(context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan["context"] {

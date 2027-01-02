@@ -268,11 +268,13 @@ type WorkStep = TrailStep | OwnRun | Refused;
 /** `looks`: a file with another ending changes nothing about what the check found. */
 const looks = (run: AgentCheckRun, path: string) => !run.endings?.length || run.endings.some(ending => path.endsWith(ending));
 
+/** One attempt of a sub-task, as far as it changed or ran something; `ended_at` is absent while it runs, and where the Host was gone as it ended. */
+export interface WorkAttempt extends Pick<WriteRun, "activity" | "checks"> { readonly run_id?: string | undefined; readonly started_at?: string | undefined; readonly ended_at?: string | undefined }
 /**
  * One round of a piece of work, with what its sub-tasks did in the same folder. `session_id`: the sub-task's own session, which the round's step names;
- * `going`: it goes on, and what it has not run yet it still may.
+ * `going`: it goes on, and what it has not run yet it still may; `attempts`: what it did, apart by when it was sent on, oldest first.
  */
-export interface WorkRound { readonly run: WriteRun; readonly children?: readonly { readonly session_id: string; readonly run: WriteRun; readonly going?: true }[] }
+export interface WorkRound { readonly run: WriteRun; readonly children?: readonly { readonly session_id: string; readonly run: WriteRun; readonly going?: true; readonly attempts?: readonly WorkAttempt[] }[] }
 
 /**
  * All a sub-task did, its attempts one after another: asked something once it was over, or tried again, it still has to answer for what it did before.

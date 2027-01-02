@@ -71,8 +71,8 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: setup.live?.model ?? "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const adapter = await open();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const host = new AgentHost({ reviews: queue, prompts: setup.live ? declaredPrompts : homePrompts(root) });
-  host.register(adapter);
+  const prompts = setup.live ? declaredPrompts : homePrompts(root), hostOf = (over: typeof adapter) => { const host = new AgentHost({ reviews: queue, prompts }); host.register(over); return host; };
+  const host = hostOf(adapter);
   const folder = { workspace_id: "app", canonical_path: project };
   const roles = setup.roles ?? [{ role_id: "builder", name: "Builder", execution: "operate" as const, prompts: [], host_tools: ["read-file", "write", "run-command"] }];
   const authority = { manifest: { roles: [...roles], conversation: { role_id: "builder", ...(setup.declares === null ? {} : { second_look: setup.declares ?? {} }) } }, prompts: setup.live?.prompts ?? [], ...(setup.live?.reply_language ? { reply_language: setup.live.reply_language } : {}), authorizedDirectories: [project], ...(setup.mayStart ? { assertMayStart: setup.mayStart } : {}), ...(setup.looksWanted ? { looksWanted: setup.looksWanted } : {}),
@@ -84,10 +84,11 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
   };
   return {
     project, queue, adapter, session, doing, looking, until, owner: OWNER,
-    /** The person asks for something in their own words, of the role that does the work or another. */
-    ask(text: string, role_id = "builder") {
+    /** The person asks for something in their own words, of the role that does the work or another. `over`: the Host as it came back (`again`). */
+    ask(text: string, role_id = "builder", over = adapter) {
+      const at = over === adapter ? host : hostOf(over);
       const original_input = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
-      return host.start("prologue", { ...OWNER, session, directory: { canonical_path: project, realpath_verified: true }, role_id, task: text, queued: "carry", original_input },
+      return at.start("prologue", { ...OWNER, session, directory: { canonical_path: project, realpath_verified: true }, role_id, task: text, queued: "carry", original_input },
         { ...authority, original_input: { ...original_input, install_id: OWNER.install_id } }).then(({ ref }) => ref);
     },
     /** The round's end. Writes the person is asked about are allowed on the way. */

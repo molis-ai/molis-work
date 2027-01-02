@@ -3,6 +3,8 @@ import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type ActionCallContext, type ActionSubject, ActionError, LOCAL_PERSON_ACTOR_ID, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
@@ -19,13 +21,14 @@ import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTab
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
 import { overviewRemindersRead, ownReminderMoved } from "./notifications/person-notices.js";
-import { namedThingGone } from "./memory/named-things.js";
+import { namedThingGone, namedThingSynced } from "./memory/named-things.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
+import { askingForPlugins, SERVICE_WATCH, serviceKinds, serviceWatchSubject } from "./service-kinds.js";
 import type { SyncedChange } from "./synced-subjects.js";
 
 /**
@@ -206,6 +209,7 @@ export function partitionObjectsChanged(home: string, partitionId: string, owner
 /** As `partitionObjectsChanged`, for what another device did, as it came in: only the platform's own subscriptions hear of it. Nobody here did it, and nothing else follows from it. */
 export function partitionObjectsSynced(home: string, partitionId: string, ownerId: string, changes: readonly SyncedChange[]): void {
   runningPartitionPlatformServices(home)?.objectsSynced(partitionId, ownerId, changes);
+  for (const { kind, id, gone } of changes) (gone ? namedThingGone : namedThingSynced)(home, { by: ownerId, project_id: partitionId, kind, id });
 }
 
 /** As `registerPartitionDue`, for an entry that waits for an object to change. */
@@ -287,8 +291,8 @@ export function platformDueEntries(home: string, ownerId: string) {
     report: (partitionId: string, { subject, ...what }: ReportedChange): void => { runningPartitionPlatformServices(home)?.objectsChanged(partitionId, subject.plugin_uuid, [{ kind: subject.kind, id: subject.id }], [], what); },
     /** What was told last of one object there, whoever did that (`DueRegistry.lastOf`); `work`: a piece of this owner's own. */
     last: (partitionId: string, subject: ObjectChange["subject"], work: string) => read(due => due.lastOf(partitionId, subject, { plugin_uuid: ownerId, work })),
-    /** What changed there since, without what this owner did itself (`DueRegistry.changesSince`). */
-    since: (partitionId: string, at: string) => read(due => due.changesSince(partitionId, at, ownerId)),
+    /** What changed there since, without what this owner did itself, and of what `counts` only (`DueRegistry.changesSince`). */
+    since: (partitionId: string, at: string, counts?: (subject: ObjectChange["subject"]) => boolean) => read(due => due.changesSince(partitionId, at, ownerId, counts)),
     /** What changed there since by this owner alone (`DueRegistry.ownSince`). */
     ownSince: (partitionId: string, at: string) => read(due => due.ownSince(partitionId, at, ownerId)),
     cancel(partitionId: string, entryKey: string): void {
@@ -449,9 +453,13 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
+  /** What a service is being asked for a plugin that does not wait for it any more is broken off (C-09). */
+  private leftWaiting(): void { for (const check of [...askingForPlugins(this.home)]) check(); }
+
   cancelDue(owner: DueEntryOwner, entryKey: string): boolean {
     const removed = this.due.cancel(owner, entryKey);
     this.timer.arm();
+    this.leftWaiting();
     return removed;
   }
 
@@ -530,6 +538,7 @@ export class PartitionPlatformServices {
       this.overview.removeInstall(installId, partitionId);
     }
     this.timer.arm();
+    this.leftWaiting();
   }
 
   close(): void {
@@ -837,12 +846,17 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       const record = repeatPartitionDue(home, owner, entryKey, timing);
       return record && entry(record);
     },
-    watch(entryKey, { subject, quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms), under_way }) {
+    watch(entryKey, watch) {
       assertActive();
       assertPluginActionCurrent(instance);
+      const { quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms) } = watch;
+      if ("thing" in watch) for (const permission of [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION]) instance.requireGrant(permission);
+      const { subject, under_way } = "thing" in watch ? { subject: serviceWatchSubject(home, manifest, watch.thing), under_way: undefined } : watch;
+      // What a service tells of is heard only as a `thing`, with an account of the plugin's own: by another name it would be somebody else's.
+      if (!("thing" in watch) && subject.plugin_uuid !== manifest.plugin_uuid && (subject.id.startsWith(SERVICE_WATCH) || serviceKinds(home).some(one => one.plugin_uuid === subject.plugin_uuid && one.kind === subject.kind))) throw new ActionError("actions.input_invalid", "A thing of an outside service is watched as a thing", { text_key: "common.error.invalid" });
       // Asked again before what changed is handed over (`deliverDue`).
       if (subject.plugin_uuid !== manifest.plugin_uuid) instance.requireGrant(ACTIONS_DELEGATE_PERMISSION);
-      watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms, ...(under_way === true ? { under_way } : {}) });
+      watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms, ...(under_way === true ? { under_way } : {}), ...("thing" in watch ? { asked: true as const } : {}) });
     },
     cancel(entryKey) {
       assertActive();

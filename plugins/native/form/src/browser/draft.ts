@@ -82,7 +82,7 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
     const title = record.title || uiText.text("form.untitled");
     if (draft.asked?.fingerprint !== fingerprint) draft.asked = { fingerprint, key: crypto.randomUUID() };
     try {
-      const payload = await request<DraftAnswer>("POST", "/" + encodeURIComponent(id) + "/draft-questions", body, undefined, draft.asked.key);
+      const payload = await request<DraftAnswer>("POST", "/" + encodeURIComponent(id) + "/draft-questions", body, undefined, draft.asked.key, true);
       if (drafts.get(id) !== draft) return;
       delete draft.asked;
       delete draft.failed;

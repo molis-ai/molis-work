@@ -174,6 +174,7 @@
     "git.cap.pulls-check.title": "读取检查结果",
     "git.cap.pulls-check.description": "读取 PR 中某项检查的结果及失败原因。",
     "git.permission.connections-use.reason": "使用你选择的 GitHub 账号读取此仓库的 PR",
+    "git.permission.sources-pull-connector.reason": "启用「自动执行我的 PR 评论」后，由平台用你选择的 GitHub 账号留意此仓库的 PR 有没有新动静",
     "git.permission.actions-invoke.reason": "调用 GitHub 插件读取 PR、检查状态和评论",
     "git.error.pulls.not-github": "此文件夹的远程仓库不在 GitHub 上，无法读取 PR。",
     "git.error.pulls.moved": "此 PR 刚刚更新，文件列表已变化，请刷新后再查看。",

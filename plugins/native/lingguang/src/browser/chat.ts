@@ -1,5 +1,5 @@
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort, PRESSED_HEADERS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { askDialog, required, textCard, type ConversationPayload, type Failure, type LingguangPage, type Message, type Reading, type Spark, type SparkDetail } from "./page.js";
@@ -306,7 +306,7 @@ export function installChat(page: LingguangPage): void {
     };
     try {
       const payload = await molisWorkRequest.stream<ConversationPayload | null>(host.pluginRoute(`${api}/conversations/${encodeURIComponent(conversationId)}/messages`), {
-        body: { body }, key: attempt.key, signal: controller.signal, scope: page.life,
+        body: { body }, key: attempt.key, headers: PRESSED_HEADERS, signal: controller.signal, scope: page.life,
         onProgress: progress => {
           if (typeof progress.text_delta !== "string" || !progress.text_delta) return;
           reply += progress.text_delta;

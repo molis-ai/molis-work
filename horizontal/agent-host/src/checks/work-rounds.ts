@@ -1,4 +1,4 @@
-import { childWork, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { attemptsOf, childWork, helpedSince, leavesUnseen, worksIn, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type EndedRound, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** A conversation's round as its record lists it. `by_itself`: the platform started it, going on with the one before; `telling`: to pass something on. */
 export interface ListedRound { readonly run_id?: string | undefined; readonly by_itself?: true | undefined; readonly telling?: true | undefined; readonly refused?: unknown; readonly frozen?: { readonly goes_on?: "wait" | "answer" | undefined } }
@@ -29,7 +29,7 @@ export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: Agent
     if (child.state === "cancelled" && await ports.stopped(of)) { stopped = true; return []; }
     const ends = await ports.ends(of, new Set(steps.flatMap(step => step.activity_kind === "command" && step.command_end === undefined ? [step.call_id] : [])));
     const activity = steps.map(step => { const end = ends[step.call_id]; return end === undefined || end === "unknown" || step.command_end !== undefined ? step : { ...step, command_end: end }; });
-    return [{ session_id: of.session_id, run: { ...childWork({ ...child, activity }), ...(folder ? { frozen: { directory: folder } } : {}) }, ...(child.state === "running" ? { going: true as const } : {}) }];
+    return [{ session_id: of.session_id, run: { ...childWork({ ...child, activity }), ...(folder ? { frozen: { directory: folder } } : {}) }, attempts: attemptsOf({ ...child, activity }), ...(child.state === "running" ? { going: true as const } : {}) }];
   }))).flat();
   return { run, children, ...(stopped ? { stopped: true as const } : {}) };
 }
@@ -44,3 +44,30 @@ export function pieceFrom(rounds: readonly ListedRound[], at: number): number {
 }
 export const readPiece = (ports: WorkPorts, session_id: string, rounds: readonly ListedRound[]): Promise<ReadRound[]> =>
   Promise.all(rounds.flatMap(one => one.run_id ? [readWorkRound(ports, { session_id, run_id: one.run_id })] : []));
+
+/** What sub-tasks of these rounds changed in this folder after that time (`helpedSince`). */
+export async function helpedAfter(ports: WorkPorts, session_id: string, rounds: readonly ListedRound[], then: string, folder: string | undefined, by: "sent" | "worked"): Promise<NonNullable<WorkRound["children"]>> {
+  const after = (at: string | undefined) => at !== undefined && Date.parse(at) > Date.parse(then);
+  const sent = await Promise.all(rounds.map(async ({ run_id }) => run_id && (await ports.children({ session_id, run_id })).some(child => attemptsOf(child).some(({ started_at, ended_at }) => after(started_at) || after(ended_at))) ? [await readWorkRound(ports, { session_id, run_id })] : []));
+  return helpedSince(sent.flat().filter(one => worksIn(one, folder)), then, by);
+}
+/** What another AI came to of a round's work, by the round, or that it is at it: the rounds themselves need not have it (`LookPorts.looks`). */
+export type SeenOf = (run_id: string) => EndedRound["run"]["second_look"];
+/**
+ * What stands before a piece of work and nobody has looked over (115-8): the rounds from the oldest one that was cut off on, up to where the piece begins at
+ * `from`, and what sub-tasks of the rounds before those changed since the last that is settled. `asked`: the person asks for it, so a round a sub-task of which
+ * they stopped counts too.
+ */
+export async function unseenBefore(ports: WorkPorts, session_id: string, rounds: readonly ListedRound[], from: number, folder: string, seen: SeenOf, asked: boolean): Promise<{ readonly before: readonly ReadRound[]; readonly helped: NonNullable<WorkRound["children"]> }> {
+  let before: readonly ReadRound[] = [], start = from, read: readonly ReadRound[] = [], settled: string | undefined;
+  for (let at = from; at > 0;) {
+    const first = pieceFrom(rounds, at - 1), piece = await readPiece(ports, session_id, rounds.slice(first, at));
+    const left = !asked && piece.some(one => one.stopped) ? { settled: piece.at(-1)!.run.ended_at ?? undefined } : leavesUnseen(piece.map(one => ({ ...one, run: { ...one.run, second_look: seen(one.run.ref.run_id) } })), folder);
+    if (typeof left === "object") { settled = left.settled; break; }
+    read = [...piece, ...read];
+    at = first;
+    if (left === "take") { before = read; start = at; }
+  }
+  // Where nothing before is settled, the rounds left out have changed nothing, and neither has a sub-task of theirs.
+  return { before, helped: settled === undefined ? [] : await helpedAfter(ports, session_id, rounds.slice(0, start), settled, folder, "worked") };
+}

@@ -109,7 +109,7 @@ export function cloudHistory(ports: Ports) {
     async purge(namespace: string, key: string, sourceRevision: number, revision: number, confirm: boolean) {
       identity(key, sourceRevision, revision);
       if (confirm !== true) throw syncError('invalid', 'sync.confirm_purge');
-      const { channel } = ports.scope(namespace), receipt = await channel.json<{ accepted: boolean }>('/v1/history/purge', { namespace, key, sourceRevision, revision, confirm });
+      const { channel } = ports.scope(namespace), receipt = await channel.json<{ accepted: boolean }>('/v1/history/purge', { namespace, key, sourceRevision, revision, confirm }).catch(historyFailure);
       channel.assert();
       if (receipt.accepted !== true) throw invalid();
       await ports.run();

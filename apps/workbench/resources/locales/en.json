@@ -2386,6 +2386,7 @@
     "workbench.prologue.error.work-idle": "There’s no active turn to wait for the delegated task.",
     "workbench.prologue.error.session-recovery": "This conversation has unfinished work. Check pending questions and unresolved actions before starting a new turn.",
     "workbench.prologue.error.session-busy": "The previous turn is running or being saved. You can add instructions now or start a new turn once it finishes.",
+    "workbench.prologue.error.nothing-to-look-over": "There is nothing to look over: these files have not changed again, or are as they were before.",
     "workbench.prologue.error.answer-unqueued": "The answer you submitted is no longer queued. Check whether it was processed.",
     "workbench.prologue.error.steps-unreadable": "Step progress is unavailable. It’s unclear which steps are complete.",
     "workbench.prologue.error.subtask-authority": "The delegated task’s permissions couldn’t be verified. Return to the original task to continue.",
@@ -18854,6 +18855,9 @@
     "workbench.assistant-notice.unnamed-waiting-input": "A conversation is waiting for your answer.",
     "workbench.materials-stage.error.no-words": "No text could be read from this file: {reason}",
     "workbench.capability-library.platform--agent-conversation-undo.title": "Take back a change made in a conversation",
+    "workbench.capability-library.platform--agent-conversation-look-over.title": "Have another AI review the changes in a conversation",
+    "workbench.capability-library.platform--agent-conversation-look-stop.title": "Stop a review in a conversation",
+    "workbench.capability-library.platform--agent-conversation-finding-settle.title": "Record whether a review finding is fixed",
     "common.error.request-reused": "This request ID was already used for something else. Try again with a new one.",
     "workbench.material-native.issue.recognized": "Text on scanned pages was recognized and may contain mistakes",
     "workbench.kit.skill-results": {

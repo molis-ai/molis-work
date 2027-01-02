@@ -79,7 +79,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
 
   // CUI-28, decision ②: the look before the change is only counted; what ran after it is told of, and the refusal is the person's own.
   const line = await frame.evaluate<string>(words(within(".mw-process__line")));
-  assert.match(line, /运行 \d+ 条命令，1 项未通过/); assert.match(line, /已拒绝「.*git push.*」，未执行/);
+  assert.match(line, /运行 \d+ 条命令，评审过，1 项未通过/); assert.match(line, /已拒绝「.*git push.*」，未执行/);
   // 115-7: what is left stands out, with one thing to press; the rest is one line of words. Decision ③: nobody is said to have made the commit.
   assert.equal((await each(".mw-turn-end__item")).length, 1); assert.match((await each(".mw-turn-end__item"))[0]!, /未通过 退出码 2$/);
   assert.deepEqual(await each(".mw-turn-end__act"), ["让它接着修"]);

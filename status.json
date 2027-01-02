@@ -1,6 +1,6 @@
 {
-  "revision": "2ec06ae86766cce860c83b80c93e078295abfaad",
-  "generatedAt": "2027-01-02T09:01:09Z",
+  "revision": "50ba5b31a4de559fd3acabf9058a07e75720da07",
+  "generatedAt": "2027-01-02T09:14:44Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -6844,15 +6844,17 @@
       "batch": "115",
       "title": "默认一路评审，按需深入",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
       "group": "ready",
-      "prs": [],
+      "prs": [
+        "5134"
+      ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "",
+      "note": "第 1 步：评审跑起来并量了用量；还差页面、再仔细查、在助理里问一句",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9277,7 +9279,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2ec06ae86766cce860c83b80c93e078295abfaad/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/50ba5b31a4de559fd3acabf9058a07e75720da07/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10201,18 +10203,6 @@
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
     {
-      "number": 5133,
-      "title": "重启后再读一轮对话，不再把每条命令的回执重读一遍"
-    },
-    {
-      "number": 5134,
-      "title": "115-8 ① · 交给你之前先审一遍：评审跑起来"
-    },
-    {
-      "number": 5136,
-      "title": "测试 · 订阅设置用有效套餐，核对报价变化、复核和单次下单"
-    },
-    {
       "number": 5138,
       "title": "换包：加密连接在模型回答前损坏，也自动再发一次"
     },
@@ -10247,6 +10237,18 @@
     {
       "number": 5153,
       "title": "测试 · 图片窄屏用例在 Linux 上收不到触屏模拟，完整测试因此中途停掉"
+    },
+    {
+      "number": 5155,
+      "title": "115-8 ② · 评审的结果在页面上看得到：还剩的列出来，能让它接着修、不用改、再评审一次"
+    },
+    {
+      "number": 5156,
+      "title": "重启后第一次读一轮对话，整轮事件只为回执读一遍"
+    },
+    {
+      "number": 5157,
+      "title": "测试 · 恢复旧版本撞上新版本时，按页面现在的说法核对"
     }
   ]
 }

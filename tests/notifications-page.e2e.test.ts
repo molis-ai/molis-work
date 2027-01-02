@@ -129,7 +129,7 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     // The desktop part that opens them is not there: said in words, never as the error itself.
     await page.evaluate("globalThis.opens = molisWorkSystemNotices.openSettings, molisWorkSystemNotices.openSettings = async () => { throw new TypeError('invoke is not a function'); }, undefined");
     await page.click("[data-system-settings]");
-    await page.wait("document.querySelector('[data-toast]')?.textContent.includes('Open System Settings › Notifications manually')");
+    await page.wait("document.querySelector('[data-toast]')?.textContent.includes(globalThis.t.text('workbench.native-notice.settings-failed'))");
     assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-toast]').textContent"), /invoke/u);
     await page.evaluate("molisWorkSystemNotices.openSettings = opens, undefined");
     await page.click("[data-system-settings]");

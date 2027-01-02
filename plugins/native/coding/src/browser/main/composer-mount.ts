@@ -275,7 +275,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
       return failed ? [{ index, reason: failedMaterialWhy(failed) }] : [];
     });
     // The page explains the failure only on the session it shows; one the person left behind is said by the composer itself.
-    if (s.current !== id) return { state: "failed", message: molisWorkRequest.text(error, readText("coding.error.request")), ...(recovery ? { recovery } : {}), ...(unreadable.length ? { unreadable } : {}) };
+    if (s.current !== id) return { state: "failed", message: molisWorkRequest.text(error), call_id: (error as { callId?: string | null }).callId ?? undefined, ...(recovery ? { recovery } : {}), ...(unreadable.length ? { unreadable } : {}) };
     status(page, { error });
     return { state: "failed", message: readText("coding.error.request"), feedback: "page", ...(unreadable.length ? { unreadable } : {}) };
   } finally {

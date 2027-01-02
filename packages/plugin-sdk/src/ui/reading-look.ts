@@ -47,10 +47,13 @@ export function quoted(value: string): string {
 /** A sentence as part of another. */
 export const unended = (sentence: string) => sentence.trim().replace(/[。．.]+$/u, "");
 const SAID_CHARS = 200;
-/** What another AI says is wrong, as part of a sentence of the person's: on one line, in quotes of its own, and no longer than can be taken in. All of it goes with `findingsSaid`. */
+/**
+ * What another AI says is wrong, as part of a sentence of the person's: on one line, in quotes of its own, and no longer than can be taken in. All of it goes
+ * with `findingsSaid`. It is never cut inside an address or a run of letters, digits and signs: other devices read it, and half a key would be known for none there (C-02).
+ */
 export function findingNamed({ problem }: Pick<AgentLookFinding, "problem">): string {
   const line = [...unended(problem).replace(/\s+/gu, " ").replace(/[「」『』“”"]/gu, "'")];
-  return uiText.text("common.look.says", { problem: line.length > SAID_CHARS ? `${line.slice(0, SAID_CHARS).join("")}…` : line.join("") });
+  return uiText.text("common.look.says", { problem: line.length > SAID_CHARS ? `${line.slice(0, SAID_CHARS).join("").replace(/[!-~]*:\/\/\S*$|[!-~]+$/u, "").trimEnd()}…` : line.join("") });
 }
 
 /** One finding as the AI that is to put it right is given it: the other AI's words, and what it ran. */

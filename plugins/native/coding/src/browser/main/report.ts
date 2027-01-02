@@ -185,7 +185,7 @@ export function citationOptions(page: Page, run: RunView): RichTextOptions {
 export function createCitations(page: Page) {
   const { lifetime, readText, s, turns } = page;
   const previews = sourcePreviews(turns, { loading: readText("coding.citation.loading"), open: readText("coding.citation.open"),
-    close: readText("coding.citation.close"), failed: error => molisWorkRequest.text(error, readText("coding.citation.failed")) });
+    close: readText("coding.citation.close") });
   /** The original shown in the side panel, while this page reads it there. */
   let reading: { controller: AbortController; session: string; material: string } | undefined;
   const endReading = () => { reading?.controller.abort(); reading = undefined; };

@@ -97,7 +97,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
   // What became of a change keeps its place, and the one press goes with it.
   assert.deepEqual(places(draw({ now: { goesOn: "here" }, over: "", on: "next", said: { text: "改好了。" } })), ["next"]);
   assert.deepEqual(places(draw({ now: { goesOn: "here" }, over: "", on: "+", said: { text: "改好了。" } })), ["+"]);
-  assert.deepEqual(places(draw({ now: { goesOn: "here" }, said: { text: "没有可用的模型", problem: true } })), ["doing"], "it could not start: asked for again in the same place");
+  assert.deepEqual(places(draw({ now: { goesOn: "here" }, said: { html: "没有可用的模型", problem: true } })), ["doing"], "it could not start: asked for again in the same place");
   // The conversation beside it has its own press: what became of the change is said, and that press is the one.
   const beside = draw({ now: { goesOn: "there" }, over: "", on: "next", said: { text: "改好了。" } });
   assert.deepEqual(places(beside), []);
@@ -119,13 +119,14 @@ class Part {
   hasAttribute(name: string) { return this.names.includes(`[${name}]`); }
   querySelector() { return this.names.includes("textarea") ? this : null; }
 }
-Object.assign(globalThis, { Element: Part, HTMLTextAreaElement: class {}, document: { activeElement: null } });
+Object.assign(globalThis, { Element: Part, HTMLTextAreaElement: class {}, document: { activeElement: null, createElement: () => ({ innerHTML: "" }) },
+  molisWorkRequest: { show: (line: { innerHTML: string }, error: Error & { callId?: string }) => { line.innerHTML = error.message + (error.callId ? ` <button data-molis-call-id="${error.callId}"></button>` : ""); } } });
 
 function take(hand: BoardHand, answer: (change: AgentBoardChange) => Promise<{ node: string; told: boolean }>, goOn: () => unknown = () => undefined) {
   const sent: AgentBoardChange[] = [];
   let goneOn = 0;
   const place = { contains: () => false, querySelector: () => null } as unknown as HTMLElement;
-  const part = boardHand(place, hand, { change: async change => { sent.push(change); return answer(change); }, goOn: () => { goneOn++; return goOn(); }, redraw() {}, explain: error => (error as Error).message });
+  const part = boardHand(place, hand, { change: async change => { sent.push(change); return answer(change); }, goOn: () => { goneOn++; return goOn(); }, redraw() {} });
   const event = (target: Part) => ({ target, preventDefault() {}, stopPropagation() {} }) as unknown as Event;
   return { sent, goneOn: () => goneOn,
     click: (target: Part) => part.click(event(target)),
@@ -178,7 +179,7 @@ test("a result goes with what the person says of it, and a choice made while ano
 test("words the board would not take, for whatever reason, are still in the step's own field", async () => {
   const hand: BoardHand = { at: "write" }, at = take(hand, async () => { throw new Error("连不上"); });
   await at.write(["[data-step-words]"], "写给客户看的说明");
-  assert.deepEqual({ ...hand }, { at: "write", on: "write", words: "写给客户看的说明", said: { text: "连不上", problem: true } });
+  assert.deepEqual({ ...hand }, { at: "write", on: "write", words: "写给客户看的说明", said: { html: "连不上", problem: true } });
   assert.match(board(hand), /data-step-words=""[^>]*><textarea[^>]*>写给客户看的说明<\/textarea>/);
 });
 
@@ -222,9 +223,11 @@ test("what came of a change stands under the step it was about, not after the la
   assert.equal(saidAt(hand), "write");
   assert.equal(board(hand).match(/mw-step-said"/gu)?.length, 1, "said once");
   // A refusal is said there too, and so is what the open step's own choice came to.
-  const refused: BoardHand = { at: "write" }, no = take(refused, async () => { throw new Error("连不上"); });
+  const refused: BoardHand = { at: "write" }, no = take(refused, async () => { throw Object.assign(new Error("连不上"), { callId: "board-12345678" }); });
   await no.choose("who", "me");
   assert.equal(saidAt(refused), "write");
+  assert.match(board(refused), /data-problem[^>]*><span>连不上 <button data-molis-call-id="board-12345678"><\/button><\/span>/u, "with its diagnostic ID, drawn again as often as the board is");
+  assert.match(board({ on: "write", said: { text: "<b>改好了</b>" } }), /&lt;b&gt;改好了/u, "words are escaped, only what the failure view drew is markup");
   // A new step is written at the end, and a step that is over stands among the finished: it is said at the end.
   await at.write(["[data-step-new]"], "再查一遍");
   assert.equal(saidAt(hand), "+");
@@ -234,7 +237,7 @@ test("what came of a change stands under the step it was about, not after the la
 test("a way on that could not start says why and can be asked for again", async () => {
   const hand: BoardHand = { over: "" }, at = take(hand, async () => ({ node: "", told: false }), async () => { throw new Error("没有可用的模型"); });
   await at.press("[data-board-go-on]");
-  assert.deepEqual([hand.over, hand.said], ["", { text: "没有可用的模型", problem: true }]);
+  assert.deepEqual([hand.over, hand.said], ["", { html: "没有可用的模型", problem: true }]);
   keepHand({ querySelector: () => null } as never, hand, [], { round: "r-2" });
   assert.equal(hand.over, undefined, "a round runs");
 });
@@ -296,7 +299,7 @@ test("words being written are kept when their step begins or the connection is c
 test("words for a step that had begun meanwhile are kept, ready to be added as a new step", async () => {
   const hand: BoardHand = { at: "write" }, at = take(hand, async change => { if (change.kind === "add") return { node: "user-1", told: true }; throw Object.assign(new Error("这一步已经在做了，改不了。可以另加一步。"), { code: "agent.board_step_started" }); });
   await at.write(["[data-step-words]"], "写给客户看的说明");
-  assert.deepEqual([hand.at, hand.words, hand.said], ["+", "写给客户看的说明", { text: "这一步已经在做了，改不了。可以另加一步。", problem: true }]);
+  assert.deepEqual([hand.at, hand.words, hand.said], ["+", "写给客户看的说明", { html: "这一步已经在做了，改不了。可以另加一步。", problem: true }]);
   await at.write(["[data-step-new]"], "写给客户看的说明");
   assert.deepEqual(at.sent.at(-1), { kind: "add", title: "写给客户看的说明" });
   assert.deepEqual([hand.at, hand.words, hand.said?.problem, hand.over], ["+", undefined, undefined, undefined], "the line is there for the next one, and the round was told");

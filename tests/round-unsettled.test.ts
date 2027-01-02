@@ -165,6 +165,13 @@ test("a command whose line names a file of this computer, or has a key where it 
   }
 });
 
+test("a key the model wrote as it streamed, a piece at a time, is taken out of the copy as a whole one is (C-02)", LIMIT, async t => {
+  const round = await open(t, [say("Use https://me:hun", "ter2", "hunter2@example.test/", " for it.")]), { ref } = await round.start(TOOLS);
+  await done(round, ref);
+  const { project_id, plugin_id, actor_id } = OWNER, json = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
+  assert.deepEqual(savedAgentHistoryView(json).runs[0]!.turns.flatMap(turn => turn.text || []), ["Use https://[redacted]@example.test/ for it."]);
+});
+
 test("a later round of the person's starts afresh: what an earlier one left is not brought up again", LIMIT, async t => {
   const round = await open(t, [write("a.txt", "one"), say("Done."), say("Nothing to run."), say("It is a text file.")]);
   await done(round, (await round.start(TOOLS, 20)).ref);

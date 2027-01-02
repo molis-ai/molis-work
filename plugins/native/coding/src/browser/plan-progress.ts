@@ -350,7 +350,7 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
   const hands = new WeakMap<HTMLElement, BoardHand>();
   const take = (card: HTMLElement) => {
     const hand: BoardHand = {}, { lifetime } = ports;
-    const changes = boardHand(card, hand, { goOn: ports.goOn, redraw: () => again({ ports, card }), explain: error => molisWorkRequest.text(error),
+    const changes = boardHand(card, hand, { goOn: ports.goOn, redraw: () => again({ ports, card }),
       change: async change => { const result = await ports.change(change); void ports.refresh(); return result; } });
     lifetime.listen(card, "click", event => changes.click(event));
     lifetime.listen(card, "submit", event => changes.submit(event));
@@ -382,7 +382,7 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
       // be changed. A field they have written nothing in does not.
       const hand = hands.get(card)!;
       keepHand(card, hand, ports.tasks(), ports.now());
-      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable, hasRecord(task)]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
+      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable, hasRecord(task)]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said]);
       const writing = card.dataset.signature && card.dataset.hand === (hand.at ?? "") && fields(card).some(field => field === document.activeElement && (card.dataset.composing === "true" || field.value !== field.defaultValue));
       if (writing || card.dataset.signature && card.querySelector(".mw-anchored-menu:popover-open") || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));

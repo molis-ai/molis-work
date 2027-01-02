@@ -364,6 +364,7 @@
     "pages.folder.unfiled": "未分類",
     "pages.goal.attach": "目標に紐づけ",
     "pages.goal.none": "未紐づけ",
+    "pages.goal.unread": "現在、目標を読み込めません",
     "pages.generate.appendix.heading": "使用した資料と引用範囲",
     "pages.generate.appendix.lead": "以下は今回の作成で参照した元の資料です。本文に整理しても元の資料の位置づけは変わりません。",
     "pages.generate.appendix.material": "資料 {index}：{title}",

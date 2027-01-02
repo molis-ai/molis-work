@@ -364,6 +364,7 @@
     "pages.folder.unfiled": "未分类",
     "pages.goal.attach": "关联目标",
     "pages.goal.none": "未关联目标",
+    "pages.goal.unread": "暂时无法读取目标",
     "pages.generate.appendix.heading": "所用材料与引用范围",
     "pages.generate.appendix.lead": "以下为本次生成引用的原始材料内容，整理后的正文不会改变原始材料的来源属性。",
     "pages.generate.appendix.material": "材料 {index}：{title}",

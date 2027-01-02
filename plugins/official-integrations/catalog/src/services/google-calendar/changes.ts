@@ -19,8 +19,6 @@ const LATE_MS = 2 * 60_000;
 /** How far ahead changes are heard of. */
 const AHEAD_MS = 60 * DAY_MS;
 const PAGES_MOST = 20;
-/** More days of what repeats than these are told of as all of it. */
-const DAYS_EACH = 3;
 export const CALLED_OFF = "cancelled";
 export const isEventId = (name: string): boolean => /^[a-zA-Z0-9_-]{1,1024}$/u.test(name);
 
@@ -29,8 +27,9 @@ const digest = (value: unknown): string => createHash("sha256").update(JSON.stri
 const moment = (value: unknown): string | number => nestedText(asRecord(value), ["date"]) || Date.parse(nestedText(asRecord(value), ["dateTime"])) || "";
 const timeOf = (value: unknown): number => { const at = moment(value); return typeof at === "number" ? at : Date.parse(at); };
 const dated = (row: CalendarRow, field: "created" | "updated"): number => Date.parse(text(row[field]));
+const place = (row: CalendarRow): string => digest(text(row.location));
 /** When and where it is, as far as somebody waits for it, or that it was called off. */
-export const standsAs = (row: CalendarRow): string => row.status === CALLED_OFF ? CALLED_OFF : digest([moment(row.start), moment(row.end), row.recurrence ?? null]) + digest(text(row.location));
+export const standsAs = (row: CalendarRow): string => row.status === CALLED_OFF ? CALLED_OFF : digest([moment(row.start), moment(row.end), row.recurrence ?? null]) + place(row);
 /** The person put it there, and nobody invited them. */
 const isOwn = (row: CalendarRow): boolean => asRecord(row.organizer)?.self === true || asRecord(row.creator)?.self === true && !asList(row.attendees).some(guest => asRecord(guest)?.self === true);
 
@@ -56,14 +55,15 @@ interface Cursor {
 }
 const readCursor = (value: unknown): Cursor | undefined => isRecord(value) && [value.looked, value.until].every(at => typeof at === "string" && Number.isFinite(Date.parse(at))) && isRecord(value.seen) ? value as unknown as Cursor : undefined;
 
-async function list(ctx: CatalogAuthContext, http: CatalogHttp, now: Date, query: Readonly<Record<string, string>>, fields = FIELDS): Promise<{ rows: CalendarRow[]; at: number }> {
+/** `any`: that there are some is all that is asked. */
+async function list(ctx: CatalogAuthContext, http: CatalogHttp, now: Date, query: Readonly<Record<string, string>>, any = false): Promise<{ rows: CalendarRow[]; at: number }> {
   const rows: CalendarRow[] = [];
   for (let page = "", pages = 0, at: number | undefined; pages < PAGES_MOST; pages += 1) {
-    const { json, headers } = await http.json(get(`${EVENTS}?${new URLSearchParams({ ...query, maxResults: "250", fields: `nextPageToken,items(${fields})`, ...(page ? { pageToken: page } : {}) })}`, bearer(ctx)));
+    const { json, headers } = await http.json(get(`${EVENTS}?${new URLSearchParams({ ...query, maxResults: "250", fields: `nextPageToken,items(${any ? "id" : FIELDS})`, ...(page ? { pageToken: page } : {}) })}`, bearer(ctx)));
     at ??= Date.parse(headers.get("date") ?? "") || now.getTime();
     rows.push(...asList(json).filter(isRecord));
     const next = text(asRecord(json)?.nextPageToken);
-    if (!next) return { rows, at };
+    if (!next || any && rows.length) return { rows, at };
     if (next === page) break;
     page = next;
   }
@@ -76,20 +76,27 @@ const asking = (ctx: CatalogAuthContext, http: CatalogHttp) => async (id: string
   catch (error) { if (error instanceof CatalogLiveError && (error.status === 404 || error.status === 410)) return undefined; throw error; }
 };
 
+const changedSince = (ctx: CatalogAuthContext, http: CatalogHttp, now: Date, from: number, any = false) => list(ctx, http, now, { updatedMin: new Date(from).toISOString(), showDeleted: "true" }, any);
+
 interface News { readonly id: string; readonly row: CalendarRow; readonly made?: boolean }
+/** That day is as all of what repeats is. */
+const follows = (row: CalendarRow, series: CalendarRow): boolean => moment(row.start) === moment(row.originalStartTime) && timeOf(row.end) - timeOf(row.start) === timeOf(series.end) - timeOf(series.start) && place(row) === place(series);
 /** What became of the calendar, held against what was there. */
-async function against(before: Cursor, rows: readonly CalendarRow[], ask: (id: string) => Promise<CalendarRow | undefined>): Promise<News[]> {
-  const looked = Date.parse(before.looked), there = new Set(rows.map(row => text(row.id))), is_new = (row: CalendarRow) => dated(row, "created") >= looked - LATE_MS;
+async function against(before: Cursor, rows: readonly CalendarRow[], asking_for: (id: string) => Promise<CalendarRow | undefined>): Promise<News[]> {
+  const answers = new Map<string, Promise<CalendarRow | undefined>>(), ask = (id: string) => { const before = answers.get(id) ?? asking_for(id); answers.set(id, before); return before; };
+  const remembered = new Set(Object.keys(before.seen).map(seriesOf)), looked = Date.parse(before.looked), there = new Set(rows.map(row => text(row.id))), lately = (row: CalendarRow, field: "created" | "updated") => dated(row, field) >= looked - LATE_MS, is_new = (row: CalendarRow) => lately(row, "created");
   type Change = { readonly id: string; readonly stood: string; readonly row?: CalendarRow; readonly fresh?: true };
   const groups = new Map<string, { series?: string; changes: Change[] }>(), note = (series: string | undefined, change: Change) => {
     const name = series ? baseOf(series) : change.id, group = groups.get(name) ?? { changes: [] };
-    groups.set(name, { ...(series ?? group.series ? { series: series ?? group.series! } : {}), changes: [...group.changes, change] });
+    // What is there now goes by its name of now.
+    const by = change.row && series ? series : group.series ?? series;
+    groups.set(name, { ...(by ? { series: by } : {}), changes: [...group.changes, change] });
   };
   for (const row of rows) {
     const id = text(row.id), was = before.seen[id]?.[0], stands = standsAs(row);
     if (was === stands) continue;
-    // What comes into view as time goes by was there all along, and what was over was not remembered.
-    if (was === undefined && (timeOf(row.start) > Date.parse(before.until) && !is_new(row) || timeOf(row.end) <= looked)) continue;
+    // What comes into view as time goes by was there all along, unless it was just brought forward; and what was over was not remembered.
+    if (was === undefined && (timeOf(row.start) >= Date.parse(before.until) && !is_new(row) && (!!text(row.recurringEventId) || !lately(row, "updated")) || timeOf(row.end) <= looked)) continue;
     note(text(row.recurringEventId) || undefined, { id, stood: stands, row, ...(was === undefined ? { fresh: true } : {}) });
   }
   for (const [id, [stood, over]] of Object.entries(before.seen)) if (over > looked && !there.has(id)) note(seriesOf(id), { id, stood });
@@ -100,10 +107,17 @@ async function against(before: Cursor, rows: readonly CalendarRow[], ask: (id: s
     for (const gone of changes.filter(({ row }) => !row)) { const again = changes.find(one => one.fresh && !renamed.has(one) && one.stood === gone.stood); if (again) renamed.add(gone).add(again); }
     const left = changes.filter(change => !renamed.has(change)), all_new = left.every(({ fresh }) => fresh);
     if (all_new && left.every(({ row }) => isOwn(row!) && is_new(row!))) continue;
-    if (series && left.length > (all_new ? 1 : DAYS_EACH)) {
-      const row = await ask(series);
-      news.push(row ? { id: series, row, made: all_new && is_new(row) } : { id: series, row: { id: series, status: CALLED_OFF } });
-    } else for (const { id, row, fresh } of left) news.push({ id, row: row ?? await ask(id) ?? { id, status: CALLED_OFF }, made: !!fresh && is_new(row!) });
+    // All of what repeats is told of once: where it was called off, is new, or days of it are another because it is another. Else each day was changed by itself, however many they are.
+    const told = new Set<string>(), anew = new Set<string>(), once = (id: string, row: CalendarRow, made = false) => { if (!told.has(id)) news.push({ id, row, made }); told.add(id); };
+    for (const { id, row, fresh } of left) {
+      const of = left.length > 1 ? row ? text(row.recurringEventId) : seriesOf(id) : undefined, all = of ? await ask(of) : undefined;
+      if (all && (all.status === CALLED_OFF || row && (lately(all, "updated") || all_new && !remembered.has(of!)) && follows(row, all))) { once(of!, all, all_new && is_new(all)); if (all.status === CALLED_OFF || fresh) anew.add(of!); }
+      else if (row) once(id, row, !!fresh && is_new(row));
+    }
+    // A day that is no more there went with all of it where that was called off, or where its days go by other names now. Where it ends from some day on, the first of them says so.
+    const gone = left.filter(({ id, row }) => !row && ![seriesOf(id), series].some(of => of && anew.has(of))).sort((a, b) => before.seen[a.id]![1] - before.seen[b.id]![1]);
+    const ended = gone.length > 1 && rows.every(row => text(row.recurringEventId) !== seriesOf(gone[0]!.id) || timeOf(row.end) < before.seen[gone[0]!.id]![1]);
+    for (const { id } of ended ? gone.slice(0, 1) : gone) once(id, await ask(id) ?? { id, status: CALLED_OFF });
   }
   return news;
 }
@@ -112,7 +126,8 @@ export const calendarThings: CatalogThings = {
   messages: [{ kind: CALENDAR_EVENT, target: true, states: ["planned", CALLED_OFF] }, { kind: CALENDAR_CHANGE, settings: { kind: CALENDAR_CHANGE } }],
   async read(ctx, http, { cursor, since, settings, now }) {
     const ask = asking(ctx, http), untitled = catalogFallback("catalog.fallback.untitled-event", undefined, ctx.locale);
-    const shown = (kind: string, id: string, row: CalendarRow | undefined, made = false) => item({ externalId: `gcal-${id}`, title: text(row?.summary) || untitled, url: text(row?.htmlLink) || undefined, occurredAt: text(row?.updated) || now.toISOString(),
+    /** `known`: it was not so then, whatever date Google gives it. */
+    const shown = (kind: string, id: string, row: CalendarRow | undefined, made = false, known = 0) => item({ externalId: `gcal-${id}`, title: text(row?.summary) || untitled, url: text(row?.htmlLink) || undefined, occurredAt: row && dated(row, "updated") > known ? text(row.updated) : new Date(known || now.getTime()).toISOString(),
       message: { kind, id, ...(row ? { revision: standsAs(row) } : { what: "gone" as const, revision: "gone" }), ...(row && kind === CALENDAR_EVENT ? { state: row.status === CALLED_OFF ? CALLED_OFF : "planned" } : {}), ...(made ? { what: "made" as const } : {}) } });
     if (settings.kind !== CALENDAR_CHANGE) {
       const name = String(settings.target ?? ""), stood = isRecord(cursor) ? cursor.stood : undefined;
@@ -125,14 +140,15 @@ export const calendarThings: CatalogThings = {
     let there_now = now;
     const keep = ({ rows, at }: { rows: readonly CalendarRow[]; at: number }): Cursor => ({ looked: new Date(at).toISOString(), until: new Date(there_now.getTime() + AHEAD_MS).toISOString(),
       seen: Object.fromEntries(rows.flatMap(row => timeOf(row.end) > at ? [[text(row.id), [standsAs(row), timeOf(row.end)] as const]] : [])) });
-    const tell = ({ id, row, made }: News) => shown(CALENDAR_CHANGE, id, row, made);
+    const tell = ({ id, row, made }: News) => shown(CALENDAR_CHANGE, id, row, made, before ? from : Date.parse(since));
     if (!before) {
-      // What was touched since the wait began may be another by now, and was not seen before.
-      const all = await toCome(ctx, http, now, from), { until, seen } = keep({ ...all, rows: all.rows.filter(row => !(dated(row, "updated") >= Date.parse(since))) });
-      return { cursor: keep(all), items: (await against({ looked: since, until, seen }, all.rows, ask)).map(tell) };
+      // What was touched since the wait began may be another by now, and was not seen before. Google dates it by its own clock.
+      const all = await toCome(ctx, http, now, from), began = Date.parse(since) - (now.getTime() - all.at), { until, seen } = keep({ ...all, rows: all.rows.filter(row => !(dated(row, "updated") >= began)) });
+      const off = (await changedSince(ctx, http, now, began)).rows.filter(row => row.status === CALLED_OFF && !(dated(row, "created") >= began)), ids = new Set(off.map(row => text(row.id)));
+      return { cursor: keep(all), items: [...await against({ looked: new Date(began).toISOString(), until, seen }, all.rows, ask), ...off.flatMap(row => ids.has(text(row.recurringEventId)) ? [] : [{ id: text(row.id), row }])].map(tell) };
     }
     try {
-      const { rows, at } = await list(ctx, http, now, { updatedMin: new Date(from - LATE_MS).toISOString(), showDeleted: "true" }, "id");
+      const { rows, at } = await changedSince(ctx, http, now, from - LATE_MS, true);
       there_now = new Date(at);
       if (!rows.length) return { cursor: { ...before, looked: there_now.toISOString() } satisfies Cursor, items: [] };
     } catch (error) {

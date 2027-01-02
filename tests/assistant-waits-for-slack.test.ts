@@ -31,3 +31,24 @@ test("S-97 120-4 a thread is waited for until somebody answers, not the person t
   assert.equal(rounds[2]!.turns.at(-1)!.text, "合同到了。");
   assert.deepEqual([judged.length, c.notices().filter(key => key.endsWith("cut-off"))], [2, []]);
 });
+
+test("S-97 120-4 a channel the account is not in is refused with the reason; one that it is taken out of is not told as deleted, and is heard of again once it is back", { timeout: 240_000 }, async t => {
+  const { world, answer } = slackThings(), now = () => (Date.now() / 1_000).toFixed(6);
+  let account = "", refused = "";
+  const c = await serviceWaits(t, servicePluginOf("slack"), answer, [
+    () => watchFor({ waits_for: "王说价钱", kind: "slack_channel", id: `${account}:C2` }), said => { refused = said; return watchFor({ waits_for: "王说价钱", kind: "slack_channel", id: `${account}:C1` }); }, waitsOn("价钱"), "等王说价钱。", "4800 元。",
+  ], said => ({ w1: keyOf(said, "4800 元") ?? "none" }));
+  account = c.sign("slack");
+  world.messages = [{ channel: "C1", ts: now(), user: "U2", text: "早" }, { channel: "C2", ts: now(), user: "U2", text: "早" }];
+  world.shut.add("C2");
+  await c.say("王在场地频道说了价钱就告诉我。");
+  await c.stands(1, "waiting");
+  assert.match(refused, /service\.forbidden/u);
+  world.shut.add("C1");
+  await c.hear(); await c.quiet();
+  assert.deepEqual(c.notices().filter(key => key.endsWith("cut-off")).length, 1);
+  await c.stands(1, "waiting");
+  world.messages.push({ channel: "C1", ts: now(), user: "U1", text: "4800 元" }); world.shut.clear();
+  await c.hear(); await c.quiet();
+  assert.equal((await c.stands(2, "completed")).rounds[1]!.turns.at(-1)!.text, "4800 元。");
+});

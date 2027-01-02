@@ -132,6 +132,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       projectDirectories: (projectId) => this.workspaces.directories(projectId),
       defaultDirectory: (projectId) => this.workspaces.defaultDirectory(projectId),
       defaultOutputDirectoryId: (projectId) => projectOutputId(repository.db, this.records.get(projectId).project_id),
+      defaultOutputDirectory: (projectId) => repository.workspaces.outputOf(this.records.get(projectId).project_id),
       workspaceIdAt: (canonicalPath) => {
         const place = repository.workspaces.placeOf(canonicalPath);
         return place.kind === "inside-outputs" ? null : place.row?.workspace_id ?? null;

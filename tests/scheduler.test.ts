@@ -662,6 +662,18 @@ test("120-4 the same version is one change, said with where it stands or without
   assert.deepEqual(said(hand("one")), [["a", "made", null]]);
 });
 
+test("120-4 whoever compared a thing with how it stood at a time tells what became of it since, once: what was told of it before that does not keep it back", t => {
+  const { registry, owner, times, of, later, minutes, hand, said, at } = changeRegister(t), told = (became: Parameters<typeof registry.changed>[3]) => registry.changed("p1", of("a"), [], became);
+  told({ revision: "2" }); later(minutes);
+  // It was put back to what it had been, which nobody said, and then became that again.
+  const since = at();
+  registry.subscribe(owner, "one", { to: of("a"), ...times });
+  assert.deepEqual([told({ revision: "2" }), told({ revision: "2", since }), told({ revision: "2", since })], [false, true, false]);
+  later(2 * minutes);
+  assert.deepEqual(said(hand("one")), [["a", "changed", null]]);
+  assert.deepEqual([told({ gone: true, since }), told({ gone: true, since })], [true, false]);
+});
+
 test("120-4 a wake that ends after a later one does not bring back what that one was handed", async t => {
   const { registry, owner, times, of, later, minutes, at } = changeRegister(t), plugin = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
   registry.watch(plugin, "mine", { subject: of("a"), ...times }); registry.subscribe(owner, "all", { to: "project", ...times });

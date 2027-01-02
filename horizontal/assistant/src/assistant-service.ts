@@ -15,13 +15,13 @@ import { AssistantMaterialAccess, checkMaterialEdition } from "./assistant-attac
 import { AssistantContinuations, type OwnWait } from "./assistant-continuations.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
-import { waitTakenBack, assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, waitOutOfReach, waitTakenBack } from "./assistant-errors.js";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import { AssistantFollowUps } from "./assistant-followups.js";
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import type { HostedPlacePorts, HostedPorts } from "./assistant-hosted.js";
 import { inputsOf, withdrawInput } from "./assistant-inputs.js";
-import { AssistantJobs } from "./assistant-jobs.js";
+import { AssistantJobs, JOB_ENDS } from "./assistant-jobs.js";
 import { lineEventsFor } from "./assistant-line-actions.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { AssistantNotices } from "./assistant-notices.js";
@@ -39,6 +39,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { givenNow } from "./assistant-given.js";
 import { createWaitRights, type WaitRights } from "./assistant-wait-rights.js";
+import { BACKGROUND_JOB_KIND } from "./assistant-waited-things.js";
 import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
@@ -51,9 +52,11 @@ export type { AssistantCaller, AssistantServicePorts } from "./assistant-service
 export { presentActivity, spokenTurns, stopInWords, TOOL_ACTIVITY_VERBS } from "./assistant-present.js";
 export { titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./assistant-send.js";
 
+/** How many of a conversation's latest rounds are asked what they wrote, where a file it waits for changed. */
+const ROUNDS_BACK = 20;
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
 const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
-const NO_CHANGE_DUE: NonNullable<AssistantServicePorts["changeDue"]> = { subscribe: noDue, register: noDue, cancel: () => undefined, last: () => undefined, attach: () => () => undefined };
+const NO_CHANGE_DUE: NonNullable<AssistantServicePorts["changeDue"]> = { subscribe: noDue, register: noDue, cancel: () => undefined, last: () => undefined, report: () => undefined, attach: () => () => undefined };
 
 /** Whether the person stopped this work or brought it back from the archive: their own act goes on with it. A part of another conversation has its own way on. */
 async function goesOnByAct(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
@@ -467,7 +470,8 @@ function wireAssistantCollaborators(
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, "host", current, undefined, undefined,
       { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from, ...(from.persons_part ? { persons_part: true as const } : {}) }), ...givenBy(from.changes), handed: from.handed })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); ports.roundOver?.(work.work_id); changeWaits.soon(work.work_id); tidy(current); void delegations.roundEnded(current).catch(() => undefined); } });
-  const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
+  const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME),
+    ended: work => { void changeWaits.lookAfter({ work_id: work.work_id }).catch(error => hostLog.warn("assistant", "waited_job_not_told", error)); } });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
     personUndo: (work, view, output) => service.outcomes.recordUndo(work, view, output),
     readSubject: (work, subject) => materials.readSubject(work, subject),
@@ -538,15 +542,22 @@ function wireAssistantCollaborators(
   const onlyReads = async (work: StoredWork) => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME);
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
+    things: [...ports.waitedThings ?? [], { kind: BACKGROUND_JOB_KIND, ends: JOB_ENDS, unread: true, stands: (work, id, of) => jobs.stands(work, id, of?.plugin_id) }],
+    awake: (work, plugin_uuid) => ports.pluginRuns?.(workPartition(work), plugin_uuid) ?? false, quietly: read => ports.quietly?.(read) ?? read(),
+    wrote: async (work, since) => {
+      const adapter = (await ports.host()).adapter(RUNTIME), works = [work, ...store.delegatedBy(actorId, work, "any")];
+      const runs = await Promise.all(works.flatMap(({ work_id, session_id }) => session_id ? store.rounds(work_id, ROUNDS_BACK).map(({ run_id }) => adapter.read({ session_id, run_id }).catch(() => undefined)) : []));
+      return new Set(runs.flatMap(run => run?.turn_changes?.filter(({ at }) => at === null || at >= since).flatMap(({ files }) => files.map(({ digest }) => digest)) ?? []));
+    },
     rests_on: { ...store.waitChecks, keep: (id, work, name) => { if (!store.policies.refused(workPartition(work), name)) store.waitChecks.keep(id, work, name); } },
     end: async (work, ids, why) => {
       const of = ({ change_id }: AgentCollaborationWait["conditions"][number]) => change_id !== undefined && ids.has(change_id), live = () => background.signal.throwIfAborted();
       let ended: readonly OwnWait[] = [];
       await service.notices.calledOff(work, async () => {
-        ended = await continuations.withdraw(work, why === "deleted" ? "What it waited for was deleted here" : "The user took back the permission it was to be read with", { beforeEffect: async () => live(), assertCurrent: live },
+        ended = await continuations.withdraw(work, { deleted: "What it waited for was deleted here", "taken-back": "The user took back the permission it was to be read with", "out-of-reach": "What it waited for cannot be looked at here any more" }[why], { beforeEffect: async () => live(), assertCurrent: live },
           ({ wait: { conditions } }) => why === "deleted" ? conditions.every(of) : conditions.some(of));
         return ended.length > 0;
-      }, why === "taken-back" ? waitTakenBack(work.title) : undefined);
+      }, why === "deleted" ? undefined : (why === "taken-back" ? waitTakenBack : waitOutOfReach)(work.title));
       return new Set(ended.flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ?? [])));
     },
     given: async work => givenNow(store.get(actorId, work.work_id), await ports.authority(work), RUNTIME, { remembers: memory.remembering(work)?.incognito === false, surfaces: ports.surfaces?.() ?? [] }),
@@ -557,7 +568,7 @@ function wireAssistantCollaborators(
       return { open: new Set(waits.map(one => one.change_id)), waiting: new Set(waits.filter(one => one.waiting).map(one => one.change_id)), under_way: !!latest && !agentRoundOver(latest) };
     } });
   continuations.signal.addEventListener("abort", () => changeWaits.close(), { once: true });
-  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, folderAt: (project, path) => ports.folderAt?.(project, path), letGo: (project, folder) => ports.folderLetGo?.(project, folder) ?? false,
+  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, paused, folderAt: (project, path) => ports.folderAt?.(project, path), letGo: (project, folder) => ports.folderLetGo?.(project, folder) ?? false,
     offered: async (work, action) => !!(await (await ports.scopeActions?.(work))?.discover())?.some(view => view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id),
     authority: (work, run_id) => ports.authority(work, { source: "host", goes_on_from: [run_id] }),
     workOf: session_id => {

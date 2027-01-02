@@ -51,6 +51,7 @@ import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
+import { CONVERSATIONS_PROVIDER_ID, conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../horizontal/assistant/dist/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -133,6 +134,12 @@ test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment,
   // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
   once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");
   once("When remembering is turned off, what the person provides this round can still be used as material for this work; say it was not kept long term and where to enable it.", "work");
+});
+
+test("116-5: the Assistant is told by its real name of the search through what was said before, so it need not find it among everything else first", () => {
+  const { capability_id, action } = conversationActions.search;
+  assert.ok(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.body.includes(`${capability_id} of ${CONVERSATIONS_PROVIDER_ID}`));
+  assert.ok(action.audiences.includes("agent"));
 });
 
 test("the two questions of the selection bar are listed under 选区推荐 with their default text, and what the person leaves in them is read back without recording a use", async t => {

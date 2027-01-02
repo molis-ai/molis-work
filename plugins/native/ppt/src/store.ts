@@ -142,6 +142,7 @@ export const pptSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: PPT_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(pptAggregates),
+    subjects: [{ kind: "presentation", table: "presentations", id: "id", revision: "version", parts: [{ table: "presentation_pictures", of: "presentation_id" }] }],
   }],
 };
 

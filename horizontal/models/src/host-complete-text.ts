@@ -83,7 +83,8 @@ export interface HostTextOptions {
   env?: NodeJS.ProcessEnv;
 }
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number;
-  /** Thinking is off and the model takes an explicit "off". */ thinking_off?: true }
+  /** Thinking is off and the model takes an explicit "off". */ thinking_off?: true;
+  /** It is on, and the model is one that thinks unless told not to. */ thinks?: true }
 const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is
@@ -284,7 +285,7 @@ type BoundTarget = { config: TextConfiguration; credentialRef: string; credentia
 const textConfiguration = ({ provider, model }: Pick<ModelSnapshot, "provider" | "model">): TextConfiguration => ({ ...provider, model_id: model.model_id,
   ...(model.context_tokens === undefined ? {} : { context_tokens: model.context_tokens }),
   ...(model.max_output_tokens === undefined ? {} : { max_output_tokens: model.max_output_tokens }),
-  ...((provider.thinking ?? "off") === "off" && model.thinking_off === true ? { thinking_off: true as const } : {}) });
+  ...(model.thinking_off !== true ? {} : (provider.thinking ?? "off") === "off" ? { thinking_off: true as const } : { thinks: true as const }) });
 
 /** A model this process holds with its key, sent to as its settings say, for a Home that has no models of its own and must not be given the key: an evaluation question's. */
 export function heldTextGeneration(home: string, held: Pick<ModelSnapshot, "provider" | "model"> & { readonly api_key: string }): HostTextGeneration {
@@ -588,7 +589,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
-          ...(config.thinking_off && !request.mayThink ? { thinking_off: true as const } : {}),
+          ...(config.thinking_off && !request.mayThink ? { thinking_off: true as const } : config.thinking_off || config.thinks ? { thinks: true as const } : {}),
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),

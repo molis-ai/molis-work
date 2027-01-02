@@ -174,7 +174,7 @@ interface LearningPorts {
   };
   offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
     evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult>;
-  saidByThem: MemoryCandidatesApi["saidByThem"];
+  waiting: Pick<MemoryCandidatesApi, "saidByThem" | "waitsAlready">;
   beforeEffect?(): void | Promise<void>;
   bindFormationSources?(refs: readonly AgentMemorySourceRef[]): void | Promise<void>;
   sourceAllowed(actorId: string, refs: readonly AgentMemorySourceRef[]): boolean;
@@ -289,7 +289,7 @@ export function createMemoryLearning(ports: LearningPorts) {
         const lookup = { candidate_id: item.candidate.candidate_id, ...optSignal(caller.signal) };
         const entry = await receiptBackend.candidates.get(lookup);
         const saved = ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === lookup.candidate_id);
-        const formed = ports.operations.child(receiptCaller, `formed:${lookup.candidate_id}`);
+        const formed = ports.operations.child(receiptCaller, `formed:${lookup.candidate_id}`), saidStep = (id: string) => ports.operations.child(receiptCaller, `said:${id}`);
         // Decided or promoted already: its words are in the memory it became, or in the one it corrected.
         const becomes = entry || !saved ? undefined : await refusedAsNothing(ports.backend.withCaller({ ...caller, purpose: "management", screened: true }).list()).then(rows =>
           rows.find(row => row.memory_id === (saved.memory_id ?? saved.candidate_id)) ?? rows.find(row => row.memory_id === saved.supersedes));
@@ -301,6 +301,8 @@ export function createMemoryLearning(ports: LearningPorts) {
           continue;
         }
         if (!entry && saved) {
+          // A stop between the two leaves what it answers waiting: it is closed when this is learned again.
+          if (saved.memory_id && becomes) await ports.waiting.saidByThem(saidStep(saved.candidate_id), saved.memory_id, { text: becomes.text, quotes: quotesOf(becomes.meta) });
           learned.push({ text: saved.memory_id ? becomes?.text ?? "" : "", outcome: saved.memory_id ? "duplicate" : "skipped",
             reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided",
             candidate_id: saved.candidate_id, memory_id: saved.memory_id ?? null });
@@ -348,7 +350,8 @@ export function createMemoryLearning(ports: LearningPorts) {
           text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
           evidence: [...mostTelling(quotedEvidence(entry), record.matter), ...(formed.work ? [{ kind: "work" as const, ...saidInWork(formed), at: record.created_at }] : [])], from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
         learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });
-        if (result.outcome === "written" && result.memory) await ports.saidByThem(ports.operations.child(receiptCaller, `said:${entry.candidate_id}`), result.memory.memory_id, { text: entry.text, quotes: quotesOf(entry.meta) });
+        if ((result.outcome === "written" || result.outcome === "replaced") && result.memory) await ports.waiting.saidByThem(saidStep(entry.candidate_id), result.memory.memory_id, { text: entry.text, quotes: quotesOf(entry.meta) });
+        else if (twin && result.outcome === "candidate") await ports.waiting.waitsAlready(saidStep(entry.candidate_id), entry.candidate_id);
       }
     } catch (error) {
       const value = errorCode(error);

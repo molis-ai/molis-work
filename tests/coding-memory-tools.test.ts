@@ -21,7 +21,7 @@ const MEMORY_TOOLS = ["remember", "list-memories", "forget-memory", "erase-from-
 const offered = (request: CodingProviderRequest) => MEMORY_TOOLS.filter(name => request.tools?.some(tool => tool.name === name));
 const said = (request: CodingProviderRequest) => JSON.stringify(request.messages.at(-1));
 
-interface Extracted { sources: { id: string; text: string }[]; destinations: { replacement?: string; slots: Record<string, string> }[] }
+interface Extracted { sources: { id: string; text: string }[]; existing?: { id: string; text: string }[]; destinations: { replacement?: string; slots: Record<string, string> }[] }
 /** What a round's words are to be learned from, when that is what the request asks. */
 const extracted = (request: CodingProviderRequest): Extracted | undefined => {
   const { content } = request.messages.at(-1)!, data = extractFencedMaterials(typeof content === "string" ? content : content.map(block => block.text ?? "").join("\n"))?.data as Partial<Extracted> | undefined;
@@ -109,16 +109,26 @@ test("115-2A: a helper of the Assistant looks up with the Assistant's own look-u
   for (const gone of [await given(undefined, lookups), await given(tools)]) await assert.rejects(gone.list(call), { code: "memory.unavailable" });
 });
 
-test("what a Coding AI only suggested of the person's words is settled once they are learned from them, whoever put it more exactly; what it suggested of its own goes on waiting", { timeout: 180_000 }, async t => {
-  // Each round: what the person said, what the AI handed over of it, and what it is learned as.
-  const ROUNDS = [["看看记着什么", "清掉 dist 再编一次能解决找不到模块"], ["以后这个项目装依赖统一用 pnpm", "这个项目装依赖统一用 pnpm", "这个项目装依赖统一用 pnpm。"], ["提交说明用中文写，以后都这样", "提交说明用中文写", "提交说明都用中文写。"]] as const;
-  const { memory, round } = await coding(t, ({ sources: [said], destinations }) => {
-    const kept = ROUNDS.find(([task]) => task === said!.text)?.[2];
-    return { drafts: kept ? [{ slot_id: destinations.find(one => !one.replacement)!.slots.convention, text: kept, suggested_basis: "explicit", evidence: [{ source_id: said!.id, quote: said!.text }] }] : [] };
+test("what a Coding AI only suggested of the person's words is settled once a memory says it, also one put right by them; what the memory leaves out, and what it suggested of its own, goes on waiting", { timeout: 180_000 }, async t => {
+  // Each round: what the person said, what the AI handed over of it, what is learned from it, and the memory that puts right.
+  const ROUNDS: { said: string; handed: string; learned?: string; replaces?: string; waits?: true }[] = [
+    { said: "看看记着什么", handed: "清掉 dist 再编一次能解决找不到模块", waits: true },
+    { said: "以后这个项目装依赖统一用 pnpm", handed: "这个项目装依赖统一用 pnpm", learned: "这个项目装依赖统一用 pnpm。" },
+    { said: "提交说明用中文写，以后都这样", handed: "提交说明用中文写", learned: "提交说明都用中文写。" },
+    { said: "以后接口统一返回 JSON，日志里不写手机号", handed: "日志里不写手机号", learned: "接口统一返回 JSON。", waits: true },
+    { said: "这个项目装依赖改成用 yarn", handed: "这个项目装依赖改成用 yarn", learned: "这个项目装依赖用 yarn，改掉了 pnpm。", replaces: "这个项目装依赖统一用 pnpm。" },
+  ];
+  const { memory, round } = await coding(t, ({ sources: [said], destinations, existing }) => {
+    const one = ROUNDS.find(item => item.said === said!.text), old = one?.replaces && existing?.find(item => item.text === one.replaces)?.id;
+    return { drafts: one?.learned ? [{ slot_id: destinations.find(item => old ? item.replacement === old : !item.replacement)!.slots.convention, text: one.learned, suggested_basis: "explicit", evidence: [{ source_id: said!.id, quote: said!.text }] }] : [] };
   });
-  const kept = async () => (await memory.invoke(memoryActions.list, {})).items.map(item => item.text).sort(), asks = async () => (await memory.invoke(memoryActions.candidates, {})).candidates.map(item => item.text);
-  for (const [task, handed] of ROUNDS) await round("discuss", [() => ({ name: "remember", input: { text: handed, said: task } })], task);
-  const both = ROUNDS.flatMap(([, , text]) => text ?? []).sort();
-  await untilSetup(async () => (await kept()).length === both.length && (await asks()).length === 1 || undefined, "both are kept, and nothing asks for them any more", 8_000);
-  assert.deepEqual([await kept(), await asks()], [both, [ROUNDS[0][1]]]);
+  const kept = async () => (await memory.invoke(memoryActions.list, {})).items.map(item => item.text).sort(), asks = async () => (await memory.invoke(memoryActions.candidates, {})).candidates.map(item => item.text).sort();
+  const stands: string[] = [], waits: string[] = [];
+  for (const one of ROUNDS) {
+    await round("discuss", [() => ({ name: "remember", input: { text: one.handed, said: one.said } })], one.said);
+    if (one.replaces) stands.splice(stands.indexOf(one.replaces), 1);
+    if (one.learned) stands.push(one.learned);
+    if (one.waits) waits.push(one.handed);
+    await untilSetup(async () => JSON.stringify([await kept(), await asks()]) === JSON.stringify([[...stands].sort(), [...waits].sort()]) || undefined, `after 「${one.said}」`, 15_000).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify([await kept(), await asks()])}`); });
+  }
 });

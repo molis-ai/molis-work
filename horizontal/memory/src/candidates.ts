@@ -22,12 +22,16 @@ import { cardMemorySpaces, reachesPlugin, readableBy, sameSpaces, spaceOf, usedI
 import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { quotedFrom } from "./spoken.js";
-import { looksLikeInstruction, sameText, sameWords } from "./text.js";
+import { looksLikeInstruction, normalized, sameText, sameWords } from "./text.js";
 
 const PENDING_PER_WORK = 3;
 /** The same words already suggested; a correction only counts against another correction of the same memory. */
 export const sameSuggestion = (note: MemoryCandidateRecord, text: string, supersedes: string | null | undefined): boolean =>
   note.fingerprint === suggestionFingerprint(text) && (!supersedes || note.supersedes === supersedes);
+/** Whoever learned something may not see what waits. The platform closes that in the person's place, as it does one that has lapsed. */
+const keeperOf = ({ actor_id, project_id, operation_id, signal }: MemoryCaller): MemoryCaller => ({ actor_id, project_id, consumer: "ui", person: true, ...(operation_id ? { operation_id } : {}), ...optSignal(signal) });
+/** All that the one says stands in the other, letter for letter in the same order, whatever stands between. */
+const inOrder = (part: string, whole: string): boolean => { let at = 0; const letters = [...normalized(whole)]; return [...normalized(part)].every(letter => { at = letters.indexOf(letter, at) + 1; return at > 0; }); };
 const expiryOperation = (candidate: string) => `candidate-expiry:${candidate}`;
 
 export interface ProposalInput {
@@ -55,10 +59,12 @@ export interface MemoryCandidatesApi {
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }>;
   markKept(actorId: string, candidateId: string, memoryId: string): void;
   /**
-   * What the person said became this memory, with these words of theirs behind it. A suggestion that waits with the same words, or that says no more than
-   * they did there, has nothing left to ask: an AI may have made it of the same message while it worked.
+   * What the person said became this memory, with these words of theirs behind it. A suggestion made of the same words of theirs has nothing left to ask
+   * once the memory says what it says: an AI may have made it of the same message while it worked. One that says something else of that message goes on waiting.
    */
   saidByThem(caller: MemoryCaller, memoryId: string, said: { text: string; quotes: readonly string[] }): Promise<void>;
+  /** The same words wait already: this one goes, and is not taken for turned down. */
+  waitsAlready(caller: MemoryCaller, candidateId: string): Promise<void>;
 }
 
 /** SDK candidate facts, conditional proposal/accept/discard/expiry decisions and ledger projections. */
@@ -222,11 +228,15 @@ export function createMemoryCandidates(ports: {
   return {
     records,
     settle,
-    saidByThem: async ({ actor_id, project_id, operation_id, signal }, memory_id, { text, quotes }) => {
-      // Whoever learned it may not see what waits. The platform closes it, as it does one that has lapsed.
-      const keeper: MemoryCaller = { actor_id, project_id, consumer: "ui", person: true, ...(operation_id ? { operation_id } : {}), ...optSignal(signal) };
+    waitsAlready: async (caller, candidateId) => {
+      const keeper = keeperOf(caller), one = (await records(keeper)).find(item => item.candidate_id === candidateId && item.state === "pending");
+      if (one) await settle({ ...keeper, work: one.work }, one, "expired");
+    },
+    saidByThem: async (caller, memory_id, { text, quotes }) => {
+      const keeper = keeperOf(caller);
+      const saysIt = (one: MemoryCandidateRecord) => sameSuggestion(one, text, null) || quotes.some(quote => sameWords(one.text, quote)) || quotedFrom(one.text, quotes) && inOrder(one.text, text);
       for (const one of await records(keeper)) {
-        if (one.state !== "pending" || one.candidate_id === memory_id || one.supersedes || !sameSpaces(one.spaces, [spaceOf(keeper)]) || !sameSuggestion(one, text, null) && !quotedFrom(one.text, quotes)) continue;
+        if (one.state !== "pending" || one.candidate_id === memory_id || one.supersedes || !sameSpaces(one.spaces, [spaceOf(keeper)]) || !saysIt(one)) continue;
         await ports.beforeEffect?.();
         await settle({ ...keeper, work: one.work }, { ...one, memory_id }, "discarded");
       }

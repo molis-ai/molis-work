@@ -196,7 +196,7 @@ export class MemoryService {
     this.learning = createMemoryLearning({
       backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, conversations: this.conversations, nightly: this.nightly, access: ports.access, operations: this.operations,
       now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources, sourceAllowed: this.promotions.sourceAllowed,
-      isForgotten, offer: (caller, input) => this.writes.offer(caller, input), saidByThem: (caller, memoryId, said) => this.candidateFacts.saidByThem(caller, memoryId, said),
+      isForgotten, offer: (caller, input) => this.writes.offer(caller, input), waiting: this.candidateFacts,
     });
   }
 

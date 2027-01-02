@@ -116,7 +116,7 @@
 | 125-1 日程、待办与提醒（**已确认**，用户 2026-12-21；[做法](#time-125)，[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/125.md#batch-125-review)） | 重复只有一个编辑器：人话一句、接下来三次、没有那天时放哪，能说一句定；等别人回的按人放、写清等了几天，同一个人一封信催；日历勾几件一起办，重复的先问哪几次；「定时」一张表，每次一段普通对话；通知四档按平台和插件分，推荐档画圈、能试一条；通知在「你」的圆里，点一条直达，能以后再说、这类少来点；卡叠「稍后」写清几点回来；角标只算「当场叫我」里还要你处理的 | `repeat` `repeat-say` `repeat-miss` `repeat-edge` `repeat-edit` `todos` `nudge` `nudge-wait` `nudge-nomodel` `nudge-fail` `replied` `waiting-none` `cal-many` `timers` `timer-nomodel` `notify` `notify-try` `notify-new` `notify-os` `notify-quiet` `bell` `bell-row` `bell-gone` `bell-empty` `bell-off` `later` `later-list` `banner` `banner-wake` `dock-badge` `banner-dnd` |
 | 126-1 外观与语言（**已确认**，用户 2026-12-21；[做法](#look-126)，[源码](b-look-126.js)） | 四套内置和你自己的排在一起，点一下就换、能撤销；复制一份改六个颜色，整个工作台跟着变，存了才算数；看不清只提醒不拦，能帮你调；导入导出只收名字和颜色；跟助理说感觉，给三种试；恢复默认那一行总用默认的样子画；换语言整页重新载入，存不下的先问 | `look` `look-mine` `palette` `palette-dark` `palette-faint` `palette-leave` `import` `import-bad` `palette-ask` `ask-wait` `ask-nomodel` `ask-fail` `ask-chat` `lang` `restore` `look-load` `look-bad` `look-save` `look-off` |
 | 128-1 空间传递 | 原样轻抬，走弧线收成一枚，落点接一下。推荐 440 毫秒、弧度 20%、收到 32 像素。只在你正看着的时候飞 | `motion` `motion-shelf` |
-| 114-4 改已装的（**第三版，用户 2026-12-30 定稿**；[怎么做](#studio-114-4)，[方案](../../../specs/plugin-builder-upgrade/design-114-4.md)，[源码](b-remake-114-4.js)） | 接着报销的例子。改完还是它：原来的数据一笔不动，旁边放一份新的；换之前拿你自己的数据在副本上试，几笔对几笔；一屏问完，只有一个「换上」；随时能换回原来那版。几台电脑同步的插件例外，只能往上加 | `re-menu` `re-say` `re-same` `re-cut` `re-make` `re-data` `re-fail` `re-swap` `re-wait` `re-move` `re-in` `re-which` `re-back` `re-clear` `re-short` `re-down` `re-cutoff` `re-sync` `re-off` `re-export` `re-broken` `re-like` |
+| 114-4 改已装的（**第三版，用户 2026-12-30 定稿**；[怎么做](#studio-114-4)，[方案](../../../specs/plugin-builder-upgrade/design-114-4.md)，[源码](b-remake-114-4.js)） | 接着报销的例子。改完还是它：原来的数据一笔不动，旁边放一份新的；换之前拿你自己的数据在副本上试，几笔对几笔；一屏问完，只有一个「换上」；随时能换回原来那版。几台电脑同步的插件例外，只能往上加 | `re-menu` `re-say` `re-same` `re-cut` `re-make` `re-data` `re-fail` `re-swap` `re-wait` `re-move` `re-in` `re-which` `re-back` `re-clear` `re-short` `re-down` `re-cutoff` `re-sync` `re-off` `re-export` `re-broken` |
 | 114-6 搭场景 | 助理先判断「用现成的拼」还是「从头做」，一点就换；缺的只补那一小块；试跑时要发、要写、要花钱的只列出来；你存的算数，助理晚到的改动挑着要 | `scene` `scene-gap` `scene-run` `scene-use` `scene-merge` `scene-on` |
 | 63-2 评测（**已定稿**，用户 2026-12-17；[源码](b-eval.js)） | 在设置里。先说对了多少、哪几题变了，没法判的单列，不算错。每道题点开能看试了几次、哪次真的生效、缺哪一步依据，能和上一版对着看，也能改判。停下后做完的留着，能接着做，上一次的完整结果不被顶掉。试过的改法留当时的想法和结果，没见过的题变差就不用。第一次进来只有一句说明、一句能改的条件和「开始做」。没允许用工作记录时说清为什么要，就地允许。**同日补画，用户看过：** 自己也能出题，从没做好的那句回复存，或从头写要它做什么、给它什么、怎样算对；存下能当场试做，单独算分 | `eval` `eval-set` `eval-one` `eval-mine` `eval-from` `eval-write` `eval-none` `eval-na` `eval-run` `eval-try` `eval-new` `eval-off` |
 | 114-3b 评测：制作插件（**2026-12-30 用户确认**；[源码](b-studio-eval.js)） | 接在 63-2 的评测页里，单独评测、单独计分。八题列在一处，写明结果和原因，不开右侧栏，也不逐题展开；需要试用的题，在那一行里安装插件并判定。第一版另造了一套口语说法，又把题目详情放进右侧栏，用户 2026-12-30 退回：用词改为产品现有词条 | `evst`、`evst-try`、`evst-run`、`evst-none` |
@@ -658,13 +658,13 @@
 
 ## 114-4 怎么做
 
-**第三版，用户 2026-12-30 定稿。** `b-remake-114-4.js` 一组 22 屏，三语写全，全部是模拟数据，快慢是演示用的。用户同日定了「改自己做的插件，一直是同一个；几台电脑之间同步数据的例外」（[决定 150](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-150)），所以第二版里「照它做一份新的」「两个都留着」「哪个项目先不换」和确认单的第二个键都去掉了。技术做法和 80 种边界情况见[方案](../../../specs/plugin-builder-upgrade/design-114-4.md)。
+**第三版，用户 2026-12-30 定稿。** `b-remake-114-4.js` 一组 21 屏，三语写全，全部是模拟数据，快慢是演示用的。用户同日定了「改自己做的插件，一直是同一个；几台电脑之间同步数据的例外」（[决定 150](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-150)），所以第二版里「照它做一份新的」「两个都留着」「哪个项目先不换」和确认单的第二个键都去掉了。技术做法和各种边界情况见[方案](../../../specs/plugin-builder-upgrade/design-114-4.md)。
 
 例子接着 114-2：报销正式用了两个月，我的工作台 23 笔，另两个项目 6 笔和 4 笔。现在要能记外币，「存成 PDF」不要了。从 `re-say` 按回车，可以一路点到换好、换回、再换上、清掉原来的那份。
 
 | 在哪 | 做法 | 为什么 |
 | --- | --- | --- |
-| 从哪里改 | 自己做的写「改一改」，别人做的和自带的写「参考它做一个」，都能导出数据 | 能改的和只能照着做的，名字上就分开 |
+| 从哪里改 | 自己做的写「改一改」，别人做的和自带的没有这一项；都能导出数据 | 能改的才给改的入口。「参考它做一个」2027-01-02 去掉（[决定 162](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-162)） |
 | 只多记一样 | 没有要定的事，一行说清三个地方一起换、权限没变，按一下换上 | 多数改法是这种，不为少数情况多问一遍 |
 | 要拿掉东西先问 | 在工具原来的位置圈出来，「现在用的／新的」来回看；写明用过几次、哪条工作流在用 | 看的就是自己每天点的那个键 |
 | 拿你自己的数据试过 | 三个地方，原来几笔、换上以后几笔；右边三个地方都能切着看。不一样的单列一行，点开说清为什么，再定「就是这样」还是改；看没看过，确认单上都再写一遍 | 用自己的数判断，不用信谁的说法 |

@@ -164,14 +164,12 @@ const VIEW = {
     ${x.clr === 2 ? `<div data-land tabindex="-1">${LN("ok", L("以前的那份清掉了", "The old copy is deleted", "以前のデータを削除しました"), L("你在用的都在；不能再换回了", "Everything you use is still here. You can no longer go back", "使用中のデータはすべてあります。前の版には戻せません"))}</div>` : LN("undo", L("想用回原来那版", "Want the previous version back?", "前の版に戻したいとき"), "", x.back ? "" : bt(L("换回", "Restore it", "戻す"), "rmback", "1", "s q"), "", x.back === 1 ? BACKQ() : "") + LN("folder", L("换上之前的那份数据还留着", "The old copy of your data is still kept", "切り替え前のデータは残っています"), L("用来换回，不占多少地方", "It lets you go back, and takes little space", "前の版に戻すためのものです。容量はわずかです"), x.clr ? "" : bt(L("清掉", "Delete it", "削除"), "rmclr", "1", "s q"), "", x.clr === 1 ? CLEARQ() : "")}</div>`; },
   back: () => lead(L("换回原来那版了，23 笔都在。", "Back on the previous version. All 23 items are there.", "前の版に戻しました。23 件すべてあります。"), L("三个地方都换回了。接下来新记的，再换上时会带过去。", "All three places went back. What you add from now on comes along if you switch again.", "3 か所すべて戻しました。これから追加する分は、次に新しい版にするとき引き継ぎます。")) + (R().kept ? `<div>${R().exp ? LN("ok", L("导出好了，在置物架", "Exported to the Shelf", "シェルフに書き出しました")) : LN("up", L("换上以后新记的 1 笔还留着", "The 1 item you added is kept", "あとから追加した 1 件は残っています"), L("旅馆订金 JPY 12,800，再换上就在", "Hotel deposit, JPY 12,800. It returns if you switch again", "旅館の予約金 JPY 12,800。もう一度新しい版にすると表示されます"), bt(L("导出这 1 笔", "Export it", "書き出す"), "rmone", "", "s"))}</div>` : "") + btns(bt(L("再换上新的", "Use new version again", "もう一度新しい版にする"), "rmsheet", "1", "")),
   /* 在几台电脑之间同步数据的：只能往上加 */
-  sync: () => lead(L("「设备清单」可以多记几样，不能改原来的记法。", "You can add fields to Gear list, but not change how existing items are stored.", "「機材リスト」に項目は追加できますが、今の記録方法は変更できません。"), L("它和你另一台电脑同步。改了记法，两台会对不上，还没同步的改动可能会丢。", "It syncs with your other computer. Storing items another way would put the two out of step and could lose changes not yet synced.", "別のコンピューターと同期しています。記録方法を変えると 2 台が食い違い、未同期の変更が失われるおそれがあります。")) + `<div>${LN("ok", L("可以：每件多记「借给谁、哪天还」", "Possible: add who has it and when it's due back", "できること：「貸出先」と「返却日」を追加"), L("48 件都在，两台都照常用", "All 48 items stay, and both computers keep working", "48 件はそのまま、2 台とも使えます"))}${LN("", L("不行：改成一次借用一行", "Not possible: one line per loan", "できないこと：貸出 1 回を 1 行にする"), L("要这样，就另做一个新的，从空的开始；这 48 件能导出", "For that, make a new one. It starts empty, and you can export these 48 items", "その場合は新しく作ります。空の状態から始まり、この 48 件は書き出せます"), "", "no")}</div>` + btns(bt(L("多记两样", "Add those two", "2 項目を追加"), "toast", none(), "p"), bt(L("另做一个新的", "Make a new one", "新しく作る"), "toast", none())) + `<div class="th" style="gap:10px"><div class="me">${L("改成按借用记，一次借用一行，看得出谁借过几次", "Record loans instead, one line each, so I can see who borrowed what", "貸出ごとに 1 行で記録して、誰が何回借りたか見たい")}</div></div>`,
-  /* 别人做的、应用自带的：只看做法 */
-  like: () => lead(L(`想照着「${refN()}」做个什么？`, `What would you make from ${refN()}?`, `「${refN()}」をもとに何を作りますか？`), L("做出来是你自己的一个，和它没有关系，它照常用。", "It will be your own, separate from the original, which stays as it is.", "できあがるのはあなた専用の別のもの。元はそのままです。")) + `<div>${LN("ok", L("会看它有哪几页、能做哪几件事、按钮和字怎么写", "It looks at the pages, what it can do and how it is worded", "ページ構成、できること、ボタンや文言を参考にします"))}${LN("shield", L("不看你在里面记了什么，也不会把那些搬过来", "It never reads what you keep in it, and moves none of it", "中に記録した内容は読まず、移しもしません"))}${LN("clock", L("它没带源码，照得出样子和做法，细节可能不一样", "It comes without source, so details may differ", "ソースがないため、細部は異なることがあります"))}</div>`
+  sync: () => lead(L("「设备清单」可以多记几样，不能改原来的记法。", "You can add fields to Gear list, but not change how existing items are stored.", "「機材リスト」に項目は追加できますが、今の記録方法は変更できません。"), L("它和你另一台电脑同步。改了记法，两台会对不上，还没同步的改动可能会丢。", "It syncs with your other computer. Storing items another way would put the two out of step and could lose changes not yet synced.", "別のコンピューターと同期しています。記録方法を変えると 2 台が食い違い、未同期の変更が失われるおそれがあります。")) + `<div>${LN("ok", L("可以：每件多记「借给谁、哪天还」", "Possible: add who has it and when it's due back", "できること：「貸出先」と「返却日」を追加"), L("48 件都在，两台都照常用", "All 48 items stay, and both computers keep working", "48 件はそのまま、2 台とも使えます"))}${LN("", L("不行：改成一次借用一行", "Not possible: one line per loan", "できないこと：貸出 1 回を 1 行にする"), L("要这样，就另做一个新的，从空的开始；这 48 件能导出", "For that, make a new one. It starts empty, and you can export these 48 items", "その場合は新しく作ります。空の状態から始まり、この 48 件は書き出せます"), "", "no")}</div>` + btns(bt(L("多记两样", "Add those two", "2 項目を追加"), "toast", none(), "p"), bt(L("另做一个新的", "Make a new one", "新しく作る"), "toast", none())) + `<div class="th" style="gap:10px"><div class="me">${L("改成按借用记，一次借用一行，看得出谁借过几次", "Record loans instead, one line each, so I can see who borrowed what", "貸出ごとに 1 行で記録して、誰が何回借りたか見たい")}</div></div>`
 };
-const FILM = () => L("片场日程", "Shoot schedule", "撮影スケジュール"), refN = () => R().ref || FILM();
+const FILM = () => L("片场日程", "Shoot schedule", "撮影スケジュール");
 REG.rmk = {
-  meta: () => ({ t: { like: L("创作台", "Studio", "スタジオ"), sync: GEAR() }[R().g] || NM(), i: "brush", list: "made", self: 1, sub: "" }),
-  render(id) { const x = R(), ex = kind() === "phone" && !["like", "sync"].includes(x.g) && !x.sheet ? bt(L("看工具", "See the tool", "道具を見る"), "rmpane", "1", "s") : ""; return `${hd(id, ex)}<div class="sc"><div class="rm">${x.sheet ? SHEET() : VIEW[x.g]()}${x.sheet ? "" : msgs("rmk")}</div></div>`; }
+  meta: () => ({ t: { sync: GEAR() }[R().g] || NM(), i: "brush", list: "made", self: 1, sub: "" }),
+  render(id) { const x = R(), ex = kind() === "phone" && x.g !== "sync" && !x.sheet ? bt(L("看工具", "See the tool", "道具を見る"), "rmpane", "1", "s") : ""; return `${hd(id, ex)}<div class="sc"><div class="rm">${x.sheet ? SHEET() : VIEW[x.g]()}${x.sheet ? "" : msgs("rmk")}</div></div>`; }
 };
 /* 页面上面的话：一句说清，要做的就在这一句里 */
 const NT = (m, t, r = "", more = "", x = "") => `<div class="rmnote col" ${x}><div class="l0">${m === "ok" ? I("check") : st(m)}<span>${t}</span>${r}</div>${more}</div>`;
@@ -213,7 +211,7 @@ REG.rmg = {
   }
 };
 POPS.rmm = () => { const k = R().mk || "new", mine = k === "new", own = mine || k === "gear", it = (i, n, a, v = "", r = "") => rw({ i, n, a, v, r }); return { at: "#rmm-" + k, w: S.lang === "ja" ? 330 : 280, right: 1, h: gh({ new: NM(), gear: GEAR(), film: FILM(), todo: L("待办", "To-dos", "ToDo") }[k])
-  + (own ? it("brush", L("改一改", "Change it", "変更する"), mine ? "rmedit" : "rmgear") + it("hook", L("用到什么", "What it uses", "使うもの"), "toast", none()) : it("brush", L("参考它做一个", "Make one like it", "参考にして作る"), "rmlike", k, L("不看里面的数据", "never reads its data", "データは読まない")))
+  + (own ? it("brush", L("改一改", "Change it", "変更する"), mine ? "rmedit" : "rmgear") + it("hook", L("用到什么", "What it uses", "使うもの"), "toast", none()) : "")
   + it("up", L("导出它的数据", "Export its data", "データを書き出す"), mine ? "rmexp" : "toast", none()) + "<hr>" + it("moon", L("停用或卸载", "Turn off or uninstall", "無効化・アンインストール"), mine ? "rmstop" : "toast", mine ? "1" : none()) }; };
 /* 每一行一份菜单：开着一份时点另一行，直接换过去 */
 ["new", "gear", "film", "todo"].forEach(k => { POPS["rmm-" + k] = () => { R().mk = k; return POPS.rmm(); }; });
@@ -248,7 +246,6 @@ A.rmubk = () => { const { u } = R(); go({ u: "ok", exp: 0, back: 0, late: u === 
 A.rmone = () => { S.shelf++; go({ exp: 3 }); };
 A.rmedit = () => at2({});
 A.rmgear = () => { init({ g: "sync" }); one("rmk", { m: "p:me" }); landOn("#main [data-head]"); };
-A.rmlike = v => { const n = v && PK()[v]?.[1] || (v === "todo" ? L("待办", "To-dos", "ToDo") : FILM()); init({ g: "like", ref: n }); one("rmk", { m: "p:me" }); S.att = [{ n: `${n} · ${L("只看做法", "how it works only", "作り方のみ")}`, i: "cal" }]; foot(); landOn("#main [data-head]"); };
 A.rmheal = () => { go({ ok: 1 }); };
 A.rmstop = v => { S.pop = null; pops(); go({ stop: v ? 1 : 0, exp: 0, un: 0 }); landOn(v ? "" : "#rmm-new"); };
 A.rmoff = v => { go({ off: +v }); $("#main .rmoffr .sw")?.focus({ preventScroll: true }); };
@@ -264,7 +261,7 @@ A.rmexpgo = () => { go({ exp: 1 }); later(900, () => go({ exp: 2 })); later(1900
 /* ==== 屏 ==== */
 const alone = (id, o, m = "p:me") => { init(o); at([[[...WS()[m].tabs, id], id]], { m }); };
 batch("114-4", () => ({ n: L("改已装的", "Changing what is installed", "使用中のものを変更"), s: [
-  ["re-menu", L("从哪里改", "Where to start", "変更を始める場所"), L("自己做的点「改一改」；别人做的、自带的能「参考它做一个」；都能导出数据", "Change your own, or make one like another. Any can export", "自作は「変更する」、ほかは「参考にして作る」。どれも書き出せる"), () => { init({ mk: "new" }); one("rmg", { m: "p:me", pop: "at|rmm" }); }],
+  ["re-menu", L("从哪里改", "Where to start", "変更を始める場所"), L("自己做的点「改一改」；别人做的、自带的没有这一项；都能导出数据", "Only your own can be changed. Any can export its data", "変更できるのは自作だけ。データはどれも書き出せる"), () => { init({ mk: "new" }); one("rmg", { m: "p:me", pop: "at|rmm" }); }],
   ["re-say", L("说要改什么", "Say what to change", "変えたいことを伝える"), L("话已经写好，按回车就往下走，一路到换好、换回。换上之前你照常用", "Press Enter and it plays through to switching and going back. Yours keeps working until then", "Enter で次へ進み、切り替えて戻すところまで続く。それまでいつもどおり使える"), () => at2({})],
   ["re-same", L("只多记一样", "Just one more field", "項目を足すだけ"), L("多数改法是这种：没有要你定的，按一下换上", "Most changes are like this: nothing to decide, one press", "多くはこれ。決めることはなく、1 回押すだけ"), () => at2({ g: "same", v: "new" })],
   ["re-cut", L("要拿掉东西先问", "Asks before removing", "外す前に確認"), L("右边圈出要拿掉的，能来回看前后；写明用过几次、谁在用它", "Marked in place, before and after. Says how often it was used and what relies on it", "その場に印を付け、前後を見比べられる。使用回数と依存先も示す"), () => at2({ g: "cut" })],
@@ -284,7 +281,6 @@ batch("114-4", () => ({ n: L("改已装的", "Changing what is installed", "使�
   ["re-sync", L("几台电脑同步的", "Synced across computers", "複数のコンピューターで同期"), L("例外：可以多记几样，不能改原来的记法；要大改就另做一个", "The exception: add only. For a bigger change, make a new one and export the old", "例外：追加だけできる。大きく変えるなら新しく作る"), () => A.rmgear()],
   ["re-off", L("停用前先看谁在用", "See what uses it first", "無効にする前に使用先を確認"), L("拨一下就生效，不弹窗；会怎样写在开关上面", "One flick, no dialog. What happens is written right above the switch", "スイッチひとつで反映。影響はすぐ上に書いてある"), () => { init({ stop: 1 }); one("rmg", { m: "p:me" }); }],
   ["re-export", L("导出数据", "Exporting", "書き出し"), L("就在那一行下面选地方，能取消；好了放上置物架", "Pick the places right under the row. You can cancel. Then it goes onto the Shelf", "その行の下で場所を選び、途中で取り消せる。終わるとシェルフに置かれる"), () => { init({ exp: "ask" }); one("rmg", { m: "p:me" }); }],
-  ["re-broken", L("打不开了", "Won't open", "開けないとき"), L("数据都在；用留着的那一版装回来", "Data is safe. Put back from the kept version", "データは無事。残してある版で入れ直す"), () => { init({}); one("rmd", { m: "p:me" }); }],
-  ["re-like", L("参考它做一个", "Make one like it", "参考にして作る"), L("只看做法，不看里面的数据", "Reads how it works, never what's in it", "作り方だけを見て、中のデータは見ない"), () => A.rmlike()]
+  ["re-broken", L("打不开了", "Won't open", "開けないとき"), L("数据都在；用留着的那一版装回来", "Data is safe. Put back from the kept version", "データは無事。残してある版で入れ直す"), () => { init({}); one("rmd", { m: "p:me" }); }]
 ] }));
 })(L);

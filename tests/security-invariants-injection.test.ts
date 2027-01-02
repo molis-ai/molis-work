@@ -163,7 +163,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
     context: { source: { surface: builtinPluginUuid("feed"), title: attack("TITLE") }, object: { kind: "feed_item", id: "f1", title: attack("OBJECT") }, selection: { text: attack("SELECTION") }, captured_at: new Date().toISOString() },
     materials: [
       { material_id: "m-feed", kind: "object", title: `Feed ${attack("FEED-TITLE")}`, explicit: false, source: { surface: builtinPluginUuid("feed"), title: "Feed" }, object: { kind: "feed_item", id: "f1", title: attack("FEED-OBJECT") }, text: attack("FEED-BODY") },
-      { material_id: "m-jelly", kind: "object", title: "Jelly 笔记", explicit: true, object: { kind: "jelly_note", id: "j1", title: attack("JELLY-TITLE") }, text: attack("JELLY-BODY") },
+      { material_id: "m-jelly", kind: "object", title: "Jelly 日程", explicit: true, object: { kind: "jelly_item", id: "j1", title: attack("JELLY-TITLE") }, text: attack("JELLY-BODY") },
       { material_id: "m-cognia", kind: "text", title: `Cognia 材料 ${attack("COGNIA-TITLE")}`, explicit: true, text: attack("COGNIA-BODY") },
     ] } as never, {});
   assert.equal(sent.outcome, "started");

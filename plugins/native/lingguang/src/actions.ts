@@ -6,7 +6,7 @@ import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contr
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchText, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkDetail, type LingguangSparkSummary } from "./contract.js";
 import { lingguangErrors, type LingguangConversationState, type LingguangStores } from "./store.js";
 
@@ -277,7 +277,9 @@ export function createLingguangContentHandlers({ read, write }: Pick<LingguangSt
     },
     create: async ({ title, request_id }) => ref(await write(store => store.create({ title, body: "", ...(request_id ? { request_id } : {}) }))),
     // One delivery is one spark: a retried handoff returns the spark it created the first time.
-    receive: async ({ title, body, request_id }) => ref(await write(store => store.create({ title, body, request_id }))),
+    receive: async ({ title, body, url, request_id }) => ref(await write(store => store.create({ title,
+      // Only an address a person can open: the platform's own marks which object it came from, which the placement service records.
+      body: safeExternalHref(url) ? `${body}\n\n${t.text("lingguang.content.source-url", { value: url! })}` : body, request_id }))),
   });
 }
 

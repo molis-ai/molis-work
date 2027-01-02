@@ -20,10 +20,10 @@ The directory gets `home/`, the two folders the Coding project works with, and `
 
 | Space | Full size |
 | --- | --- |
-| Personal | 1,500 to-dos, 1,200 calendar entries and 40 repeating ones, 800 notes, 200 documents, 3,000 messages from 12 sources, 200 of them in the Inbox |
+| Personal | 1,500 to-dos, 1,200 calendar entries and 40 repeating ones, 800 notes in Lingguang, 200 documents, 3,000 messages from 12 sources, 200 of them in the Inbox |
 | 写代码 · 仓库工具 | 800 to-dos, 120 documents, one Coding conversation of 80 rounds and 12 of one, a repository of 400 files with an uncommitted rewrite of a 6,000-line file, a read-only folder of 100 files |
 | 行业观察与写作 | 300 to-dos, 300 documents, 4,000 messages from 20 sources, 300 in the Inbox |
-| Ten everyday projects | 100 to-dos, 40 documents, 40 calendar entries and 40 notes each |
+| Ten everyday projects | 100 to-dos, 40 documents, 40 calendar entries and 40 notes in Lingguang each |
 
 One document in a hundred is a long one (120 sections). One Coding round in ten reads the large file and answers with 240 lines of code.
 

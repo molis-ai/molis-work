@@ -110,7 +110,7 @@ test("S-97 120-4 one event is asked about by its name alone: a day of what repea
     change(here);
     assert.deepEqual(await told(2), [[day, "changed", "cancelled", "off"]]);
   }
-  await assert.rejects((await waiting(t, { kind: "google_calendar_event", target: "../venue" })).hear(0));
+  await assert.rejects((await waiting(t, { kind: "google_calendar_event", target: "../venue" })).hear(0), { code: "ERR_ASSERTION", message: /"failure":"configuration"/u });
 });
 
 test("S-97 120-4 an event reads as it stands now, with the account its id names, and its version is another only for another time, another place or as it was called off", { timeout: 120_000 }, async t => {

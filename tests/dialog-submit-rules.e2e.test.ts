@@ -270,6 +270,15 @@ async function refusingChanges({ command, sessionId, on, origin, projectId }: Br
     sent: () => held.map((request) => request.line),
     firstBody: () => held[0]?.body,
     hold: () => { held.length = 0; holding = true; },
+    // Let the real, read-only preview through. Keep holding the subsequent write for refusal.
+    preview: async (deck: string, text: string, version: number) => {
+      assert.deepEqual(held.map(request => request.line), ["POST " + deck + "/preview"]);
+      const request = held[0]!;
+      assert.ok(request.body);
+      assert.deepEqual(JSON.parse(request.body), { text, read_version: version, project_id: projectId });
+      held.shift();
+      await command("Fetch.continueRequest", { requestId: request.requestId }, sessionId);
+    },
     refuse: async () => { holding = false; for (const request of held.splice(0)) await answer(request.requestId); },
     stop: async () => { off(); holding = false; for (const request of held.splice(0)) await answer(request.requestId); await command("Fetch.disable", {}, sessionId); },
   };
@@ -283,7 +292,9 @@ async function submitAudit(browser: Browser) {
   const enter = (type: "keyDown" | "keyUp") => command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
   const result: Submitted = { lines: [], twice: [], lost: [], submitted: 0, refusedWithInput: 0, confirms: [] };
 
-  const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], replacement?: { path: string; version: number }) => {
+  const doublePress = (at: { x: number; y: number }) =>
+    Promise.all([press("mousePressed", at), press("mouseReleased", at), press("mousePressed", at), press("mouseReleased", at)]);
+  const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], replacement?: { deck: string; version: number }) => {
     const form = await inspect<{ outline: boolean; fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
     // A confirmation has nothing to type and at most a close mark, Cancel and the one button that goes ahead; a chooser (a grid of templates) is not one.
     const confirmation = !form?.fields && (form?.buttons ?? 9) <= 3;
@@ -300,22 +311,34 @@ async function submitAudit(browser: Browser) {
           const at = point ? await point("[data-ov-layer] [data-vux-primary]").catch(() => null) : await inspect<{ x: number; y: number } | null>(PRIMARY_POINT);
           if (!at) { result.lines.push(`${where}: 「${form.primary}」 is covered`); break; }
           // Two presses one straight after the other, as a hand that does not wait for the first to show anything.
-          await Promise.all([press("mousePressed", at), press("mouseReleased", at), press("mousePressed", at), press("mouseReleased", at)]);
+          await doublePress(at);
         } else {
           await inspect("document.querySelector('[data-ov-layer] [data-vux-field]').focus()");
           await Promise.all([enter("keyDown"), enter("keyUp"), enter("keyDown"), enter("keyUp")]);
         }
         if (replacement) {
-          await untilPasses(() => assert.ok(requests.sent().includes("POST " + replacement.path), where), { timeout: 10_000 });
+          assert.equal(typed.length, 1);
+          await untilPasses(() => assert.ok(requests.sent().length, where), { timeout: 10_000 });
+          await requests.preview(replacement.deck, typed[0]!, replacement.version);
+          await untilPasses(async () => {
+            assert.equal(await inspect("document.querySelector('[data-ppt-draft]')?.checkVisibility()"), true);
+            assert.equal(await inspect("document.querySelector('[data-ppt-draft] ul li')?.textContent"), typed[0]);
+          }, { timeout: 10_000 });
+          const confirm = await point?.("[data-ov-layer] [data-ppt-outline-submit]");
+          assert.ok(confirm);
+          await doublePress(confirm);
+          await untilPasses(() => assert.ok(requests.sent().length, where), { timeout: 10_000 });
         }
         await pause(500);
         const sent = requests.sent();
         if (replacement) {
-          assert.deepEqual(sent, ["POST " + replacement.path], "one replacement despite two presses");
+          assert.deepEqual(sent, ["POST " + replacement.deck + "/outline"], "one replacement despite two presses");
           const body = requests.firstBody();
           assert.ok(body);
-          assert.equal(typed.length, 1);
-          assert.partialDeepStrictEqual(JSON.parse(body), { text: typed[0], replace: true, read_version: replacement.version, project_id: browser.projectId });
+          assert.partialDeepStrictEqual(JSON.parse(body), {
+            draft: { slides: [{ title: "", bullets: typed, notes: "" }] },
+            replace: true, read_version: replacement.version, project_id: browser.projectId,
+          });
         }
         // VUX-29: a dialog with nothing to type (a delete's "are you sure") is still open and busy while its request is out, and
         // Esc then does not pretend to cancel what is on its way.
@@ -346,9 +369,9 @@ async function submitAudit(browser: Browser) {
         // Enter in a field sends what is in it: it does not take the dialog away (a Cancel button that comes first would).
         if (how === "enter" && !sent.length && !after.open && form.firstIsInput) result.lost.push(`${where} (enter): Enter in a field closed the dialog and sent nothing`);
         // Adding a slide can leave an autosave refusal. A background request during that refusal
-        // still gets checked for duplicates, but only an outline POST counts as submitting this form.
+        // still gets checked for duplicates, but only the current step counts as submitting this form.
         const submitted = !form.outline || sent.some(line =>
-          line.startsWith(`POST /projects/${browser.projectId}/api/plugins/${builtinPluginUuid("ppt")}/ppt/`) && line.endsWith("/preview"));
+          line.startsWith(`POST /projects/${browser.projectId}/api/plugins/${builtinPluginUuid("ppt")}/ppt/`) && line.endsWith(replacement ? "/outline" : "/preview"));
         if (form.outline && !submitted) {
           assert.equal(typed.length, 1);
           assert.ok(after.open && after.samePage && after.said.length, where);
@@ -376,7 +399,7 @@ async function submitAudit(browser: Browser) {
     } finally {
       await requests.refuse();
       // The walk presses what it finds in a dialog it opens again: nothing is left in the fields for it to send.
-      await inspect(CLEAR);
+      if (!replacement) await inspect(CLEAR);
     }
   };
   return { read, result, stop: requests.stop };
@@ -464,8 +487,14 @@ test("VUX-29: dialogs contain Tab and Shift+Tab, send once and keep the input wi
     await readDirect(browser, view, ["ppt 「替换已有内容」", path, ["[data-ppt-outline-open]"]], async where => {
       await view.click("[data-ppt-outline-replace]");
       assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
-      await audit.read(where, view.evaluate, view.point, { path: deck + "/preview", version: original.version });
+      await audit.read(where, view.evaluate, view.point, { deck, version: original.version });
       assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
+      assert.equal(await view.evaluate("document.querySelector('[data-ppt-draft]')?.checkVisibility()"), true);
+      const reviewed = await view.evaluate("document.querySelector('[data-ppt-draft] ul li').textContent");
+      await view.click("[data-ppt-outline-back]");
+      assert.ok(await view.evaluate("document.querySelector('[data-ppt-outline-text]').checkVisibility()"));
+      assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-text]').value"), reviewed);
+      await view.evaluate(CLEAR);
     });
     assert.equal(audit.result.refusedWithInput, before + 1);
     assert.deepEqual(await stored(), original, "the refused replacement kept the saved deck");

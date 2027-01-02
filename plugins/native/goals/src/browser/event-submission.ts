@@ -32,7 +32,7 @@ export interface EventDocumentReading {
 
 export interface EventSubmissionHost {
   readonly isAbortError?: (error: unknown) => boolean;
-  readonly showError?: (fallback: string, error?: unknown) => void;
+  readonly showError?: (error: unknown) => void;
   readonly showStatus?: (message: string) => void;
   readonly projectReview?: UiProjectReviewPort;
   readonly drafts: Pick<FormDrafts, "save" | "clear">;
@@ -132,7 +132,7 @@ function createDecisionPoster(goalId: () => string, disconnected: () => Error, p
 function readBreak(status: HTMLElement | null, error: unknown, form: string | undefined): void {
   if (!status) return;
   status.hidden = false;
-  molisWorkRequest.show(status, error, globalThis.t.text("goals.event-document-client.read-disconnected"));
+  molisWorkRequest.show(status, error);
   status.append(" · " + globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"));
   const retry = document.createElement("button");
   retry.type = "button";
@@ -185,7 +185,7 @@ function createRecoveryFlow(
       drafts.save(form);
       if (status) {
         status.hidden = false;
-        molisWorkRequest.show(status, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back")));
+        molisWorkRequest.show(status, responseFailure(body, statusCode));
       }
       try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError, restore.form); }
       return;
@@ -198,7 +198,7 @@ function createRecoveryFlow(
         + conflictLines(current)
         + '<button type="button" class="mw-btn mw-btn--secondary" data-conflict-retry>' + escapeHtml(globalThis.t.text("goals.event-document-client.review-against-current-version-then-submit")) + "</button>";
       const summary = conflict.querySelector<HTMLElement>("[data-conflict-message]");
-      if (summary) molisWorkRequest.show(summary, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")));
+      if (summary) molisWorkRequest.show(summary, responseFailure(body, statusCode));
     }
     form.setAttribute("data-live-dirty", "true");
   };
@@ -220,7 +220,7 @@ function createRecoveryFlow(
     } catch (readError) {
       if (status?.isConnected) reading.hold = "";
       readBreak(status, readError, nextForm);
-      showError?.(globalThis.t.text("goals.event-document-client.saved-but-page-has-not-read-back-yet"));
+      showError?.(new Error(globalThis.t.text("goals.event-document-client.saved-but-page-has-not-read-back-yet")));
       return;
     }
     delete form.dataset.idempotencyKey;
@@ -243,7 +243,7 @@ function createRecoveryFlow(
       if (await reread(goalId(), { ...captureRestore(), form })) showStatus?.(globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
     } catch (error) {
       readBreak(status, error, form);
-      showError?.(globalThis.t.text("goals.event-document-client.read-disconnected"), error);
+      showError?.(error);
     }
   };
 
@@ -254,10 +254,9 @@ function createRecoveryFlow(
       state = await molisWorkRequest<EventState | null>(goalPath(currentGoal, "/event-state")) ?? {};
     } catch (error) {
       if (isAbortError(error) || goalId() !== currentGoal || !article.isConnected) return;
-      const message = globalThis.t.text("goals.event-document-client.read-disconnected");
       const status = article.querySelector<HTMLFormElement>("[data-event-form]:not([hidden])")?.querySelector<HTMLElement>("[data-form-status]") ?? null;
-      if (status) { status.hidden = false; molisWorkRequest.show(status, error, message); }
-      else showError?.(message, error);
+      if (status) { status.hidden = false; molisWorkRequest.show(status, error); }
+      else showError?.(error);
       return;
     }
     if (goalId() !== currentGoal || !article.isConnected) return;
@@ -362,12 +361,11 @@ export function createEventSubmission(
       if (goalId() !== currentGoal) return;
       if (response.status === 409) { await answerConflict(form, kind, body, response.status, currentGoal, restore, status, conflict); return; }
       if (!response.ok) {
-        const fallback = globalThis.t.text("goals.event-document-client.could-not-save");
-        const failure = responseFailure(body, response.status, fallback);
+        const failure = responseFailure(body, response.status);
         fieldError(form, body.details?.field_id, failure.message);
         if (status) {
           status.hidden = false;
-          molisWorkRequest.show(status, failure, fallback, {
+          molisWorkRequest.show(status, failure, undefined, {
             retry: () => { if (form.isConnected && goalId() === currentGoal) void submitForm(form); },
             check_result: () => { if (form.isConnected && goalId() === currentGoal) void reread(currentGoal, restore).catch((readError) => readBreak(status, readError, restore.form)); },
           });
@@ -376,9 +374,8 @@ export function createEventSubmission(
       }
       await afterSaved(form, kind, body, currentGoal, restore, status);
     } catch (error) {
-      const message = error instanceof TypeError ? globalThis.t.text("goals.event-document-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.event-document-client.could-not-save");
-      if (status) { status.hidden = false; molisWorkRequest.show(status, error, message); }
-      else showError?.(message, error);
+      if (status) { status.hidden = false; molisWorkRequest.show(status, error); }
+      else showError?.(error);
     } finally {
       form.removeAttribute("aria-busy");
       if (fields) fields.inert = false;

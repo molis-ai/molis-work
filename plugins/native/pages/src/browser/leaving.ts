@@ -36,7 +36,8 @@ async function askLeaving(page: PagesPage, error: unknown): Promise<{ readonly l
   if (!dialog || !draft) return { left: false };
   const deleted = statusOf(error) === 404, keep = required(dialog, "[data-leave-keep]"), requestId = crypto.randomUUID();
   required(dialog, "[data-leave-title]").textContent = uiText.text(deleted ? "pages.leave.deleted" : "pages.leave.unsaved");
-  required(dialog, "[data-leave-text]").textContent = deleted ? uiText.text("pages.leave.deleted-hint") : molisWorkRequest.text(error, uiText.text("pages.error.save"));
+  const why = required(dialog, "[data-leave-text]");
+  if (deleted) why.textContent = uiText.text("pages.leave.deleted-hint"); else molisWorkRequest.show(why, error);
   keep.textContent = uiText.text(deleted ? "pages.leave.keep-new" : "pages.leave.download");
   let made: PagesRecord | undefined, told = false, file: Awaited<ReturnType<typeof draftFile>> = null;
   const kept = await page.host.confirmBox(dialog, keep, async () => {

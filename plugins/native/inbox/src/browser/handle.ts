@@ -14,10 +14,6 @@ const NOTE: Record<string, [one: string, many: string]> = {
   open: ["inbox.note.reopened", "inbox.note.reopened-count"],
 };
 
-const reportFailure = (page: InboxPage, error: unknown) => {
-  if (page.host.scope.alive && !isAbort(error)) page.host.showToast(molisWorkRequest.text(error), { tone: "error" });
-};
-
 const paintMark = (row: HTMLElement, mark: HTMLElement, status: AttentionStatus) => {
   const active = isActive(status);
   mark.classList.toggle("is-done", status === "done");
@@ -95,10 +91,10 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
     } finally { inFlight.delete(change.key); }
   }
   if (!host.scope.alive) return;
-  try { await page.refreshEntries(changes.map(change => change.key)); } catch (error) { reportFailure(page, error); }
+  try { await page.refreshEntries(changes.map(change => change.key)); } catch (error) { page.fail(error); }
   if (!host.scope.alive) return;
   if (returnTo?.advanced && !returnTo.advanced.aborted) page.open(returnTo.key, true);
-  if (refused !== undefined) reportFailure(page, refused);
+  if (refused !== undefined) page.fail(refused);
 }
 
 const offerUndo = (page: InboxPage, inFlight: Set<string>, changes: readonly Change[], failed?: { count: number; error: unknown }) => {
@@ -106,7 +102,12 @@ const offerUndo = (page: InboxPage, inFlight: Set<string>, changes: readonly Cha
   const [one, many] = NOTE[changes[0]?.to ?? "done"]!;
   const done = changes.length === 1 ? uiText.text(one, { title: changes[0]!.title }) : changes.length ? uiText.text(many, { count: changes.length }) : "";
   const reason = failed ? molisWorkRequest.text(failed.error) : "";
-  const words = !failed ? done : done ? uiText.text("inbox.note.partial", { done, count: failed.count, reason }) : uiText.text("inbox.note.failed-count", { count: failed.count, reason });
+  if (failed && !done) {
+    if (failed.count > 1 && failed.error instanceof Error) failed.error.message = uiText.text("inbox.note.failed-count", { count: failed.count, reason });
+    page.fail(failed.error);
+    return;
+  }
+  const words = failed ? uiText.text("inbox.note.partial", { done, count: failed.count, reason }) : done;
   const undo = changes.some(change => change.undo) ? () => { void takeBackChanges(page, inFlight, changes); } : undefined;
   page.host.showToast(words, { ...(failed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
 };
@@ -141,13 +142,13 @@ export function installHandle(page: InboxPage): void {
     try {
       let change: Change;
       try { change = await write(key, row, to); }
-      catch (error) { if (host.scope.alive) paintMark(row, mark, from); reportFailure(page, error); return; }
+      catch (error) { if (host.scope.alive) paintMark(row, mark, from); page.fail(error); return; }
       if (!host.scope.alive) return;
       settleRow(row, to);
       if (to === "done" && !isCraftStill()) window.molisCraft?.celebrate(mark);
       if (!inView(to, state.view)) await stepOutRows(page, [row]); else { page.applyView(); page.paintPicks(); }
       if (!host.scope.alive) return;
-      await page.refreshEntries([key]).catch(error => reportFailure(page, error));
+      await page.refreshEntries([key]).catch(error => page.fail(error));
       if (host.scope.alive) offerUndo(page, inFlight, [change]);
     } finally {
       inFlight.delete(key);
@@ -176,7 +177,7 @@ export function installHandle(page: InboxPage): void {
     settleRow(row, to); page.applyView(); page.paintPicks();
     if (advance && !next) page.collapse(true);
     if (next && page.open(next, true)) change.advanced = page.selection;
-    await page.refreshEntries([key]).catch(error => reportFailure(page, error));
+    await page.refreshEntries([key]).catch(error => page.fail(error));
     if (host.scope.alive) offerUndo(page, inFlight, [change]);
   };
 
@@ -209,7 +210,7 @@ export function installHandle(page: InboxPage): void {
       });
     } catch (error) {
       if (isAbort(error)) aborted = true;
-      else reportFailure(page, error);
+      else page.fail(error);
     } finally { for (const row of rows) inFlight.delete(keyOf(row)); }
     if (aborted || !host.scope.alive) return;
     for (const change of changes) state.picked.delete(change.key);
@@ -218,7 +219,7 @@ export function installHandle(page: InboxPage): void {
     if (leaving.length) await stepOutRows(page, leaving); else page.applyView();
     if (!host.scope.alive) return;
     landFocus(page, at);
-    if (changes.length) await page.refreshEntries(changes.map(change => change.key)).catch(error => reportFailure(page, error));
+    if (changes.length) await page.refreshEntries(changes.map(change => change.key)).catch(error => page.fail(error));
     if (host.scope.alive && (changes.length || refused)) offerUndo(page, inFlight, changes, refused);
   };
 }

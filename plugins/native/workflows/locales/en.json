@@ -186,7 +186,6 @@
     "workflows.error.action-absent": "“{action}” can’t run automatically right now. Start this step manually.",
     "workflows.error.not-connected": "No {service} account is available in this space. Connect one in Settings › External connections, or check “Cross-space use” if using an account from another space.",
     "workflows.error.not-found": "This workflow couldn’t be found.",
-    "workflows.error.request": "Couldn’t confirm the outcome — it won’t retry automatically. Check the workflow and its run history before acting again.",
     "workflows.error.run-cancelled": "Run stopped.",
     "workflows.error.run-changed": "This run’s status has changed. Review the latest progress before acting.",
     "workflows.error.run-ended": "This run has already ended.",

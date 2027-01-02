@@ -113,15 +113,15 @@ export function bindDragReorder(options: {
 
 /** One POST to Shelf's routes (`path` follows the plugin's route). */
 export const post = <T = unknown>(page: ShelfPage, path: string, body: Record<string, unknown> = {}, pastedField?: string): Promise<T> =>
-  molisWorkRequest<T>(page.api + path, { method: "POST", body, ...(pastedField ? { headers: { [MATERIAL_PASTED_FIELD_HEADER]: pastedField } } : {}), scope: page.lifetime, fallback: uiText.text("shelf.request.shelf-request-failed") });
+  molisWorkRequest<T>(page.api + path, { method: "POST", body, ...(pastedField ? { headers: { [MATERIAL_PASTED_FIELD_HEADER]: pastedField } } : {}), scope: page.lifetime });
 
 /** One read of a route as JSON. */
-export const read = <T>(page: ShelfPage, path: string, fallback: string, signal?: AbortSignal): Promise<T> =>
-  molisWorkRequest<T>(page.api + path, { scope: page.lifetime, fallback, ...(signal ? { signal } : {}) });
+export const read = <T>(page: ShelfPage, path: string, signal?: AbortSignal): Promise<T> =>
+  molisWorkRequest<T>(page.api + path, { scope: page.lifetime, ...(signal ? { signal } : {}) });
 
 /** One read of a copy's file as text, with the answer it came in. A copy in an encoding nobody here knows says so. */
 export async function readText(page: ShelfPage, url: string, fallback: string): Promise<{ text: string; response: Response }> {
-  const response = await molisWorkRequest<Response>(url, { as: "response", scope: page.lifetime, fallback });
+  const response = await molisWorkRequest<Response>(url, { as: "response", scope: page.lifetime });
   if (!response.ok) throw new Error(fallback);
   const text = fileText(new Uint8Array(await response.arrayBuffer()));
   if (text === null) throw new Error(uiText.text("shelf.preview.encoding"));
@@ -142,11 +142,10 @@ const isBatchFailure = (value: unknown): value is BatchFailureInfo => Boolean(va
 
 export function showFailure(target: HTMLElement, failure: unknown): void {
   if (isAbort(failure)) return;
-  const fallback = uiText.text("shelf.request.shelf-request-failed");
-  if (!isBatchFailure(failure)) { molisWorkRequest.show(target, failure, fallback); return; }
+  if (!isBatchFailure(failure)) { molisWorkRequest.show(target, failure); return; }
   target.textContent = uiText.text("shelf.clips.done-added-the-rest-could", { done: failure.done });
   const line = document.createElement("span");
-  molisWorkRequest.show(line, failure.error, fallback);
+  molisWorkRequest.show(line, failure.error);
   target.append(document.createElement("br"), line);
 }
 

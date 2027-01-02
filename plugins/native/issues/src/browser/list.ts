@@ -98,7 +98,7 @@ export function installList(page: IssuesPage): void {
       if (!item.failure) return;
       const detail = document.createElement("small");
       detail.className = "issues-meta";
-      molisWorkRequest.show(detail, item.failure, t.text("issues.error.failed"), {
+      molisWorkRequest.show(detail, item.failure, undefined, {
         check_result: () => page.run(() => page.refreshList(scope.signal)),
       });
       el.list.children[index]?.append(detail);
@@ -129,11 +129,11 @@ export function installList(page: IssuesPage): void {
     listError.replaceChildren();
     if (!unread) return;
     const steps = { retry: () => void page.refreshList(scope.signal) };
-    if (listed) { molisWorkRequest.show(listError, unread.error, t.text("issues.list.read-failed"), steps); return; }
+    if (listed) { molisWorkRequest.show(listError, unread.error, undefined, steps); return; }
     el.list.removeAttribute("aria-busy");
     const line = document.createElement("li");
     line.className = "issues-empty";
-    molisWorkRequest.show(line, unread.error, t.text("issues.list.read-failed"), steps);
+    molisWorkRequest.show(line, unread.error, undefined, steps);
     el.list.replaceChildren(line);
     page.$("more").hidden = true;
   };

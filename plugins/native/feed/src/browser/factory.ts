@@ -1,5 +1,5 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
-import { isAbortError, pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, isAbortError, pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -50,11 +50,13 @@ export interface FeedPage {
   error(error: unknown, element?: HTMLElement | null): void;
 }
 
-function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
+function createFeedPage(host: FeedHost) {
   let epoch = 0, reads = new AbortController();
   let drawingSignal: AbortSignal | undefined;
   const pending = new Set<() => void>();
   const { root, scope } = host;
+  // Outside what a refresh draws again, or the next one would take the words away with the list.
+  const toast = createFailureToast(document.body, scope);
   const page: FeedPage = {
     host, selection: "all", panel: "messages",
     unpressed: pressOver(target => root.contains(target), scope.signal),
@@ -100,7 +102,8 @@ function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
     failed: (check, error, inPlace, lead) => {
       if (page.holds(check)) { inPlace(); return; }
       if (!scope.alive || isAbortError(error)) return;
-      host.showToast((lead ? lead + " " : "") + molisWorkRequest.text(error), true);
+      if (lead && error instanceof Error) error.message = lead + " " + error.message;
+      toast(error);
       void page.refresh().catch(page.error);
     },
     refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),
@@ -109,12 +112,7 @@ function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
     error: (error, element) => {
       if (!scope.alive || !scope.visible || isAbortError(error)) return;
       if (element?.isConnected) molisWorkRequest.show(element, error);
-      else {
-        const message = error && typeof error === "object" && refreshErrors.has(error)
-          ? uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + molisWorkRequest.text(error)
-          : molisWorkRequest.text(error);
-        host.showToast(message, true);
-      }
+      else toast(error);
     },
   };
   return { page, setDrawingSignal: (next: AbortSignal | undefined) => { drawingSignal = next; } };
@@ -187,14 +185,13 @@ export default function feedClient(host: FeedHost): void {
   const first = feedSurface(host, host.view.initial);
   for (const attr of first.attributes) if (attr.name !== "hidden") root.setAttribute(attr.name, attr.value);
   root.replaceChildren(...first.childNodes);
-  const refreshErrors = new WeakSet<object>();
-  const { page, setDrawingSignal } = createFeedPage(host, refreshErrors);
+  const { page, setDrawingSignal } = createFeedPage(host);
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
   const viewport = root.ownerDocument.defaultView;
   viewport?.addEventListener("resize", stage.fitFilter);
   scope.own(() => viewport?.removeEventListener("resize", stage.fitFilter));
   page.input = () => host.mount?.surface === "workbench" ? stage.queryInput() : {};
-  const [refresh, flushMessages, isRefreshBusy, setMessagesStale] = createFeedRefresh(host, page, stage, rules, refreshErrors, setDrawingSignal);
+  const [refresh, flushMessages, isRefreshBusy, setMessagesStale] = createFeedRefresh(host, page, stage, rules, setDrawingSignal);
   page.refresh = refresh;
   page.flushMessages = flushMessages;
   page.select = (id, intent = "restore", panel, directory) => {

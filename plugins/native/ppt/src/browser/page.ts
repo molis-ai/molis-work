@@ -109,7 +109,7 @@ export interface PptPage {
   readonly request: PptRequest;
   /** The deck routes under this plugin. */
   readonly api: string;
-  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
+  showFailure(error: unknown, steps?: UiFailureSteps): void;
   showSaveFailure(error: unknown): void;
   showNote(text: string, isError?: boolean): void;
   /** What was just added washes once, so the eye finds it. */
@@ -198,7 +198,6 @@ function pptRequest(host: PptHost): PptRequest {
     project: { id: () => host.projectId(), missing: () => uiText.text("ppt.error.no-project"), includeInRequest: true },
     readRefusal: true,
     scope: host.scope,
-    fallback: () => uiText.text("ppt.error.request"),
     codes: { "ppt.conflict": () => uiText.text("ppt.error.conflict") },
   });
 }
@@ -254,15 +253,15 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const el = elementsOf(bench), s = initialState();
   const page: PptPage = {
     host, el, s, work: createPageWork(bench), request: pptRequest(host), api: "/ppt",
-    showFailure(error, fallback = uiText.text("ppt.error.request"), steps) {
+    showFailure(error, steps) {
       if (isAbort(error)) return;
-      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, fallback, steps));
+      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, undefined, steps));
     },
     showSaveFailure(error) {
       if (isAbort(error)) return;
       // The same retry as on the save line, where the failure names it.
       const retry = () => { if (s.saveError !== error) return; s.saveError = null; void page.save().catch(page.showSaveFailure); };
-      updateNote(page, true, true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry }));
+      updateNote(page, true, true, false, note => molisWorkRequest.show(note, error, undefined, { retry, retry_save: retry }));
     },
     showNote(text, isError) {
       updateNote(page, false, Boolean(isError && text), !text, note => { note.textContent = text || ""; });

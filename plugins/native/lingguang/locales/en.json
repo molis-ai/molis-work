@@ -92,7 +92,6 @@
     "lingguang.empty.hint": "Jot down rough thoughts or import text from files and links. Brainstorm with AI or turn them into documents, to-dos, or goals later.",
     "lingguang.empty.title": "No ideas yet",
     "lingguang.error.gone": "This idea was removed from the list or no longer exists.",
-    "lingguang.error.request": "Couldn’t complete this request. Please try again.",
     "lingguang.error.select-one": "Select at least one idea.",
     "lingguang.error.discarded-edit": "This idea was removed from the list and can no longer be edited.",
     "lingguang.error.changed-before-discard": "An idea changed elsewhere, so nothing was removed. Reopen it to review the changes before trying again.",

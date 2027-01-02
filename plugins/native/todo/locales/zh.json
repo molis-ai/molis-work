@@ -76,8 +76,6 @@
     "todo.empty.waiting-text": "可让{assistant}记录等待事项（如「等陈默回复片尾名单」），或将待办状态设为「等待他人」。此视图按等待对象分组展示。",
     "todo.empty.waiting-title": "没有等待他人的待办",
     "todo.error.conflict": "这项待办刚在其他位置被修改。你当前的输入仍保留在页面中、还未保存，请先复制需要保留的内容，再重新加载。",
-    "todo.error.not-open": "暂时无法加载待办页面，请刷新后重试。",
-    "todo.error.request": "无法确认操作结果，系统不会自动重试。请先核对待办状态再决定是否重试。",
     "todo.error.title-empty": "标题不能为空",
     "todo.error.not-found": "找不到这项待办，可能已被删除。",
     "todo.error.archived": "这项待办已归档，请先取消归档再操作。",

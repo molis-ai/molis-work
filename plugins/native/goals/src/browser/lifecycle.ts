@@ -3,7 +3,7 @@ import type { Route } from "./dom.js";
 
 export interface LifecycleHost {
   readonly route: Route;
-  readonly showError: (fallback: string, error: unknown) => void;
+  readonly showError: (error: unknown) => void;
   readonly navigate: (url: string) => void;
   readonly refreshBoard?: (force?: boolean) => Promise<unknown> | unknown;
   readonly restored?: (goalId: string) => void;
@@ -18,12 +18,10 @@ export function lifecycleClient(host: LifecycleHost) {
     archiveAction.disabled = true;
     const archived = archiveAction.dataset.goalArchive === "true";
     const goalId = archiveAction.dataset.goalId || "";
-    const actionFailed = () => globalThis.t.text("goals.lifecycle-client.action-failed");
     try {
       await molisWorkRequest(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/archive"), {
         method: "POST",
         body: { archived },
-        fallback: actionFailed(),
       });
       if (refreshBoard) {
         restored?.(goalId);
@@ -32,7 +30,7 @@ export function lifecycleClient(host: LifecycleHost) {
         navigate(route((archived ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId)));
       }
     } catch (error) {
-      showError(actionFailed(), error);
+      showError(error);
     } finally {
       archiveAction.disabled = false;
     }

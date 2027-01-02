@@ -16,7 +16,7 @@ export interface DialogsHost {
   readonly navigate: (url: string) => void;
   readonly selectGoal: (goalId: string) => Promise<unknown> | unknown;
   readonly showToast: (message: string, options?: boolean | UiShowToastOptions) => void;
-  readonly showError: (fallback: string, error: unknown) => void;
+  readonly showError: (error: unknown) => void;
   /** A Goal left the trash: the page goes back to the list it was opened from. */
   readonly restored: (goalId: string) => void;
 }
@@ -107,7 +107,6 @@ function postTrashRequest(route: Route, goalId: string, trashed: boolean, reason
   return molisWorkRequest<{ status?: string }>(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/trash"), {
     method: "POST",
     body: { trashed, reason },
-    fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
   });
 }
 
@@ -204,7 +203,7 @@ export function createTrashDialogController(host: DialogsHost) {
       host.restored(intent.goalId);
       void refreshBoard(true);
     } catch (error) {
-      molisWorkRequest.show(trashError, error, globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"));
+      molisWorkRequest.show(trashError, error);
       trashError.hidden = false;
     } finally {
       setTrashPending(false);
@@ -225,7 +224,7 @@ export function createTrashDialogController(host: DialogsHost) {
       await (window.molisBusy ? window.molisBusy(trigger, work) : work());
     } catch (error) {
       restoring = false;
-      host.showError(globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"), error);
+      host.showError(error);
       return;
     }
     restoring = false;
@@ -236,7 +235,7 @@ export function createTrashDialogController(host: DialogsHost) {
       tone: "success",
       undo: () => {
         void postTrashRequest(route, goalId, true).then(() => refreshBoard(), (error: unknown) => {
-          host.showError(globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"), error);
+          host.showError(error);
         });
       },
     });

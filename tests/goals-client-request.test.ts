@@ -51,7 +51,7 @@ test("PG094-09: archiving a Goal is one write with the control token, and the sh
     const { request, sent } = helper(answer);
     const toasts: Array<[string, boolean | undefined]> = [], visited: string[] = [];
     const client = factory<{ handleGoalLifecycleClick(target: object): Promise<void> | null }>(GOALS_LIFECYCLE_CLIENT_FACTORY_SCRIPT, request)({
-      route: (path: string) => "/projects/p1" + path, showError: (fallback: string, error: unknown) => toasts.push([request.text(error, fallback), true]),
+      route: (path: string) => "/projects/p1" + path, showError: (error: unknown) => toasts.push([request.text(error), true]),
       navigate: (path: string) => visited.push(path),
     });
     const button = { disabled: false, dataset: { goalArchive: "true", goalId: "G 1" } };
@@ -70,7 +70,7 @@ test("PG094-09: archiving a Goal is one write with the control token, and the sh
   assert.equal(write!.headers["x-molis-work-idempotency-key"], "one-time-key");
   assert.deepEqual(JSON.parse(write!.body as string), { archived: true });
 
-  // The Host's own reason, then the script's fallback when it gives none; the button comes back either way.
+  // The Host's own reason, then that the outcome is not known when it gives none; the button comes back either way.
   const refused = await run(json(409, { error: "这条 Goal 还没有收尾", code: "goals.not_done" }));
   assert.deepEqual(refused.toasts, [["这条 Goal 还没有收尾", true]]);
   assert.equal(refused.button.disabled, false);
@@ -104,7 +104,7 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
         return request("/api/stage/" + builtinPluginUuid("goals") + "?" + new URLSearchParams(input), { signal });
       },
       beforeReplace() {}, afterReplace() {}, isAbortError: (error: { name?: string }) => error?.name === "AbortError",
-      showError: (fallback: string, error: unknown) => errors.push(request.text(error, fallback)),
+      showError: (error: unknown) => errors.push(request.text(error)),
     });
     const results = await Promise.all(goals.map((goal) => client.loadGoalDocument(goal)));
     return { sent, errors, busy, results };

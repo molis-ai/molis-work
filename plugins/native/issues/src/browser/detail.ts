@@ -31,7 +31,7 @@ export function reportUnreadable(page: IssuesPage, id: string, error: unknown, q
   const status = statusOf(error);
   if (!isUnreadable(error)) throw error;
   if (!quiet || status === 403) {
-    molisWorkRequest.show(page.el.gone, error, status === 404 ? t.text("issues.detail.missing") : t.text("issues.error.failed"));
+    molisWorkRequest.show(page.el.gone, error);
     page.el.gone.hidden = false;
   }
   page.el.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));

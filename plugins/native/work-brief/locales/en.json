@@ -68,7 +68,6 @@
     "work-brief.empty.body": "Collect the current state from each source without a model call. Ask {assistant} for a written summary.",
     "work-brief.empty.refresh": "Compile and save brief",
     "work-brief.empty.title": "No brief yet",
-    "work-brief.error.failed": "Couldn’t complete the action. Try again.",
     "work-brief.error.not-found": "This brief no longer exists.",
     "work-brief.error.version-not-found": "This version of the brief is no longer available.",
     "work-brief.error.proposal-not-found": "This proposal is no longer available. Refresh the brief to see the latest changes.",

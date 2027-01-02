@@ -72,6 +72,8 @@ export class CapabilityRegistry<Context> {
   private readonly withdrawals = new Map<string, HostCapabilityDescriptor[]>();
   /** Registration order sorted once per change: every capability call looks something up here. */
   private ordered: HostCapabilityDescriptor[] | null = null;
+  /** Of `ordered`, what meets one project, or no project (`null`): every open project registers all of its own, and a call asks about one. */
+  private readonly scopes = new Map<string | null, readonly HostCapabilityDescriptor[]>();
   private registryGeneration = 0;
   private readonly homeOnly = new WeakSet<HostCapabilityDescriptor>();
 
@@ -129,6 +131,7 @@ export class CapabilityRegistry<Context> {
     }
     const token = Symbol(key);
     this.ordered = null;
+    this.scopes.clear();
     this.registryGeneration += 1;
     this.entries.set(key, {
       token,
@@ -151,6 +154,7 @@ export class CapabilityRegistry<Context> {
     const rest = (this.byIdentity.get(identity) ?? []).filter(registered => registered !== descriptor);
     if (rest.length) this.byIdentity.set(identity, rest); else this.byIdentity.delete(identity);
     this.ordered = null;
+    this.scopes.clear();
     this.registryGeneration += 1;
   }
 
@@ -170,8 +174,13 @@ export class CapabilityRegistry<Context> {
    * The offered descriptors (or the registrations kept only to refuse named calls), in capability order, in a new array. Each is the registration's own snapshot, deeply frozen, so
    * a reader shares it instead of copying it (the directory is read on every page and call, and Goals alone is about
    * 350 KB of schema) and no reader can change it: a write to it throws. A reader that needs to change one copies it.
+   * `projectId`: only those that meet this project, its own and the unscoped ones; `null` is a caller in no project. Left out, every scope's.
    */
   descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean, registrations: "offered" | "refused" = "offered", projectId?: string | null): HostCapabilityDescriptor[] {
+    return this.inScope(projectId).filter(descriptor => (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
+  }
+
+  private inScope(projectId: string | null | undefined): readonly HostCapabilityDescriptor[] {
     // Capability first, then provider and scope, so one capability's providers sit together in the directory.
     this.ordered ??= [...this.entries.entries()]
       .sort(([, left], [, right]) =>
@@ -179,7 +188,15 @@ export class CapabilityRegistry<Context> {
         || compareOptionalCodeUnits(left.descriptor.action_provider?.provider_id, right.descriptor.action_provider?.provider_id)
         || compareOptionalCodeUnits(left.descriptor.action_provider?.project_id, right.descriptor.action_provider?.project_id))
       .map(([, entry]) => entry.descriptor);
-    return this.ordered.filter(descriptor => (!projectId || !this.homeOnly.has(descriptor)) && (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
+    if (projectId === undefined) return this.ordered;
+    let met = this.scopes.get(projectId);
+    if (!met) {
+      this.scopes.set(projectId, met = this.ordered.filter(descriptor => {
+        const owner = descriptor.action_provider?.project_id;
+        return owner ? owner === projectId : !projectId || !this.homeOnly.has(descriptor);
+      }));
+    }
+    return met;
   }
 
   /** Every registration of this identity and version, of any provider and scope (`resolveAction` reads it). */

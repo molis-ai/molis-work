@@ -4,6 +4,7 @@ export interface SpacePlan {
   /** One-off calendar entries, spread over a year around the anchor day, and how many repeat beside them. */
   readonly events: number;
   readonly series: number;
+  /** Quick notes, which are ideas in Lingguang. */
   readonly notes: number;
   readonly pages: number;
   readonly sources: number;
@@ -16,7 +17,7 @@ export interface ProjectPlan extends SpacePlan {
   /** Part of the project's fixed id, so a rebuilt Home has the same addresses. */
   readonly key: number;
   readonly name: string;
-  readonly plugins: readonly ("coding" | "git" | "diff" | "todo" | "jelly" | "pages" | "feed" | "inbox")[];
+  readonly plugins: readonly ("coding" | "git" | "diff" | "todo" | "jelly" | "lingguang" | "pages" | "feed" | "inbox")[];
   /** Rounds of each Coding conversation. The first is the long one. */
   readonly coding: readonly number[];
 }
@@ -29,7 +30,7 @@ export interface ScalePlan {
 }
 
 const NOTHING: SpacePlan = { todos: 0, events: 0, series: 0, notes: 0, pages: 0, sources: 0, feed_items: 0, inbox: 0 };
-const DAILY = ["pages", "todo", "jelly"] as const;
+const DAILY = ["pages", "todo", "jelly", "lingguang"] as const;
 
 const lightProjects = (count: number, todos: number, pages: number): ProjectPlan[] => Array.from({ length: count }, (_, index) => ({
   ...NOTHING, key: 10 + index, name: `日常项目 ${String(index + 1).padStart(2, "0")}`, plugins: DAILY, todos, pages, events: pages, notes: pages, coding: [],

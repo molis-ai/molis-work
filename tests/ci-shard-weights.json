@@ -962,7 +962,6 @@
   "tests/jelly-actions.e2e.test.ts": 129,
   "tests/jelly-actions.test.ts": 211,
   "tests/jelly-calendar.test.ts": 1,
-  "tests/jelly-directory-list.test.ts": 5,
   "tests/jelly-local-day.test.ts": 1,
   "tests/jelly-mcp.test.ts": 50,
   "tests/jelly-native-material.test.ts": 6,

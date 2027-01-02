@@ -281,8 +281,9 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       if (!index) return;
       if (index.continues || index.continued_by) throw agentErrors.session_busy("Conversation spans several sessions", { key: "workbench.handoff.closed" });
       const its = [index];
-      for (const one of its) for (const { session } of one.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
-        const child = its.some(known => known.ref.id === session.id) ? undefined : await deps.index.read(session.id);
+      // Its sub-tasks, and what another AI said of its work as it looked that over.
+      for (const one of its) for (const id of one.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(({ session }) => session.id), ...(attempt.second_look?.session_id ? [attempt.second_look.session_id] : [])])) {
+        const child = its.some(known => known.ref.id === id) ? undefined : await deps.index.read(id);
         if (child) its.push(child);
       }
       // As in `remove`: what another plugin took of it goes on, and stays offline where this one was.

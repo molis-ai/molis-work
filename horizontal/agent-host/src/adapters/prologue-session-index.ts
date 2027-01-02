@@ -90,6 +90,8 @@ export interface SessionIndex {
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
     /** What the work had come to before this round, as far as it bears on the commands of this one, each by its mark (checks/work-standing.ts). */
     work_before?: import("@molis-ai/molis-work-contracts/services/agent-host").WorkBefore;
+    /** What another AI found as it looked over the piece of work this round ended (checks/second-look.ts). */
+    second_look?: import("@molis-ai/molis-work-contracts/services/agent-second-look").AgentSecondLook;
     /** What the language server last found in the files this round wrote: what it left standing is its work's own, also for the next round. Stays on this device. */
     looked_at?: import("../checks/landed-look.js").LookedAt;
     /** This round is a sub-task's and the person themselves stopped it. */

@@ -1,6 +1,6 @@
 import {
   CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL, hostToolWithin, isAgentHostTool,
-  type AgentConversationDeclaration, type AgentManifest, type AgentTakesWork, type AgentRoleDeclaration, type AgentRoleExecution, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
+  type AgentConversationDeclaration, type AgentManifest, type AgentSecondLookDeclaration, type AgentTakesWork, type AgentRoleDeclaration, type AgentRoleExecution, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { errorMessage, TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -92,6 +92,7 @@ function conversationProblems(conversation: unknown, roles: ReadonlySet<string>,
     max_output_tokens: tokens,
     rounds_alone: whole(0, AGENT_ROUNDS_ALONE, `a whole number from 0 to ${AGENT_ROUNDS_ALONE}`),
     max_total_tokens: tokens,
+    second_look: block({ role_id: rule(role, "one of this plugin's roles") } satisfies Record<keyof AgentSecondLookDeclaration, FieldRule>),
     takes_work: block({
       role_ids: rule(value => Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every(role), "a list of this plugin's main roles (agent.roles), each once"),
     } satisfies Record<keyof AgentTakesWork, FieldRule>),

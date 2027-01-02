@@ -35,5 +35,5 @@ export {
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView, type StudioSpace, type StudioSpacePreview,
 } from './actions.js';
 export { asked, type AskedQuestion, latestRound, type StudioProgress, studioQaVerdict, toPick, tried, working } from './progress.js';
-export { isDifference, isNote, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
+export { isDifference, isNote, mayNotStart, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

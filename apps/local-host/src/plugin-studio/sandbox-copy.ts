@@ -65,6 +65,14 @@ export function copyTakes(home: string, { plugin_uuid, install_id }: InstalledPl
 /** At most so many copies stand at one time: one is kept as it is, one is tried on, and what a version makes of it takes the third. */
 const COPIES = 3;
 
+/** Makes `into`, an empty folder, a Home like `home` in which the plugin keeps nothing in this space, and says where its library goes. */
+function layOut(home: string, plugin_uuid: string, { partition_id }: CopiedSpace, into: string): string {
+  const descriptor = readStorageSpace(home), library = pluginLibraryFile(partitionRoot(into, partition_id), plugin_uuid);
+  if (descriptor) ensureStorageSpace(into, descriptor);
+  mkdirSync(dirname(library), { recursive: true, mode: 0o700 });
+  return library;
+}
+
 /**
  * Copies what the plugin keeps in a space into `into`, an empty folder. The plugin goes on meanwhile, and nothing of its own is written to.
  * What a version makes of its files is not what is tried, so they are left out before the rest is.
@@ -72,9 +80,7 @@ const COPIES = 3;
 export async function copyPlugin(home: string, plugin: InstalledPlugin, space: CopiedSpace, into: string, signal?: AbortSignal, copies = COPIES): Promise<PluginCopy> {
   const { plugin_uuid, install_id } = plugin, { partition_id } = space;
   const scope = partitionPluginScope(home, partition_id, plugin_uuid, install_id), library = scope.assertOwnPath(scope.libraryPath()), files = scope.assertOwnPath(ownerFilesBase(scope.root, plugin_uuid));
-  const descriptor = readStorageSpace(home), root = partitionRoot(into, partition_id), copied = pluginLibraryFile(root, plugin_uuid);
-  if (descriptor) ensureStorageSpace(into, descriptor);
-  mkdirSync(dirname(copied), { recursive: true, mode: 0o700 });
+  const copied = layOut(home, plugin_uuid, space, into), root = partitionRoot(into, partition_id);
   const { bavail, bsize } = statfsSync(into), room = bavail * bsize - copies * bytesOf([library, `${library}-wal`]);
   if (room < 0) throw new NoRoomForCopy(-room);
   if (present(library)) {
@@ -89,6 +95,12 @@ export async function copyPlugin(home: string, plugin: InstalledPlugin, space: C
   const from = openDueRegistry(home), to = openDueRegistry(into);
   try { from.copyInto(to, { install_id, partition_id }); } finally { from.close(); to.close(); releaseHeldHomeSqlite(into); }
   return { home: into, space, library: copied, files_left_out };
+}
+
+/** The same space with nothing of the plugin's in it. */
+export function bareCopy(copy: PluginCopy, plugin_uuid: string, into: string): string {
+  layOut(copy.home, plugin_uuid, copy.space, into);
+  return into;
 }
 
 /** Another copy like this one, before anything ran on it. */

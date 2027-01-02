@@ -3,80 +3,10 @@
  * changed, a stop or an archive gives it up. Real HTTP, catalog, permissions and Agent Host on a Home of their own; only the model's replies are written here.
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
-import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
-import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import test from "node:test";
+import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { boardOf, type Call, conversation, listed, lists, reports, takesUp, until, versionOf, waitFor, withdraw } from "./fixtures/assistant-conversation.js";
 
-type Call = { name: string; input: object };
-type Reply = string | Call | ((said: string) => string | Call | Promise<string | Call>);
-
-const waitFor = (path: string): Call => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path } }], onFailure: "continue", reason: `The file ${path}` } });
-const withdraw = (wait_id: string): Call => ({ name: "change-reversible", input: { capability_id: "assistant.waits.withdraw", provider_id: "system.assistant.rules", input: { wait_id } } });
-const boardOf = (said: string) => /Conversation board: ([\w-]+)/u.exec(said)![1]!;
-const lists = (said: string, ...ids: string[]): Call => ({ name: "board-plan", input: { board: boardOf(said), nodes: ids.map(id => ({ id, title: `Step ${id}` })) } });
-const takesUp = (node: string): Call => ({ name: "board-open", input: { node } });
-const reports = (said: string, node: string, version: number, state = "succeeded"): Call => ({ name: "board-report", input: { board: boardOf(said), version, node, state, note: "Done." } });
-/** What the round's own opening says it waits for, latest last; it stands there as JSON within JSON. */
-const versionOf = (said: string) => Number([...said.matchAll(/board(?: [\w-]+)? at version (\d+)/gu)].at(-1)![1]);
-const listed = (said: string) => [...said.matchAll(/wait_id\\*":\\*"([^"\\]+)\\*",\\*"for\\*":\\*"([^"\\]+)/gu)].map(([, id, what]) => ({ id: id!, what: what! }));
-
-async function until<T>(what: string, read: () => T | Promise<T>, stands: () => unknown = () => ""): Promise<NonNullable<T>> {
-  for (const end = Date.now() + 40_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) {
-    const value = await read();
-    if (value) return value as NonNullable<T>;
-  }
-  throw new Error(`Never came: ${what} ${JSON.stringify(await stands())}`);
-}
-
-/** `helper`: what a helper sent off with HELPER_TASK in its instruction answers; its calls are not the conversation's. */
-async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string>) {
-  const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const seen: string[] = [];
-  await recordingTextModel(t, home, async (body: ModelWire) => {
-    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
-    const said = JSON.stringify(body.messages);
-    if (helper && said.includes("HELPER_TASK") && !said.includes("Read report.txt")) return cogniaModelResponse(await helper());
-    const next = script.shift() ?? "Done.";
-    seen.push(said);
-    const reply = typeof next === "function" ? await next(said) : next;
-    return typeof reply === "string" ? cogniaModelResponse(reply) : cogniaScriptedResponse(reply);
-  });
-  await mkdir(folder);
-  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined } });
-  const { agentHost, ready } = ensureSystemAgentService(f.host, home);
-  await ready;
-  const project = await f.createProject("Reports", []), at = `/projects/${project.project_id}/api/assistant`;
-  await setProjectDefaultFolder(f.web, project.project_id, folder);
-  let work_id: string | undefined;
-  const read = () => f.web.get<AssistantWorkView>(`${at}/works/${work_id}`);
-  const state = async () => { const view = await read(); return { state: view.work.state, rounds: view.rounds.map(round => round.phase), left: script.length }; };
-  const say = async (text: string) => { work_id = (await f.web.post<AssistantSendResult>(`${at}/send`, { text, request_id: randomUUID(), ...(work_id ? { work_id } : {}) })).work.work_id; };
-  /** The conversation once it has had so many rounds and stands so. */
-  const stands = (rounds: number, as: string) => until(`${rounds} rounds, ${as}`, async () => {
-    const view = await read();
-    return view.rounds.length === rounds && view.rounds.at(-1)!.phase === "completed" && view.work.state === as ? view : undefined;
-  }, state);
-  const waits = async () => {
-    const [view] = await agentHost.adapter("prologue").collaboration!.read(project.project_id, (await read()).work.session_id!);
-    return openWaits(view).map(({ wait }) => ({ id: wait.wait_id, for: wait.reason, state: wait.state }));
-  };
-  /** The helper the conversation sent off first. */
-  const helperId = async () => {
-    const { work, rounds } = await read();
-    return (await agentHost.adapter("prologue").subagents!.list({ session_id: work.session_id!, run_id: rounds[0]!.run_id }))[0]!.subagent_id;
-  };
-  return { f, at, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
-}
 const quiet = () => new Promise(resolve => setTimeout(resolve, 1_500));
 
 test("what the person says about something else leaves the wait: the reply comes, the conversation still waits, and it goes on once what it waited for is there", { timeout: 120_000 }, async t => {
@@ -205,6 +135,29 @@ test("a reply the person stops leaves the wait: the conversation says it still w
   busy.resolve();
   await c.arrives("report.txt");
   await c.stands(3, "completed");
+});
+
+test("120-4 words the person wrote that no turn has read come first also where a file is waited for: nothing begins, and their next message takes both", { timeout: 120_000 }, async t => {
+  const busy = Promise.withResolvers<void>();
+  t.after(() => busy.resolve());
+  let next = "";
+  const c = await conversation(t, [waitFor("report.txt"), "Waiting.", async () => { await busy.promise; return "Too late."; }, said => { next = said; return "In French, then."; }]);
+  await c.say("Read report.txt once it is there.");
+  await c.stands(1, "waiting");
+  await c.say("Tell me a long story.");
+  await until("the round to be at the model", () => c.seen.length === 3);
+  await c.say("Write the summary in French.");
+  await c.stopReply();
+  busy.resolve();
+  await until("the words to be left unread", async () => (await c.read()).queued_inputs?.length === 1);
+  await c.arrives("report.txt");
+  await until("the person to be asked", async () => (await c.read()).work.state === "needs-check", undefined, 90_000);
+  const asks = await c.read();
+  assert.deepEqual([asks.rounds.length, asks.queued_inputs?.map(({ text }) => text)], [2, ["Write the summary in French."]]);
+  await c.say("Go on.");
+  await until("the person's turn", async () => (await c.read()).rounds[2]?.phase === "completed");
+  assert.match(next, /Write the summary in French\./u);
+  assert.match(next, /is over; go on from here\.[^{}]*The file report\.txt[^{}]*satisfied/u, "what came is not lost to the words that came first");
 });
 
 test("a helper of the work's own step is not called back by a round that does not hold it, whether that step still waits or was just let go: nothing would bring back what it finds", { timeout: 180_000 }, async t => {

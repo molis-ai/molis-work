@@ -1,5 +1,6 @@
 import type { AssistantTokenUsage, AssistantUsageTotals as UsageTotals, AssistantUsage, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { type AgentRunUsage, type AgentUsageCoverage, agentRoundOver, agentUsageFieldCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunUsage, type AgentUsageCoverage, agentRoundOver, agentUsageFieldCoverage, combineAgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -29,6 +30,17 @@ export function freshInput(usage: AssistantTokenUsage, includesCache: boolean | 
   return usage.coverage.cached_input === "unknown" ? undefined : Math.max(0, usage.input - usage.cached_input);
 }
 
+/** What a model call outside any round used, kept beside the rounds of the conversation it was made for and not counted as one. */
+export const CALL_USE = "call:";
+/** One such call, over every request it took. */
+export function callUsage(receipts: readonly Pick<PrologueUsageReceipt, "input" | "output" | "cacheRead" | "promptIncludesCache">[]): AssistantTokenUsage & { fresh?: number } {
+  const told = (field: "input" | "output" | "cacheRead") => receipts.map(receipt => receipt[field]), sum = (field: "input" | "output" | "cacheRead") => told(field).reduce((all, { tokens = 0 }) => all + tokens, 0);
+  const coverage = (field: "input" | "output" | "cacheRead") => combineAgentUsageCoverage(told(field).map(({ source, tokens }) => tokens === undefined ? "unknown" : source));
+  const usage: AssistantTokenUsage = { input: sum("input"), output: sum("output"), cached_input: sum("cacheRead"), coverage: { input: coverage("input"), output: coverage("output"), cached_input: coverage("cacheRead") } };
+  const fresh = freshInput(usage, receipts.length ? receipts.every(receipt => receipt.promptIncludesCache === true) : undefined);
+  return { ...usage, ...(fresh === undefined ? {} : { fresh }) };
+}
+
 const totalsOf = (field: "input" | "output" | "cached") => `COALESCE(SUM(${field}), 0) AS ${field},
   CASE WHEN COUNT(${field})=0 THEN 'unknown'
     WHEN COUNT(${field}) < COUNT(*) OR MAX(${field}_source IN ('partial','partial-estimated'))
@@ -36,9 +48,9 @@ const totalsOf = (field: "input" | "output" | "cached") => `COALESCE(SUM(${field
     WHEN MAX(${field}_source='estimated') THEN 'estimated'
     ELSE 'reported' END AS ${field}_source`;
 
-const TOTALS = `${totalsOf("input")}, ${totalsOf("output")}, ${totalsOf("cached")}, COUNT(*) AS rounds,
-  COUNT(*) FILTER (WHERE input_source IN ('unknown','partial','partial-estimated')
-    OR output_source IN ('unknown','partial','partial-estimated')) AS unreported`;
+const TOTALS = `${totalsOf("input")}, ${totalsOf("output")}, ${totalsOf("cached")}, COUNT(*) FILTER (WHERE run_id NOT LIKE '${CALL_USE}%') AS rounds,
+  COUNT(*) FILTER (WHERE run_id NOT LIKE '${CALL_USE}%' AND (input_source IN ('unknown','partial','partial-estimated')
+    OR output_source IN ('unknown','partial','partial-estimated'))) AS unreported`;
 
 type TotalsRow = { input: number; output: number; cached: number; rounds: number; unreported: number;
   input_source: AgentUsageCoverage; output_source: AgentUsageCoverage; cached_source: AgentUsageCoverage };

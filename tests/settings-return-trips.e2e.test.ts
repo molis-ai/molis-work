@@ -20,6 +20,7 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, readWork, seedWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 const SURFACE = builtinPluginUuid("schedule");
 /** Every Schedule document, and Shelf's side view (DRT-25's side cell), keeps the host it was given, so the test can call `host.returns` in it. */
@@ -415,8 +416,7 @@ async function checkInputWidths(browser: Browser, language: "zh" | "en") {
   })()`);
   // A narrow desktop and a touch screen can have the same viewport. Check both at each width.
   for (const theme of ["light", "dark"] as const) for (const touch of [true, false]) {
-    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, browser.sessionId);
-    await browser.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    await setTouchInput(browser, touch);
     await browser.evaluate(`document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)}`);
     const widths = language === "zh" ? [[1440, 960], [1024, 768], [800, 800], [460, 740], [390, 844], [375, 812], [320, 740]] : [[1440, 960], [1024, 768], [390, 844]];
     for (const [width, height] of widths) {

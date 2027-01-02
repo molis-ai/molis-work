@@ -317,7 +317,7 @@ function createChildHost(ctx: {
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
     invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"), {
-      body: { reference, input }, scope, readOnly: options?.readOnly ?? (!reference.provider_id && config.readActions?.includes(reference.capability_id)),
+      body: { reference, input }, scope, readOnly: options?.readOnly ?? ((!reference.provider_id || reference.provider_id === config.pluginId) && config.readActions?.includes(reference.capability_id)),
     }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, readOnly: true, scope }),
     surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),

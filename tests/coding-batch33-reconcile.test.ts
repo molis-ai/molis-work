@@ -25,6 +25,12 @@ const placeIn = (system: string) => ({
 const versionIn = (messages: string) =>
   Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 
+/** As the page does: the step is read, and accepted as what was read. */
+async function acceptStep(call: (path: string, body?: object) => Promise<{ status: number; body: unknown }>, task: string) {
+  const { generation } = (await call(`/steps?step=${task}`)).body as { generation: number };
+  return call(`/steps/${task}/verdict`, { action: "accepted", generation });
+}
+
 test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deducts progress, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec" | "probe" = "plan";
   let execTurn = 0;
@@ -146,9 +152,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     assert.equal((await settle(standingRun.body.run.ref)).phase, "completed");
     assert.match(probeText, /\[needs-reconciliation \(unknown command outcome\)\]/);
 
-    const prematureAccept = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
-      action: "accepted", taskboard_id: initialBoard.taskboard_id, board_version: initialBoard.version, expected_revision: 0,
-    });
+    const accept = () => acceptStep((path, body) => call(project.project_id, `${CODING_PREFIX}/sessions/${sid}${path}`, body), "plan-1.step-1");
+    const prematureAccept = await accept();
     assert.equal(prematureAccept.status, 400, "accepting a step with unknown_outcome must be rejected");
 
     if (reconcileAction === "rerun") {
@@ -193,9 +198,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skipped boolean survives board reload");
       assert.equal(reconciled.body.board.progress_summary?.completed_points, 3);
 
-      const accepted = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
-        action: "accepted", taskboard_id: reconciled.body.board.taskboard_id, board_version: reconciled.body.board.version, expected_revision: 0,
-      });
+      const accepted = await accept();
       assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     }
   };
@@ -443,9 +446,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   assert.equal(board2.progress_summary?.weighted_percent, 100);
   assert.equal(board2.terminal, true, "plan reaches terminal once in-place rerun succeeds cleanly");
 
-  const accepted = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${ended2.ref.run_id}/steps/step-1`, {
-    action: "accepted", taskboard_id: board2.taskboard_id, board_version: board2.version, expected_revision: 0,
-  });
+  const accepted = await acceptStep((path, body) => call(project.project_id, `${CODING_PREFIX}/sessions/${sid}${path}`, body), "plan-1.step-1");
   assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
 });
 

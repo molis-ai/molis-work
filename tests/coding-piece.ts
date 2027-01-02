@@ -8,4 +8,4 @@ export function codingModule(name: string): string {
   return `(() => { const module = { exports: {} };\n${result.outputFiles[0]!.text}\nreturn module.exports; })()`;
 }
 
-export const codingPiece = (name: "steps" | "input-receipts"): string => `${codingModule(name)}.${name === "steps" ? "stepReports" : "inputReceipts"}`;
+export const codingPiece = (name: "input-receipts"): string => `${codingModule(name)}.inputReceipts`;

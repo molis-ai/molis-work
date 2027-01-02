@@ -30,6 +30,7 @@ import type { WebProjectNavigation } from "../settings-navigation.js";
 import { renderPluginDirectoryData, type PluginDirectory } from "../plugin-directory.js";
 import { pluginDirectoryFor } from "../plugin-catalog.js";
 import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
+import { BACKGROUND_TASKS_STYLES } from "../styles/workbench-frame.js";
 import { agoWords, projectLineNow, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLineView } from "./project-line.js";
 import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 
@@ -167,7 +168,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   ${renderInlinePageText(options.ownerText ?? [])}${renderLanguageHead(p.htmlLang())}
   <script>${p.themeBootstrapScript}</script>
   <link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}
-  ${hasSide ? `<style>${SIDE_PANEL_STYLES}body.immersive-workbench.arrival-page{--desktop-titlebar-height:var(--arrival-titlebar-h)}</style>` : ""}
+  ${hasSide ? `<style>${SIDE_PANEL_STYLES}${sideViews.tasks ? BACKGROUND_TASKS_STYLES : ""}body.immersive-workbench.arrival-page{--desktop-titlebar-height:var(--arrival-titlebar-h)}</style>` : ""}
 </head>
 <body${p.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="arrival-page immersive-workbench" data-arrival="${options.screen}"${options.bodyAttrs ?? ""}>
   ${p.renderIconSprite()}

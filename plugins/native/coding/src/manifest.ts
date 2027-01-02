@@ -260,7 +260,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.wait-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/live" },
     { route_id: "coding.check-subtask-request", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/request" },
     { route_id: "coding.command-subtask", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
-    { route_id: "coding.evaluate-step", method: "POST", path: "/sessions/:sessionId/runs/:runId/steps/:stepId" },
+    { route_id: "coding.evaluate-step", method: "POST", path: "/sessions/:sessionId/steps/:stepId/verdict" },
     { route_id: "coding.worktrees", method: "GET", path: "/workspaces/:workspaceId/worktrees" },
     { route_id: "coding.remove-worktree", method: "POST", path: "/workspaces/:workspaceId/worktrees/:worktreeId/remove" },
     { route_id: "coding.prepare-worktree", method: "POST", path: "/workspaces/:workspaceId/worktrees" },

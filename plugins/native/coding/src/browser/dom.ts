@@ -2,6 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFailureSteps, UiClientScope, UiClientTranslate } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentStepBoard, AgentStepProgressSummary, AgentStepReportAuthor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { StepVerdict } from "../active-steps.js";
 import type { CodingPlanLookup } from "../page/recovery-parts.js";
 import { sessionTitleText, type SessionTitleSource } from "../words.js";
 
@@ -101,8 +102,6 @@ export interface StepNode {
   readonly reports: readonly StepReport[];
 }
 
-export interface StepVerdict { readonly status: string; readonly notes: string; readonly revision: number; readonly taskboard_id: string; readonly board_version: number }
-
 export interface PlanEntry {
   readonly run_id: string;
   readonly revision: number;
@@ -114,14 +113,6 @@ export interface PlanEntry {
 }
 
 export interface RunView { readonly ref: { readonly run_id: string }; readonly phase: string }
-
-/** `GET /sessions/<id>`: the part of a session's read the step reports use. */
-export interface SessionRead {
-  readonly runs: readonly RunView[];
-  readonly round_plans?: readonly PlanEntry[];
-  readonly recovery_required?: boolean;
-  readonly checkpoint_busy?: boolean;
-}
 
 /** A plan's identity across the rounds that continued it: its conversation board and which plan on it. */
 export const planKey = (board: { readonly taskboard_id: string; readonly plan: number } | undefined) => board ? `${board.taskboard_id}#${board.plan}` : undefined;

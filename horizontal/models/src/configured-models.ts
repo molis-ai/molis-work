@@ -11,7 +11,7 @@ import { modelHost } from "./model-host.js";
 import { savedDefaultModel } from "./model-settings.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
-import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, allowsManagedInference, managedChoiceList, managedModelRecord, readManagedPreferences, type ManagedPreferences } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, managedSpaceOf, isManagedModelId, isTrustedManagedProvider, allowsManagedInference, managedChoiceList, managedModelRecord, readManagedPreferences, type ManagedPreferences } from "./managed-models.js";
 
 // ---- Configured model catalog ----
 
@@ -106,6 +106,7 @@ export function configuredModelChoicesIn(
   },
 ): ModelChoice[] {
   const preferences = preloaded?.preferences ?? readManagedPreferences(home, store);
+  if (managedSpaceOf(home).spaceKind === "team") return managedChoiceList(home, preferences.model_id);
   const own = ownModelChoices(home, store, preloaded);
   return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
 }
@@ -194,7 +195,7 @@ function currentModelConnection(store: ConnectorConnectionStore, connection: Con
 export function modelCredentialMetadata(home: string, provider: CredentialProvider): { available: boolean; connection_id: string | null } {
   const absent = { available: false, connection_id: null };
   if (provider.auth_mode === "molis_account") return isTrustedManagedProvider(home, provider) ? { available: true, connection_id: null } : absent;
-  if (!hasSealedCredential(home, provider)) return absent;
+  if (managedSpaceOf(home).spaceKind === "team" || !hasSealedCredential(home, provider)) return absent;
   return withConnectorConnections(home, store => {
     const connection = store.list("model-api").find(row => row.credential_ref === provider.credential_ref);
     return connection && currentModelConnection(store, connection, provider) ? { available: true, connection_id: connection.connection_id } : absent;
@@ -236,7 +237,9 @@ function textModelCandidates(
   },
 ): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
   const preferences = preloaded?.preferences ?? readManagedPreferences(home, store);
-  if (selection ? selection.provider_id === MANAGED_PROVIDER_ID : preferences.active_track === "managed") {
+  const team = managedSpaceOf(home).spaceKind === "team";
+  if (team && selection && selection.provider_id !== MANAGED_PROVIDER_ID) return [];
+  if (team || (selection ? selection.provider_id === MANAGED_PROVIDER_ID : preferences.active_track === "managed")) {
     if (!allowsManagedInference(home, preferences)) return [];
     const modelId = selection ? selection.model_id : preferences.model_id;
     const managed = isManagedModelId(modelId) ? managedModelRecord(home, modelId) : undefined;
@@ -310,6 +313,7 @@ export function configuredRunModel(home: string, store: ModelProviderStore, sele
 
 /** The transcription models that can be used now: their service is on, has its key and an address that may be sent to. */
 export function configuredTranscriptionModels(home: string): readonly (ConfiguredTextModel & { readonly credential_snapshot: string | null })[] {
+  if (managedSpaceOf(home).spaceKind === "team") return [];
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try {
@@ -333,6 +337,7 @@ export interface ConfiguredTypeSafe { readonly provider: ModelProviderRecord; re
 
 /** The TypeSafe models that can be asked now: their service is on and has its key. No key is read. */
 export function configuredTypeSafeModels(home: string): ConfiguredTypeSafe[] {
+  if (managedSpaceOf(home).spaceKind === "team") return [];
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try { return typeSafeModelsIn(home, opened.store); } finally { opened.storage.close(); }
@@ -379,6 +384,7 @@ export function typeSafeSetupFrom(
  * new one. Null once one can be asked.
  */
 export function typeSafeSetup(home: string): Pick<ModelProviderRecord, "provider_id" | "display_name" | "base_url" | "models"> & { readonly model_id: string; readonly updated_at: string | null } | null {
+  if (managedSpaceOf(home).spaceKind === "team") return null;
   if (configuredTypeSafeModels(home).length) return null;
   const opened = openConfiguredModels(home);
   try {

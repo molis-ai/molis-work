@@ -11,6 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { getSessionAdapter } from "./adapters/index.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { AddedEntry, SessionsPorts } from "./ports.js";
 import {
   assertPersonalCaller, filedProject, findTopLevelTool, isPersonalCaller, isSourceCurrentlyAllowed, nowDate, nowIso, sourceKey, type SessionsCaller,
@@ -86,6 +87,14 @@ export class SessionFollows {
   onChanged(listener: (project_id: string) => void): () => void {
     this.changedListeners.add(listener);
     return () => { this.changedListeners.delete(listener); };
+  }
+
+  /** How much was said in a session so far, and whether it had stopped when it was last looked at (null: it was read since, and that is not known); only of one the project's AI may wait for (`assertAwaitable`), and never what was said. */
+  async stands(session_key: string, project_id: string): Promise<{ readonly title: string; readonly total: number; readonly stopped: boolean | null }> {
+    await this.assertAwaitable(session_key, project_id);
+    const session = this.store.getSession(session_key)!;
+    if (this.awaited(session_key, 0).status === "unknown") throw errors.source_unsupported("The tool of this session cannot be read now", { key: "common.error.unavailable" });
+    return { title: redactSecrets(session.title ?? ""), total: this.store.news(session_key)?.total ?? 0, stopped: this.readAhead(session) ? null : this.hasStopped(session) };
   }
 
   private tell(project_id: string): void {
@@ -254,13 +263,16 @@ export class SessionFollows {
     return this.checking ??= this.round(signal ?? AbortSignal.any([]), held).finally(() => { this.checking = null; });
   }
 
+  /** Whether what was read of it is ahead of what is known of its state. */
+  private readAhead(session: StoredExternalSessionRow): boolean { return this.store.news(session.session_key)?.read_revision !== session.record_revision; }
+
   /**
    * Whether the session had come to a stop when it was last looked at: by its tool, its record, or its silence until then. Time that went by
    * without a look is no silence, and what was read since says nothing of its state.
    */
   private hasStopped(session: StoredExternalSessionRow): boolean {
     const news = this.store.news(session.session_key);
-    if (!news || !session.passed_at || news.read_revision !== session.record_revision) return false;
+    if (!news || !session.passed_at || this.readAhead(session)) return false;
     if (session.activity !== "unknown") return session.activity === "idle";
     return news.ended ?? Date.parse(session.passed_at) - Date.parse(this.store.lastActivity(session.session_key) ?? session.last_activity_at) >= QUIET_MS;
   }

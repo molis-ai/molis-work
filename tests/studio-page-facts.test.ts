@@ -7,7 +7,7 @@ import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/
 import { headView, mendWords, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { t as said } from "../horizontal/plugin-studio/src/browser/page.js";
 import { against, asked, connected, doingNow, done, notDone, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, unseen, working } from "../horizontal/plugin-studio/src/browser/facts.js";
-import { afterView, foundIn } from "../horizontal/plugin-studio/src/browser/change.js";
+import { afterView, cutView, foundIn } from "../horizontal/plugin-studio/src/browser/change.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
@@ -302,6 +302,14 @@ test("a version for what they keep is said to be tried only while it is, is offe
   // What could not be read is not passed over where the rest came along.
   const after = afterView({ earlier: { spaces: [{ project_id: "a", name: "Here", state: "moved", tables: [] }, { project_id: "b", name: "There", state: "unreadable", tables: [] }], unopened: 1, held: [], clears: false }, follow: [] } as never, { busy: null });
   for (const key of ["moved", "unreadable", "unopened"]) assert.ok(after.includes(`[plugin-builder.page.after.${key}]`), key);
+});
+
+test("what becomes of a place that uses what goes is said in its owner's words, and nothing where the owner says nothing", () => {
+  const places = [{ title: "On the home page", enabled: true, when_gone: "It goes blank" }, { title: "Elsewhere", enabled: true }];
+  const cut = cutView({ parts: [{ kind: "action", id: "pdf", name: "PDF", state: "asked", used_at: places, times: null }], not_open: [], unknown: [] } as never, { busy: null }), after = afterView({ earlier: null, follow: places } as never, { busy: null });
+  for (const [view, name] of [[cut, "cut"], [after, "after"]] as const) assert.equal(view.split("It goes blank").length, 2, name);
+  assert.equal(after.split("[plugin-builder.page.after.follow-note]").length, 3);
+  assert.doesNotMatch(cut, /used-note/u);
 });
 
 test("having a version mended that was only tried on a copy is not said of one that could not go in, and the other way round", () => {

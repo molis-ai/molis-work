@@ -14,6 +14,7 @@ import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { isPersonalScopePackage } from "./installed-release.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import type { HostActionClients, HostPluginReach, HostProjects } from "./project-host-ports.js";
+import { partitionTimesSet } from "./partition-platform-services.js";
 import { spaceName } from "./personal-space.js";
 import { readPartitionPluginMembershipSet } from "./project-plugin-state.js";
 import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
@@ -23,14 +24,14 @@ import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
 /** `issues` says, in the reader's words, whom nothing could be learnt from: what they hold is unknown, not none. */
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }
-/** A space the plugin is in. `off`: turned off or taken out there with its data kept, so what names it there does not work now. */
-interface PluginSpace { project_id: string; title: string; off?: true }
+/** A space the plugin is in. `off`: turned off or taken out there with its data kept, so what names it there does not work now. `timed`: it has set a reminder or work for a time to come there. */
+interface PluginSpace { project_id: string; title: string; off?: true; timed?: true }
 /** The person's whole Home: what is kept once for all of it, each open space the plugin is in, and those not open now, which are named and not opened for this. */
 export interface PluginUsagesResult { everywhere: ActionUsagesResult; spaces: (PluginSpace & ActionUsagesResult)[]; not_open: PluginSpace[] }
 
 const RESULT = { type: "object", properties: { usages: { type: "array", items: { ...ACTION_USAGE_SCHEMA, properties: { ...ACTION_USAGE_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, reporter: { type: "string" } },
   required: [...ACTION_USAGE_SCHEMA.required, "source", "reporter"] } }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] };
-const SPACE = { project_id: { type: "string" }, title: { type: "string" }, off: { const: true } };
+const SPACE = { project_id: { type: "string" }, title: { type: "string" }, off: { const: true }, timed: { const: true } };
 const PLUGIN_INPUT = { type: "object", properties: { plugin_id: { type: "string", minLength: 1 } }, required: ["plugin_id"] } as const;
 
 export const actionUsageActions = {
@@ -121,13 +122,13 @@ async function pluginUsages(home: UsageHome, asked: { plugin_id: string }, calle
   const everywhere = await ask(), key = ({ source, usage_id }: ReportedActionUsage) => JSON.stringify([source.provider_id, source.capability_id, usage_id]);
   const said = new Set([...everywhere.usages.map(key), ...everywhere.issues]);
   const found: PluginUsagesResult = { everywhere, spaces: [], not_open: [] };
-  const personal = isPersonalScopePackage(homeInstallationDirectory(home.directory).get(asked.plugin_id)?.manifest);
+  const { manifest, record } = homeInstallationDirectory(home.directory).get(asked.plugin_id) ?? {}, personal = isPersonalScopePackage(manifest);
   for (const partition of await host.partitions()) {
     const { project_id } = partition, title = spaceName(partition);
     // A personal plugin is on in every space without being its member. Where it is off it is still installed, and goes or changes there too.
     const on = (await host.projectPluginReach(project_id))(asked.plugin_id) === true;
     if (!on && !personal && !(await pluginsOf(home.directory, project_id)).has(asked.plugin_id)) continue;
-    const space: PluginSpace = { project_id, title, ...(on ? {} : { off: true }) };
+    const space: PluginSpace = { project_id, title, ...(on ? {} : { off: true }), ...(record && partitionTimesSet(home.directory, record.install_id, project_id) ? { timed: true } : {}) };
     const open = host.projects().find(project => project.project_id === project_id && project.state === "ready");
     if (!open) { found.not_open.push(space); continue; }
     try {
@@ -191,6 +192,7 @@ async function grantUsages(service: UnifiedPermissionService, { action, plugin_i
         ? readWorkbenchText("workbench.action-usages.grant.builtin-ai", caller.locale)
         : readWorkbenchText("workbench.action-usages.grant.mcp-client", caller.locale, textArgs({ client })),
       detail: readWorkbenchText(allow.size ? "workbench.action-usages.grant.enabled" : ask.size ? "workbench.authorization.answer-ask" : "workbench.action-usages.grant.disabled", caller.locale),
+      when_gone: readWorkbenchText("workbench.action-usages.grant.gone", caller.locale),
       href: `/settings/runtimes?${new URLSearchParams({ client, ...(caller.project_id ? { project: caller.project_id } : {}) })}`,
     };
   });

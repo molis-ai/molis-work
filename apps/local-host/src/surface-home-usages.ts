@@ -31,9 +31,11 @@ export function homeUsages(asked: ActionUsagesInput, layouts: Pick<ReturnType<ty
   };
   const stands = asked.plugin_id && plugin?.on && manifest?.presentation?.overview && manifest.ui.views?.length ? [asked.plugin_id] : [];
   return homeBlocks(layouts.read().layout, stands).flatMap((block): ActionUsage[] => {
+    // Whatever cannot be shown leaves its place on the page; an action on a card can still be read there.
     const placed = (usage_id: string, key: string, shown: string | undefined, uses: ActionUsagePart[] | undefined, off?: boolean): ActionUsage => ({
       usage_id, title: shown ? say(key, { block: shown }) : say("workbench.action-usages.home.unnamed"), enabled: !block.hidden && !off,
-      ...(block.hidden || off ? { detail: say("workbench.action-usages.home.hidden") } : {}), ...(uses ? { uses } : {}) });
+      ...(block.hidden || off ? { detail: say("workbench.action-usages.home.hidden") } : {}), ...(uses ? { uses } : {}),
+      when_gone: say(uses?.some(({ kind }) => kind === "action") ? "workbench.action-usages.home.action-gone" : "workbench.action-usages.home.gone") });
     if (block.kind === "piece") {
       const content = layouts.piece(block.piece_id)?.content;
       return content?.kind !== "card" ? [] : content.items.flatMap((item, index) => {

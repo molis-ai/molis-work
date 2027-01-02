@@ -23,6 +23,11 @@ const SHOWN = 3;
 const sizeOf = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1_048_576 ? `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
 const UNREAD = { library: "workbench.plugin-data.unread-library", table: "workbench.plugin-data.unread-table", values: "workbench.plugin-data.unread-values", file: "workbench.plugin-data.unread-file" } as const satisfies Record<PluginDataUnread["kind"], string>;
 
+const amount = ({ rows, files }: Pick<PluginDataPlace, "rows" | "files">) => [...(rows || !files ? [globalThis.t.text("workbench.plugin-data.place-count", { count: rows })] : []), ...(files ? [globalThis.t.text("workbench.plugin-data.place-files", { count: files })] : [])];
+/** How much there is in one place, and what is to be known of it: wherever a place is listed with what the plugin keeps there. */
+export const placeWords = (place: PluginDataPlace): string[] => place.refused ? [globalThis.t.text("workbench.plugin-data.place-refused")]
+  : [...amount(place), ...(place.recycled ? [globalThis.t.text("workbench.plugin-data.place-recycled")] : []), ...(place.unread ? [globalThis.t.text("workbench.plugin-data.place-unread")] : [])];
+
 /** What is under way, and what came of it until they go on: the settings redraw their rows at any time, and a row drawn anew has it as it was. */
 const kept = new Map<string, HTMLElement>();
 
@@ -41,7 +46,6 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
   const press = (key: string, variant: string, run: () => unknown) => { const made = actionButton(read(key), variant); made.addEventListener("click", () => void run()); return made; };
   const line = (text: string, className = "") => { const said = el("p", className, text); said.tabIndex = -1; return said; };
   const begin = () => { const made = press(first ? "workbench.plugin-data.export-first" : "workbench.plugin-data.export", "secondary", look); made.dataset.begin = ""; return made; };
-  const amount = ({ rows, files }: Pick<PluginDataPlace, "rows" | "files">) => [...(rows || !files ? [read("workbench.plugin-data.place-count", { count: rows })] : []), ...(files ? [read("workbench.plugin-data.place-files", { count: files })] : [])];
   /** What they chose may be what was refused, so going on begins with what there is. */
   const failed = (failure: unknown) => { const said = line("", "settings-form-error"); said.setAttribute("role", "alert"); molisWorkRequest.show(said, failure, undefined, { read_again: () => void look() }); draw(said, said, actions(press("workbench.plugin-data.not-now", "ghost", () => leave()))); };
   const leave = (said?: string) => { kept.delete(key); const back = begin(), told = said ? line(said, "settings-muted") : undefined; told?.setAttribute("role", "status"); draw(back, told, actions(back)); };
@@ -69,7 +73,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", title.textContent!);
     const rows = places.map(place => {
-      const { row, tick } = choice(place.name, place.refused ? read("workbench.plugin-data.place-refused") : [...amount(place), ...(place.recycled ? [read("workbench.plugin-data.place-recycled")] : []), ...(place.unread ? [read("workbench.plugin-data.place-unread")] : [])].join(" · "), picked.has(place.project_id), place.refused === true);
+      const { row, tick } = choice(place.name, placeWords(place).join(" · "), picked.has(place.project_id), place.refused === true);
       tick.addEventListener("change", () => { if (tick.checked) picked.add(place.project_id); else picked.delete(place.project_id); enough(); });
       return row;
     });
@@ -105,7 +109,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     const missed = unread.slice(0, SHOWN).map(({ kind, place, name = "", read: count = 0 }) => line(read(UNREAD[kind], { place, name, count })));
     if (unread.length > SHOWN) missed.push(line(read("workbench.plugin-data.unread-more", { count: unread.length - SHOWN })));
     for (const one of missed) one.dataset.warn = "";
-    draw(said, said, ...missed, ...(left_out ? [line(read("workbench.plugin-data.left-out", { count: left_out }), "settings-muted")] : []), actions(link, press("workbench.plugin-data.again", "ghost", look)));
+    draw(said, said, ...missed, ...(left_out ? [line(read("workbench.plugin-data.left-out", { count: left_out }), "settings-muted")] : []), actions(link, press("workbench.plugin-data.again", "ghost", look), press("workbench.assistant-notice.dismiss", "ghost", () => leave())));
   }
 
   box.append(actions(begin()));

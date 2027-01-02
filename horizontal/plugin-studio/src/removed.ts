@@ -56,8 +56,8 @@ export const toBringBack = (removed: readonly StudioRemoved[] | undefined): bool
 /** What they were asked and have not answered. */
 export const toAnswer = (removed: readonly StudioRemoved[] | undefined): readonly StudioRemoved[] => removed?.filter(({ state }) => state === "asked") ?? [];
 
-/** A place of the person's that uses something of the plugin. `space`: whose it is, where it is not the whole Home's. */
-export interface StudioUsedAt { readonly title: string; readonly detail?: string; readonly href?: string; readonly enabled: boolean; readonly space?: string; readonly uses?: readonly { readonly kind: string; readonly id: string }[] }
+/** A place of the person's that uses something of the plugin. `space`: whose it is, where it is not the whole Home's. `when_gone`: what becomes of it without that, in its owner's words. */
+export interface StudioUsedAt { readonly title: string; readonly detail?: string; readonly href?: string; readonly enabled: boolean; readonly space?: string; readonly when_gone?: string; readonly uses?: readonly { readonly kind: string; readonly id: string }[] }
 /** Who uses the installed plugin in all of the person's spaces. `not_open`: spaces that are closed, by name. `unknown`: who could not be asked, in the reader's words. */
 export interface StudioUsedBy { readonly places: readonly StudioUsedAt[]; readonly spaces: readonly string[]; readonly not_open: readonly string[]; readonly unknown: readonly string[] }
 /** How often an action was used in the last thirty days, by whose hand. */

@@ -218,8 +218,8 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     trials: trialConsent(permissions),
     madeHere: pluginId => madeInStudio(home, pluginId) ? { href: objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: BUILDER_PLUGIN_ID, params: { openRecord: pluginId } }) } : undefined,
     putsBack: async (record, locale) => {
-      const manifest = await putsBack(home, record);
-      return manifest && { name: projectDirectoryWords(manifest, directoryWordResolver(null, locale)).name };
+      const back = await putsBack(home, record);
+      return back && { name: projectDirectoryWords(back.manifest, directoryWordResolver(null, locale)).name, in_studio: back.in_studio };
     },
     keptData: locale => [...homeInstallationDirectory(home).values()].flatMap(({ record, manifest, ...entry }) => record?.state !== "uninstalled" || !record.retain_private_data || isPendingUninstall(record) || PREINSTALLED_PACKAGES.has(record.plugin_id)
       || !spacesKept(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }).length ? []

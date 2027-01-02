@@ -7,10 +7,12 @@ import type {
   PluginRetainedItem,
 } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UNREADABLE_PACKAGE } from "../../../unreadable-package.js";
 import { closedPermissions, unagreedPermissions } from "../../closed-permissions.js";
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { bindInstall } from "./install.js";
+import { askDelete } from "./uninstall.js";
 import { changeIt, putBack, usedBy, versionBefore } from "./version.js";
 import { pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
 interface Outcome {
@@ -160,14 +162,14 @@ function addPluginControlStep(
   payload: { keep_data?: boolean; target?: Plugin["uninstall_target"]; expected_installation?: object },
   done: string,
   into: HTMLElement,
-  confirm?: [string, string],
   undo?: () => Promise<void>,
+  may?: () => boolean,
 ) {
-  const { button, error, fail, toast, api, ask } = ctx.page;
+  const { button, error, fail, toast, api } = ctx.page;
   const readText = globalThis.t.text;
   const node = button(text, variant);
   node.addEventListener("click", async () => {
-    if (confirm && !(await ask(confirm[0], confirm[1], text))) return;
+    if (may && !may()) return;
     error.hidden = true; node.disabled = true; node.setAttribute("aria-busy", "true");
     const row = node.closest("[data-plugin-trust-list] > li");
     try {
@@ -192,10 +194,11 @@ function addPluginControlStep(
     }
   });
   into.append(node);
+  return node;
 }
 
-// An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
-function buildPluginControls(ctx: PluginTrustCtx, plugin: Plugin) {
+/** An installed package is switched off and on and taken off here (BL-623): on and off in the partition it is installed in, off for good in every one (`spread`: how many those are). */
+function buildPluginControls(ctx: PluginTrustCtx, plugin: Plugin, route: (path: string) => string, out: HTMLElement | undefined): { box: HTMLElement; spread?(places: number): void } {
   const { el, fail, toast, api, notice } = ctx.page;
   const readText = globalThis.t.text;
   const act = (name: string, payload: object) => api<PluginUninstallResult>("/installed/" + name, payload);
@@ -232,48 +235,36 @@ function buildPluginControls(ctx: PluginTrustCtx, plugin: Plugin) {
       ctx.broken.fresh = false;
       requestAnimationFrame(() => { alert.scrollIntoView({ block: "nearest" }); (actions.firstChild as HTMLElement | null)?.focus({ preventScroll: true }); });
     }
-    return alert;
+    return { box: alert };
   }
   const { install_id, installation_generation, manifest_digest } = plugin;
   const enablePayload = { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } };
   if (plugin.state === "running") {
-    addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), box, undefined, async () => {
+    addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), box, async () => {
       try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await refresh(); } catch (failure) { fail(failure); }
     });
   } else if (plugin.state === "disabled" && !waitsForKeep(ctx, plugin)) {
-    addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", enablePayload, readText("workbench.settings-plugins.enabled"), box, undefined, async () => {
+    addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", enablePayload, readText("workbench.settings-plugins.enabled"), box, async () => {
       try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await refresh(); } catch (failure) { fail(failure); }
     });
   }
-  addPluginControlStep(
-    ctx,
-    plugin,
-    refresh,
-    readText("workbench.settings-plugins.uninstall-keep-data"),
-    "mw-btn--ghost",
-    "uninstall",
-    { keep_data: true, target },
-    readText("workbench.settings-plugins.uninstalled"),
-    box,
-  );
-  addPluginControlStep(
-    ctx,
-    plugin,
-    refresh,
-    readText("workbench.settings-plugins.uninstall-delete-data"),
-    "mw-btn--danger",
-    "uninstall",
-    { keep_data: false, target },
-    readText("workbench.settings-plugins.uninstalled"),
-    box,
-    [
-      readText("workbench.settings-plugins.uninstall-plugin"),
-      readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", {
-        plugin: plugin.name,
-      }),
-    ],
-  );
-  return box;
+  const keep = addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"), box);
+  const drop = ctx.page.button(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--danger");
+  drop.addEventListener("click", () => {
+    const asks: HTMLElement = askDelete(ctx.page, plugin, {
+      route, out,
+      go: (into, may) => addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--danger", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), into, undefined, may),
+      leave: () => { asks.replaceWith(...(out ? [out] : []), box); drop.focus(); },
+    });
+    box.replaceWith(asks);
+    asks.querySelector<HTMLElement>("strong")!.focus();
+  });
+  box.append(drop);
+  return { box, spread: (count) => {
+    if (count < 2) return;
+    keep.textContent = readText("workbench.settings-plugins.uninstall-keep-data-places", { count });
+    drop.textContent = readText("workbench.settings-plugins.uninstall-delete-data-places", { count });
+  } };
 }
 
 function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: typeof ctx.page.homeApi) {
@@ -308,7 +299,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   summary.append(copy);
   const mark = $<HTMLTemplateElement>("chevron");
   if (mark) summary.append(mark.content.cloneNode(true));
-  if (ctx.focusedInstall === plugin.install_id || ctx.focusedInstall === plugin.plugin_id) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
+  if (ctx.focusedInstall === plugin.install_id || ctx.focusedInstall === plugin.plugin_id) { box.open = true; requestAnimationFrame(() => { box.scrollIntoView({ block: "nearest" }); if (!act && ctx.loading.list > 1 && document.activeElement === document.body) summary.focus({ preventScroll: true }); }); }
   const body = el("div", "plugin-trust-body");
   if (compact) body.append(status);
   const pending = plugin.pending_keep_data !== undefined;
@@ -329,13 +320,11 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   if (pending) box.open = Boolean(ctx.broken && ctx.broken.install_id === plugin.install_id);
   else if (plugin.recovery_error) {
     const errorKey =
-      plugin.recovery_error === "plugin.package_missing"
-        ? "workbench.unavailable-plugin-stage.package-damaged"
-        : plugin.recovery_error === "plugin.package_withdrawn"
-          ? "workbench.plugin-package.error.withdrawn"
-          : Object.hasOwn(START_REFUSAL, plugin.recovery_error)
-            ? START_REFUSAL[plugin.recovery_error]
-            : "workbench.settings-plugins.retry-start";
+      plugin.recovery_error === "plugin.package_withdrawn"
+        ? "workbench.plugin-package.error.withdrawn"
+        : Object.hasOwn(START_REFUSAL, plugin.recovery_error)
+          ? START_REFUSAL[plugin.recovery_error]
+          : plugin.unreadable ? UNREADABLE_PACKAGE[plugin.unreadable] : "workbench.settings-plugins.retry-start";
     body.append(
       el(
         "span",
@@ -361,21 +350,20 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
     body.append(retry);
   }
   if (plugin.uninstall_target && act !== homeApi) {
+    // One that may keep nothing has nothing to take out; of one that cannot be read nobody knows.
+    const out = !pending && (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) ? dataOut({ route: host.route, plugin_id: plugin.plugin_id }) : undefined;
+    const controls = buildPluginControls(ctx, plugin, host.route, out);
     if (!pending) {
       // Of a package that cannot be read nobody can say what came along from the one before.
       const before = plugin.manifest_available ? versionBefore(ctx.page, plugin, host) : null, change = changeIt(ctx.page, plugin);
       if (change) { const own = el("div", "plugin-trust-actions"); own.append(change); body.prepend(own); }
       if (before) body.append(before);
-      body.append(usedBy(ctx.page, plugin));
-      // One that may keep nothing has nothing to take out; of one that cannot be read nobody knows.
-      if (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) {
-        const out = dataOut({ route: host.route, plugin_id: plugin.plugin_id });
-        // What is under way there stays in sight; what came of it is there for them to close.
-        if (out.querySelector(".data-out__busy, .data-out__ask")) box.open = true;
-        body.append(out);
-      }
+      body.append(usedBy(ctx.page, plugin, count => controls.spread?.(count)));
+      // What is under way there stays in sight; what came of it is there for them to close.
+      if (out?.querySelector(".data-out__busy, .data-out__ask")) box.open = true;
+      if (out) body.append(out);
     }
-    body.append(buildPluginControls(ctx, plugin));
+    body.append(controls.box);
   }
   box.append(summary, body);
   const item = el("li");

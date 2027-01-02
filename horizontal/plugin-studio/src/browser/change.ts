@@ -47,7 +47,7 @@ export function cutView({ parts, not_open, unknown }: StudioRemovalsAsked, { bus
     const used = one.used_at.filter(({ enabled }) => enabled), { times } = one, total = times ? times.person + times.assistant + times.others : 0;
     const counted = one.kind !== "action" ? "" : times === null ? t("plugin-builder.page.cut.no-record") : total ? t(times.others ? "plugin-builder.page.cut.times-others" : "plugin-builder.page.cut.times", { count: total, person: times.person, by_assistant: times.assistant, ...(times.others ? { others: times.others } : {}) }) : t("plugin-builder.page.cut.not-used");
     return (open.length > 1 ? line(`cut:${partKey(one)}`, "minus", partName(one), counted, `<span class="as-buttons">${press("cut-keep", t("plugin-builder.page.cut.keep"), { value: partKey(one), disabled: busy !== null })}${press("cut", t("plugin-builder.page.cut.remove"), { variant: "secondary", value: partKey(one), disabled: busy !== null })}</span>`) : counted ? line(`cut-times:${partKey(one)}`, "clock", counted) : "")
-      + used.map((at, index) => line(`cut-used:${partKey(one)}:${index}`, "workflow", t("plugin-builder.page.cut.used", { place: place(at) }), t("plugin-builder.page.cut.used-note"))).join("");
+      + used.map((at, index) => line(`cut-used:${partKey(one)}:${index}`, "workflow", t("plugin-builder.page.cut.used", { place: place(at) }), at.when_gone)).join("");
   });
   return lead(t("plugin-builder.page.cut.title", { names }), t("plugin-builder.page.cut.note"))
     + lines([...uses, not_open.length ? line("cut-closed", "question", t("plugin-builder.page.cut.closed", { places: listArg(not_open.map(quoted)) })) : "", ...unknown.map((text, index) => line(`cut-unknown:${index}`, "question", text))])
@@ -133,7 +133,7 @@ export function afterView({ earlier, follow }: StudioEarlier, { busy }: Pick<Cha
   const count = (one: typeof left[number]) => one.tables.reduce((sum, table) => sum + table.left, 0);
   const all = [
     ...left.map(one => line(`left:${one.project_id}`, "ring", t("plugin-builder.page.after.left", { place: one.name, count: count(one) }), t("plugin-builder.page.after.left-note"), press("mend-left", t("plugin-builder.page.update.have-fixed"), { variant: "secondary", loading: busy === "mend-left" }))),
-    ...follow.map((at, index) => line(`follow:${index}`, "ring", t("plugin-builder.page.after.follow", { place: place(at) }), t("plugin-builder.page.after.follow-note"), at.href ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${esc(at.href)}">${esc(t("plugin-builder.page.after.follow-go"))}</a>` : "")),
+    ...follow.map((at, index) => line(`follow:${index}`, "ring", t("plugin-builder.page.after.follow", { place: place(at) }), [t("plugin-builder.page.after.follow-note"), at.when_gone].filter(Boolean).join(" · "), at.href ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${esc(at.href)}">${esc(t("plugin-builder.page.after.follow-go"))}</a>` : "")),
     ...unread.map(one => line(`unreadable:${one.project_id}`, "ring", t("plugin-builder.page.after.unreadable", { place: one.name }))),
     !left.length && here.length ? line("moved", "check", t("plugin-builder.page.after.moved", { places: listArg(here.map(({ name }) => quoted(name))) })) : "",
     later.length ? line("later", "clock", t("plugin-builder.page.after.later", { places: listArg(later.map(({ name }) => quoted(name))) })) : "",

@@ -45,14 +45,14 @@ export async function workflowUsages(asked: ActionUsagesInput, held: { readonly 
   const named = (title: string) => title || uiText.text("workflows.flow.untitled");
   const placed = (key: string, id: string, title: string, whole: readonly WorkflowStep[], step: WorkflowStep): ActionUsage[] => {
     const uses = usedIn(step, asked, toolsOf);
-    return uses.length ? [{ usage_id: `${id}:${step.step_id}`, title: uiText.text(key, { workflow: named(title), step: numberOf(whole, step.step_id)! }), detail: stepTitle(step), enabled: true, uses }] : [];
+    return uses.length ? [{ usage_id: `${id}:${step.step_id}`, title: uiText.text(key, { workflow: named(title), step: numberOf(whole, step.step_id)! }), detail: stepTitle(step), enabled: true, uses, when_gone: uiText.text("workflows.usage.step-gone") }] : [];
   };
   return [
     ...held.workflows.flatMap(({ workflow_id, title, steps, start }) => {
       const watch = start?.watch;
       return [
         ...(watch && watch.owner === asked.plugin_id ? [{ usage_id: `${workflow_id}:start`, title: uiText.text("workflows.usage.start", { workflow: named(title) }),
-          detail: uiText.text("workflows.auto.start-watch", { title: watch.title }), enabled: startsItself(workflow_id), uses: [{ kind: "object" as const, id: watch.kind }] }] : []),
+          detail: uiText.text("workflows.auto.start-watch", { title: watch.title }), enabled: startsItself(workflow_id), uses: [{ kind: "object" as const, id: watch.kind }], when_gone: uiText.text("workflows.usage.start-gone") }] : []),
         ...flatSteps(steps).flatMap(step => placed("workflows.usage.step", workflow_id, title, steps, step)),
       ];
     }),

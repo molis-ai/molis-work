@@ -25,7 +25,7 @@ import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plu
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { parsePluginPackage, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILDER_PLUGIN_ID, isNote, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, saidAlready, stopsReplacement, studioDraftOf, type StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
-import { pluginUsedBy } from "./plugin-studio/installed.js";
+import { pluginUsagesBySpace } from "./plugin-studio/installed.js";
 import { studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
 import type { TrialPreview } from "./plugin-trial.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
@@ -546,7 +546,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       if (route === "installed/usages") {
         if (pluginPageRequest(request) || !isRecord(body) || typeof body.plugin_id !== "string") throw new ActionError("actions.forbidden", "Only the person reads who uses a plugin", { text_key: "common.error.forbidden" });
         const locale = activeLocale();
-        return { status: 200, body: await pluginUsedBy(ports.localHost, body.plugin_id, { signal, ...(locale ? { locale } : {}) }) };
+        return { status: 200, body: await pluginUsagesBySpace(ports.localHost, body.plugin_id, { signal, ...(locale ? { locale } : {}) }) };
       }
       if (route === "installed/earlier") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.earlier, body) };
       if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions" || route === "installed/earlier/rows" || route === "installed/earlier/clear") {

@@ -12,11 +12,18 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 /** How far back it is counted how often something was used. */
 const COUNTED_DAYS = 30;
 
-/** Who uses an installed plugin in all of the person's spaces, asked as them (`actions.usages.plugin`), as one list. */
-export async function pluginUsedBy(localHost: Pick<MolisWorkLocalHost, "homeActionClient" | "localPersonContext">, pluginUuid: string, call: { readonly locale?: string | null; readonly signal?: AbortSignal }): Promise<StudioUsedBy> {
+type UsagesHost = Pick<MolisWorkLocalHost, "homeActionClient" | "localPersonContext">;
+interface UsagesCall { readonly locale?: string | null; readonly signal?: AbortSignal }
+/** Who uses an installed plugin in each of the person's spaces, asked as them (`actions.usages.plugin`). */
+export async function pluginUsagesBySpace(localHost: UsagesHost, pluginUuid: string, call: UsagesCall): Promise<PluginUsagesResult> {
   const person = { ...await localHost.localPersonContext(undefined, call.signal), ...(call.locale ? { locale: call.locale } : {}) };
-  const { everywhere, spaces, not_open } = await localHost.homeActionClient().invoke(person, { ...actionUsageActions.plugin, provider_id: "system.action-usages" }, { plugin_id: pluginUuid }) as PluginUsagesResult;
-  const places = [everywhere, ...spaces].flatMap((found): StudioUsedAt[] => found.usages.map(({ title, detail, href, enabled, uses }) => ({ title, enabled, ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(uses ? { uses } : {}), ...("title" in found ? { space: found.title as string } : {}) })));
+  return await localHost.homeActionClient().invoke(person, { ...actionUsageActions.plugin, provider_id: "system.action-usages" }, { plugin_id: pluginUuid }) as PluginUsagesResult;
+}
+
+/** The same as one list. */
+export async function pluginUsedBy(localHost: UsagesHost, pluginUuid: string, call: UsagesCall): Promise<StudioUsedBy> {
+  const { everywhere, spaces, not_open } = await pluginUsagesBySpace(localHost, pluginUuid, call);
+  const places = [everywhere, ...spaces].flatMap((found): StudioUsedAt[] => found.usages.map(({ title, detail, href, enabled, uses, when_gone }) => ({ title, enabled, ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(uses ? { uses } : {}), ...(when_gone ? { when_gone } : {}), ...("title" in found ? { space: found.title as string } : {}) })));
   return { places, spaces: [...spaces, ...not_open].map(({ title }) => title), not_open: not_open.map(({ title }) => title), unknown: [...new Set([everywhere, ...spaces].flatMap(({ issues }) => issues))] };
 }
 

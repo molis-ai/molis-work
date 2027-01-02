@@ -109,6 +109,7 @@ export {
   type PlatformSettingsPage,
 } from "./platform-settings-registry.js";
 export { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
+export { UNREADABLE_PACKAGE } from "./unreadable-package.js";
 export {
   renderMolisWorkMemorySettingsClientScript,
   renderMolisWorkKnowledgeClientScript,

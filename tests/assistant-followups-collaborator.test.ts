@@ -1,6 +1,5 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { scheduledMessage } from "../horizontal/assistant/dist/assistant-errors.js";
-import { tellReminder } from "../apps/local-host/dist/notifications/person-notices.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -213,18 +212,6 @@ test("W4-05-01 a follow-up removed before its time does not run, and archiving s
   assert.deepEqual(h.waiting(), []);
   assert.equal(h.followUps.pending(), false);
   await h.close();
-});
-
-test("W4-05-02 due reminders are told once each occurrence; the same item at a new time, or in another partition, is told again", () => {
-  const h = harness("2026-10-15T08:00:00.000Z");
-  const reminder = (over: object) => ({ partition_id: "personal", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo", entry_key: "task:r1", due_at: "2026-10-15T07:58:00.000Z",
-    late: false, source: "overview" as const, title: "交周报", open: null, ...over });
-  assert.equal(tellReminder(h.store.notices, reminder({})), true);
-  assert.equal(tellReminder(h.store.notices, reminder({})), false, "a retried wake does not tell it twice");
-  assert.equal(tellReminder(h.store.notices, reminder({ due_at: "2026-10-16T07:58:00.000Z" })), true);
-  assert.equal(tellReminder(h.store.notices, reminder({ partition_id: "project-a" })), true);
-  assert.deepEqual(h.db.prepare("SELECT partition_id, key FROM notifications ORDER BY partition_id, key").all().map(row => [row.partition_id, row.key]),
-    [["personal", 'reminder:overview:"task:r1"@2026-10-15T07:58:00.000Z'], ["personal", 'reminder:overview:"task:r1"@2026-10-16T07:58:00.000Z'], ["project-a", 'reminder:overview:"task:r1"@2026-10-15T07:58:00.000Z']]);
 });
 
 test("RES-04 User 12-06 §5.3: a follow-up whose time went by is not made up; a daily one goes on to its next time", async () => {

@@ -1,4 +1,3 @@
-import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -117,18 +116,6 @@ test("a complete control passes the published schema and the handler does not fa
     assertActionInput(schema, input);
     assert.deepEqual(await runControl(input, async () => []), kind === "stop" ? { kind, reply_only: true } : { kind }, "a stop ends the reply, not the sub-tasks it left going");
     assertActionInput(schema, control.toInput(request({ kind, run_id: "run-1" })));
-  }
-});
-
-test("VUX-40: a requested model switch starts on the next call and preserves results and permissions in all three languages", () => {
-  for (const [locale, timing, preserved] of [
-    ["zh", /已请求改用 Claude.*从下一次模型调用起生效/, /已有结果与授权不变/],
-    ["en", /Requested a switch to Claude.*starting with the next model call/, /results and permissions are unchanged/],
-    ["ja", /Claude への切り替えを依頼.*次のモデル呼び出しから適用/, /結果と権限はそのまま維持/],
-  ] as const) {
-    const notice = pageText(locale, "coding")("coding.model.switch-asked", { model: offered.label });
-    assert.match(notice, timing);
-    assert.match(notice, preserved);
   }
 });
 

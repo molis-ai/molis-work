@@ -9,14 +9,22 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginWorkbenchClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { deferredSurfaceClients, pluginMarketCards, railEntries } from "@molis-ai/molis-work-app-workbench/testing";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import {
   TODO_ACTION_PERMISSIONS,
+  TODO_PLUGIN_ID,
   addDays,
   createTodoPlugin,
   localDate,
@@ -26,14 +34,17 @@ import {
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { homeAgentDefinitions, homeStores, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase, homeAgentDefinitions, homeStores, openHomePluginStore, openProjectVersionStores, pagePluginDirectory, partitionPluginScope, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 import { manifestProblems } from "./fixtures/declaration-manifest.js";
+import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { todoPrompts } from "./fixtures/shipped-prompts.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
   assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid), pagePluginDirectory()).map(entry => [entry.surface, entry.label, entry.glyph]),
@@ -304,6 +315,53 @@ test("待办整理师 and both organizing methods are registered with the Host w
   assert.match(todo[0]!.methods![1]!.body, /todo\.items\.status[^.\n]*only (?:after|with) [^.\n]*(?:agree|confirm|consent)/u);
   assert.match(todo[0]!.methods![0]!.body, /todo\.organize\.extract/u);
   assert.equal(manifestProblems(todoManifest), "");
+});
+
+test("RAC-191 Todo activation carries its organizer role and prompt body into the Host-issued caller declaration", async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "todo-agent-declaration-")));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  // Every Home has the personal space from the catalog's first open (batch 106).
+  const personal = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+  const store = new LocalProjectDatabase(personal.database_path);
+  const installs = openHomePluginStore(home);
+  const actionsPort = pluginActions(store, PERSONAL_SPACE_PROJECT_ID);
+  const probe: ActionDefinition<Record<string, never>, boolean> = {
+    capability_id: "fixture.todo.declaration", operation: "query",
+    action: { title: "Read Todo caller", description: "Captures the actual activation's caller declaration", kind: "query", effect: "read", scope: "project",
+      audiences: ["plugin"], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object" } },
+  };
+  let captured: HostPluginCaller | undefined;
+  actionsPort.registry.registerProvider({ provider: { provider_id: "platform", title: "Molis Work", kind: "system" },
+    definitions: [probe], handlers: [{ ...probe, handle(context) { captured = context.host_plugin; return true; } }] });
+  const definition = createTodoPlugin(), start = definition.start;
+  const contexts: PluginStartContext[] = [];
+  // The real Todo start and its Agent declaration run unchanged.
+  definition.start = context => { contexts.push(context); return start(context); };
+  const ports = { store, ...openProjectVersionStores(store), projectId: PERSONAL_SPACE_PROJECT_ID, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions: actionsPort,
+    escapeHtml: String, translate: (value: string) => value };
+  const scope = partitionPluginScope(home, PERSONAL_SPACE_PROJECT_ID, TODO_PLUGIN_ID, installIdentity(definition.manifest));
+  // The Host's own build starts it, as the per-partition supervisor does for a registration of this build.
+  const instance = await startPartitionPluginInstance(ports, scope, [preinstalledEntry(installs.db, definition)], installs.db);
+  t.after(async () => {
+    try { await instance.stop(); }
+    finally { installs.db.close(); store.close(); await rm(home, { recursive: true, force: true }); }
+  });
+  assert.equal(contexts.length, 1);
+  const client = contexts[0]!.services?.actions;
+  assert.ok(client);
+  assert.equal(await client.invoke(probe, {}), true);
+  assert.ok(captured, "the production action client forwards the Host-issued caller");
+  assert.equal(captured.plugin_id, TODO_PLUGIN_ID);
+  assert.equal(captured.install_id, scope.install_id);
+  assert.equal(captured.actor_id, LOCAL_PERSON_ACTOR_ID);
+  assert.equal(captured.project_id, PERSONAL_SPACE_PROJECT_ID, "Todo runs in the partition it was started for");
+  const agent = captured.declaration.manifest.agent;
+  assert.deepEqual(agent?.roles.find(role => role.role_id === "organizer")?.prompts, ["todo-organizer"]);
+  assert.ok(captured.declaration.manifest.prompts?.some(prompt => prompt.prompt_id === "todo-organizer" && prompt.kind === "agent"));
+  const body = captured.declaration.prompt_bodies?.["todo-organizer"];
+  assert.ok(body?.trim(), "the activation carries the prompt body, not only Manifest metadata");
+  const shipped = todoPrompts.find(item => item.prompt_id === "todo-organizer");
+  assert.equal(body, shipped?.body);
 });
 
 // Organizing waits for the model (a concurrent action); the result is written only if the call is still current when it comes back.

@@ -162,7 +162,7 @@ export function retainHomeStorageResources(host: object, close: () => Promise<vo
   return () => { held.resources.delete(close); };
 }
 
-export async function closeHomeStorageResources(host: object): Promise<void> {
+async function closeHomeStorageResources(host: object): Promise<void> {
   const resources = owners.get(host)?.resources;
   if (!resources) return;
   const failures: unknown[] = [];

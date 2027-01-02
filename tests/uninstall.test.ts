@@ -9,9 +9,7 @@ import { copyFile, link, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { after, before } from "node:test";
-import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
-
-import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
+import { createLocalUninstallService, hostInstaller } from "@molis-ai/molis-work-app-local-host";
 
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");

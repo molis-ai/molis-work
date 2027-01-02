@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace,personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
-import { shelfActions,SHELF_ACTION_PERMISSIONS,shelfManifest } from '@molis-ai/molis-work-module-shelf/surface';
-import { hashBytes } from '@molis-ai/molis-work-module-shelf';
+import { shelfActions,SHELF_ACTIONS,shelfManifest } from '@molis-ai/molis-work-module-shelf/surface';
 import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
 import { createPersonalSync, bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host/testing';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { cloudFixture } from './testing.mjs';
+
+const hashBytes = bytes => createHash('sha256').update(bytes).digest('hex');
+const SHELF_ACTION_PERMISSIONS = [...new Set(SHELF_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 test('PCSYNC-11/12/15/19/22 Shelf actual Host actions and catalog transfer complete files through Rust/D1/R2, with conflict and trash recovery',async t=>{
   const cloud=await cloudFixture(t),root=realpathSync(mkdtempSync(join(tmpdir(),'shelf-cloud-'))),space=personalStorageSpace('https://auth.example.test','work','alice');

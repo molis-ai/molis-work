@@ -3,18 +3,18 @@ import { goalObject } from "./goal-state-copy.js";
 import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import type { GoalCollectionModel } from "./collection-model.js";
 import {
-  GOAL_TREE_STATUS_ORDER, activeOutgoingDependsOn, displayedPassedCriterionIds, findGoalTreeItem, findGoalView,
-  firstBlockedDescendant, goalTreeCreatedLabel, goalTreeCreatedParts, goalTreeCreatorHue, goalTreeCreatorInitial,
-  goalTreeReferenceLabel, goalTreeReferenceLabels, goalWorkSatisfied, isBlockedWorkStatus, partOfChildViews,
+  GOAL_TREE_STATUS_ORDER, activeOutgoingDependsOn, findGoalTreeItem, findGoalView,
+  goalTreeCreatorHue, goalTreeCreatorInitial,
+  goalWorkSatisfied, isBlockedWorkStatus, partOfChildViews,
   sortGoalTreeItems, treeDependencySearchText, unsatisfiedOutgoingDependencies, visibleGoalStatus, walkGoalTree,
   type GoalDisplayStatus, type GoalPresentationState, type GoalVisibleStatus, type GoalsTreeItem,
   type GoalsTreeUiPrimitives, type GoalsTreeView,
 } from "./view-models.js";
 
 export {
-  GOAL_TREE_STATUS_ORDER, activeOutgoingDependsOn, displayedPassedCriterionIds, findGoalTreeItem,
-  firstBlockedDescendant, goalTreeCreatedLabel, goalTreeCreatedParts, goalTreeCreatorHue, goalTreeCreatorInitial,
-  goalTreeReferenceLabel, goalTreeReferenceLabels, goalWorkSatisfied, isBlockedWorkStatus, partOfChildViews,
+  GOAL_TREE_STATUS_ORDER, activeOutgoingDependsOn, findGoalTreeItem,
+  goalTreeCreatorHue, goalTreeCreatorInitial,
+  goalWorkSatisfied, isBlockedWorkStatus, partOfChildViews,
   sortGoalTreeItems, treeDependencySearchText, unsatisfiedOutgoingDependencies, visibleGoalStatus, walkGoalTree,
   type GoalDisplayStatus, type GoalPresentationState, type GoalVisibleStatus, type GoalsTreeItem,
   type GoalsTreeUiPrimitives, type GoalsTreeView,

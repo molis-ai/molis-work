@@ -1,10 +1,10 @@
-import fs, { existsSync, lstatSync, realpathSync } from "node:fs";
-import pathUtil, { dirname, join, relative } from "node:path";
+import fs, { existsSync } from "node:fs";
+import pathUtil from "node:path";
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
 import { artifactReplicationJournalSql, ARTIFACTS_SCHEMA_SQL, processItemReplicationJournalSql } from "@molis-ai/molis-work-module-artifacts";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import {
-  listProjectDatabasePaths, partitionDatabasePath, partitionOfDatabasePath,
+  partitionDatabasePath, partitionOfDatabasePath,
   PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL,
 } from "@molis-ai/molis-work-module-projects";
 import { shareReplicaTriggerDefinitions } from "@molis-ai/molis-work-module-sync-replication";
@@ -20,17 +20,16 @@ import {
   SURFACE_CONFIG_JOURNAL, surfaceConfigJournal, SURFACE_CORRECTIONS_SCHEMA_SQL,
 } from "@molis-ai/molis-work-service-surfaces";
 import {
-  applySqliteBaseline, assertSqliteBaselineTriggers, bindDatabaseSpace, catalogOwner, catalogSchemaVersion,
-  ensureStorageSpace, entryAt, LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteStorage, readDatabaseSpace, readSqliteStore,
-  snapshotFileStat, sqliteBaselineTriggers, STORAGE_SPACE_SCHEMA_SQL, storageErrors,
-  type SqliteBaseline, type StorageOwner, type StorageSpace,
+  applySqliteBaseline, assertSqliteBaselineTriggers, bindDatabaseSpace,
+  ensureStorageSpace, LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteStorage, readDatabaseSpace,
+  sqliteBaselineTriggers, STORAGE_SPACE_SCHEMA_SQL,
+  type SqliteBaseline, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import {
   personalConfigJournal, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql,
   type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue,
 } from "@molis-ai/molis-work-sync-journal";
 import { catalogErrors } from "./catalog-lookup.js";
-import { assertCatalogOwner, CATALOG_BASELINE } from "./catalog-schema.js";
 import { MATERIAL_RECENT_USES_SCHEMA_SQL } from "@molis-ai/molis-work-service-materials";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
 
@@ -41,7 +40,7 @@ const replicationMark = (namespace: string) => (key: string) => replicaMarkSql(k
 const PROCESS_ITEMS_TRIGGERS_SQL = processItemReplicationJournalSql(replicationMark("process_items"));
 
 /** Platform owners form the current project baseline, before any mutation. */
-export const PROJECT_REPLICATION_SCHEMA_SQL = [
+const PROJECT_REPLICATION_SCHEMA_SQL = [
   replicationJournal("artifacts"), replicationJournal("process_items"),
   artifactReplicationJournalSql(replicationMark("artifacts")),
   PROCESS_ITEMS_TRIGGERS_SQL,
@@ -100,7 +99,7 @@ export const PROJECT_DATABASE_BASELINE: SqliteBaseline = {
 
 let expectedTriggers: ReadonlyMap<string, string> | undefined;
 /** Current platform triggers are checked read-only. Missing or changed triggers never cause an in-place schema repair. */
-export function projectReplicationTriggers(db: PluginDatabaseConnection): ReadonlyMap<string, string> {
+function projectReplicationTriggers(db: PluginDatabaseConnection): ReadonlyMap<string, string> {
   expectedTriggers ??= sqliteBaselineTriggers(PROJECT_DATABASE_BASELINE.schema);
   assertSqliteBaselineTriggers(db, expectedTriggers);
   return expectedTriggers;
@@ -158,45 +157,4 @@ function inspectDatabase(path: string, existingOnly: boolean, home?: string): st
     if (!existingOnly && (error as { errcode?: unknown }).errcode === 776 && existsSync(`${path}-journal`)) return path;
     throw error;
   } finally { inspection.close(); }
-}
-
-const CATALOG_RELATIVE_PATH = join("projects", "catalog.db");
-
-function assertPlainDatabaseFiles(file: string): void {
-  const dir = dirname(file);
-  const dirStat = lstatSync(dir, { throwIfNoEntry: false });
-  if (!dirStat) return;
-  if (!dirStat.isDirectory() || realpathSync(dir) !== dir) {
-    throw storageErrors.space_ownership_mismatch("Database directory points outside storage", { key: "common.error.forbidden" }, { path: dir });
-  }
-  for (const suffix of ["", "-wal", "-shm"]) {
-    const candidate = file + suffix;
-    if (lstatSync(candidate, { throwIfNoEntry: false })) snapshotFileStat(candidate);
-  }
-}
-
-/**
- * Every project's library, recycled ones too, since they can come back: `listProjects` leaves those out. Read only, and without leaving side
- * files on a closed catalog, because this also runs before anything opens the catalog to write. Nothing here reads a path from the catalog:
- * each is worked out from the project's id.
- */
-export function projectDatabases(home: string, space?: StorageSpace): readonly string[] {
-  const file = join(home, CATALOG_RELATIVE_PATH);
-  if (!entryAt(file)) return [];
-  assertPlainDatabaseFiles(file);
-  const paths = readSqliteStore(file, db => {
-    const found = catalogSchemaVersion(db);
-    if (found !== CATALOG_BASELINE.version) {
-      throw storageErrors.schema_version_mismatch(
-        "Catalog schema version mismatch", { key: "common.error.invalid" }, { path: CATALOG_RELATIVE_PATH, found: found ?? 0, expected: CATALOG_BASELINE.version },
-      );
-    }
-    assertCatalogOwner(catalogOwner(db), file);
-    if (space && JSON.stringify(readDatabaseSpace(db)) !== JSON.stringify(space)) {
-      throw storageErrors.space_ownership_mismatch("Catalog belongs to another space", { key: "common.error.forbidden" }, { path: CATALOG_RELATIVE_PATH });
-    }
-    return listProjectDatabasePaths(db, join(home, "projects"));
-  });
-  for (const target of paths) assertPlainDatabaseFiles(target);
-  return paths.map(target => relative(home, target));
 }

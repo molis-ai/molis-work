@@ -1,7 +1,10 @@
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pluginTabTitles, railEntries } from "../apps/workbench/src/plugin-catalog.js";
+import { clientPluginDirectory } from "../apps/workbench/src/plugin-directory.js";
 import { createTabWorkspaceOps as rawCreateTabWorkspaceOps, isLoosePluginTab, readTabWorkspace, settlePluginTabs, withLayout as rawWithLayout, withPluginGroups as rawWithPluginGroups, withSidePane as rawWithSidePane } from "../apps/workbench/src/tab-workspace-ops.js";
+import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const isCurrentTabWorkspace = (saved: unknown): boolean => readTabWorkspace(saved) !== null;
 const CODING_PLUGIN_ID = builtinPluginUuid("coding");
@@ -1192,3 +1195,31 @@ test("navigating a side pane block updates locate and moveToSide deduping to the
   assert.equal(ops.sideFront(state).id, moved.id);
   assert.equal(state.side.blocks.length, 1, "navigating to an open document keeps one frame");
 });
+
+for (const locale of ["zh", "en", "ja"]) {
+  test(`Session and artifact tabs can reopen in an empty project without appearing in the plugin list (${locale})`, () => {
+    const packs = ["workbench", "plugin-builder", "shelf"].map(prefix => shippedPagePack(prefix, locale));
+    const text = pageTextForPacks(locale, packs);
+    const titles = withPagePacks(locale, packs, () => pluginTabTitles([]));
+    const groupedOps = withLayout(withSidePane(withPluginGroups(createTabWorkspaceOps(titles), settlePluginTabs, isLoosePluginTab)));
+    const state = groupedOps.create();
+    assert.deepEqual(railEntries([], []), []);
+    const directory = clientPluginDirectory([]);
+    for (const id of ["sessions", "artifacts"]) {
+      const entry = directory.find(row => row.id === id);
+      assert.ok(entry?.platform);
+      assert.equal(entry.order, undefined);
+      groupedOps.openPlugin(state, id);
+      groupedOps.openPlugin(state, id);
+      const closed = groupedOps.closePluginGroup(state, state.focusedPaneId, id);
+      assert.equal(closed.tabs.length, 1, "selecting the menu entry again reuses its tab");
+      assert.notEqual(groupedOps.shownPlugin(groupedOps.focused(state)), id);
+      groupedOps.reopenPluginGroup(state, closed);
+      const restored = readTabWorkspace(JSON.parse(JSON.stringify(state)));
+      assert.ok(restored);
+      const current = groupedOps.shownPlugin(groupedOps.focused(restored));
+      assert.equal(current, id);
+      assert.equal(groupedOps.pluginTitle(current), text(`workbench.${id}.navigation-name`));
+    }
+  });
+}

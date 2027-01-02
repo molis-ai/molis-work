@@ -13,7 +13,7 @@ import type { ProjectVersionStores } from "@molis-ai/molis-work-app-local-host/t
 import { pagesBodyContent, type PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 
 import { openTestHome } from "./fixtures/test-home.js";
-import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -21,7 +21,7 @@ const body = (text: string) => ({ type: "doc" as const, content: [{ type: "parag
 async function fixture(t: TestContext) {
   const f = await openTestHome(t), project = await f.createProject("Pages publication", [builtinPluginUuid("pages")]);
   const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = typedActionClient(f.host.actionClient(ref));
-  return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
+  return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, controlToken: f.controlToken, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
 }
 
 /** What the project's 成果库 lists of a document's fixed versions, oldest first. */
@@ -347,4 +347,61 @@ test("where a device stands in a shared room is left out of a fixed version, so 
   const firstCopy = await f.bound.invoke(pagesActions.artifactContinue, { artifact: imported, request_id: "REQ-IMPORT-IDEM-1" });
   const secondCopy = await f.bound.invoke(pagesActions.artifactContinue, { artifact: imported, request_id: "req-import-idem-1" });
   assert.equal(secondCopy.open.id, firstCopy.open.id, "retrying imported-file continue with same request_id returns the same document");
+});
+
+test("W5-01-PAGES-02 Host 路由里的项目与 query/body 不一致时，发布在写入前失败", async t => {
+  const f = await fixture(t);
+  const second = await f.createProject("项目 B", [PAGES_PLUGIN_ID]);
+  const headers = (key: string): HeadersInit => ({
+    origin: f.origin,
+    "content-type": "application/json",
+    "x-molis-work-control-token": f.controlToken,
+    "x-molis-work-idempotency-key": key,
+  });
+  const base = `${f.origin}/projects/${f.projectId}/api/plugins/${PAGES_PLUGIN_ID}/pages`;
+  const created = await fetch(`${base}?project_id=${f.projectId}`, {
+    method: "POST",
+    headers: headers("pages-create-a"),
+    body: JSON.stringify({ project_id: f.projectId, title: "只属于 A" }),
+  });
+  assert.equal(created.status, 200);
+  const page = (await created.json() as { document: { id: string; version: number; fixed_ordinal: number } }).document;
+
+  const mismatched = await fetch(`${base}/${page.id}/pin?project_id=${second.project_id}`, {
+    method: "POST",
+    headers: headers("pages-pin-mismatch"),
+    body: JSON.stringify({ project_id: second.project_id }),
+  });
+  const mismatchBody = await mismatched.json() as { code?: string };
+  assert.equal(mismatched.status, 403);
+  assert.equal(mismatchBody.code, "actions.scope_mismatch");
+
+  const split = await fetch(`${base}/${page.id}/pin?project_id=${f.projectId}`, {
+    method: "POST",
+    headers: headers("pages-pin-split"),
+    body: JSON.stringify({ project_id: second.project_id }),
+  });
+  const splitBody = await split.json() as { code?: string };
+  assert.equal(split.status, 403);
+  assert.equal(splitBody.code, "actions.scope_mismatch");
+
+  const pages = openPagesStore(f.home, f.projectId);
+  try {
+    const stored = pages.get(page.id);
+    assert.equal(stored.version, page.version);
+    assert.equal(stored.fixed_ordinal, 0);
+    const library = openPartitionLibraryDatabase(f.home, f.projectId, PAGES_PLUGIN_ID);
+    try { assert.deepEqual(library.prepare("SELECT version_uuid FROM molis_fixed_versions WHERE object_id = ?").all(page.id), []); }
+    finally { library.close(); }
+  } finally {
+    pages.close();
+  }
+  const elsewhere = openPagesStore(f.home, second.project_id);
+  try { assert.equal(elsewhere.list().some(item => item.id === page.id), false, "the other project's library holds none of it"); }
+  finally { elsewhere.close(); }
+  for (const [ref, projectId] of [[f.ref, f.projectId], [second.reference, second.project_id]] as const) {
+    const rows = await f.host.withProject(ref, ({ artifacts }) =>
+      artifacts.query.listArtifacts(projectId).filter(row => row.origin.kind === "pinned" && row.origin.subject.id === page.id));
+    assert.deepEqual(rows, []);
+  }
 });

@@ -415,8 +415,6 @@ export const goalsActions = {
 } as const;
 
 export const GOALS_ACTIONS: readonly ActionDefinition[] = Object.values(goalsActions);
-/** What the person on this machine holds for Goals: the Goal permissions, and the service permissions its tree, link and deliverable actions declare (`usingServices`). */
-export const GOALS_ACTION_PERMISSIONS = ["goals:read", "goals:write", "goals:decide", "attention:write", "context-ledger:write", "artifacts:read", "model:invoke"] as const;
 
 /** The plugin keeps its original transaction, event history and idempotency owner. */
 export function createGoalsActionHandlers({ events, acknowledgements, projectId, history, planning, lifecycle, tree, configuration, readGoal, readSearchHeaders, readContract, collection, board, deliverables, materials, batchReader }: {

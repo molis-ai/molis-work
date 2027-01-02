@@ -5,9 +5,9 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
-import { GOALS_PLUGIN_ID, goalsActions, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
-import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
+import { boardSnapshot, goalApplicationFor, hostEventDecisionAuthority, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { installProducers } from "./fixtures/installed-producers.js";
@@ -261,6 +261,7 @@ for (const change of ["board", "update", "missing on board", "missing in documen
 test("a reused Goals frame restores each work tab after an asynchronous read and reload", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
   assert.ok(b, "A dedicated Chrome is required");
+  await b.setViewport(1440, 900);
   const { goals } = b;
   b.observePageClient(GOALS_PLUGIN_ID, "window.goalFrame = host;");
   const url = b.origin + "/projects/" + b.projectId + "/?openPlugin=" + GOALS_PLUGIN_ID;
@@ -1105,4 +1106,115 @@ test("an entry of the Goal that is pressed while the page reads again opens, and
   await b.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, b.sessionId);
   await goals.waitFor(`[...document.querySelectorAll('${entry}')].some(item => item.getAttribute('aria-expanded') === 'true')`);
   await goals.waitFor(shown);
+});
+
+// Merged from tests/goals.e2e.test.ts (using sharedGoalChrome)
+test("switching from an active Goal to a trashed Goal clears the header action menu and returning restores it", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals } = b;
+  await b.setViewport(1440, 900);
+
+  const currentUrl = b.origin + "/projects/" + b.projectId + "/?openPlugin=" + GOALS_PLUGIN_ID;
+  await b.navigate(() => b.command("Page.navigate", { url: currentUrl }, b.sessionId));
+  await goals.clientReady();
+
+  const opened = (id: string) => goals.waitFor(`document.querySelector('[data-goal-node-workspace]')?.checkVisibility()
+    && document.querySelector('[data-goal-event-document][data-goal-view="${id}"]')?.checkVisibility()`);
+  const barHasPlatformMenu = () => goals.evaluate<boolean>(
+    `Boolean(document.querySelector('[data-goal-bar-end] [data-goal-more] [data-goal-open-frame="PLATFORM"]'))`,
+  );
+  const barChildCount = () => goals.evaluate<number>("document.querySelector('[data-goal-bar-end]').children.length");
+
+  // 1. Open active Goal A ("PLATFORM") and confirm its action menu moved into [data-goal-bar-end].
+  await goals.click('.tree-node[data-select-goal="PLATFORM"]');
+  await opened("PLATFORM");
+  assert.equal(await barHasPlatformMenu(), true, "active Goal A mounts its action menu in [data-goal-bar-end]");
+
+  // 2. Re-entrant syncBar() while still viewing Goal A must keep the menu.
+  await goals.evaluate(`(() => {
+    const view = document.querySelector('[data-goal-view="PLATFORM"]');
+    const marker = document.createElement('span');
+    marker.dataset.reentrantProbe = 'true';
+    view.append(marker);
+    marker.remove();
+  })()`);
+  await goals.click("[data-goal-collapse]");
+  await goals.waitFor("document.querySelector('.tree-node[data-select-goal=\"PLATFORM\"]')?.checkVisibility()");
+  await goals.click('.tree-node[data-select-goal="PLATFORM"]');
+  await opened("PLATFORM");
+  assert.equal(await barHasPlatformMenu(), true, "re-entrant syncBar while still viewing Goal A must not clear [data-goal-bar-end]");
+
+  // 3. Hidden-toggle switch: Active Goal A -> Trashed Goal B -> back to Active Goal A.
+  await goals.click("[data-goal-bar-end] [data-goal-more] > summary");
+  await goals.waitFor("Boolean(document.querySelector('[data-goal-bar-end] [data-goal-more][open]'))");
+  await goals.evaluate(`(() => {
+    const surface = document.querySelector('[data-document-pane] [data-goal-surface]');
+    const active = surface.querySelector('[data-goal-view="PLATFORM"]');
+    const trashed = document.createElement('article');
+    trashed.className = 'goal-document trash-goal-document';
+    trashed.dataset.goalView = 'AUTO-CONNECT';
+    trashed.innerHTML = '<header class="goal-doc-head"><h1>Trashed Goal B</h1></header>';
+    active.hidden = true;
+    surface.append(trashed);
+  })()`);
+  await goals.waitFor("document.querySelector('[data-document-pane] [data-goal-view]:not([hidden])')?.dataset.goalView === 'AUTO-CONNECT' && document.querySelector('[data-goal-bar-end]').children.length === 0");
+  assert.equal(await barChildCount(), 0, "switching from active Goal A to trashed Goal B empties [data-goal-bar-end]");
+  assert.equal(
+    await goals.evaluate<boolean>("Boolean(document.querySelector('[data-document-pane] [data-goal-view=\"PLATFORM\"] .goal-doc-more > [data-goal-more]'))"),
+    true,
+    "Goal A's menu is returned to its .goal-doc-more slot while hidden",
+  );
+  assert.equal(
+    await goals.evaluate<boolean>("Boolean(document.querySelector('[data-document-pane] [data-goal-view=\"PLATFORM\"] .goal-doc-more > [data-goal-more][open]'))"),
+    false,
+    "returning Goal A's menu to its slot closes any open dropdown",
+  );
+
+  await goals.evaluate(`(() => {
+    const surface = document.querySelector('[data-document-pane] [data-goal-surface]');
+    surface.querySelector('.trash-goal-document[data-goal-view="AUTO-CONNECT"]').hidden = true;
+    surface.querySelector('[data-goal-view="PLATFORM"]').hidden = false;
+  })()`);
+  await goals.waitFor(`Boolean(document.querySelector('[data-goal-bar-end] [data-goal-more] [data-goal-open-frame="PLATFORM"]'))`);
+  assert.equal(await barHasPlatformMenu(), true, "returning from trashed Goal B to preserved active Goal A restores Goal A's menu");
+
+  // 4. DOM-replacement switch: Active Goal A replaced by Trashed Goal B.
+  await goals.evaluate(`(() => {
+    const surface = document.querySelector('[data-document-pane] [data-goal-surface]');
+    const trashed = document.createElement('article');
+    trashed.className = 'goal-document trash-goal-document';
+    trashed.dataset.goalView = 'AUTO-CONNECT';
+    trashed.innerHTML = '<header class="goal-doc-head"><h1>Trashed Goal B</h1></header>';
+    surface.replaceChildren(trashed);
+  })()`);
+  await goals.waitFor("document.querySelector('[data-document-pane] [data-goal-view]:not([hidden])')?.dataset.goalView === 'AUTO-CONNECT' && document.querySelector('[data-goal-bar-end]').children.length === 0");
+  assert.equal(await barChildCount(), 0, "replacing active Goal A with trashed Goal B empties [data-goal-bar-end]");
+
+  await goals.click("[data-goal-collapse]");
+  await goals.waitFor("document.querySelector('.tree-node[data-select-goal=\"PLATFORM\"]')?.checkVisibility()");
+  await goals.click('.tree-node[data-select-goal="PLATFORM"]');
+  await opened("PLATFORM");
+  await goals.waitFor(`Boolean(document.querySelector('[data-goal-bar-end] [data-goal-more] [data-goal-open-frame="PLATFORM"]'))`);
+  assert.equal(await barHasPlatformMenu(), true, "reopening active Goal A after viewing a trashed Goal restores Goal A's menu");
+
+  // 5. Same-ID in-place replacement.
+  await goals.evaluate(`(() => {
+    const surface = document.querySelector('[data-document-pane] [data-goal-surface]');
+    const trashedSameId = document.createElement('article');
+    trashedSameId.className = 'goal-document trash-goal-document';
+    trashedSameId.dataset.goalView = 'PLATFORM';
+    trashedSameId.innerHTML = '<header class="goal-doc-head"><h1>Trashed Goal A</h1></header>';
+    surface.replaceChildren(trashedSameId);
+  })()`);
+  await goals.waitFor("document.querySelector('[data-document-pane] .trash-goal-document[data-goal-view=\"PLATFORM\"]') && document.querySelector('[data-goal-bar-end]').children.length === 0");
+  assert.equal(await barChildCount(), 0, "replacing active Goal A with a trashed document of the same goal_id empties [data-goal-bar-end]");
+
+  // 6. Real Trash collection view renders a trashed Goal with an empty [data-goal-bar-end].
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/trash" }, b.sessionId));
+  const trashedRow = '[data-goal-stage-list] [data-goal-collection-fold="trash"] .tree-node[data-select-goal="AUTO-CONNECT"]';
+  await goals.waitFor(`document.body.dataset.boardView === 'trash' && document.querySelector('${trashedRow}')?.checkVisibility()`);
+  await goals.click(trashedRow);
+  await goals.waitFor("document.querySelector('.trash-goal-document[data-goal-view=\"AUTO-CONNECT\"]')?.checkVisibility()");
+  assert.equal(await barChildCount(), 0, "opening a trashed Goal on the trash page leaves [data-goal-bar-end] empty");
 });

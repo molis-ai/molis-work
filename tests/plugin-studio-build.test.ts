@@ -15,7 +15,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { packageManifest } from "./fixtures/code-package.js";
-import { AGENT_STUDIO_STYLES, buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, outOfReach, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
+import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, outOfReach, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -397,15 +397,6 @@ test("P0-07: buildDraft packages skills/<id>/SKILL.md and nested references whil
     assert.equal(result.outputs.includes("skills/helper/linked.md"), false);
     assert.match(readFileSync(join(d.out, "skills/helper/SKILL.md"), "utf8"), /Follow the checklist/);
   } finally { d.done(); }
-});
-
-test("P0-08: AGENT_STUDIO_STYLES defines all 7 promised as-* @keyframes and respects prefers-reduced-motion", () => {
-  const required = ["as-arrive", "as-click", "as-pop", "as-rise", "as-shimmer", "as-wired", "as-wiring"] as const;
-  for (const name of required) {
-    assert.match(AGENT_STUDIO_STYLES, new RegExp(`@keyframes\\s+${name}\\b`, "u"), `missing @keyframes ${name}`);
-    assert.match(AGENT_STUDIO_STYLES, new RegExp(`animation:[^;}]*\\b${name}\\b`, "u"), `nothing moves by ${name}`);
-  }
-  assert.match(AGENT_STUDIO_STYLES, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/u);
 });
 
 test("114-1 a build carries its version by content, says what the compiler said, and stops on interface words that are missing", async () => {

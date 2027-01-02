@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { createLocalUninstallService, hostInstaller } from "@molis-ai/molis-work-app-local-host";
 import { assertCurrentCatalog, initializeCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
-import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 

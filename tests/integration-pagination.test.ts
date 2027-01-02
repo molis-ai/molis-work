@@ -6,7 +6,8 @@ import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "@molis-ai/molis-work-plugin-feed";
-import { countSetAsideDeliveries, fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { countSetAsideDeliveries, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { feedDatabaseOf } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 

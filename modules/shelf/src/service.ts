@@ -90,7 +90,6 @@ export class ShelfService {
   }
   admitFolder(input: ShelfAdmitFolderInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return admitFolderCopy(this.access, input, control); }
   admitText(body: string, title?: string, capture = true, control?: ShelfExecutionControl, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> { return admitTextCopy(this.access, this.materials, body, title, capture, control, undefined, options); }
-  async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }
   captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt> { return captureUrlCopy(this.access, this.materials, url, control); }
   async initialize(): Promise<void> {
     await this.access.files.write((writer) => { initializeShelfFiles(writer, this.access.from(writer)); clearFormerJobFolders(writer); this.access.collectLocal(writer); });
@@ -130,10 +129,6 @@ export class ShelfService {
 /** `root` is the real folder behind `files`; the Host that supplies both keeps them the same place. */
 export function openShelfService(root: string, files: PluginOwnerFilesClient, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts, sync?: ShelfSyncOptions): ShelfService {
   return new ShelfService(root, files, materials, ai, sync);
-}
-
-export function hashBytes(bytes: Uint8Array): string {
-  return sha256(bytes);
 }
 
 function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {

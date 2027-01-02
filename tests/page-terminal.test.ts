@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { PTY_MESSAGE_MAX_BYTES, type UiTerminalCommand, type UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPageTerminal, createTerminalConnection } from "@molis-ai/molis-work-app-workbench/terminal";
+import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench/testing";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -137,6 +140,32 @@ test("RAC-2566 the workbench's terminal client only attaches: no spawn carries a
 
 test("RAC-902 Shelf exports no terminal client", () => {
   assert.equal(JSON.parse(readFileSync(join(ROOT, "modules/shelf", "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports a Shelf terminal");
+});
+
+const bundleBrowserEntry = (entry: string) => buildSync({
+  entryPoints: [join(ROOT, entry)],
+  bundle: true,
+  write: false,
+  metafile: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  loader: { ".css": "text" },
+  logLevel: "silent",
+});
+
+test("RAC-715 the platform's terminal entry takes in no plugin package", () => {
+  const { metafile } = bundleBrowserEntry("apps/workbench/src/terminal-client.ts");
+  const taken = Object.keys(metafile.inputs).filter(path => /(^|\/)plugins\/native\/|molis-work-plugin-/u.test(path));
+  assert.deepEqual(taken, [], "a plugin's client code is the plugin's own bundle");
+});
+
+test("RAC-716 Shelf has its own bundle with no terminal well", () => {
+  const shelf = pluginSurfaceClients().find(entry => entry.id === SHELF_PLUGIN_ID);
+  assert.ok(shelf);
+  assert.equal(shelf.bundle, SHELF_PLUGIN_ID);
+  const own = bundleBrowserEntry("modules/shelf/src/surface/browser/factory.ts").outputFiles[0]!.text;
+  assert.doesNotMatch(own, /data-shelf-tty|molisWorkShelfTui|molisWorkPty/);
 });
 
 // The channel under the page terminal (`createTerminalConnection`): one authentication, a shared connect, and reconnecting after a close.

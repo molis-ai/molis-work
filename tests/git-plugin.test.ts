@@ -19,9 +19,7 @@ import {
   gitActions,
   gitManifest,
   headLabel,
-  mayHaveChangedFiles,
   parseGitFileChanged,
-  parseGitResult,
   parsePorcelainStatus,
   prepareGitOperation,
   projectGit,
@@ -82,19 +80,6 @@ test("刷新后选中的行没了就不再报告它被选中", () => {
   assert.equal(projectGit({ phase: "ready", status, selected: ["gone.ts"] }).selected, undefined);
 });
 
-
-test("回执里只有 reconcile / conflict / succeeded 说明文件可能动了", () => {
-  assert.equal(mayHaveChangedFiles("succeeded"), true);
-  assert.equal(mayHaveChangedFiles("reconcile"), true, "说不清有没有落地，就得当成可能落地了");
-  assert.equal(mayHaveChangedFiles("conflict"), true);
-  assert.equal(mayHaveChangedFiles("denied"), false);
-  assert.equal(mayHaveChangedFiles("cancelled"), false);
-  assert.throws(
-    () => parseGitResult({ workspace_id: "ws", operation_id: "op", outcome: "maybe", summary: "x" }),
-    { code: "git.invalid", kind: "invalid", text_key: "common.error.invalid" },
-  );
-});
-
 test("空 paths 表示“动得太多列不过来”，仍然是合法事件", () => {
   const event = parseGitFileChanged({ workspace_id: "ws-1", operation_id: "op-1", paths: [] });
   assert.deepEqual(event.paths, []);
@@ -102,13 +87,6 @@ test("空 paths 表示“动得太多列不过来”，仍然是合法事件", (
     () => parseGitFileChanged({ workspace_id: "ws-1", operation_id: "op-1", paths: [[".."]] }),
     { code: "work.workspace.invalid_path", kind: "invalid" },
   );
-});
-
-test("Run 变更集是可选输入：没有 Coding 的项目里 Git 照样起得来", () => {
-  const runPort = gitManifest.ports?.inputs.find((port) => port.port === "run-changeset");
-  assert.equal(runPort?.optional, true);
-  const workspacePort = gitManifest.ports?.inputs.find((port) => port.port === "workspace");
-  assert.equal(workspacePort, undefined, "工作目录从当前项目设置读取，不使用输入端口");
 });
 
 test("PG061-GIT-01 Git's own pages read again after a delivery or a settled operation; a refused one moves nothing, and nothing calls Git after stop", async () => {

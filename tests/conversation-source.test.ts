@@ -10,9 +10,20 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 import { createAgentConversationSource, type AgentConversationSourcePorts, type SubtaskActionOutcome } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { runStateText, renderSubtaskConversation, type MwSubtaskConversationView } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MwSubtaskContent } from "../packages/plugin-sdk/dist/ui/boards.js";
-import { CONVERSATION_CALLS } from "../packages/plugin-sdk/dist/browser/conversation-source.js";
 
 installHostUiText();
+
+const CALLS = {
+  session: agentHostCapabilities.readSession.capability_id,
+  round: agentHostCapabilities.readRun.capability_id,
+  control: agentHostCapabilities.controlRun.capability_id,
+  waits: agentCollaborationActions.read.capability_id,
+  wait: agentCollaborationActions.control.capability_id,
+  send: agentInputActions.send.capability_id,
+  part: agentHostCapabilities.commandSubagent.capability_id,
+  sent: agentHostCapabilities.checkSubagentRequest.capability_id,
+  undo: agentConversationActions.undo.capability_id,
+} as const;
 
 const ref = (n: number) => ({ session_id: "s", run_id: `r${n}` });
 const words = (n: number, text: string) => ({ ref: { session_id: "s", input_id: `i${n}`, run_id: `r${n}` }, text, written_by: "person", occurred_at: "2026-12-24T00:00:00.000Z" });
@@ -33,11 +44,12 @@ function fixture(rounds: AgentRunView[], more: Partial<AgentConversationSourcePo
         if (options?.readOnly) reads.add(reference.capability_id);
         if (refuse) throw refuse;
         switch (reference.capability_id) {
-          case CONVERSATION_CALLS.session: return { session: { runtime_id: "prologue", session_id: "s" }, title: "March", runs: rounds.map(one => one.ref), latest_run: rounds.at(-1) ?? null, ...session } as never;
-          case CONVERSATION_CALLS.round: return rounds.find(one => one.ref.run_id === (input as [unknown, { run_id: string }])[1].run_id) as never;
-          case CONVERSATION_CALLS.send: return { input_id: "sent", replayed: false, delivered: "run" } as never;
-          case CONVERSATION_CALLS.waits: return { sessions: waits } as never;
-          case CONVERSATION_CALLS.part: return { state: "applied", run: ref(1) } as never;
+          case CALLS.session: return { session: { runtime_id: "prologue", session_id: "s" }, title: "March", runs: rounds.map(one => one.ref), latest_run: rounds.at(-1) ?? null, ...session } as never;
+          case CALLS.round: return rounds.find(one => one.ref.run_id === (input as [unknown, { run_id: string }])[1].run_id) as never;
+          case CALLS.send: return { input_id: "sent", replayed: false, delivered: "run" } as never;
+          case CALLS.waits: return { sessions: waits } as never;
+          case CALLS.part: return { state: "applied", run: ref(1) } as never;
+          case CALLS.sent: return { state: "applied", run: ref(1) } as never;
           default: return undefined as never;
         }
       } } });
@@ -48,9 +60,18 @@ function fixture(rounds: AgentRunView[], more: Partial<AgentConversationSourcePo
 /** What a message says: a person's words are kept as they are, an AI's are drawn. */
 const said = (content: MwSubtaskContent) => "text" in content ? content.text : content.html.replace(/<[^>]+>/gu, "");
 
-test("the page calls the platform's own actions by their ids", () => {
-  assert.deepEqual(CONVERSATION_CALLS, { session: agentHostCapabilities.readSession.capability_id, round: agentHostCapabilities.readRun.capability_id, control: agentHostCapabilities.controlRun.capability_id, waits: agentCollaborationActions.read.capability_id, wait: agentCollaborationActions.control.capability_id, send: agentInputActions.send.capability_id,
-    part: agentHostCapabilities.commandSubagent.capability_id, sent: agentHostCapabilities.checkSubagentRequest.capability_id, undo: agentConversationActions.undo.capability_id });
+test("the page checks a lost part answer through the platform's checkSubagentRequest action", async () => {
+  const seen: AgentPendingQuestion[] = [], details: AgentConversationSourcePorts["details"] = (_id, one) => { seen.splice(0, seen.length, ...one.awaiting_input); return []; };
+  const part = { question: { pending_id: "ask-1", pending_revision: 2, kind: "clarification", prompt: "a asks", options: [], allows_free_text: true }, parent_run: ref(1), subagent_id: "a", child_run: { session_id: "a", run_id: "p1" } };
+  const f = fixture([round(1, "completed", [["assistant", "Handed over."]])], { details }, {}, [{ session_id: "s", ...wait(1), asks: [part] }]);
+  const view = await f.view(), { signal } = new AbortController();
+  f.refuse(Object.assign(new Error("offline"), { status: 0 }));
+  assert.equal((await f.source.act(view, { id: "answer", label: "", ref: JSON.stringify({ pending_id: seen[0]!.pending_id, pending_revision: 2, text: "March" }) }, "lost-1", signal)).state, "unknown");
+  f.calls.length = 0;
+  f.refuse(undefined);
+  assert.deepEqual(await f.source.check!("s", "lost-1", signal), { state: "applied" });
+  assert.deepEqual(f.calls.filter(([id]) => id === CALLS.sent), [[CALLS.sent, [{ runtime_id: "prologue", session_id: "s" }, ref(1), "a", "lost-1"]]]);
+  assert.equal(f.reads.has(CALLS.sent), true, "checking a lost part request is sent as a read");
 });
 
 test("what the AI changed there stands under the words with one press that takes it back, with nothing for the plugin to write; one that was taken back has none", async () => {
@@ -62,7 +83,7 @@ test("what the AI changed there stands under the words with one press that takes
   assert.deepEqual(await f.source.act(view, detail!.actions![0]!, "q1", new AbortController().signal), { state: "applied" });
   assert.deepEqual(f.calls.flatMap(([id, input]) => id === agentConversationActions.undo.capability_id ? [input] : []), [{ session: { runtime_id: "prologue", session_id: "s" }, run: ref(1), undo_id: "u1" }]);
   assert.deepEqual(undos(await f.view()).map(({ actions }) => actions), [undefined]);
-  assert.deepEqual([...f.reads].sort(), [CONVERSATION_CALLS.session, CONVERSATION_CALLS.round, CONVERSATION_CALLS.waits].filter(call => f.asked(call)).sort(), "only what reads is sent as a read; taking back is not");
+  assert.deepEqual([...f.reads].sort(), [CALLS.session, CALLS.round, CALLS.waits].filter(call => f.asked(call)).sort(), "only what reads is sent as a read; taking back is not");
 });
 
 test("a conversation of the plugin's own reads as one run of messages, says each of the person's words once, and has nothing above it to go back to", async () => {
@@ -89,7 +110,7 @@ test("the round that is on is followed and not asked for again at each word, wha
   f.rounds.splice(1, 1, round(2, "completed", [["assistant", "Second."]]), round(3, "awaiting-input", [["assistant", "Which month?"]]));
   f.followed[0]!.done();
   assert.deepEqual([(await f.view()).status.state, changed], ["answer", 2]);
-  assert.deepEqual([f.followed.map(one => [one.run, one.left]), f.asked(CONVERSATION_CALLS.round)], [[["r2", true], ["r3", false]], 2]);
+  assert.deepEqual([f.followed.map(one => [one.run, one.left]), f.asked(CALLS.round)], [[["r2", true], ["r3", false]], 2]);
   leave();
   assert.equal(f.followed[1]!.left, true, "nothing is followed once it is off the page");
 });
@@ -104,7 +125,7 @@ test("a question the stream only announces is read whole for the page to show, o
     f.followed[0]!.receive(round(1, "awaiting-input", [["assistant", text]], { awaiting_input: [{ ...question, options: [], answerable: false, unavailable_code: "loading" }] }));
     assert.deepEqual((await f.view()).messages.map(one => said(one.content)), [text]);
   }
-  assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[[], [whole], [whole]], 1]);
+  assert.deepEqual([shown, f.asked(CALLS.round)], [[[], [whole], [whole]], 1]);
   life.abort();
 });
 
@@ -118,7 +139,7 @@ test("a question that is not there whole yet is read again until it is, and read
     f.rounds.splice(0, 1, round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: kept }));
     shown.length = 0;
     await Promise.all([f.view(), f.view(), f.view()]);
-    assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[kept, kept, kept], times]);
+    assert.deepEqual([shown, f.asked(CALLS.round)], [[kept, kept, kept], times]);
   }
   life.abort();
 });
@@ -135,7 +156,7 @@ test("a question whose read failed is read again the next time", async () => {
   await assert.rejects(f.view(), { message: "Not now" });
   f.refuse(undefined);
   await f.view();
-  assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[[whole]], 2]);
+  assert.deepEqual([shown, f.asked(CALLS.round)], [[[whole]], 2]);
   life.abort();
 });
 
@@ -143,10 +164,10 @@ test("it is added to, answered and stopped where it runs, and gone on with in th
   const signal = new AbortController().signal, started: unknown[] = [], on = fixture([round(1, "awaiting-input", [["assistant", "Which month?"]])], { start: async (...given) => { started.push(given); } });
   const act = async (f: typeof on, id: string, ref: string): Promise<SubtaskActionOutcome> => { const view = await f.view(); return f.source.act(view, { id, ref, label: id }, "q1", signal); };
   assert.deepEqual(await act(on, "answer", JSON.stringify({ pending_id: "p", pending_revision: 2, text: "March" })), { state: "applied" });
-  assert.deepEqual(on.calls.filter(([id]) => id === CONVERSATION_CALLS.control).map(([, input]) => input), [[{ runtime_id: "prologue", session_id: "s" }, ref(1), { kind: "answer", pending_id: "p", pending_revision: 2, text: "March" }]]);
+  assert.deepEqual(on.calls.filter(([id]) => id === CALLS.control).map(([, input]) => input), [[{ runtime_id: "prologue", session_id: "s" }, ref(1), { kind: "answer", pending_id: "p", pending_revision: 2, text: "March" }]]);
   assert.deepEqual(await act(on, "stop", "x"), { state: "applied" });
   assert.deepEqual(await on.source.composer(await on.view()).submit!({ request_id: "q2", text: "Only the table." } as never, signal, () => {}), { state: "sent" });
-  assert.deepEqual(on.calls.find(([id]) => id === CONVERSATION_CALLS.send)![1], { runtime_id: "prologue", session_id: "s", run_id: "r1", text: "Only the table.", key: "q2", require_running: true });
+  assert.deepEqual(on.calls.find(([id]) => id === CALLS.send)![1], { runtime_id: "prologue", session_id: "s", run_id: "r1", text: "Only the table.", key: "q2", require_running: true });
   const over = fixture([round(1, "completed", [["assistant", "Done."]])], { start: async (...given) => { started.push(given.slice(0, 2)); } });
   assert.equal((await over.view()).inputUnavailable, undefined);
   await over.source.composer(await over.view()).submit!({ request_id: "q3", text: "And April." } as never, signal, () => {});
@@ -164,13 +185,13 @@ test("it is added to, answered and stopped where it runs, and gone on with in th
 test("a question kept over a restart is answered, and the platform has the next round take the answer up", async () => {
   const f = fixture([round(1, "awaiting-input", [["assistant", "Which month?"]])], {}, { queued_inputs: [{ input_id: "queued", text: "March", source: "person", key: "answer.p", left_by: { run_id: "r1", applied: false } }] });
   assert.deepEqual(await f.source.act(await f.view(), { id: "answer", ref: JSON.stringify({ pending_id: "p", pending_revision: 1, text: "March" }), label: "answer" }, "q1", new AbortController().signal), { state: "applied" });
-  assert.deepEqual(f.calls.filter(([id]) => id === CONVERSATION_CALLS.control).map(([, input]) => input[2]), [{ kind: "answer", pending_id: "p", pending_revision: 1, text: "March" }, { kind: "take-up", pending_id: "p" }], "the page answers, and the platform begins the round that takes it up");
+  assert.deepEqual(f.calls.filter(([id]) => id === CALLS.control).map(([, input]) => input[2]), [{ kind: "answer", pending_id: "p", pending_revision: 1, text: "March" }, { kind: "take-up", pending_id: "p" }], "the page answers, and the platform begins the round that takes it up");
   assert.equal(f.asked(agentHostCapabilities.startRun.capability_id), 0);
   // One that was kept and that nobody had taken up can be taken up later.
   const left = fixture([round(1, "awaiting-input", [["assistant", "Which month?"]])], { start: async () => {} }, { queued_inputs: [{ input_id: "queued", text: "March", source: "person", key: "answer.p", left_by: { run_id: "r1", applied: false } }] }), view = await left.view();
   assert.deepEqual(view.actions?.map(one => one.id), ["resume-answer"]);
   assert.deepEqual(await left.source.act(view, view.actions![0]!, "q2", new AbortController().signal), { state: "applied" });
-  assert.deepEqual(left.calls.filter(([id]) => id === CONVERSATION_CALLS.control).map(([, input]) => input[2]), [{ kind: "take-up", pending_id: "p" }]);
+  assert.deepEqual(left.calls.filter(([id]) => id === CALLS.control).map(([, input]) => input[2]), [{ kind: "take-up", pending_id: "p" }]);
 });
 
 /** A wait of the conversation's after round `n`. */
@@ -182,8 +203,8 @@ test("between its rounds a conversation says what it waits for, and is stopped f
   assert.deepEqual([view.status, view.running, view.actions?.map(one => one.id)], [{ state: "waiting", label: runStateText("waiting") }, false, ["stop"]]);
   assert.match(renderSubtaskConversation({ view, labels }), new RegExp(runStateText("waiting"), "u"));
   assert.deepEqual(await waits.source.act(view, { id: "stop", ref: "x", label: "stop" }, "q1", signal), { state: "applied" });
-  assert.deepEqual(waits.calls.filter(([id]) => id === CONVERSATION_CALLS.wait).map(([, input]) => input), ["w1", "w2"].map(wait_id => ({ runtime_id: "prologue", kind: "cancel-wait", wait_id })));
-  assert.equal(waits.asked(CONVERSATION_CALLS.control), 0, "no round is on");
+  assert.deepEqual(waits.calls.filter(([id]) => id === CALLS.wait).map(([, input]) => input), ["w1", "w2"].map(wait_id => ({ runtime_id: "prologue", kind: "cancel-wait", wait_id })));
+  assert.equal(waits.asked(CALLS.control), 0, "no round is on");
   const held = await fixture(over, {}, {}, [{ session_id: "s", ...wait(1, { state: "settled" }), continuation: { state: "eligible", auto: true, reason: { code: "agent.auto_round_cap" } } }]).view();
   assert.deepEqual([held.status, held.actions?.map(one => one.id)], [{ state: "answer", label: runStateText("held") }, ["stop"]]);
   // A round the person queued there is theirs, and one that waits for nothing has ended.
@@ -202,14 +223,14 @@ test("what works for a conversation and waits for the person's approval is said 
   f.rounds.push(round(2, "running", [["assistant", "Go"]]));
   f.refresh();
   assert.equal(changed, 1);
-  const on = await f.view(), before = f.asked(CONVERSATION_CALLS.waits);
+  const on = await f.view(), before = f.asked(CALLS.waits);
   assert.deepEqual([on.status.state, on.details, f.followed.map(one => one.run)], ["running", [], ["r2"]]);
   // A sub-task of the round that is on: the words that come meanwhile ask for nothing again.
   stands[0] = { session_id: "s", asks_approval: true };
   f.followed[0]!.receive(round(2, "running", [["assistant", "Going"]]));
-  assert.deepEqual([(await f.view()).status.state, f.asked(CONVERSATION_CALLS.waits)], ["running", before]);
+  assert.deepEqual([(await f.view()).status.state, f.asked(CALLS.waits)], ["running", before]);
   f.refresh();
-  assert.deepEqual([(await f.view()).status, told.at(-1), f.asked(CONVERSATION_CALLS.waits)], [{ state: "approval", label: runStateText("awaiting-review") }, true, before + 1]);
+  assert.deepEqual([(await f.view()).status, told.at(-1), f.asked(CALLS.waits)], [{ state: "approval", label: runStateText("awaiting-review") }, true, before + 1]);
   // Its own question comes first.
   f.followed[0]!.receive(round(2, "awaiting-input", [["assistant", "Which one?"]]));
   assert.equal((await f.view()).status.state, "answer");
@@ -223,7 +244,7 @@ test("what its parts leave to the person is asked among the round's own question
   const f = fixture([round(1, "completed", [["assistant", "Handed over."]])], { details }, {}, [{ session_id: "s", ...wait(1), asks_approval: true, asks: [part("a"), part("b")] }]), view = await f.view(), { signal } = new AbortController();
   assert.deepEqual([view.status, seen.map(one => one.prompt), new Set(seen.map(one => one.pending_id)).size], [{ state: "answer", label: runStateText("awaiting-input") }, ["a asks", "b asks"], 2], "a question before an approval, and two that are called the same are told apart");
   assert.deepEqual(await f.source.act(view, { id: "answer", label: "", ref: JSON.stringify({ pending_id: seen[1]!.pending_id, pending_revision: 2, text: "March" }) }, "a1", signal), { state: "applied" });
-  assert.deepEqual(f.calls.filter(([id]) => [CONVERSATION_CALLS.part, CONVERSATION_CALLS.control].includes(id as never)), [[CONVERSATION_CALLS.part, [{ runtime_id: "prologue", session_id: "s" }, ref(1), "b",
+  assert.deepEqual(f.calls.filter(([id]) => [CALLS.part, CALLS.control].includes(id as never)), [[CALLS.part, [{ runtime_id: "prologue", session_id: "s" }, ref(1), "b",
     { kind: "answer", request_id: "a1", child_run: { session_id: "b", run_id: "p1" }, pending_id: "ask-1", pending_revision: 2, text: "March" }]]]);
 });
 

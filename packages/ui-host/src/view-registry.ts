@@ -30,9 +30,8 @@ export interface UiPlacedView {
   order: number;
   /** The rail group a navigator or island view is listed in; null is 更多. */
   group: UiViewGroup | null;
-  /** A navigator view's place in the rail apart from its group (`core` backbone, `extend`), and whether the Dock keeps it by default. */
+  /** A navigator view's place in the rail apart from its group (`core` backbone, `extend`). */
   rail?: UiViewRail;
-  pinned_default?: true;
   creates?: UiViewCreateEntry;
 }
 
@@ -104,7 +103,6 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           order: view.order ?? 100,
           group: view.group ?? null,
           ...(view.rail ? { rail: view.rail } : {}),
-          ...(view.pinned_default === true ? { pinned_default: true as const } : {}),
           ...(view.creates ? { creates: { ...view.creates } } : {}),
         });
       }
@@ -126,10 +124,6 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
   /** The same placement order, with the original input for consumers that also own a directory key. */
   placements(slot: UiViewSlot): { manifest: Manifest; view: UiPlacedView }[] {
     return this.#views.filter(view => view.slot === slot).map(({ manifest, ...view }) => ({ manifest, view }));
-  }
-
-  views(): UiPlacedView[] {
-    return this.#views.map(detachedView);
   }
 
   view(pluginId: string, viewId: string): UiPlacedView | null {

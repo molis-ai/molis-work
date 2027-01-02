@@ -63,7 +63,7 @@ export {
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
   closeConnectorResources, connectorChangeMark, CONNECTORS_HOME_TABLES, onConnectorResourcesClose,
-  hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
+  lastConnectorCheck, withConnectorConnections,
   withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
 export { connectionSwitchErrors, refreshRefused, refusalCode, rememberConnectorCheck, shownState, switchTarget } from "./store.js";

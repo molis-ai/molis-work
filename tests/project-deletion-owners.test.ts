@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { ownerLabel, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { createMolisWorkLocalHost, ownerLabel, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { IMAGES_DATABASE, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openFormStore, openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -215,4 +217,72 @@ test("a retained library without an installation is named only in its own projec
     assert.ok(list(gone).some(row => row.owner_id === id && row.label.includes(id)));
     assert.ok(!list(kept).some(row => row.owner_id === id));
   });
+});
+
+async function withRunningHost<T>(run: (env: { home: string; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>; host: ReturnType<typeof createMolisWorkLocalHost> }) => Promise<T>): Promise<T> {
+  const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-studios-"));
+  const home = join(directory, "home");
+  const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  try {
+    return await withCatalog({ homeDirectory: home }, async catalog => await run({ home, catalog, host }));
+  } finally {
+    await host.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("a running Host's owners clear what only they can: pictures being made, the search index, the runtime", async () => {
+  await withRunningHost(async ({ home, catalog, host }) => {
+    const project = await catalog.createProject({ display_name: "图片项目", actor_id: "test-user" });
+    // Images keeps its jobs in the project's own library and its pictures in the project's plugin files (batch 108).
+    const library = partitionLibraryFile(home, project.project_id, IMAGES_PLUGIN_ID), assets = join(partitionRoot(home, project.project_id), "plugin-files", IMAGES_PLUGIN_ID, "assets");
+    mkdirSync(dirname(library), { recursive: true }); mkdirSync(assets, { recursive: true });
+    writeFileSync(join(assets, "aaaa-0001.png"), "png");
+    const images = new DatabaseSync(library);
+    images.exec(IMAGES_DATABASE.schema);
+    images.prepare(`INSERT INTO jobs (id,request_id,input_hash,connection_id,connection_name,api_format,model,prompt,size,aspect_ratio,status,images_json,error,created_at,finished_at,runner_id)
+      VALUES ('job-1',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run("request-1", "hash", "c", "c", "openai-images", "m", "提示词", "", "", "succeeded",
+      JSON.stringify([{ id: "i", filename: "aaaa-0001.png", mime_type: "image/png", byte_length: 3 }]), "", new Date().toISOString(), new Date().toISOString(), null);
+    images.close();
+
+    const owners = projectDeletedHooksFor(home).owners().map(owner => owner.id);
+    for (const id of ["project-runtime", IMAGES_PLUGIN_ID, "search"]) assert.ok(owners.includes(id), `${id} is registered`);
+    for (const id of ["assistant", "memory"]) assert.ok(owners.includes(id), `${id} is registered`);
+    assert.ok(owners.indexOf("assistant") < owners.indexOf("memory"), "the Assistant's works stop before the memories they could still add to go");
+
+    const result = await catalog.deleteProject(deletion(project.project_id));
+    assert.equal(result.deletion.cleanup_state, "complete", JSON.stringify(result.deletion.owner_steps.filter(step => step.state !== "complete")));
+    assert.equal(existsSync(library), false, "the project's Images library goes with it");
+    assert.equal(existsSync(join(assets, "aaaa-0001.png")), false, "and so do its pictures");
+    assert.equal(host.status().projects.length, 0);
+  });
+});
+
+test("owners of a Host that has been closed are dropped from the Home's registry", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-closed-"));
+  const home = join(directory, "home");
+  try {
+    installTestRelease(home);
+    const before = projectDeletedHooksFor(home).owners().map(owner => owner.id);
+    assert.ok(before.includes(IMAGES_PLUGIN_ID), "installed owners persist independently of a running Host");
+    const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    assert.ok(projectDeletedHooksFor(home).owners().some(owner => owner.id === "project-runtime"));
+    // X1-14: closing the Host ends the stream and detaches its listener.
+    const events = pluginPagesFor(home).events;
+    let delivered = 0, ended = 0;
+    events.subscribe(events.cursor, () => delivered++, undefined, () => ended++);
+    events.attention(null);
+    const beforeClose = delivered;
+    await host.close();
+    assert.equal(ended, 1);
+    const atClose = delivered;
+    assert.equal(beforeClose, 1);
+    events.attention(null);
+    assert.equal(delivered, atClose);
+    assert.notEqual(pluginPagesFor(home).events.epoch, events.epoch);
+    const after = projectDeletedHooksFor(home).owners().map(owner => owner.id);
+    assert.deepEqual(after.filter(id => !before.includes(id)), [], "nothing of the closed Host stays registered");
+    assert.ok(after.includes("search"), "the file-level owner of the same data is back");
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { escapeHtml, installTextForTest, renderAttrs, renderButton, renderDirectoryPanel, renderDirectoryRow, renderField, renderInput, renderSlider } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
-import { listedIconNames, registeredIconNames, renderAlertDialog, renderHint, renderSheet } from "@molis-ai/molis-work-design-system";
+import { ICON_LIBRARY, registeredIconNames, renderAlertDialog, renderHint, renderSheet } from "@molis-ai/molis-work-design-system";
 import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";
@@ -204,7 +204,7 @@ test("the two risk specimens describe the lit top-middle cell in the local langu
 test("the catalog shows every primitive and every registered icon", () => {
   const html = withPageText("zh", [], renderPrimitiveCatalog);
   for (const id of PRIMITIVE_CATALOG_IDS) assert.ok(html.includes(`data-primitive="${id}"`), id);
-  assert.deepEqual([...listedIconNames()].sort(), [...registeredIconNames()].sort());
+  assert.deepEqual([...new Set(ICON_LIBRARY.flatMap((group) => group.icons))].sort(), [...registeredIconNames()].sort());
 });
 
 test("a slider starts at its value and shows it", () => {

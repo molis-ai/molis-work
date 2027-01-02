@@ -136,11 +136,6 @@ test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when
   await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid", text_key: "common.error.invalid" });
 });
 
-test("PRR-02 the Cognia directory actions stay user-only with the platform directory service", () => {
-  assert.deepEqual(actions.scan.action.audiences, ["user"]);
-  assert.deepEqual(actions.previewDirectory.action.audiences, ["user"]);
-});
-
 test("Cognia capabilities are discovered in its partition without UI; grants and separate Homes constrain actual calls", async t => {
   const f = await fixture(t), other = await fixture(t);
   const directory = await f.bound.discover();

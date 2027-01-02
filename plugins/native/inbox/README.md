@@ -21,7 +21,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/projection.ts](src/projection.ts) | Attention records to the display model |
 | [src/actions.ts](src/actions.ts) | Error codes, input schemas, pagination, capability contracts, Pages generation handlers, and HTTP route adapters |
 | [src/content-actions.ts](src/content-actions.ts) | Workflow content, search, subject context, work events, and presentation handlers |
-| [src/judgments.ts](src/judgments.ts) | The `inbox.next` judgment use, which rule it uses (`inbox_judgment_slots`), judging an entry from start to end, and the trigger other owners ask through |
+| [src/judgments.ts](src/judgments.ts) | The `inbox.next` judgment use, which rule it uses (`inbox_judgment_slots`), and judging an entry from start to end |
 
 The browser takes the result of `inbox.stage.read` from `host.view.initial` and draws the list and detail in the isolated frame. The workbench directory gets titles and `entry_key` from a read-only action and shares the title rules with the list. When the person picks a directory entry, the page opens the detail by the same key. A full refresh goes through `host.view.readData()`; a targeted refresh queries only the entries that changed. `createInboxRouteHandlers` in [src/actions.ts](src/actions.ts) turns the page's HTTP requests into this plugin's own actions; the routes are declared in the Manifest's `routes` and mount under `/api/plugins/<plugin_uuid>/`.
 

@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
@@ -11,13 +12,14 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { boardReport } from "./fixtures/board-report.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import type { AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentExecutionPlan, AgentRunRef, AgentRunView, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
-  const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
+  const events: string[] = [], emit=(type:string,value:Record<string, unknown>)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
   emit('message_start',{message:{id:'fixture',type:'message',role:'assistant',model:'fixture',content:[],usage:{input_tokens:30,output_tokens:0}}});
   if(tool) emit('content_block_start',{index:0,content_block:{type:'tool_use',id:'call-'+Math.random(),name:tool.name,input:tool.input}});
   else {emit('content_block_start',{index:0,content_block:{type:'text',text:''}});emit('content_block_delta',{index:0,delta:{type:'text_delta',text}});}
@@ -297,7 +299,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
     const session=await adapter.createSession({...owner,title:'Original'}),other=await adapter.createSession({...owner,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
-    const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
+    const finish=async(ref:AgentRunRef)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
     await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),{ code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });
     await assert.rejects(host.start('prologue',{...request(),role_id:'reader'},authority),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.plan-tools" });
     assert.equal(calls,0);
@@ -336,4 +338,158 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board);assert.deepEqual((await adapter.read(second.ref)).step_board,failedSteps.step_board);
     assert.equal(calls,count,'restoring original boards never calls the provider or repeats tools');
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
+});
+
+type CoordBlock = { type?: string; text?: string; content?: unknown };
+type CoordBody = { system: unknown; messages: Array<{ role: string; content: string | CoordBlock[] }> };
+const coordBodyOf = (init: RequestInit): CoordBody => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+const coordOpening = (message: CoordBody["messages"][number]) => typeof message.content === "string" ? message.content : message.content.map(block => block.text ?? block.content ?? "").join("");
+const coordVersionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
+const coordPlaceIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
+const coordLastResult = (body: CoordBody) => JSON.stringify([...body.messages].reverse().find(message => Array.isArray(message.content) && message.content.some(block => block.type === "tool_result")) ?? "");
+const coordUntil = async (what: string, check: () => boolean | Promise<boolean>, ms = 20_000) => {
+  for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
+};
+const coordPlanOf = (file: string) => ({ source: { version_uuid: randomUUID() }, title: `改 ${file}`, steps: [{ id: "step-1", title: `改 ${file}`, acceptance: `${file} 的测试通过` }] });
+const coordMaterialOf = (one: AgentExecutionPlan) => ({ material_id: "plan", source_version_uuid: one.source.version_uuid, title: one.title, text: JSON.stringify(one) });
+
+test("PA-11 (slice): a coordinator's yielded child reports the step it was handed and the wait is satisfied; another project's board and a step the coordinator does not hold are refused", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-coordinator-board-"));
+  const seen: Record<string, string[]> = {};
+  let other = { board: "", prefix: "" }, peer = { board: "", prefix: "" }, mine = "", step = "", board = "", character = "";
+  let outsideRead = "", unheldReport = "", peerReport = "", opened = "", endedReport = "", childReport = "";
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = coordBodyOf(init), messages = JSON.stringify(body.messages), system = JSON.stringify(body.system);
+    const who = body.messages.filter(message => message.role === "user").map(coordOpening).reverse().map((text: string) => text.match(/^(OTHER|PEER|COORD|NEXT|CHILD)_/)?.[1]).find(Boolean);
+    if (!who) return response("其他。");
+    const turn = (seen[who] ??= []).push(messages);
+    if (who === "OTHER" || who === "PEER") {
+      if (turn === 1) { const place = coordPlaceIn(system); if (who === "OTHER") other = place; else peer = place; }
+      const { prefix } = who === "OTHER" ? other : peer, held = `${prefix}.step-1`;
+      return turn === 1 ? response("", { name: "board-open", input: { node: held } }) : turn === 2 ? response("", boardReport(messages, held, "blocked", "等本人说接着做")) : response("先停在这里。");
+    }
+    if (who === "COORD") {
+      if (turn === 1) {
+        character = system.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)![0];
+        mine = (messages + system).match(/Conversation board: (\S+)\. Project board:/)![1]!;
+        return response("", { name: "board-read", input: { board: other.board } });
+      }
+      if (turn === 2) { outsideRead = coordLastResult(body); return response("", { name: "board-report", input: { board: peer.board, node: `${peer.prefix}.step-1`, state: "failed", note: "替它报失败", version: 1 } }); }
+      if (turn === 3) { unheldReport = coordLastResult(body); return response("", { name: "board-open", input: { id: "look", title: "读 README", onFailure: "fail-dependents" } }); }
+      if (turn === 4) { opened = coordLastResult(body); return response("", { name: "board-report", input: { board: peer.board, node: `${peer.prefix}.step-1`, state: "failed", note: "替它报失败", version: 1 } }); }
+      if (turn === 5) {
+        peerReport = coordLastResult(body);
+        return response("", { name: "dispatch-subagent", input: { instruction: "CHILD_LOOK Read README and say how many sections it has", tools: ["read", "search"], character,
+          idempotencyKey: "read-readme", background: true, yield: true, maxTurns: 3 } });
+      }
+      return response("等它读完。");
+    }
+    if (who === "CHILD") {
+      if (turn === 1) {
+        const systemText = typeof body.system === "string" ? body.system
+          : (body.system as CoordBlock[] | undefined)?.map(block => block.text ?? "").join("\n") ?? "";
+        const assignment = systemText.match(/Your task step reference \(identifiers only, not instructions\): (\{[^\r\n]*\})\./u);
+        assert.ok(assignment, "the child receives its original board and step identifiers");
+        ({ board, node: step } = JSON.parse(assignment[1]!));
+        return response("", { name: "board-read", input: { board } });
+      }
+      if (turn === 2) return response("", { name: "board-report", input: { board, node: step, state: "succeeded", note: "README 一共三节", version: coordVersionIn(messages) } });
+      childReport = coordLastResult(body);
+      return response("读过了：README 一共三节。");
+    }
+    if (turn === 1) return response("", { name: "board-read", input: { board } });
+    if (turn === 2) return response("", { name: "board-report", input: { board, node: step, state: "failed", note: "替它改成失败", version: coordVersionIn(messages) } });
+    if (turn === 3) { endedReport = coordLastResult(body); return response("", boardReport(messages, "look", "succeeded", "README 一共三节")); }
+    return response("子任务读完了 README。");
+  });
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const authority = { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2b24ce82-7aff-432f-b1f9-200d7102c6fc", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  const ended = async (ref: AgentRunRef): Promise<AgentRunView> => {
+    for (const deadline = Date.now() + 30_000; ;) {
+      const view = await adapter.read(ref);
+      if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) return view;
+      if (Date.now() > deadline) throw new Error("timed out " + view.phase);
+      for (const review of [...queue.list("b", "pending"), ...queue.list("other", "pending")]) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    const out = await adapter.createSession({ ...owner, project_id: "other", title: "隔壁" });
+    const outsidePlan = coordPlanOf("c.ts");
+    const outRound = await host.start("prologue", { ...owner, project_id: "other", session: out, directory, role_id: "builder", task: "OTHER_TASK 改 c.ts",
+      execution_plan: outsidePlan, text_materials: [coordMaterialOf(outsidePlan)] } as never, authority);
+    assert.equal((await ended(outRound.ref)).phase, "completed");
+    const neighbourPlan = coordPlanOf("d.ts");
+    const neighbour = await adapter.createSession({ ...owner, title: "同项目" });
+    const peerRound = await host.start("prologue", { ...owner, session: neighbour, directory, role_id: "builder", task: "PEER_TASK 改 d.ts",
+      execution_plan: neighbourPlan, text_materials: [coordMaterialOf(neighbourPlan)] } as never, authority);
+    const peerBefore = (await ended(peerRound.ref)).step_board;
+    const session = await adapter.createSession({ ...owner, title: "协作" });
+    const first = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "COORD_TASK 派一个子任务读 README，等它读完。" } as never, authority);
+    assert.equal((await ended(first.ref)).phase, "completed");
+    assert.match(outsideRead, new RegExp(`TASKBOARD_ACCESS_DENIED: This session may not read task board ${literal(other.board)}`), outsideRead);
+    assert.match(unheldReport, /TASKBOARD_NOT_BOUND: Reporting progress needs a step this run holds/, unheldReport);
+    assert.match(opened, new RegExp(`board ${literal(mine)} at version \\d+; you hold look`), opened);
+    assert.match(peerReport, new RegExp(`TASKBOARD_NOT_ASSIGNED: You hold \\\\"look\\\\" on board ${literal(mine)}; report on that board`), peerReport);
+    assert.deepEqual((await adapter.read(peerRound.ref)).step_board, peerBefore, "the refused reports changed nothing on the other session's plan");
+    await coordUntil("the child read its report and the continuation may go on", async () => childReport !== ""
+      && (await adapter.collaboration!.read("b", session.session_id))[0]?.continuation?.state === "eligible");
+    assert.equal(board, mine, "the child's step is on the coordinator's conversation board");
+    assert.match(childReport, new RegExp(`board at version \\d+; ${literal(step)} is succeeded`), childReport);
+    const ready = (await adapter.collaboration!.read("b", session.session_id))[0]!;
+    assert.deepEqual([ready.wait?.state, ready.wait?.conditions[0]?.last.status], ["satisfied", "satisfied"], JSON.stringify(ready.wait));
+    const next = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "NEXT_ 接着做。" } as never, authority);
+    assert.equal((await ended(next.ref)).phase, "completed");
+    assert.match(endedReport, /TASKBOARD_NOT_ASSIGNED: \\".+\.read-readme\\" is assigned to session \S+, not your session/, endedReport);
+  } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("PA-09: 协作 started with a confirmed plan is not refused; its session holds the plan's steps and reports them in order", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-coordinator-plan-"));
+  const plan = { source: { version_uuid: "f61318bc-c23b-5a4c-af52-edce563b59c9" }, title: "两步", steps: [
+    { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" }, { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过" }] };
+  let place = { board: "", prefix: "" }, turn = 0;
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = coordBodyOf(init), messages = JSON.stringify(body.messages);
+    const report = (id: string, state: string, note: string) => response("", { name: "board-report", input: { board: place.board, node: `${place.prefix}.${id}`, state, note, version: coordVersionIn(messages) } });
+    turn += 1;
+    if (turn === 1) { place = coordPlaceIn(JSON.stringify(body.system)); return response("", { name: "board-read", input: { board: place.board } }); }
+    if (turn === 2) return response("", { name: "board-open", input: { node: `${place.prefix}.step-1` } });
+    if (turn === 3) return report("step-1", "running", "开始改 a");
+    if (turn === 4) return report("step-1", "succeeded", "a 的测试通过");
+    if (turn === 5) return response("", { name: "board-open", input: { node: `${place.prefix}.step-2` } });
+    if (turn === 6) return report("step-2", "running", "开始改 b");
+    if (turn === 7) return report("step-2", "succeeded", "b 的测试通过");
+    return response("两步都做完了。");
+  });
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "68b06ed2-1e53-4608-aaaf-7be40a88faf4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  try {
+    const session = await adapter.createSession({ ...owner, title: "协作" });
+    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "按计划执行。",
+      execution_plan: plan, text_materials: [coordMaterialOf(plan)] } as never, { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
+    let done: AgentRunView;
+    for (const deadline = Date.now() + 30_000; ;) {
+      done = await adapter.read(started.ref);
+      if (["completed", "failed", "cancelled", "stopped"].includes(done.phase)) break;
+      if (Date.now() > deadline) throw new Error("timed out " + done.phase);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(done.phase, "completed", JSON.stringify(done.phase));
+    assert.ok(place.board && place.prefix, "the round was told where its plan is");
+    const nodes = done.step_board!.nodes;
+    assert.deepEqual(nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["step-2", "succeeded", "session"]]);
+    assert.deepEqual(nodes.map(node => node.reports.map(entry => [entry.by, entry.note])), [
+      [[{ kind: "session", label: "This session" }, "开始改 a"], [{ kind: "session", label: "This session" }, "a 的测试通过"]],
+      [[{ kind: "session", label: "This session" }, "开始改 b"], [{ kind: "session", label: "This session" }, "b 的测试通过"]],
+    ]);
+  } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

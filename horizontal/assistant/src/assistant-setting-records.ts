@@ -17,7 +17,7 @@ function checkedBudgets(value: unknown) {
   return value;
 }
 
-export const LOOKBACK_KEY = "assistant.lookback";
+const LOOKBACK_KEY = "assistant.lookback";
 
 function checkedProactive(value: unknown) {
   if (!isAssistantProactive(value)) throw assistantErrors.setting_invalid("Invalid proactive help preference", { key: "workbench.settings-assistant.proactive-invalid" });
@@ -142,11 +142,11 @@ export class AssistantSettingRecords {
   }
 }
 
-export const LOOKBACK_DEFAULT = { count: 48, unit: "hours" } as const;
+const LOOKBACK_DEFAULT = { count: 48, unit: "hours" } as const;
 
 const unitHours = { hours: 1, days: 24, weeks: 168 } as const;
 
-export function lookbackHours(value: JsonValue): number {
+function lookbackHours(value: JsonValue): number {
   if (!isRecord(value) || typeof value.unit !== "string" || !Object.hasOwn(unitHours, value.unit)
     || typeof value.count !== "number" || !Number.isSafeInteger(value.count) || value.count < 1)
     throw assistantErrors.setting_invalid("Invalid lookback period", { key: "workbench.assistant.error.lookback" });

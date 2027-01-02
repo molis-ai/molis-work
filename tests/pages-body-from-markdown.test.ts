@@ -7,24 +7,40 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { molisWorkHostProjectReference, initializeProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
-import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { createIsolatedPluginHarness, loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 async function fixture(run: (f: { as(audience: ActionAudience): ReturnType<typeof bindActionClient>; home: string }) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "pages-body-from-markdown-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
+  const store = openPagesStore(home, "a");
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
+  const stores = ownPartitionStores<typeof store>(fn => fn(store));
+  const handlers = new Map([...createPagesActionHandlers({
+    ...stores,
+    prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
+    modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }),
+  }), ...createPagesContentHandlers(stores)].map(handler => [handler.capability_id, handler]));
+  const provider = { provider_id: PAGES_PLUGIN_ID, title: pagesManifest.name, kind: "plugin" as const, plugin_id: PAGES_PLUGIN_ID, project_id: "a" };
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: PAGES_PLUGIN_ID,
+      actions: pagesManifest.actions!.map(definition => ({ ...definition, provider, availability: { available: true as const } })),
+      invoke: (ref, input, who) => {
+        const handler = handlers.get(ref.capability_id);
+        if (!handler) throw new Error(`Missing Pages handler: ${ref.capability_id}`);
+        return handler.handle({ ...who, beforeEffect: async () => { await who.validate_authority?.(ref); } }, input);
+      },
+    }],
+  });
   try {
-    await initializeProjectDatabase(join(home, "project.sqlite"), ref.project_id);
-    await run({ home, as: audience => bindActionClient(host.actionClient(ref), () => ({ ...caller, audience })) });
-  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+    await run({ home, as: audience => bindActionClient(harness.actions, () => ({ ...caller, audience })) });
+  } finally { store.close(); await rm(home, { recursive: true, force: true }); }
 }
 
 test("RAC-615 the action returns the document a Markdown text describes; text without structure becomes one paragraph", async () => {

@@ -128,7 +128,7 @@ export async function runPlaces(options: Pick<AgentHostCompositionOptions, "work
  * The derived directories plugins allocated of the default directory (Git's writers among them), read from the directory tree that is
  * their only registry (git-plugin-contract-design §2(c)); an installation stopped or removed has none a round may run in.
  */
-export function derivedWorktrees(host: Pick<HostPluginReach, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
+function derivedWorktrees(host: Pick<HostPluginReach, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
   return readDerivedDirectories(outputPath, host.projectPluginInstalls(projectId)).map(row => ({ worktree_id: row.worktree_id, canonical_path: row.canonical_path }));
 }
 

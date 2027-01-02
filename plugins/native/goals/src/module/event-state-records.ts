@@ -348,16 +348,6 @@ export function createGoalEventOutcomeRecords(db: GoalsSqliteDatabase) {
     `).get(goalId) as Row | undefined;
     return row ? mapClosure(row) : null;
   },
-    currentAppliedClosure(goalId: string): GoalEventClosureView | null {
-    const row = db.prepare(`
-      SELECT c.*, c.rowid AS stored_row FROM goal_event_closures c
-      JOIN goal_work_events e ON e.event_id = c.event_id AND e.goal_id = c.goal_id
-      WHERE c.goal_id = ?
-        AND c.completion_applied = 1 AND c.superseded = 0
-      ORDER BY e.journal_seq DESC LIMIT 1
-    `).get(goalId) as Row | undefined;
-    return row ? mapClosure(row) : null;
-  },
     closureByEventId(goalId: string, eventId: string): GoalEventClosureView | null {
     const row = db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_closures WHERE event_id = ? AND goal_id = ?

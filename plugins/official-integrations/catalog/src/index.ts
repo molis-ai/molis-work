@@ -240,7 +240,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   };
 }
 
-export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec } from "./catalog.js";
+export { CATALOG_CONNECTORS, getCatalogSpec } from "./catalog.js";
 export { officialMethodsFor, OFFICIAL_CONNECTOR_METHODS } from "./methods.js";
 export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
 export { CatalogLiveError, type CatalogFetch, type CatalogWebResult } from "./http.js";

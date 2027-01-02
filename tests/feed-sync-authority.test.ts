@@ -12,8 +12,10 @@ import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/pla
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedRouteHandlers, createFeedSourceHandlers, feedManifest, feedQueryActions, feedSourceActions, type FeedRouteHandlerPorts } from "@molis-ai/molis-work-plugin-feed";
-import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { FEED_PLUGIN_ID, createFeedRouteHandlers, createFeedSourceHandlers, feedManifest, feedQueryActions, feedSourceActions, type FeedRouteHandlerPorts } from "@molis-ai/molis-work-plugin-feed";
+import { SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { FEED_ACTION_PERMISSIONS } from "./fixtures/feed-permissions.js";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host/testing";
 import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-feed/store';
 import { LocalSqliteStorage } from '@molis-ai/molis-work-storage';
@@ -343,7 +345,7 @@ test("an account message that keeps failing to be read in is set aside, later on
   const source = feed.sources.upsert(accountSourceRecord("github", { status: "active" }));
   bindLocalFeedSourceAccount(home, source, account.connection_id);
   const actions = typedActionClient(new ActionService());
-  const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: FEED_SOURCE_ACTIONS,
+  const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: Object.values(feedSourceActions),
     handlers: createFeedSourceHandlers(DEMO_PROJECT_ID, { feed: () => feed, sources: () => sources, connectorSync: () => connectorSync }) });
   try {
     const sync = () => actions.invoke(caller, feedSourceActions.sync, { source_id: source.source_id });
@@ -400,7 +402,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
     if (mode === "scheduled-revoked") sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
     const signals = new SignalsModule(fromProjectConnection(feedDb)), actions = typedActionClient(new ActionService(undefined, { pluginPermits: () => true }));
-    const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: FEED_SOURCE_ACTIONS,
+    const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: Object.values(feedSourceActions),
       handlers: createFeedSourceHandlers(DEMO_PROJECT_ID, { feed: () => feed, sources: () => sources, connectorSync: () => connectorSync }) });
     const context: ActionCallContext = { ...caller, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "common.error.forbidden" }); } };
     const snapshot = () => ({ feed: feed.snapshot(DEMO_PROJECT_ID), signals: signals.query.list(DEMO_PROJECT_ID, source.source_id),

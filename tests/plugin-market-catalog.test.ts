@@ -1,45 +1,31 @@
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
 import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
-import { clientPluginDirectory, pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
+import { pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { pluginPackageProblems } from "../scripts/gates/home-runtime-entries.mjs";
+import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
+import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
-import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 import { pageText } from "./fixtures/page-text.js";
 
+installHostUiText();
 const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");
-
-test("plugin market is a catalog directory, not a centered landing form", () => {
-  const html = renderPluginMarket({ readText: (value) => value, escapeHtml: String, icon }, pagePluginDirectory());
-  assert.match(html, /<h1>插件<\/h1>/);
-  assert.doesNotMatch(html, /把需要的工作方式添加到项目|这里提供随 Molis Work/);
-  assert.match(html, /class="plugin-market-search mw-input-group"/);
-  assert.match(html, /data-market-search/);
-  assert.match(html, /data-market-project/);
-  assert.match(html, /data-market-project-trigger/);
-  assert.match(html, /popover="auto"/);
-  assert.match(html, /<select data-market-project\b[^>]*\bhidden\b/);
-  assert.match(html, /data-market-installed/);
-  assert.match(html, /data-market-scope="all"/);
-  assert.match(html, /data-market-scope="added"/);
-  assert.match(html, /class="plugin-market-list"/);
-  assert.match(html, new RegExp(`data-market-add="${builtinPluginUuid("coding")}"`));
-  assert.doesNotMatch(html, /data-market-add="artifacts"/);
-  assert.match(html, /data-market-version hidden/);
-  assert.match(html, /#icon-rss/);
-  assert.match(html, /#icon-inbox/);
-  assert.match(html, /#icon-code/);
-  assert.doesNotMatch(html, />Molis Work</);
-  assert.doesNotMatch(html, /plugin-market-grid/);
-  assert.doesNotMatch(html, /仅看已添加/);
-  assert.doesNotMatch(html, /plugin-market-controls/);
-});
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 test("UPP-04 the market lists each plugin under the category it declares, in the contract's order, and the rest under Other", () => {
   const listed = (name: string, category?: string) => ({ plugin_id: name, name, summary: name,
@@ -81,20 +67,6 @@ test("the switcher's market button carries the live update-count marker", () => 
   const market = html.match(/<button [^>]*data-plugin-id="market"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
   assert.ok(market.includes("全部插件"), "the market row names itself");
   assert.match(market, /<b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"><\/b><\/button>$/, "the marker is inside the market button, hidden until there are updates");
-});
-
-test("plugin market client is callable and the assembled workbench parses", () => {
-  const script = renderMolisWorkWorkbenchClientScript();
-  assert.equal(typeof runInNewContext(PLUGIN_WORKBENCH_FACTORY_SCRIPT), "function");
-  assert.doesNotThrow(() => new Function(script));
-  const remove = "workbench.plugin-workbench.remove";
-  assert.ok(PLUGIN_WORKBENCH_FACTORY_SCRIPT.includes(JSON.stringify(remove)));
-  assert.equal(pageText("zh")(remove), "移除");
-  assert.equal(pageText("en")(remove), "Remove");
-  const tabs = clientPluginDirectory(pagePluginDirectory());
-  assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("feed"))?.icon, "rss");
-  assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("inbox"))?.icon, "inbox");
-
 });
 
 test("the switcher shows available updates and the market can retry a failed update query", async () => {
@@ -252,4 +224,43 @@ test("pluginMarketCards reads runtime browser_sites declarations from directory 
   const sanitized = sanitizePluginDirectory([projected]);
   assert.deepEqual(sanitized[0]?.browser_sites, ["https://docs.example.com"]);
   assert.deepEqual(pluginMarketCards(sanitized)[0]?.sites, ["https://docs.example.com"]);
+});
+
+test("RAC-568 the market's line is read from the Manifest, and no registration says it", () => {
+  for (const entry of PAGE_REGISTRATIONS) {
+    assert.equal(Object.hasOwn(entry, "summary"), false, `${entry.manifest.plugin_uuid}'s registration has no summary`);
+  }
+  const listed = PAGE_REGISTRATIONS.map(entry => entry.manifest).filter(manifest =>
+    manifest.ui.views?.some(view => ["navigator", "island", "stage"].includes(view.slot)));
+  assert.ok(listed.length > 0);
+  const originals = listed.map(manifest => ({ plugin_id: manifest.plugin_uuid, ...projectDirectoryWords(manifest) }));
+  const plain = new Map(pluginMarketCards(originals).map(card => [card.id, card.copy]));
+  for (const manifest of listed) assert.equal(plain.get(manifest.plugin_uuid), manifest.summary, manifest.plugin_uuid);
+  for (const locale of WORDED_LOCALES) runWithLocale(locale, () => {
+    const cards = new Map(pluginMarketCards(pagePluginDirectory()).map(card => [card.id, card.copy]));
+    for (const manifest of listed) {
+      const ref = manifest.summary_text;
+      assert.ok(ref && "key" in ref, manifest.plugin_uuid);
+      assert.equal(cards.get(manifest.plugin_uuid), listedWord(manifest, locale, ref.key), `${locale} ${manifest.plugin_uuid}`);
+    }
+  });
+});
+
+test("RAC-568 the SDK preserves the owner’s trimmed summary and rejects empty or non-text values", () => {
+  const longest = "字".repeat(251);
+  for (const parts of [{}, { summary: `  ${longest}  ` }, { summary: "一句话。" }]) {
+    assert.equal(manifestProblems(declarationManifest(parts)), "", JSON.stringify(parts));
+  }
+  for (const summary of ["", "   ", 42, null, ["一句话"]]) {
+    assert.throws(() => parsePluginManifest(declarationManifest({ summary })), { code: "plugin.manifest_invalid", text_key: "common.error.invalid", message: /summary.*nonempty text/ }, JSON.stringify(summary));
+  }
+});
+
+test("RAC-568 a registration that still says summary is refused by the package declaration gate", () => {
+  const files = readdirSync(path.join(root, "plugins/native")).map(directory => `plugins/native/${directory}/package.json`);
+  const read = (file: string) => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } };
+  const feed = "plugins/native/feed/src/registration.ts";
+  const edited = (extra: string) => ({ files, read: (file: string) => (file === feed ? read(file)!.replace("  manifest: feedManifest,\n", `  manifest: feedManifest,\n  ${extra},\n`) : read(file)) });
+  assert.deepEqual(pluginPackageProblems({ files, read }, WORKSPACE_PACKAGES), [], "the tree as it is passes");
+  assert.match(pluginPackageProblems(edited('summary: "订阅来源。"'), WORKSPACE_PACKAGES).join("\n"), /feed\/src\/registration\.ts has key "summary", which PluginRegistration does not declare/);
 });

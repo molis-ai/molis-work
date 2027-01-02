@@ -197,7 +197,7 @@ export const HOME_DRAW = definePlatformPrompt({
 });
 
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): an internal prompt: a safety gate nobody edits. */
-export const COMPUTER_OWNER = "system:computer";
+const COMPUTER_OWNER = "system:computer";
 export const COMPUTER_ACTION_RISK = definePlatformPrompt({
   owner_id: COMPUTER_OWNER, prompt_id: "computer.action-risk", kind: "instruction", class: "internal", reply_language: "none",
   title: { literal: "Desktop action risk" }, purpose: { literal: "Judges whether one desktop step can be undone before it runs; a safety gate" },

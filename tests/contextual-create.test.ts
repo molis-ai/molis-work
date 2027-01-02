@@ -7,13 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { createChosen, dropDestinations, draftIntake, findTargets, makeConfirmed, putInto, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host/testing";
+import { createChosen, dropDestinations, draftIntake, findTargets, makeConfirmed, putInto, handleContextualHttp, intakeKey, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { contextualCandidates, fragmentCandidates } from "../apps/local-host/dist/contextual/ranking.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 
@@ -29,15 +30,7 @@ const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_i
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text }] });
 
 test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made at once and taken back only while unchanged", { timeout: 60_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "contextual-create-"));
-  const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
-  const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
-    permissions: ["lingguang:read", "lingguang:write", "todo:read", "todo:write"] };
-  const client = host.actionClient(ref);
-  const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
-  const invoke = <O>(capability_id: string, input: unknown) => actions.invoke({ capability_id }, input) as Promise<O>;
+  const { actions, invoke, close } = await openHost(["lingguang:read", "lingguang:write", "todo:read", "todo:write"], ["lingguang", "todo"]);
   try {
     const directory = await actions.discover();
     // The offers queries only prepare now: the bar shows each entry once, as a creation entry.
@@ -106,8 +99,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     await undoCreated(OWNER, other.undo_token!, actions);
     await assert.rejects(read(other.subject!.id), { code: "todo.not_found" }, "Todo's revert of a creation removes the todo");
   } finally {
-    await host.close();
-    await rm(home, { recursive: true, force: true });
+    await close();
   }
 });
 
@@ -284,11 +276,18 @@ test("SUP-05 more than 20 live creations keep their own undo until the card is d
 });
 
 // ---- W4-2 (context-program §21.10): 存为文档 is made at once by Pages; 拆成目标步骤 is always a card -----------------------------
-async function openHost(permissions: string[]) {
+async function openHost(permissions: string[], plugins: readonly string[]) {
   const home = await mkdtemp(join(tmpdir(), "contextual-create-"));
-  const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
+  const pluginIds = plugins.map(builtinPluginUuid);
+  const project = await withCatalog({ homeDirectory: home }, async catalog => {
+    const created = await catalog.createProject({ display_name: "Create", actor_id: "user" });
+    for (const pluginId of pluginIds) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: pluginId, actor_id: "user" });
+    return created;
+  });
+  await recordProjectEnabledConsentAtHome(home, project.project_id, pluginIds);
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withCatalog);
   const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
@@ -311,7 +310,7 @@ test("W4-2-03: draft with the prepared document alone, or put the passage in Mar
 });
 
 test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and taken back only while no one has changed it", { timeout: 60_000 }, async () => runWithLocale("zh", async () => {
-  const { actions, invoke, close } = await openHost(["pages:read", "pages:write"]);
+  const { actions, invoke, close } = await openHost(["pages:read", "pages:write"], ["pages"]);
   try {
     const directory = await actions.discover();
     const at = focus("p1");
@@ -365,7 +364,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
 }));
 
 test("choosing the Goals split intake prepares an actionable proposal card with the original passage", { timeout: 60_000 }, async () => {
-  const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write", "model:invoke"]);
+  const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write", "model:invoke"], ["goals"]);
   try {
     const directory = await actions.discover();
     const at = focus("g1");

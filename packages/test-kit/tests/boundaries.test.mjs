@@ -337,6 +337,8 @@ test("extracts aliases, import options, and template interpolations without stri
     "const skipped = import(`${packageName}`);",
     'const text = "import(\'@scope/string\')";',
     'const templateText = `import("@scope/template-text") ${"import(\'@scope/quoted\')"}`;',
+    'export const template = `import { definePlugin } from "generated-plugin-sdk";`;',
+    'export const prose = "from \\"not-a-module\\"";',
     '// import("@scope/line-comment");',
     '/* import("@scope/block-comment"); */',
     'type Events = import("../platform/storage.js").StorageSpace[];',

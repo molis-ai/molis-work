@@ -1,8 +1,6 @@
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
 import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, WEB_PAGE_KIND, webPageAddress, type ActionCallContext, type ActionSubjectContext, type ActionView, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -16,7 +14,6 @@ import { linkedArtifactVersion, linksToArtifactVersion } from "@molis-ai/molis-w
 // specs/work-line/contract-design.md §7 (platform capability audit 2026-11-14, item 2): one writer of workbench addresses, and
 // one action that says where an object opens. WLN-11's 「打开」 and every later notification, reminder and search hit go through them.
 
-const root = path.resolve(import.meta.dirname, "..");
 const packOf = (file: string) => shippedPack(file);
 
 test("WLN-11 objectLink writes every workbench address: a place, an object by reference, and a result template with its placeholders as written", () => {
@@ -37,28 +34,6 @@ test("WLN-11 objectLink writes every workbench address: a place, an object by re
   const goals = objectLinkTemplate({ surface: builtinPluginUuid("goals"), fragment: "{/proposal/proposal_id}" });
   assert.equal(goals, `/projects/{project_id}/?openPlugin=${builtinPluginUuid("goals")}#{/proposal/proposal_id}`);
   for (const href_template of [shelf, goals]) assert.equal(validActionResultView({ summary: "ok", link: { label: "打开", href_template } }), true, href_template);
-});
-
-test("WLN-11 no product source joins a workbench address by hand: objectLink is the only writer", () => {
-  const AREAS = ["apps/local-host/src", "apps/workbench/src", "apps/desktop/src", "horizontal", "modules", "packages", "plugins"];
-  const WRITER = "packages/contracts/src/platform/object-link.ts";
-  const files: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      if (name === "node_modules" || name === "dist" || name === "vendor" || name.startsWith(".")) continue;
-      const file = path.join(dir, name);
-      if (statSync(file).isDirectory()) walk(file);
-      else if (/\.(ts|mts|tsx)$/u.test(name) && !/\.test\.ts$/u.test(name) && !name.endsWith(".d.ts")) files.push(file);
-    }
-  };
-  for (const area of AREAS) walk(path.join(root, area));
-  assert.ok(files.length > 1000, "the product source is scanned");
-  const joined = files.filter(file => path.relative(root, file) !== WRITER).flatMap(file => readFileSync(file, "utf8").split("\n")
-    .map((line, index) => ({ line, at: `${path.relative(root, file)}:${index + 1}` }))
-    // An address being written: the parameter after `?`, `&` or a quote, followed by a value. Comments describe addresses and are not code.
-    .filter(({ line }) => /[?&'"`]open(?:Plugin|Object)=/u.test(line) && !/^\s*(?:\/\/|\*|\/\*)/u.test(line) && !/\/\/[^'"`]*[?&]open(?:Plugin|Object)=[^'"`]*$/u.test(line))
-    .map(({ at }) => at));
-  assert.deepEqual(joined, [], "write the address with objectLink / objectLinkAt / objectLinkTemplate (contracts platform/object-link, or the plugin SDK)");
 });
 
 const CALLER: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] };

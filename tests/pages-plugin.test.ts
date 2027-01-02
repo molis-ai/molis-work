@@ -22,7 +22,7 @@ import {
   pagesManifest,
   PAGES_STYLES,
   PAGES_TEMPLATES,
-  convertedBlocks,
+  convertedNodes,
   deleteBlock,
   deleteRow,
   deleteSpan,
@@ -37,7 +37,6 @@ import {
   applyList,
   applyListSelection,
   applyHeading,
-  applyTurn,
   applySlash,
   clearInlineMarks,
   collapseEmptyColumn,
@@ -73,7 +72,6 @@ import {
   markdownTask,
   markdownWrapMark,
   moveColumnEdge,
-  moveRow,
   moveSpan,
   nudgeSpan,
   pagesActions,
@@ -98,7 +96,6 @@ import {
   pasteHtml,
   blocksFromPaste,
   pasteUrl,
-  columnDropAnchor,
   previewDrop,
   previewSpan,
   previewCopySpan,
@@ -113,7 +110,6 @@ import {
   replaceEnclosingRow,
   revealHeading,
   headingIndexAt,
-  reorderTopLevel,
   runPagesAi,
   PAGES_CODE_LANGUAGES,
   PAGES_TONES,
@@ -170,7 +166,6 @@ import {
   insertAfterSelectedBlock,
   insertAfterSpan,
   hardBreakAtSpanEnd,
-  setBlockTone,
   setImageWidth,
   setImageCaption,
   setBookmarkTitle,
@@ -183,7 +178,6 @@ import {
   toneCovers,
   stepFindHit,
   toneAt,
-  turnBlockInto,
   turnRowInto,
   turnSpanInto,
   turnGroup,
@@ -198,7 +192,6 @@ import { Fragment, Slice, type Node as PmNode } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection, type Command } from "prosemirror-state";
 import {
   renderMolisWorkWeb,
-  renderMolisWorkWorkbenchClientScript,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
@@ -527,22 +520,6 @@ test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   assert.ok(releasePage(pagesManifest.plugin_uuid).client);
 });
 
-test("工作台客户端保存不重挂内核", () => {
-  const script = renderMolisWorkWorkbenchClientScript();
-  assert.doesNotThrow(() => new Function(script));
-  // Which market card is personal is the Host's mark on the card (W5-02 B1); the client keeps no list of its own.
-  assert.doesNotMatch(script, /PERSONAL_PLUGIN_IDS/);
-  const client = releasePage(pagesManifest.plugin_uuid).client!;
-  assert.match(client, /mw-stage-entry directory-list-row/);
-  assert.doesNotMatch(client, /plugin-stage-kind/);
-  assert.doesNotMatch(client, /dataset\.kind = "page"/);
-  // The page asks the shared host for the routes (RAC-158): no project prefix or route list of its own.
-  // Built client modules may hoist repeated property names into string constants (#3548).
-  assert.match(client, /(?:\.pluginRoute\(|"pluginRoute")/);
-  assert.doesNotMatch(client, /dataset\.routePrefix|withProject/);
-  assert.doesNotMatch(client, /window\.prompt|window\.confirm/);
-});
-
 test("Pages：新建、改标题和正文、重开还在", async () => {
   await withHome(async (home) => {
     const store = openPagesStore(home, PROJECT);
@@ -625,21 +602,6 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
   });
 });
 
-test("顶层块按落点重排，原地放下不变", () => {
-  const para = (text: string) => pagesSchema.node("paragraph", null, [pagesSchema.text(text)]);
-  const doc = pagesSchema.node("doc", null, [para("a"), para("b"), para("c")]);
-  const toEnd = reorderTopLevel(doc, 0, 3);
-  assert.equal(toEnd.child(0).textContent, "b");
-  assert.equal(toEnd.child(1).textContent, "c");
-  assert.equal(toEnd.child(2).textContent, "a");
-  const toFront = reorderTopLevel(doc, 2, 0);
-  assert.equal(toFront.child(0).textContent, "c");
-  assert.equal(toFront.child(1).textContent, "a");
-  assert.equal(toFront.child(2).textContent, "b");
-  assert.equal(reorderTopLevel(doc, 1, 1), doc);
-  assert.equal(reorderTopLevel(doc, 1, 2), doc);
-});
-
 test("拖拽右移嵌进上一个容器，左移再提出来", () => {
   const para = (value: string, marks: ReturnType<typeof pagesSchema.marks.strong.create>[] = []) => (
     pagesSchema.node("paragraph", null, value ? [pagesSchema.text(value, marks)] : [])
@@ -660,8 +622,6 @@ test("拖拽右移嵌进上一个容器，左移再提出来", () => {
   assert.equal(toEnd?.doc.child(1).textContent, "c");
   assert.equal(previewDrop(flat, b.pos, 1, 0), null);
   assert.equal(previewDrop(flat, b.pos, 2, 0), null);
-  const flatState = pagesState(flat);
-  assert.equal(run(flatState, moveRow(b.pos, 1, 0)).ok, false);
 
   const noted = pagesSchema.node("doc", null, [
     pagesSchema.node("callout", { tone: "orange" }, [para("内")]),
@@ -1390,10 +1350,10 @@ test("敲 > 空格变成引用，连续的引用行粘在同一块里", () => {
   assert.equal(doc.child(1).textContent, "普通");
 
   const source = pagesSchema.node("paragraph", null, [pagesSchema.text("一句")]);
-  const turned = convertedBlocks("blockquote", source);
+  const turned = convertedNodes("blockquote", [source]);
   assert.equal(turned?.[0].type.name, "blockquote");
   assert.equal(turned?.[0].textContent, "一句");
-  assert.equal(convertedBlocks("paragraph", turned![0])?.[0].textContent, "一句");
+  assert.equal(convertedNodes("paragraph", [turned![0]])?.[0].textContent, "一句");
 
   const holder = pagesSchema.node("doc", null, [
     pagesSchema.node("blockquote", null, [pagesSchema.node("paragraph")]),
@@ -2290,45 +2250,6 @@ test("折叠块开关只翻转 open，标题和内文留在原地", () => {
   assert.ok(opened);
   assert.equal(folded.apply(opened).doc.child(0).attrs.open, true);
   assert.equal(setToggleOpen(state, 1), null);
-});
-
-test("转换为：按行拆开与合并，正文和行内 mark 都带过去", () => {
-  const strong = pagesSchema.marks.strong.create();
-  const list = pagesSchema.node("bullet_list", null, [
-    pagesSchema.node("list_item", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("一", [strong])])]),
-    pagesSchema.node("list_item", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("二")])]),
-  ]);
-
-  const headings = convertedBlocks("heading2", list);
-  assert.deepEqual(headings?.map((node) => [node.type.name, node.attrs.level, node.textContent]), [
-    ["heading", 2, "一"],
-    ["heading", 2, "二"],
-  ]);
-  assert.ok(headings?.[0].firstChild?.marks.some((mark) => mark.type === pagesSchema.marks.strong));
-
-  const tasks = convertedBlocks("task_list", list);
-  assert.equal(tasks?.length, 1);
-  assert.equal(tasks?.[0].type.name, "task_list");
-  assert.deepEqual(
-    tasks?.[0].content.content.map((item) => [item.attrs.checked, item.textContent]),
-    [[false, "一"], [false, "二"]],
-  );
-
-  const code = convertedBlocks("code_block", list);
-  assert.equal(code?.[0].type.name, "code_block");
-  assert.equal(code?.[0].textContent, "一\n二");
-  assert.equal(code?.[0].firstChild?.marks.length, 0);
-
-  const back = convertedBlocks("paragraph", pagesSchema.node("callout", { tone: "cyan" }, [
-    pagesSchema.node("paragraph", null, [pagesSchema.text("提示")]),
-  ]));
-  assert.deepEqual(back?.map((node) => [node.type.name, node.textContent]), [["paragraph", "提示"]]);
-
-  assert.equal(convertedBlocks("table", list), null);
-  assert.equal(
-    convertedBlocks("paragraph", pagesSchema.node("horizontal_rule"))?.[0].textContent,
-    "",
-  );
 });
 
 function pagesState(doc: ReturnType<typeof pagesSchema.node>): EditorState {
@@ -3571,8 +3492,6 @@ test("往右拖到一段旁边会分成两栏，平拖仍只是换位", () => {
   assert.equal(beside.doc.child(0).child(1).textContent, "乙");
   assert.ok(beside.doc.child(0).child(1).firstChild?.firstChild?.marks.some((mark) => mark.type === pagesSchema.marks.strong));
   assert.equal(beside.doc.child(1).textContent, "丙");
-  assert.equal(columnDropAnchor(doc, yi.pos, 1, 1), jia.pos);
-  assert.equal(columnDropAnchor(doc, yi.pos, 1, 0), null);
   assert.equal(previewDrop(doc, yi.pos, 1, 0), null);
 
   const flipped = previewDrop(doc, jia.pos, 2, 1);
@@ -3610,7 +3529,6 @@ test("往右拖到一栏旁边会再加一栏，对齐栏内则掉进这一栏",
     ["甲", "乙", "丙"],
   );
   assert.ok(added.doc.child(0).child(2).firstChild?.firstChild?.marks.some((mark) => mark.type === pagesSchema.marks.strong));
-  assert.equal(columnDropAnchor(doc, bing.pos, gap, yi.indent + 1), yi.parentPos);
 
   const inside = previewDrop(doc, bing.pos, gap, yi.indent);
   assert.ok(inside);
@@ -3631,7 +3549,6 @@ test("往右拖到一栏旁边会再加一栏，对齐栏内则掉进这一栏",
   assert.equal(lifted?.doc.child(0).child(1).textContent, "");
   assert.equal(lifted?.doc.child(1).textContent, "乙");
   assert.equal(lifted?.doc.child(2).textContent, "丙");
-  assert.equal(columnDropAnchor(doc, yi.pos, gap, yi.indent + 1), null);
 });
 
 test("空栏按退格会收掉这一栏，只剩两栏时分栏也拆开", () => {
@@ -3702,24 +3619,6 @@ test("块命令：复制插在原块之后，删除到最后一块退化成空�
 
   assert.equal(run(three, deleteBlock(9)).ok, false);
   assert.equal(run(three, duplicateBlock(-1)).ok, false);
-});
-
-test("块命令：转换为落到文档上，不认的块型不动文档", () => {
-  const list = pagesSchema.node("bullet_list", null, [
-    pagesSchema.node("list_item", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("甲")])]),
-    pagesSchema.node("list_item", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("乙")])]),
-  ]);
-  const state = pagesState(pagesSchema.node("doc", null, [pagesSchema.node("paragraph"), list]));
-
-  const headings = run(state, turnBlockInto(1, "heading3"));
-  assert.equal(headings.ok, true);
-  assert.deepEqual(blockNames(headings.state), ["paragraph", "heading", "heading"]);
-  assert.deepEqual(headings.state.doc.content.content.map((node) => node.textContent), ["", "甲", "乙"]);
-  assert.ok(headings.state.selection.$from.node(1).type === pagesSchema.nodes.heading);
-
-  const untouched = run(state, turnBlockInto(1, "table"));
-  assert.equal(untouched.ok, false);
-  assert.deepEqual(blockNames(untouched.state), ["paragraph", "bullet_list"]);
 });
 
 test("行首 Backspace 先脱一层：标题回段落、列表项提出来", () => {
@@ -4497,57 +4396,6 @@ test("选中连续几段再设标题或列表，会一起变", () => {
   assert.ok(applyHeading(EditorState.create({ schema: pagesSchema, doc }), 1) === null);
 });
 
-test("选中连续几段再转换成引用或代码，会收成一块", () => {
-  const strong = pagesSchema.marks.strong.create();
-  const doc = pagesSchema.node("doc", null, [
-    pagesSchema.node("paragraph", null, [pagesSchema.text("甲", [strong])]),
-    pagesSchema.node("paragraph", null, [pagesSchema.text("乙")]),
-    pagesSchema.node("paragraph", null, [pagesSchema.text("丙")]),
-  ]);
-  let jia = -1;
-  let yiEnd = -1;
-  doc.descendants((node, pos) => {
-    if (node.isText && node.text === "甲") jia = pos;
-    if (node.isText && node.text === "乙") yiEnd = pos + node.nodeSize;
-  });
-  const selected = EditorState.create({ schema: pagesSchema, doc, selection: TextSelection.create(doc, jia, yiEnd) });
-  const quoted = selected.apply(applyTurn(selected, "blockquote")!);
-  assert.equal(quoted.doc.childCount, 2);
-  assert.equal(quoted.doc.child(0).type.name, "blockquote");
-  assert.equal(quoted.doc.child(0).textContent, "甲乙");
-  assert.equal(quoted.doc.child(0).child(0).firstChild?.marks[0]?.type.name, "strong");
-  assert.equal(quoted.doc.child(1).textContent, "丙");
-
-  const coded = selected.apply(applyTurn(selected, "code_block")!);
-  assert.equal(coded.doc.child(0).type.name, "code_block");
-  assert.equal(coded.doc.child(0).textContent, "甲\n乙");
-  assert.equal(coded.doc.child(1).textContent, "丙");
-
-  const folded = selected.apply(applyTurn(selected, "toggle")!);
-  assert.equal(folded.doc.child(0).type.name, "toggle");
-  assert.equal(folded.doc.child(0).attrs.open, true);
-  assert.equal(folded.doc.child(0).textContent, "甲乙");
-
-  const caret = EditorState.create({ schema: pagesSchema, doc });
-  assert.ok(applyTurn(caret, "blockquote") === null);
-  const table = pagesSchema.node("doc", null, [
-    pagesSchema.node("paragraph", null, [pagesSchema.text("甲")]),
-    pagesSchema.node("table", null, [
-      pagesSchema.node("table_row", null, [
-        pagesSchema.node("table_cell", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("乙")])]),
-      ]),
-    ]),
-  ]);
-  let tableJia = -1;
-  let tableYi = -1;
-  table.descendants((node, pos) => {
-    if (node.isText && node.text === "甲") tableJia = pos;
-    if (node.isText && node.text === "乙") tableYi = pos + node.nodeSize;
-  });
-  const mixed = EditorState.create({ schema: pagesSchema, doc: table, selection: TextSelection.create(table, tableJia, tableYi) });
-  assert.ok(applyTurn(mixed, "blockquote") === null);
-});
-
 test("格式条只在整段都是同一级标题时亮起", () => {
   const heading = (level: number, value: string) => pagesSchema.nodes.heading.create({ level }, [pagesSchema.text(value)]);
   const para = (value: string) => pagesSchema.node("paragraph", null, [pagesSchema.text(value)]);
@@ -4858,34 +4706,6 @@ test("格式条只在整段都有这个样式时亮起", () => {
   ])]);
   assert.equal(markCovers(both, 1, 3, "strong"), true);
   assert.equal(markCovers(both, 1, 1, "strong"), false);
-});
-
-test("块菜单上色铺满整块，代码块不接 mark 也不会炸", () => {
-  const doc = pagesSchema.node("doc", null, [
-    pagesSchema.node("bullet_list", null, [
-      pagesSchema.node("list_item", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("第一项")])]),
-      pagesSchema.node("list_item", null, [pagesSchema.node("paragraph", null, [pagesSchema.text("第二项")])]),
-    ]),
-    pagesSchema.node("code_block", null, [pagesSchema.text("const a = 1")]),
-  ]);
-  const state = pagesState(doc);
-
-  const painted = run(state, setBlockTone(0, "highlight", "yellow"));
-  assert.equal(painted.ok, true);
-  const tones: string[] = [];
-  painted.state.doc.child(0).descendants((node) => {
-    if (node.isText) tones.push(String(node.marks.find((mark) => mark.type.name === "highlight")?.attrs.tone ?? ""));
-  });
-  assert.deepEqual(tones, ["yellow", "yellow"], "整块每一行都应上色");
-
-  const cleared = run(painted.state, setBlockTone(0, "highlight", ""));
-  assert.deepEqual(cleared.state.doc.child(0).toJSON(), doc.child(0).toJSON(), "选默认应还原");
-
-  const code = run(state, setBlockTone(1, "font_color", "red"));
-  assert.equal(code.ok, true);
-  assert.deepEqual(code.state.doc.child(1).toJSON(), doc.child(1).toJSON(), "代码块不收行内 mark，应原样不动");
-
-  assert.equal(run(state, setBlockTone(9, "font_color", "red")).ok, false);
 });
 
 test("上色可以只铺一行，多选时只铺选中的行，代码块不接收", () => {

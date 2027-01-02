@@ -36,10 +36,7 @@ function renderPolicyEditor(
   </div>`;
 }
 
-  function renderProgressCheckSummary(policy: GoalsPolicyItem["resolved_policy"]): string {
-    return `<div class="rule-summary"><h3>${uiText("goals.policy-ui.checks-still-required-before-completion")}</h3><ul><li>${policy.human_approval ? uiText("goals.policy-ui.need-approve-final-result") : uiText("goals.policy-ui.final-approval-not-required")}</li></ul></div>`;
-  }
-  return { renderPolicyEditor, renderProgressCheckSummary };
+  return { renderPolicyEditor };
 }
 
 export const STATUS_MARKS: Record<GoalPresentationState, StateRingState> = {

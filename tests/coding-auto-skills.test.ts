@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { declaredPrompts, agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import test from "node:test";
 import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
-import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentRunHandle, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -69,49 +69,6 @@ test("SKP-03 SKP-10: the Skills written for the caller come first and none is ke
 
 const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
-const skillRef = (id: string): SkillSelection => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
-  install_id: "notes-install", skill_id: id });
-const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.body.read", operation: "query",
-  provider: { provider_id: "system.skills", title: "技能", kind: "system" }, availability: { available: true },
-  action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [], input_schema: { type: "object" } } });
-const entry = (ref: SkillSelection): SkillCatalogEntry => ({ ref, name: ref.skill_id, description: "d", applies_to: "coding", user_invocable: true, tools: [], resources: [],
-  connector_categories: [], runs_scripts: false, excerpt: "", state: "auto", settings_revision: 1,
-  pack: { plugin_id: ref.source.plugin_id, title: "Notes", publisher_label: "Example", scope: "project" }, availability: { available: true } });
-
-test("SKP-10: the round hands its consumer and frozen named list to the action client its tool calls go through", async () => {
-  const seen: Array<ActionSkillRound | undefined> = [];
-  const named = skillRef("coding-auto"), viewUnderTest = view(named);
-  const capabilities = emptyCapabilityMatrix(); capabilities.skills = "supported";
-  const adapter: AgentRuntimeAdapter = {
-    descriptor: { runtime_id: "probe", display_name: "probe", provider_version: "1.0.0", capabilities, supports_action_tools: true },
-    async health() { return { ok: true, status: "ready", message: "就绪" }; },
-    createSession: () => { throw new Error("not used"); }, read: () => { throw new Error("not used"); }, observe: () => { throw new Error("not used"); },
-    control: () => { throw new Error("not used"); }, readCommandOutput: () => { throw new Error("not used"); },
-    async readSession(session) { return { session, owner: { project_id: "project", plugin_id: CODING, install_id: "install-1", actor_id: "tester" }, title: "读", runs: [], latest_run: null }; },
-    async start(request: AgentStartRequest): Promise<AgentRunHandle> {
-      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
-        prompts: [], skills: (request.role?.skills ?? []).map(({ body: _body, ...skill }) => skill), mcp_tools: [], host_tools: [...(request.role?.host_tools ?? [])],
-        text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true },
-        ...(request.action_tools?.length ? { action_tools: [...request.action_tools] } : {}) } };
-    },
-  };
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
-  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY],
-    // Coding's declared scene, as the Host's composition passes it (`skillConsumerOf`, BL-b44-coding-scene-enum).
-    skillCatalog: { consumer: "coding", named: [named], list: async (_consumer, refs) => refs.map(entry), readBodies: async (_consumer, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })) },
-    actions: async (_runtime, { skillRound } = {}) => { seen.push(skillRound); return { discover: async () => [viewUnderTest], invoke: async () => ({ results: [] }) }; } };
-  const request: AgentStartRequest = { session: { session_id: "session-1", runtime_id: "probe" }, project_id: "project", plugin_id: CODING, install_id: "install-1",
-    actor_id: "tester", task: "读一下", role_id: "reader", directory: { canonical_path: DIRECTORY, realpath_verified: true }, skills: [named],
-    action_tools: [{ capability_id: "skills.body.read", provider_id: "system.skills" }] };
-  await host.start("probe", request, authority);
-  const round = seen[0]?.round;
-  assert.match(round ?? "", /^[0-9a-f-]{36}$/u, "SKL-02: the round carries its own number, which the catalog counts its automatic picks under");
-  assert.deepEqual(seen, [{ consumer: "coding", named: [named], round }], "a workspace role's round is Coding's, with its frozen named list, its number and nothing else");
-  seen.length = 0;
-  await host.start("probe", { ...request, auto_skills: false }, authority);
-  assert.equal((seen[0] as ActionSkillRound | undefined)?.auto, false, "SKL-11: 「这次不用技能」 reaches the catalog as the round's own word");
-  assert.notEqual(seen[0]?.round, round, "each round has its own number");
-});
 
 type ToolResult = { type: string; content?: string | Array<{ text?: string }> };
 /** What the model's last call came back with, without what the SDK adds after it. */

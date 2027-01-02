@@ -28,7 +28,7 @@ const MCP_ERROR_KINDS = {
   grant_invalid: "invalid",
   context_host_missing: "invalid", runtime_identity_missing: "invalid",
   context_changed: "invalid", context_refresh_required: "conflict", tool_disabled: "unavailable", connection_incomplete: "unavailable",
-  not_found: "not_found", path_required: "invalid", url_invalid: "invalid", runtime_decide_unsupported: "invalid",
+  not_found: "not_found", path_required: "invalid", url_invalid: "invalid",
 } as const satisfies Readonly<Record<string, ActionErrorKind>>;
 
 export type McpErrorReason = keyof typeof MCP_ERROR_KINDS;

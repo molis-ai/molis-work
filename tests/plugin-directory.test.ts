@@ -19,10 +19,10 @@ import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settin
 import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
-import { clientPluginDirectory, hostSurfaceDirectory, pluginDirectoryFor, railEntries, renderPluginDirectoryData, scriptJson } from "@molis-ai/molis-work-app-workbench/testing";
+import { pluginTabTitles, sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, hostSurfaceDirectory, islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, scriptJson, settingsEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { creatableKinds, UiHost } from "@molis-ai/molis-work-ui-host";
+import { creatableKinds, directoryRegistry, UiHost, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { defineWorkflowContentActions } from "@molis-ai/molis-work-plugin-sdk";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -538,4 +538,85 @@ test("what a round is told of a space follows the space's own switch: a plugin t
       assert.ok(other.on.includes(todo) && other.off.includes(pages), "another space answers for itself");
     } finally { unwatch(); }
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("BRC-03 · one registry preserves the source of tied view ids, shell owners, titles, enabled views and opening-view icons", () => {
+  installHostUiText();
+  const sharedId = testPluginUuid("selected");
+  const stalledId = testPluginUuid("stalled-package");
+  const stageId = "c2eb2fe7-c119-4366-9243-212e928ac4db";
+  const islandId = "1104b0ab-5503-4b74-9847-7049cc3bb729";
+  const catalogDirectory: PluginDirectory = [
+    { plugin_id: sharedId, name: "项目插件", ui: { views: [
+      { view_id: "open", slot: "navigator", title: "项目入口", order: 20, group: "advance", rail: "core", pinned_default: true,
+        creates: { station: "one", title: "新文稿" } },
+      { view_id: "side", slot: "side", title: "项目侧栏", order: 20 },
+      { view_id: "settings", slot: "settings", title: "项目设置", order: 1 },
+    ] } },
+    { plugin_id: stalledId, name: "旧安装", home: true, ui: { views: [
+      { view_id: "open", slot: "navigator", title: "旧安装入口", order: 21, group: "advance", rail: "extend" },
+      { view_id: "side", slot: "side", title: "旧安装侧栏", order: 21 },
+      { view_id: "settings", slot: "settings", title: "旧安装设置", order: 2 },
+    ] } },
+    { plugin_id: testPluginUuid("disabled"), name: "停用插件", ui: { views: [
+      { view_id: "open", slot: "navigator", title: "停用入口", order: 1 },
+      { view_id: "side", slot: "side", title: "停用侧栏", order: 1 },
+      { view_id: "settings", slot: "settings", title: "停用设置" },
+    ] } },
+    { plugin_id: stageId, name: "原包名称", ui: { views: [
+      { view_id: "later", slot: "stage", title: "次要舞台", order: 20 },
+      { view_id: "first", slot: "stage", title: "首个舞台", icon: "file", order: 10 },
+    ] } },
+    { plugin_id: islandId, name: "岛屿插件", ui: { views: [
+      { view_id: "open", slot: "island", title: "岛屿入口", order: 1, group: "personal",
+        creates: { station: "two", title: "新笔记" } },
+      { view_id: "stage", slot: "stage", title: "岛屿舞台", order: 1 },
+    ] } },
+  ];
+  const enabled = catalogDirectory.filter(entry => entry.plugin_id !== testPluginUuid("disabled")).map(entry => entry.plugin_id);
+
+  // Registry preserves original manifest identity and copy-on-read isolation.
+  const registry = directoryRegistry(catalogDirectory, enabled);
+  const placements = registry.placements("side");
+  assert.deepEqual(placements.map(({ manifest, view }) => [manifest.plugin_id, view.title]), [
+    [sharedId, "项目侧栏"], [stalledId, "旧安装侧栏"],
+  ]);
+  assert.equal(placements[0]!.manifest, catalogDirectory[0]);
+  assert.equal(placements[1]!.manifest, catalogDirectory[1]);
+  assert.deepEqual(registry.slot("side"), placements.map(({ view }) => view));
+  assert.ok(registry.slot("side").every(v => !Object.hasOwn(v, "manifest")));
+  placements[0]!.view.title = "读到的副本";
+  assert.equal(registry.slot("side").find(v => v.plugin_id === sharedId && v.view_id === "side")?.title, "项目侧栏");
+
+  // Rail, island, settings (Shelf last), creatableKinds, and platform tab titles.
+  const rail = railEntries(enabled, catalogDirectory);
+  assert.deepEqual(rail.map(({ surface, label, group, rail: zone }) => [surface, label, group, zone]), [
+    [sharedId, "项目入口", "advance", "core"],
+    [stalledId, "旧安装入口", "advance", "extend"],
+    [stageId, "原包名称", null, null],
+  ]);
+  assert.ok(rail.every(entry => !("chosen" in entry)));
+  assert.ok(rail.every(entry => !("pinned_default" in entry)));
+  assert.equal(rail.at(-1)!.glyph, "file");
+  assert.deepEqual(islandEntries(enabled, catalogDirectory).map(({ surface, label, group }) => [surface, label, group]), [[islandId, "岛屿入口", "personal"]]);
+  assert.deepEqual(settingsEntries(enabled, catalogDirectory).map(v => v.title), ["项目设置", "旧安装设置", "置物架"]);
+  assert.deepEqual(creatableKinds(enabled, catalogDirectory).map(({ plugin_id, title }) => [plugin_id, title]), [[sharedId, "新文稿"], [islandId, "新笔记"]]);
+  const titles = pluginTabTitles(catalogDirectory);
+  assert.equal(titles.artifacts, "成果");
+  assert.equal(titles.sessions, "外部 AI 会话");
+  assert.equal(titles.memory, "记忆", "the personal menu opens a titled tab without a plugin tile");
+  assert.equal(titles[sharedId], "项目入口");
+  assert.equal(titles[stalledId], "旧安装入口");
+  assert.equal(titles[stageId], "原包名称");
+  assert.equal(titles[islandId], "岛屿入口");
+
+  // BRC-03 U1: platform icons and opening view in Manifest order.
+  const glyphs = new Map(clientPluginDirectory([...pagePluginDirectory(), ...catalogDirectory]).map(({ id, icon }) => [id, icon]));
+  assert.equal(glyphs.get("home"), "home");
+  assert.equal(glyphs.get("market"), "grid");
+  assert.equal(glyphs.get("artifacts"), "package");
+  assert.equal(glyphs.get("sessions"), "history");
+  assert.equal(glyphs.get("memory"), "note");
+  assert.equal(glyphs.get(stageId), "package", "the first declared stage has no icon, even though the rail places the file view first");
+  assert.equal(railEntries([builtinPluginUuid("goals")], pagePluginDirectory()).find(entry => entry.surface === builtinPluginUuid("goals"))?.glyph, "target", "the navigator keeps its own icon");
 });

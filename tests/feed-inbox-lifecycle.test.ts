@@ -12,7 +12,8 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS } from "./fixtures/feed-permissions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, pullLocalDueSource } from "./fixtures/feed-library.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 

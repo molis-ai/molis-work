@@ -224,16 +224,3 @@ test("FAS-01: Attention maps only its current declared refusals at the Feed edge
     assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) => error === failure);
   }
 });
-
-test("the old error classes, the mappers and the old exports are gone", () => {
-  const gone: Array<[string, Record<string, unknown>, string[]]> = [
-    ["@molis-ai/molis-work-plugin-feed", feedPlugin as Record<string, unknown>, ["FeedStoreError", "feedRouteErrorResponse"]],
-    ["@molis-ai/molis-work-plugin-inbox", inboxPlugin as Record<string, unknown>, ["inboxRouteErrorResponse"]],
-    ["@molis-ai/molis-work-plugin-schedule", schedulePlugin as Record<string, unknown>, ["ScheduleTaskError", "scheduleRouteErrorResponse"]],
-    ["@molis-ai/molis-work-plugin-feed/contract", feedContracts as Record<string, unknown>, ["FeedDomainError"]],
-  ];
-  for (const [name, module, removed] of gone) for (const exported of removed) assert.equal(exported in module, false, `${name} no longer exports ${exported}`);
-  // FAS-02: callers use the shared model and current owner declarations.
-  assert.equal("FeedError" in feedContracts, false);
-  assert.equal("AttentionError" in attentionContracts, false);
-});

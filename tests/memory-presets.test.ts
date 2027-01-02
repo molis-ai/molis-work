@@ -47,6 +47,14 @@ async function memoryHome(t: TestContext) {
   return { get current() { return current; }, async reopen() { await current.close(); current = await open(); return current; } };
 }
 
+/** Real Prologue Node storage + SQLite ledger + MemoryService without booting MolisWorkLocalHost. */
+async function memoryPresetService(t: TestContext) {
+  const env = await memoryServiceHome(t, { projects: [projectId], access: openAccess });
+  const open = async () => ({ service: await env.open(), ledger: env.ledger(), backend: env.raw(person) });
+  let current = await open();
+  return { get current() { return current; }, async reopen() { await env.close(); current = await open(); return current; } };
+}
+
 // MEM-24: one switch moved leaves the others as they were, also after a restart.
 test("a memory switch the person moves changes only itself and is kept after restart", async t => {
   const env = await memoryHome(t), { actions, ledger } = env.current;
@@ -61,7 +69,7 @@ test("a memory switch the person moves changes only itself and is kept after res
 
 // MEM-24: all old write branches remain under off, while the person can still inspect and clear data.
 test("off blocks saving accepting restoring changing where used and importing but keeps history export and deletion", async t => {
-  const env = await memoryHome(t), { service, ledger, backend } = env.current;
+  const env = await memoryPresetService(t), { service, ledger, backend } = env.current;
   const kept = (await service.write(person, { spaces: ["*"], text: "周报先写风险" })).memory!;
   await service.change(person, { memory_id: kept.memory_id, action: "update", text: "周报先写结论" });
   await service.change(worker, { memory_id: kept.memory_id, action: "disable" });
@@ -106,7 +114,7 @@ test("off blocks saving accepting restoring changing where used and importing bu
 
 // MEM-24: manual is not off, and the former formation switch is not reinterpreted as off/manual.
 test("manual allows personal saving and acceptance while task reads and learning stop; form false alone still reads", async t => {
-  const env = await memoryHome(t); let { service } = env.current;
+  const env = await memoryPresetService(t); let { service } = env.current;
   // Both work in the personal space, so what they keep and read is under the person's own switches.
   const own = { ...worker, project_id: null }, me = { ...person, project_id: null };
   const candidate = await service.propose(own, proposal);
@@ -156,7 +164,7 @@ test("manual recall is explicit only at the protected memory HTTP entry and not 
 
 // MEM-24: task off is checked before storage and a switch change during an awaited read cannot leak a result/receipt.
 test("disabled task reads do no backend scan and a closing switch rejects an in-flight read before receipts", async t => {
-  const env = await memoryHome(t), { service, ledger, backend } = env.current;
+  const env = await memoryPresetService(t), { service, ledger, backend } = env.current;
   await service.write(person, { spaces: ["*"], text: "周报先写风险" });
   let scans = 0;
   const own = { ...worker, project_id: null };
@@ -174,7 +182,7 @@ test("disabled task reads do no backend scan and a closing switch rejects an in-
 
 // MEM-24: a Character's memory has no switches of its own: it is under those of the project it is used in.
 test("a Character's memory is under its project's switches, which survive restart, and is cleared with the project", async t => {
-  const env = await memoryHome(t); let { service } = env.current;
+  const env = await memoryPresetService(t); let { service } = env.current;
   const character = { ...person, character: { id: "writer", title: "写作顾问" } }, carrying = { ...character, person: false };
   const held = (await service.write(character, { for_character: true, text: "周报先写决定" })).memory!;
   assert.deepEqual([held.character_id, held.spaces], ["writer", [projectId]]);

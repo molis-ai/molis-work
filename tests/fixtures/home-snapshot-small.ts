@@ -1,21 +1,8 @@
-import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { TestContext } from "node:test";
-import { createHomeSnapshot } from "@molis-ai/molis-work-app-local-host/testing";
-import { sqliteErrorName } from "@molis-ai/molis-work-storage";
-
-/** Capture the driver's error as the independent reference for snapshot and restore assertions. */
-export function captureSqliteError(operation: () => unknown, code: string): Error {
-  try { operation(); } catch (error) {
-    assert.ok(error instanceof Error);
-    assert.equal(sqliteErrorName(error), code);
-    return error;
-  }
-  assert.fail(`SQLite should have rejected the operation with ${code}`);
-}
 
 export async function smallSnapshotHome(t: TestContext) {
   const area = await realpath(await mkdtemp(join(tmpdir(), "molis-snapshot-refusal-"))), home = join(area, "home"), snapshot = join(area, "snapshot");
@@ -43,16 +30,4 @@ export async function snapshotBusinessFingerprint(home: string): Promise<Record<
     }
   };
   await visit(home, ""); return result;
-}
-
-export async function assertSnapshotRefused(f: Awaited<ReturnType<typeof smallSnapshotHome>>, code?: string, message?: RegExp) {
-  const before = await snapshotBusinessFingerprint(f.home);
-  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), error => {
-    assert.ok(error instanceof Error);
-    if (code) { assert.ok("code" in error); assert.equal(error.code, code); }
-    if (message) assert.match(error.message, message);
-    return true;
-  });
-  assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "the refusal did not rewrite business files, keys or permissions");
-  assert.equal((await readdir(f.area)).some(name => name === "snapshot" || name.startsWith(".molis-home-snapshot-")), false, "no complete output or private staging is left by a normal refusal");
 }

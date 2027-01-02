@@ -48,24 +48,18 @@ async function review(store: LocalProjectDatabase, projectId: string, subject: A
 const outcome = (view: AcceptanceView) => view.requirements.map(item => ({ id: item.id, person: item.person, carried: item.carried, stands_on: item.stands_on,
   recheck: item.recheck, satisfied: item.satisfied }));
 
-test("PEQ-16 an assistant background task without Goals: item by item, and after rework only the touched item waits for another look", async t => {
-  const store = library(t);
-  writeProjectRoot(store.db, "p1", at);
-  const view = await review(store, "p1", WORK);
-  assert.deepEqual(outcome(view), [
-    { id: "r1", person: "accepted", carried: true, stands_on: "v1", recheck: null, satisfied: true },
-    { id: "r2", person: "pending", carried: false, stands_on: "v2", recheck: null, satisfied: false },
-    { id: "r3", person: "not_needed", carried: true, stands_on: "v1", recheck: null, satisfied: true },
-  ], "r1 keeps its acceptance and r3 its truthful check on v1 without tier downgrade; r2, reworked in v2, waits for the person");
-});
-
-test("PEQ-16 the same steps on a Goal end the same way, and the words, checks and decisions are only in the platform's tables", async t => {
+test("PEQ-16 the same steps on a Goal and an assistant task end the same way, and the words, checks and decisions are only in the platform's tables", async t => {
   const store = library(t);
   const app = new GoalProjectApplication(store);
   app.initializeBoard({ project_id: "board", actor_id: "user-1", idempotency_key: "init" });
   app.goalEvents.createIntent({ project_id: "board", goal_id: "G1", title: "目标", outcome: "结果", actor_id: "web-user", actor_kind: "user", idempotency_key: "goal",
     source_kind: "web" });
   const onGoal = await review(store, "board", GOAL);
+  assert.deepEqual(outcome(onGoal), [
+    { id: "r1", person: "accepted", carried: true, stands_on: "v1", recheck: null, satisfied: true },
+    { id: "r2", person: "pending", carried: false, stands_on: "v2", recheck: null, satisfied: false },
+    { id: "r3", person: "not_needed", carried: true, stands_on: "v1", recheck: null, satisfied: true },
+  ], "r1 keeps its acceptance and r3 its truthful check on v1 without tier downgrade; r2, reworked in v2, waits for the person");
 
   const other = library(t);
   writeProjectRoot(other.db, "p1", at);

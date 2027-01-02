@@ -262,15 +262,6 @@ test("W6 the suggested-rule summary draws its reason itself and never the unavai
   assert.doesNotMatch(english, /…|This text cannot be shown right now/u);
 });
 
-test("Inbox list does not paint a board-level judgment binder", () => {
-  const workbench = renderInboxWorkbench(model({
-      entries: [entry()],
-    }));
-  assert.doesNotMatch(workbench, /data-inbox-judgment/);
-  assert.doesNotMatch(workbench, /下一步判断/);
-  assert.doesNotMatch(workbench, /inbox-scene-bind/);
-});
-
 test("Inbox judgment routes bind and unbind through Host ports", async () => {
   let key: string | null = null;
   const service = new ActionService();

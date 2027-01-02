@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { unreadMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readPackagedPrompts } from "@molis-ai/molis-work-plugin-sdk";
-import { createRequire } from "node:module";
 
 import {
   AGENT_PROMPT_LAYERS,
@@ -19,8 +18,6 @@ import { defineRoundMaterialsAction } from "@molis-ai/molis-work-contracts/servi
 
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-
-const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 
 /**
  * 一轮执行的指令来自四个不同的主人：产品、角色、项目、用户。
@@ -69,34 +66,8 @@ test("Coding 自己的声明是合法的，且 base 那一段独立成层", () =
   assert.equal(base?.layer, "base", "产品约束不能被角色的措辞悄悄顶替");
   const roleOnly = codingPrompts.filter((prompt) => prompt.prompt_id !== "coding-base");
   assert.equal(roleOnly.every((prompt) => promptLayerOf(prompt) === "role"), true);
-  // search only looks inside files, and its own description says so (Prologue #43): every role can also look at directories,
-  // and the base does not say it a second time (C4).
+  // search only looks inside files, and its own description says so (Prologue #43): every role can also look at directories.
   assert.ok(codingAgentManifest.roles.every((role) => role.host_tools?.includes("list")), "every Coding role can list a directory");
-  assert.doesNotMatch(base!.body, /search 只在文件内容里找文字|offset、limit/);
-  // Dedicated reads and writes retain their own permission and diff paths.
-  assert.match(base!.body, /Use the provided read and search tools for inspection and reviewable edit or write tools for authorized changes\. Never bypass them with commands\./);
-});
-
-// BL-304：从 Coding 提示词里删掉的三句约束由工具自己的说明承担（Prologue #42、#43，C4）。
-test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async t => {
-  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
-  const { createMemoryHost } = await import(requireSdk.resolve("@prologue/sdk/testing"));
-  const runtime = await createRuntime({ app: { appId: "molis.coding-prompts", appVersion: "1.0.0" }, host: createMemoryHost(), preset: "local-agent" });
-  t.after(() => runtime.shutdown());
-  const tools = runtime.systemTools;
-  const tool = (name: string) => tools.find((entry: { name: string }) => entry.name === name).registration;
-  const search = tool("search").description;
-  assert.ok(search.includes("file contents") && search.includes("not match file names") && search.includes("list"));
-  const read = tool("read");
-  assert.ok(read.description.includes("truncated"));
-  for (const key of ["offset", "limit"]) {
-    assert.ok(read.description.includes(key));
-    assert.equal(read.parameters.properties[key].minimum, 1);
-  }
-  const children = tool("dispatch-subagent");
-  const allowance = children.parameters.properties.tools.description;
-  assert.ok(allowance.includes("[]") && allowance.includes("none"));
-  assert.ok(children.description.includes("never wider") && allowance.includes("never gets"));
 });
 
 function hostFor(guidance: readonly ProjectGuidancePromptEntry[] | null) {

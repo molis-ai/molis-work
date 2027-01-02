@@ -50,11 +50,6 @@ export const BASELINE_FONT_FACES: string = must(fontFaceRules(BASELINE_FONT, BAS
 
 type Theme = "light" | "dark";
 
-/** Declarations of a whole spec group or several, in the spec's order, one space between them. */
-export function baselineGroups(groups: readonly string[], theme?: Theme): string {
-  return skinTokenDeclarations(BASELINE_SKIN, { groups, ...(theme === undefined ? {} : { theme }) });
-}
-
 /**
  * The declarations of these roles, in this order, one space between them. A theme's role takes `theme`'s value, `light` being what `:root` holds; a
  * terminal role takes its value with no terminal theme chosen (`unset`).

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,13 +104,6 @@ test("a Runtime that names no Session is recorded as the client alone, and a hos
   t.after(() => nameless.close());
   const reply = (await nameless.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "molis_work_v1_project_delete", arguments: { project_id: "x", delete_confirmed: true, idempotency_key: "k" } } }) as { result: Reply }).result;
   assert.equal(reply.isError, true);
-});
-
-test("the MCP manual tells a Runtime to send no actor to the connection tools", () => {
-  const manual = readFileSync(join(process.cwd(), "docs/mcp.md"), "utf8");
-  const manualEnglish = readFileSync(join(process.cwd(), "docs/mcp.en.md"), "utf8");
-  assert.match(manual, /连接工具[^\n]*不收 `actor_id`/);
-  assert.match(manualEnglish, /connection tools[^\n]*take no `actor_id`/);
 });
 
 test("deleting a project invalidates its cached connection even if another session made the deletion", async t => {

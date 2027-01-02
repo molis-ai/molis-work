@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryChangeResult, type MemoryItem, type MemoryPageResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, openMemoryLedger, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -201,4 +202,145 @@ test("a suggestion reworded with a provider's key is refused in words over HTTP,
   const retried = await accept(alone, "Keep a friendly tone in letters", operation_id);
   assert.notEqual(retried.status, 200); assert.notEqual(retried.body.text_key, "workbench.memory.refused.vendor-key"); assert.equal(retried.body.details?.outcome, undefined);
   assert.deepEqual((await state()).page.map(item => item.text).sort(), ["Answer in two short sentences", "Keep a formal tone in every letter"]);
+});
+
+// MEM-20: use the real HTTP envelope, action gateway and SDK writer, not an internal parser export.
+test("Memory retries preserve their operation identity while HTTP calls and authority remain independent", { timeout: 20_000 }, async t => {
+  const env = await serveHomeRuntime(t), seen: MemoryCaller[] = [];
+  const write = MemoryService.prototype.write;
+  t.mock.method(MemoryService.prototype, "write", function(this: MemoryService, ...args: Parameters<MemoryService["write"]>) {
+    seen.push(args[0]); return write.apply(this, args);
+  });
+  const operation_id = randomUUID(), body = { operation_id, spaces: ["*"], text: "Keep summaries concise.", kind: "preference" };
+  const first = await env.request("/api/memory/items", { method: "POST", body });
+  const saved = await first.json() as MemoryWriteResult;
+  assert.equal(first.status, 200, JSON.stringify(saved)); assert.ok(saved.memory);
+  const second = await env.request("/api/memory/items", { method: "POST", body: structuredClone(body) });
+  const retried = await second.json() as MemoryWriteResult;
+  assert.equal(second.status, 200, JSON.stringify(retried));
+  assert.equal(retried.memory?.memory_id, saved.memory.memory_id);
+  assert.equal(retried.memory?.version, saved.memory.version);
+  assert.equal(seen[0]!.operation_id, operation_id); assert.equal(seen[1]!.operation_id, operation_id);
+  assert.equal(seen[0]!.person, true); assert.equal(seen[1]!.person, true);
+  const firstCall = first.headers.get("x-molis-work-call-id"), secondCall = second.headers.get("x-molis-work-call-id");
+  assert.ok(firstCall); assert.ok(secondCall); assert.notEqual(firstCall, secondCall);
+  assert.notEqual(firstCall, operation_id); assert.notEqual(secondCall, operation_id);
+  const unprivileged = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" }, call_id: "unprivileged-command" }));
+  const reached = seen.length;
+  await assert.rejects(unprivileged.invoke(memoryActions.write, { spaces: ["*"], text: "May not claim a person." }),
+    { code: "memory.unavailable", text_key: "workbench.memory.error.run-expired" });
+  assert.equal(seen.length, reached, "the refused runtime command does not reach the memory Service");
+  const changed = await env.request("/api/memory/items", { method: "POST", body: { ...body, text: "Changed command must be rejected." } });
+  assert.notEqual(changed.status, 200);
+  const list = await env.request("/api/memory/overview?scope=personal");
+  const overview = await list.json() as { items: Array<{ text: string }> };
+  assert.equal(list.status, 200, JSON.stringify(overview));
+  assert.deepEqual(overview.items.map(item => item.text), [body.text]);
+});
+
+test("invalid HTTP Memory identities fail before dispatch and an aborted request cancels the live writer", { timeout: 20_000 }, async t => {
+  const env = await serveHomeRuntime(t);
+  let calls = 0, entered!: (caller: MemoryCaller) => void, settled!: (error: unknown) => void;
+  const held = new Promise<MemoryCaller>(resolve => { entered = resolve; });
+  const finished = new Promise<unknown>(resolve => { settled = resolve; });
+  const write = MemoryService.prototype.write;
+  t.mock.method(MemoryService.prototype, "write", async function(this: MemoryService, ...args: Parameters<MemoryService["write"]>) {
+    calls++; const caller = args[0];
+    assert.ok(caller.signal, "the actual transport cancellation must reach the Memory writer");
+    entered(caller);
+    if (!caller.signal.aborted) await new Promise<void>(resolve => caller.signal!.addEventListener("abort", () => resolve(), { once: true }));
+    try { const result = await write.apply(this, args); settled(undefined); return result; }
+    catch (error) { settled(error); throw error; }
+  });
+  for (const operation_id of ["", "../target", 1, {}, "a".repeat(1000)]) {
+    const reply = await env.request("/api/memory/items", { method: "POST", body: { operation_id, spaces: ["*"], text: "Must not be saved." } });
+    assert.notEqual(reply.status, 200);
+    assert.equal((await reply.json() as { code: string }).code, "memory.invalid");
+  }
+  assert.equal(calls, 0);
+  const controller = new AbortController();
+  const request = env.request("/api/memory/items", { method: "POST", signal: controller.signal,
+    body: { operation_id: randomUUID(), spaces: ["*"], text: "Cancelled before saving." } });
+  const rejected = assert.rejects(request, /abort/i);
+  const caller = await held; controller.abort(); await rejected;
+  if (!caller.signal!.aborted) await new Promise<void>(resolve => caller.signal!.addEventListener("abort", () => resolve(), { once: true }));
+  assert.throws(() => caller.signal!.throwIfAborted(), { code: "actions.cancelled" });
+  assert.ok(await finished, "the production writer must reject after cancellation before the persisted state is checked");
+  const overview = await env.request("/api/memory/overview?scope=personal");
+  const empty = await overview.json() as { items: unknown[] };
+  assert.equal(overview.status, 200, JSON.stringify(empty)); assert.deepEqual(empty.items, []);
+});
+
+const RENEWAL_START = Date.parse("2026-10-24T08:00:00Z"), RENEWAL_DAY = 86_400_000;
+
+// MEM-08/17/28/34: real HTTP -> Action -> trusted caller -> Service -> persistent SDK owner.
+test("HTTP renewal keeps the original decision after a lost response, rejects injected authority and does not enable disabled memory", { timeout: 30_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: RENEWAL_START });
+  const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
+  assert.equal(memoryActions.change.capability_id, "memory.change");
+  const saved = (await client.invoke(memoryActions.write, { spaces: ["*"], text: "The original HTTP expiry decision", kind: "convention",
+    expires_at: new Date(RENEWAL_START + 1000).toISOString() })).memory!;
+  const disabled = (await client.invoke(memoryActions.change, { memory_id: saved.memory_id, expected_version: saved.version, action: "disable" })).memory!;
+  t.mock.timers.setTime(RENEWAL_START + 2000);
+  const body = { action: "renew", memory_id: disabled.memory_id, expected_version: disabled.version,
+    expires_at: new Date(RENEWAL_START + RENEWAL_DAY).toISOString(), operation_id: randomUUID() };
+  const post = (value: unknown, authorized = true) => env.request("/api/memory/change", { method: "POST", body: value, authorized });
+  assert.notEqual((await post(body, false)).status, 200);
+  const identities = [{ actor_id: "other-person" }, { owner: "other-person" }, { person: true }, { namespace: "foreign-plugin" }, { session_id: "untrusted-session" }];
+  for (const injected of [{ expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }]) {
+    const response = await post({ ...body, ...injected, operation_id: randomUUID() });
+    assert.notEqual(response.status, 200, JSON.stringify(await response.json()));
+  }
+  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
+  await assert.rejects(agent.invoke(memoryActions.change, { memory_id: body.memory_id, expected_version: body.expected_version, action: "renew", expires_at: body.expires_at }), { code: "actions.forbidden" });
+  const change = MemoryService.prototype.change; let loseReply = true;
+  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
+    const result = await change.apply(this, args);
+    if (args[1].action === "renew" && loseReply) { loseReply = false; throw new Error("Committed response unavailable"); }
+    return result;
+  });
+  const lost = await post(body); assert.notEqual(lost.status, 200);
+  const replayResponse = await post(body), replay = await replayResponse.json() as MemoryChangeResult;
+  assert.equal(replayResponse.status, 200, JSON.stringify(replay)); assert.equal(replay.memory!.version, disabled.version + 1);
+  assert.equal(replay.memory!.expires_at, body.expires_at); assert.equal(replay.memory!.state, "disabled"); assert.equal(replay.memory!.text, saved.text);
+  for (const injected of identities) {
+    const named = await post({ ...body, ...injected }), result = await named.json() as MemoryChangeResult;
+    assert.equal(named.status, 200, JSON.stringify(result)); assert.deepEqual(result.memory, replay.memory, "the same renewal, the person's own");
+    assert.doesNotMatch(JSON.stringify(result), /other-person|foreign-plugin|untrusted-session/u);
+  }
+  const history = await client.invoke(memoryActions.history, { memory_id: saved.memory_id });
+  assert.deepEqual(history.revisions.map(row => [row.version, row.by, row.expires_at]), [
+    [saved.version, "person", saved.expires_at],
+    [disabled.version, "person", saved.expires_at],
+    [disabled.version + 1, "person", body.expires_at],
+  ]);
+  const changedExpiry = await post({ ...body, expires_at: new Date(RENEWAL_START + 2 * RENEWAL_DAY).toISOString() }); assert.equal(changedExpiry.status, 409);
+  const changedAction = await post({ memory_id: saved.memory_id, expected_version: disabled.version, action: "remove", operation_id: body.operation_id });
+  assert.equal(changedAction.status, 409);
+  const pageResponse = await env.request("/api/memory/page?input=" + encodeURIComponent(JSON.stringify({ spaces: ["*"] })));
+  const page = await pageResponse.json() as MemoryPageResponse; assert.equal(pageResponse.status, 200);
+  assert.equal(page.items[0]!.expired, false); assert.equal(page.items[0]!.state, "disabled");
+  const later = (await client.invoke(memoryActions.change, { action: "update", memory_id: saved.memory_id,
+    expected_version: replay.memory!.version, text: "The later HTTP decision" })).memory!;
+  const stale = await post(body), staleError = await stale.json() as { code: string };
+  assert.equal(stale.status, 409, JSON.stringify(staleError)); assert.equal(staleError.code, "agent.memory_conflict");
+  assert.equal((await client.invoke(memoryActions.list, {})).items[0]!.text, later.text);
+});
+
+test("project HTTP renewal cannot cross the trusted project or create an unknown formal identity", { timeout: 30_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: RENEWAL_START });
+  const env = await serveHomeRuntime(t), a = await env.project("Expiry owner A"), b = await env.project("Expiry owner B");
+  const client = bindActionClient(env.host.actionClient(a.reference), () => person(MEMORY_PERMISSIONS, a.project_id));
+  const saved = (await client.invoke(memoryActions.write, { text: "A project-specific expiry", kind: "convention",
+    expires_at: new Date(RENEWAL_START + 1000).toISOString() })).memory!;
+  t.mock.timers.setTime(RENEWAL_START + 2000);
+  const body = { memory_id: saved.memory_id, expected_version: saved.version, action: "renew", expires_at: new Date(RENEWAL_START + RENEWAL_DAY).toISOString(), operation_id: randomUUID() };
+  const refused = await env.request(`/projects/${b.project_id}/api/memory/change`, { method: "POST", body });
+  assert.notEqual(refused.status, 200, JSON.stringify(await refused.json()));
+  const valid = await env.request(`/projects/${a.project_id}/api/memory/change`, { method: "POST", body });
+  const result = await valid.json() as MemoryChangeResult; assert.equal(valid.status, 200, JSON.stringify(result));
+  assert.equal(result.memory!.memory_id, saved.memory_id); assert.deepEqual(result.memory!.spaces, [a.project_id]);
+  const missing = await env.request(`/projects/${a.project_id}/api/memory/change`, { method: "POST", body: { ...body,
+    memory_id: "unknown-formal-ref", operation_id: randomUUID() } });
+  assert.notEqual(missing.status, 200); assert.equal((await client.invoke(memoryActions.page, { spaces: [a.project_id] })).items.length, 1);
 });

@@ -7,7 +7,7 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import { PLUGIN_RETAINED_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PERMISSION_WORDS, permissionTarget, permissionWords, settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { packageInstallHeight, packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
-import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
+import { PLUGIN_RETAINED_ICONS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { escapeHtml, format, listArg, t as uiText, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -283,12 +283,14 @@ test("install preview and installedPluginViews localize manifest name_text and p
 });
 
 test("P1-08 & #449: home_library is retired, personal-space scope warning and supersedes predecessor consent render on install sheet", () => {
+  const { retainedWords } = browserModule("settings/plugins/retained") as { retainedWords: (readText: (key: string) => string) => { kinds: Record<string, string> } };
+  const retainedKinds = retainedWords(key => key).kinds;
   assert.equal((PLUGIN_RETAINED_KINDS as readonly string[]).includes("home_library"), false, "home_library removed from PLUGIN_RETAINED_KINDS");
   assert.equal("home_library" in PLUGIN_RETAINED_ICONS, false, "home_library removed from PLUGIN_RETAINED_ICONS");
-  assert.equal("home_library" in PLUGIN_RETAINED_WORDS, false, "home_library removed from PLUGIN_RETAINED_WORDS");
+  assert.equal("home_library" in retainedKinds, false, "home_library removed from retainedWords().kinds");
   assert.equal((PLUGIN_RETAINED_KINDS as readonly string[]).includes("installation_binding"), false, "installation_binding removed from PLUGIN_RETAINED_KINDS (SLIM-03)");
   assert.equal("installation_binding" in PLUGIN_RETAINED_ICONS, false, "installation_binding removed from PLUGIN_RETAINED_ICONS");
-  assert.equal("installation_binding" in PLUGIN_RETAINED_WORDS, false, "installation_binding removed from PLUGIN_RETAINED_WORDS");
+  assert.equal("installation_binding" in retainedKinds, false, "installation_binding removed from retainedWords().kinds");
 
   const say = (key: string, values?: Record<string, string | number>) =>
     values ? `${key}(${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(",")})` : key;

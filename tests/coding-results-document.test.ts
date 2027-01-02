@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import test from "node:test";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
-import { codingManifest, codingOutputReferences, codingOutputs } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingOutputs } from "@molis-ai/molis-work-plugin-coding";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   CHANGESET_REFERENCE, CHANGE_SET_MARKDOWN, CODING_PLUGIN, PROJECT_ID, REPORT_BODY, REPORT_REFERENCE,
@@ -102,11 +102,7 @@ test("W5-01-CODING-06 Coding lists its own outputs by type through the platform,
   // Only the platform's services: this is all Coding's context carries, so there is no port a host could have been asked for the lists.
   const context = startContext(CODING_PLUGIN, { artifacts: platform.artifacts(CODING_PLUGIN), processItems: platform.processItems(CODING_PLUGIN) });
   assert.equal(context.project_id, PROJECT_ID);
-  assert.deepEqual(codingOutputReferences(context, "coding.report.v1"), [REPORT_REFERENCE, { version_uuid: second.version_uuid }],
-    "the archived version and another producer's version of the same type are not Coding's current outputs");
-  assert.deepEqual(codingOutputReferences(context, "workspace.run-changeset.v1"), [CHANGESET_REFERENCE]);
-  assert.deepEqual(codingOutputReferences(context, "coding.plan.v1"), [{ version_uuid: plan.version_uuid }]);
-  assert.deepEqual(codingOutputReferences(context, "coding.diagram.v1"), [], "a type nothing was pinned under");
+  assert.deepEqual(codingOutputs(context, ["coding.diagram.v1"]), [], "a type nothing was pinned under");
   // One listing and one read per listed version, however many kinds are asked for: the page refreshes these while a session is open.
   const calls = { list: 0, read: 0 }, client = platform.artifacts(CODING_PLUGIN);
   const counted = startContext(CODING_PLUGIN, { processItems: platform.processItems(CODING_PLUGIN), artifacts: { ...client,

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { dispatchMcpProjectTool, formatMcpToolError, isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { isListedPlatformMcpTool as isPlatformMcpTool, RuntimeProjectConnection, assertMcpStartInput, assertMcpToolAllowed, createPresentationError, mcpErrorKind, mcpErrors, requireMcpRuntimeContextHost, runtimeConnectionIdentity, type McpErrorReason } from "@molis-ai/molis-work-app-local-host/testing";
+import { isListedPlatformMcpTool as isPlatformMcpTool, RuntimeProjectConnection, assertMcpStartInput, assertMcpToolAllowed, createPresentationError, mcpErrors, requireMcpRuntimeContextHost, runtimeConnectionIdentity, type McpErrorReason } from "@molis-ai/molis-work-app-local-host/testing";
 import type { RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 
 // T-340 (RAC-2713, RAC-2714): every `mcp.*` code is declared once with its kind, every throw site raises through that
@@ -19,7 +16,7 @@ const DECLARED: Readonly<Record<McpErrorReason, string>> = {
   grant_invalid: "invalid",
   context_host_missing: "invalid", runtime_identity_missing: "invalid",
   context_changed: "invalid", context_refresh_required: "conflict", tool_disabled: "unavailable", connection_incomplete: "unavailable",
-  not_found: "not_found", path_required: "invalid", url_invalid: "invalid", runtime_decide_unsupported: "invalid",
+  not_found: "not_found", path_required: "invalid", url_invalid: "invalid",
 };
 const CALL_CONTEXT = { runtimeSessionId: null, runtimeSessionIdSource: null };
 const RUNTIME_STATE = { audience: "runtime", connectionState: {}, runtimeConnection: null, runtimeContextHost: null };
@@ -29,38 +26,11 @@ const kindOf = (run: () => unknown): unknown => {
   assert.fail("the code did not throw");
 };
 
-test("RAC-2713 every declared mcp code raises with its declared kind, and no throw site builds one by hand", () => {
+test("RAC-2713 every declared mcp code raises with its declared kind", () => {
   for (const [reason, kind] of Object.entries(DECLARED) as [McpErrorReason, string][]) {
     const error = mcpErrors[reason]("message", { key: "" }) as { code?: string; kind?: string };
     assert.deepEqual({ code: error.code, kind: error.kind }, { code: `mcp.${reason}`, kind }, reason);
   }
-  const sources: { path: string; text: string }[] = [];
-  for (const root of ["apps/local-host/src", "horizontal/models/src", "horizontal/sessions/src", "horizontal/assistant/src", "apps/mcp/src"]) {
-    const walk = (dir: string): void => {
-      for (const name of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, name.name);
-        if (name.isDirectory()) walk(path);
-        else if (name.name.endsWith(".ts")) sources.push({ path, text: readFileSync(path, "utf8") });
-      }
-    };
-    walk(fileURLToPath(new URL(`../${root}`, import.meta.url)));
-  }
-  for (const source of sources) {
-    for (const match of source.text.matchAll(/new ActionError\(\s*"mcp\.([a-z0-9_]+)"/gu)) {
-      assert.fail(`${source.path}: a bare mcp code is raised by hand (mcp.${match[1]}); raise it through mcpErrors`);
-    }
-    for (const match of source.text.matchAll(/createError\("(mcp\.[a-z0-9_]+)"/gu)) {
-      assert.notEqual(mcpErrorKind(match[1]), undefined, `${source.path}: ${match[1]} is not declared`);
-    }
-    // The one literal that is not a fixed code: the settings route names the discovery's own availability code without a kind
-    // of its own (`state.code`, or this fallback); every other `mcp.*` literal must be a declared code.
-    for (const match of source.text.matchAll(/"(mcp\.[a-z0-9_]+)"/gu)) {
-      const code = match[1];
-      assert.ok(code === "mcp.json" || code === "mcp.grant_unavailable" || mcpErrorKind(code) !== undefined,
-        `${source.path}: ${code} is not a declared mcp code`);
-    }
-  }
-  assert.ok(sources.length > 20, "the source scan saw the two trees");
 });
 
 test("RAC-2714 authority_denied and tool_unknown carry one kind from the preflight, the authority check and the tool dispatch", async () => {

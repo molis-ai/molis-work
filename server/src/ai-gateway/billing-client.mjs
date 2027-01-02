@@ -270,38 +270,6 @@ export async function settleHoldCap(env, spec) {
   throw new GatewayError(503, 'BILLING_UNAVAILABLE');
 }
 
-function buildReleaseRequest({
-  holdId, actorUserId, owner, referenceId, occurredAt,
-}) {
-  if (typeof holdId !== 'string' || !holdId) throw new GatewayError(503, 'BILLING_UNAVAILABLE');
-  return {
-    holdId,
-    key: `${referenceId}.release`,
-    body: usageBody({
-      actorUserId, owner, referenceId, occurredAt,
-    }),
-  };
-}
-
-export async function releaseHold(env, params) {
-  const spec = buildReleaseRequest(params);
-  const { response, json } = await writeRequest(
-    env,
-    `/internal/v1/credits/holds/${encodeURIComponent(spec.holdId)}/release`,
-    {
-      referenceId: spec.body.referenceId,
-      idempotencyKey: spec.key,
-      body: spec.body,
-    },
-  );
-  if (response.status === 200) return parseHold(json, spec.holdId);
-  if (response.status === 402) throw new GatewayError(402, 'INSUFFICIENT_CREDITS');
-  if (response.status === 403) throw new GatewayError(403, preserved403(json));
-  if (response.status === 409) throw new GatewayError(409, 'VERSION_CONFLICT');
-  if (response.status === 400) throw new GatewayError(400, 'INVALID_REQUEST');
-  throw new GatewayError(503, 'BILLING_UNAVAILABLE');
-}
-
 async function publicGet(env, bearer, path, ownerKind, ownerId) {
   const url = new URL(BILLING_ORIGIN + path);
   url.searchParams.set('product', 'WORK');

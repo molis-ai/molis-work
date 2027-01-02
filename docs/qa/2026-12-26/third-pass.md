@@ -108,7 +108,7 @@
 
 ## 复验入口
 
-- 用 `node scripts/run-tests.mjs` 运行 `tests/project-role-picker.e2e.test.ts`、`tests/inbox.e2e.test.ts`、`tests/inbox-plugin.test.ts`、`tests/inbox-native-plugin.test.ts`、`tests/inbox-pages-recovery.e2e.test.ts`。多目录用 `tests/onboarding-journey.e2e.test.ts` 的 ONB-FOLDER-01，另在 macOS 原生窗口实际选择目录。
+- 用 `node scripts/run-tests.mjs` 运行 `tests/characters-creation.e2e.test.ts`、`tests/inbox.e2e.test.ts`、`tests/inbox-plugin.test.ts`、`tests/inbox-native-plugin.test.ts`、`tests/inbox-pages-recovery.e2e.test.ts`。多目录用 `tests/onboarding-journey.e2e.test.ts` 的 ONB-FOLDER-01，另在 macOS 原生窗口实际选择目录。
 - 逐项采用涉及 `tests/scene-adoption-step-errors.test.ts`、`tests/blueprint-adoption-service.test.ts`。文稿和评测可分别运行 `tests/pages-templates.e2e.test.ts`、`tests/pages-docx.test.ts` 和 `tests/settings-evaluation.e2e.test.ts`。报名贯通和页面关闭重开按上文的样本与操作核对。
 
 ## 本轮回归

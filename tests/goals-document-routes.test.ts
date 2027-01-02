@@ -1,12 +1,13 @@
 import { pageText } from "./fixtures/page-text.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
-import { goalsManifest, resolveGoalsPageCollection } from "@molis-ai/molis-work-plugin-goals";
-import { matchDeclaredPageRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { GOALS_PAGE_ROUTES, goalsManifest, resolveGoalsPageCollection } from "@molis-ai/molis-work-plugin-goals";
+import { matchDeclaredPageRoute, pageRouteProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { createGoalsFragmentRenderer } from "@molis-ai/molis-work-plugin-goals/page";
 import { goalStagePath, readGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-stage.js";
 import { testGoalUi } from "./goals-page-mount.js";
@@ -45,6 +46,8 @@ test("fragment composition selects the correct owner and preserves collection re
 });
 
 test("the six public deep links decode once and never accept data read parameters", () => {
+  assert.deepEqual(goalsManifest.ui.page_routes, GOALS_PAGE_ROUTES);
+  assert.deepEqual(pageRouteProblems(goalsManifest), []);
   assert.equal(goalsManifest.ui.page_routes?.length, 6);
   assert.deepEqual(matchOf("/")?.params, { collection: "current" });
   assert.deepEqual(matchOf("/archive")?.params, { collection: "archive" });
@@ -56,6 +59,18 @@ test("the six public deep links decode once and never accept data read parameter
     "/api/board/refresh", "/api/board/momentum", "/api/goals/a/document", goalStagePath]) {
     assert.equal(matchOf(path), null, path);
   }
+  // RAC-2683: every built-in plugin's declared route uniquely matches its own plugin_uuid and route_id.
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
+  let checked = 0;
+  for (const manifest of manifests) {
+    for (const route of manifest.ui.page_routes ?? []) {
+      const path = route.path.replace(/:[a-z0-9_]+/gu, "x");
+      const found = matchDeclaredPageRoute(manifests, path, new URLSearchParams());
+      assert.deepEqual([found?.plugin_id, found?.route_id], [manifest.plugin_uuid, route.route_id], `${manifest.plugin_uuid} ${route.route_id} ${path}`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= GOALS_PAGE_ROUTES.length);
 });
 
 testGoalUi("a direct Goal follows its actual collection and cannot be selected from a different one", () => {

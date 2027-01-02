@@ -10,7 +10,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates } from "../apps/local-host/dist/contextual/ranking.js";
-import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_ACTION_PERMISSIONS } from "./fixtures/goals-permissions.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

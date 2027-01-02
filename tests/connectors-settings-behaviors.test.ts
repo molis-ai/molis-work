@@ -15,7 +15,7 @@ import {
   githubWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
 import {
-  catalogConnectorIds,
+  CATALOG_CONNECTORS,
   catalogIntegrationManifest,
 } from "@molis-ai/molis-work-integration-catalog";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
@@ -129,7 +129,7 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   assert.ok(gmail.capabilities.some(item => item.label === sendMail && item.fulfillment === "live"));
   assert.deepEqual(
     HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id),
-    ["model-api", "mcp-bearer", "github", "gmail", ...catalogConnectorIds()],
+    ["model-api", "mcp-bearer", "github", "gmail", ...CATALOG_CONNECTORS.map((row) => row.id)],
   );
   assert.equal(HOST_CONNECTOR_DIRECTORY.some((row) => row.availability === "placeholder"), false);
   for (const row of HOST_CONNECTOR_DIRECTORY) {

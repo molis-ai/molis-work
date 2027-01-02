@@ -1,5 +1,6 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createDatasetPlugin, datasetManifest, DATASET_STYLES, datasetUiContribution } from "./index.js";
+import { createDatasetPlugin, datasetManifest } from "./index.js";
+import { DATASET_STYLES, datasetUiContribution } from "./ui.js";
 
 /** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {

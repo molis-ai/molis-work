@@ -1,8 +1,12 @@
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isArtifactCompareAction, isArtifactContinueAction, isArtifactPinAction, isArtifactPreviewAction, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
-import { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, type ArtifactProducerSource } from "@molis-ai/molis-work-app-local-host/testing";
+import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { HOST_ARTIFACT_PRODUCERS, artifactContinuers, artifactProducerSources, artifactTypeDeclarations, continuerReadsFile, copyOutTypes, declaredArtifactTypes, type ArtifactProducerSource } from "@molis-ai/molis-work-app-local-host/testing";
+import { defineArtifactContinueAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGES_PLUGIN_ID, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 
 /** Who declares 成果 types: the built-in Manifests, and the Host's own producers (Characters since CHR-1). */
 const PRODUCERS = [...PAGE_REGISTRATIONS.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, produces: entry.manifest.artifacts.produces, actions: entry.manifest.actions ?? [] })),
@@ -102,4 +106,53 @@ test("P-07 Shelf gets only the types their producers mark copy_out, and only the
   // As built: Coding marks its report and its change set, and nothing else of any producer is marked.
   const shipped = copyOutTypes();
   assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.report.v1", "workspace.run-changeset.v1"]);
+});
+
+// RAC-2810 / ac-artifacts A3 / PG-079 / RAC-418: the continue action's intake `file` says which imported files a plugin can read.
+const OLD_CONTINUE_FILE_PATTERN = /\.(?:md|markdown|txt|html?|csv|docx|zip)$/iu;
+const oldContinuerReads = (file: { filename: string; stored?: unknown; text?: string }) => file.stored ? Boolean(file.text?.trim()) : OLD_CONTINUE_FILE_PATTERN.test(file.filename);
+const importedDocumentType = (schema_version: number) => ({ artifact_type_id: IMPORTED_DOCUMENT_TYPE, schema_version });
+const pagesContinuer = () => artifactContinuers(importedDocumentType(1)).find(item => item.plugin_id === PAGES_PLUGIN_ID)!;
+
+test("RAC-418: Pages' continue list is the same, extension by extension, as before the declaration", () => {
+  const continuer = pagesContinuer();
+  assert.ok(continuer.file, "the Manifest declares it");
+  const names = ["a.md", "a.MARKDOWN", "a.txt", "a.html", "a.HTM", "a.csv", "a.docx", "a.zip", "a.pdf", "a.png", "a.mdx", "md", "a.md.exe", "a.tar.gz", ".zip"];
+  for (const filename of names) assert.equal(continuerReadsFile(continuer, { filename }), oldContinuerReads({ filename }), filename);
+  for (const file of [{ filename: "big.pdf", stored: { sha256: "x" }, text: "extracted" }, { filename: "big.docx", stored: { sha256: "x" }, text: "  " }, { filename: "big.docx", stored: { sha256: "x" } }]) {
+    assert.equal(continuerReadsFile(continuer, file), oldContinuerReads(file), JSON.stringify(file));
+  }
+});
+
+test("RAC-418: a plugin that declares .pdf appears for a PDF import and not for a Markdown one; one with no declaration takes every file", () => {
+  const continueFrom = (plugin_id: string, file?: { extensions: string[] }) => defineArtifactContinueAction(plugin_id + ".continue", "文档", [],
+    { item_kind: "document", artifact_types: [importedDocumentType(1)], ...(file ? { file } : {}) });
+  const source = (plugin_id: string, file?: { extensions: string[] }) => ({ plugin_id, name: plugin_id, surface: plugin_id, actions: [continueFrom(plugin_id, file)],
+    artifacts: { produces: [], consumes: [importedDocumentType(1)] } });
+  const sources = [...artifactProducerSources(), source("example.pdf-reader", { extensions: [".pdf"] }), source("example.any")];
+  const continuers = artifactContinuers(importedDocumentType(1), sources);
+  const listedFor = (filename: string) => continuers.filter(item => continuerReadsFile(item, { filename })).map(item => item.plugin_id).sort();
+  assert.deepEqual(listedFor("report.pdf"), ["example.any", "example.pdf-reader"]);
+  assert.deepEqual(listedFor("notes.md"), ["example.any", PAGES_PLUGIN_ID].sort());
+  // QEA-80: Pages is offered once for the current schema (1) and not for unsupported schemas.
+  assert.deepEqual(artifactContinuers(importedDocumentType(2), sources), []);
+  assert.deepEqual(artifactContinuers(importedDocumentType(3), sources), []);
+});
+
+test("RAC-418: the Manifest check refuses a file declaration that cannot work", () => {
+  const withFile = (file: unknown) => {
+    const manifest = structuredClone(pagesManifest);
+    const resume = manifest.actions!.find(item => item.capability_id === "pages.artifacts.continue")!;
+    Object.assign(resume.action.intake!.accepts![0]!, { file });
+    return manifest;
+  };
+  parsePluginManifest(withFile({ extensions: [".md"], stored_text: true }));
+  for (const bad of [{ extensions: [] }, { extensions: ["md"] }, { extensions: [".MD"] }, { extensions: [".md", ".md"] }, { extensions: [".md"], stored_text: "yes" }, { extensions: [".md"], mime: "x" }, "md", null]) {
+    assert.throws(() => parsePluginManifest(withFile(bad)), { code: "plugin.declaration_invalid" }, JSON.stringify(bad));
+  }
+  for (const field of ["file", "continue"] as const) for (const side of ["consumes", "produces"] as const) {
+    const manifest = structuredClone(pagesManifest);
+    (manifest.artifacts[side][0]! as Record<string, unknown>)[field] = field === "file" ? { extensions: [".md"] } : { capability_id: "pages.artifacts.continue" };
+    assert.throws(() => parsePluginManifest(manifest), declarationRefusal(new RegExp(`no longer declares ${field}: "continue from this version" goes on the intake of the continuing action`)), side + " " + field);
+  }
 });

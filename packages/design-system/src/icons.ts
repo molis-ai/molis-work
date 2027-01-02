@@ -260,17 +260,6 @@ const ICONS = {
   zap: Zap,
 } satisfies Record<PluginIconName, IconNode>;
 
-/** The fixed glyph for each state, shared by every plugin that shows one (DESIGN.md → Iconography). */
-export const STATUS_ICON = {
-  todo: "status-todo",
-  progress: "status-progress",
-  waiting: "status-waiting",
-  "needs-you": "status-needs-you",
-  blocked: "status-blocked",
-  done: "status-done",
-  cancelled: "status-cancelled",
-} as const satisfies Record<string, PluginIconName>;
-
 export const ICON_LIBRARY: ReadonlyArray<{ id: string; label: string; icons: readonly PluginIconName[] }> = [
   {
     id: "chrome",
@@ -338,10 +327,6 @@ export function renderIconSprite(assistant?: string): string {
 export function iconMask(name: PluginIconName): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name].map(renderNode).join("")}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-}
-
-export function listedIconNames(): PluginIconName[] {
-  return [...new Set(ICON_LIBRARY.flatMap((group) => group.icons))];
 }
 
 export function registeredIconNames(): PluginIconName[] {

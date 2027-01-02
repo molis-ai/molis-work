@@ -929,7 +929,7 @@ Section 10 in this repository:
 - Unit and action level: `new MolisWorkLocalHost({ homeDirectory, completeText })` injects a controlled model, or `bindPrologueInference(home, { completeText, … })` doubles at the production seam. Assert that the endpoint, protocol and credential really reach the inference boundary, not just that something was called.
 - Before-effect checks: follow `tests/action-before-effect.test.ts`.
 - Runtime plugin `services.model`: `tests/plugin-model-service.test.ts` (Host double, production path `MolisWorkLocalHost({ completeText, pluginFixtures })`, and the local double model server through `hostTextGeneration`).
-- Concurrency: `tests/action-model-scheduling.test.ts`; `tests/lingguang-actions.test.ts` shows that reads and writes in the same project still complete while a model is pending.
+- Concurrency: `tests/action-effect-inventory.test.ts`; `tests/lingguang-actions.test.ts` shows that reads and writes in the same project still complete while a model is pending.
 - Real SDK: `tests/agent-budget-prologue.test.ts`, `tests/agent-action-tools-prologue.test.ts` drive the real Prologue with a local double model server.
 - Real models: the user's configured MiniMax (anthropic-messages) and `scripts/verify-model.mjs`. Images and TypeSafe cannot be tested with MiniMax and need their own services.
 - Single calls on the real SDK path (section 3): `tests/coding-drafts-http.test.ts`, `tests/cognia-prologue.test.ts`, `tests/prologue-inference-native.test.ts`. A local model server is not a quality acceptance of a commercial provider.
@@ -947,7 +947,7 @@ Regression tests behind other rules:
 | --- | --- | --- |
 | Going on from where a turn stopped | 3 | `tests/agent-continuation-facts.test.ts` |
 | An MCP account revoked mid-turn: late results are not delivered | 3 | `tests/connector-mcp.test.ts` (the two Agent source withdrawal cases) |
-| A model-waiting action is `scheduling: "concurrent"` | 4 | `tests/action-model-scheduling.test.ts` |
+| A model-waiting action is `scheduling: "concurrent"` | 4 | `tests/action-effect-inventory.test.ts` |
 | Cognia: the person's override, tool boundaries, cancellation and revocation through the real SDK; the install lifecycle | 4 | `tests/cognia-prologue.test.ts`, `tests/installed-plugin-host.test.ts` |
 | `services.agents`: what a call may start, and what ends it | 4 | `tests/security-invariants-agent-works.test.ts`, `tests/security-invariants-plugin-agents.test.ts` |
 | `services.model` Home composition | 4 | `tests/home-plugin-model-lifecycle.test.ts` |
@@ -965,7 +965,7 @@ Tests for the ways to ask the person (section 6):
 
 | Path | Tests |
 | --- | --- |
-| Agent asks mid-turn | `tests/agent-question-types.test.ts`, `tests/agent-typed-questions.test.ts`, `tests/interaction-examples.test.ts` |
+| Agent asks mid-turn | `tests/agent-question-types.test.ts` |
 | Object reference question | `tests/agent-reference-questions.test.ts`, `tests/security-invariants-object-references.test.ts` |
 | Suggest a step (action card) | `tests/action-cards.test.ts`, `tests/agent-host-offers.test.ts`, `tests/security-invariants-agent-suggestions.test.ts` |
 | An action asks first, no Agent | `tests/form-draft-questions.test.ts`, `tests/plugin-interaction-answer.test.ts`, `tests/question-rules-consistency.test.ts`, `tests/form-draft-retry.test.ts` |

@@ -1,5 +1,6 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createCodingPlugin, CODING_STYLES, codingManifest, codingSettingsContribution, codingUiContribution } from "./index.js";
+import { createCodingPlugin, CODING_STYLES, codingManifest } from "./index.js";
+import { codingSettingsContribution, codingUiContribution } from "./skills.js";
 
 /** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {

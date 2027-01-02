@@ -8,7 +8,7 @@ import type { AgentCheck, AgentCheckScript } from "@molis-ai/molis-work-contract
  * standard input and never as part of the command, so a file's name cannot change what runs.
  */
 
-export const FILE_PLACEHOLDER = "{file}";
+const FILE_PLACEHOLDER = "{file}";
 
 type Quote = "'" | "\"" | undefined;
 /** The command with what stands for the file's name replaced, told how it is quoted there. A `$(…)` inside quotes starts out unquoted again. */

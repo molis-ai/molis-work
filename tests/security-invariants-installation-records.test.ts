@@ -9,7 +9,6 @@ import { readOriginalFile, registerOriginalFile, releaseOriginalFile } from "@mo
 import { DEMO_PROJECT_ID, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
@@ -54,10 +53,6 @@ function refuseAuthorizationDelete(t: test.TestContext, home: string, point: "or
   t.after(release);
   return release;
 }
-
-/** BL-588: the unsigned in-process definitions these tests install into a Home Host by hand are the test's own objects, so the Host is told which. */
-const installedByHand = new Set<PluginDefinition>();
-const admit = (definition: PluginDefinition): PluginDefinition => { installedByHand.add(definition); return definition; };
 
 for (const execution of ["native", "sandbox"] as const) {
   test(`S-45 S-71 SLIM-03 RAC-472 uninstall and reinstall of the same UUID preserve original file registrations and account bindings while explicit revoke or project deletion clears them (${execution})`, { timeout: 60_000 }, async t => {
@@ -168,7 +163,7 @@ for (const execution of ["native", "sandbox"] as const) {
     const close = async () => { if (project) { await project.close(); project = undefined; } };
     r.closeBeforeRemove(close);
     let runtime = await open();
-    const definition = probe.withoutFiles(), install = () => runtime.install({ definition: admit({ ...definition }), deployment: "local", grants: probe.permissions }).install;
+    const definition = probe.withoutFiles(), install = () => runtime.install({ definition: { ...definition }, deployment: "local", grants: probe.permissions }).install;
     const first = install(), install_id = first.install_id;
     await runtime.start(install_id);
     const mine = { plugin_id: probe.id, install_id, project_id: DEMO_PROJECT_ID, record_key: "doc" };

@@ -103,12 +103,10 @@ apps/desktop/src-tauri/      Cargo/Tauri configuration of the macOS App; the Rus
 docs/screenshots/            README product screenshots
 skills/molis-plugin-dev/     Plugin development Skill (ships with the install; not mounted on a Runtime automatically)
 tests/goal-events-state.test.ts
-                             State transitions of current requirements, decisions, completion and continuing
-tests/goal-event-imported-requirements.test.ts
-                             Retention of imported requirements, original history and approvals
+                             State transitions of current/imported requirements, decisions, completion and continuing
 tests/goal-tree-event-flow.test.ts
                              Finite tree proposals, user decisions, graph and transaction boundaries
-tests/command-entry-chain.test.ts
+tests/goals-actions.test.ts
                              Current MCP/Host/CLI entry composition and persistence
 tests/host-entry-consistency.test.ts
                              Composed calls, concurrent queueing and the Host resource lifecycle

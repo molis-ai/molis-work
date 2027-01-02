@@ -4,16 +4,15 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
-import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_USE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
 import {
-  functionsErrors,
   createFunctionsService,
   ruleFunctionAction,
   ruleFunctionReference,
@@ -22,16 +21,13 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, defineJudgmentSlotActions, defineSubjectOffersAction, type ActionProvider, type ActionView, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { judgeWith } from "./fixtures/judgment-provider.js";
-import { openTestHome } from "./fixtures/test-home.js";
 
 
 // D-16: a rule has no versions of its own, so its action version is the action contract's and the reference is the key alone.
@@ -50,26 +46,6 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   } finally {
     await rm(home, { recursive: true, force: true });
   }
-}
-
-void publishChoice;
-async function publishChoice(
-  home: string,
-  input: { name: string; function_key: string; keys: readonly string[]; provider?: JudgmentProvider },
-) {
-  const service = createFunctionsService({
-    home,
-    provider: input.provider ?? fixtureProvider(input.keys[0] ?? null),
-  });
-  const created = service.createChoice({ name: input.name, function_key: input.function_key });
-  const criteria = input.keys.map((key) => ({ key, description: key }));
-  service.update(created.id, {
-    instructions: "挑一个已登记行为",
-    criteria,
-  });
-  await service.preview(created.id, "样例");
-  const published = service.get(created.id);
-  return { service, published };
 }
 
 test("filterSuggestedOptionIds keeps registered Choice keys and drops talk plus unknowns", () => {
@@ -92,14 +68,6 @@ test("filterSuggestedOptionIds keeps registered Choice keys and drops talk plus 
 });
 
 test("Feed disposition defaults are offered until a valid choice selects them", () => {
-  assert.deepEqual(defaultFeedCaptureOptionIds(true), [
-    INBOX_ADMIT_OPTION_ID,
-    FEED_SAVE_OPTION_ID,
-    FEED_PROMOTE_OPTION_ID,
-    FEED_ARCHIVE_OPTION_ID,
-    FEED_OPEN_OPTION_ID,
-  ]);
-  assert.deepEqual(defaultFeedCaptureOptionIds(false), []);
   assert.deepEqual(visibleFeedDispositionIds([], true), [
     INBOX_ADMIT_OPTION_ID,
     FEED_SAVE_OPTION_ID,
@@ -222,55 +190,6 @@ test("authoring names the owning plugin by its plugin id, never by the installat
   assert.equal(fixed.plugin_id, "79358437-bd71-4e35-985d-61ec223aee98", "an option of a use names the plugin that uses it");
   assert.equal(fixed.provider_id, "plugin-install-def", "the registration stays in provider_id");
   assert.ok(catalog.options.every(row => !/^plugin-install-/.test(row.plugin_id)), "no installation id is presented as a plugin id");
-});
-
-/** A Home whose project has opened, so the shipped judgment uses have registered and written the rules they declare (RAC-484). */
-async function openHomeWithRules(t: TestContext) {
-  const home = await openTestHome(t, { host: { functions: { provider: NO_JUDGE } } });
-  const project = await home.createProject("规则", ["feed", "inbox"].map(builtinPluginUuid));
-  await home.inspect("owner", project.project_id);
-  return home.home;
-}
-
-// F-hc2-27 (moved here from the task grant tests, whose list is gone): the authoring catalog's destination words follow the caller's language.
-test("F-hc2-27: the judgment rule authoring catalog's destinations localize in en and ja", () => {
-  installHostUiText();
-  const enDest = runWithLocale("en", () => liveHostJudgmentRuleAuthoringCatalog([], [])).destinations[0]!;
-  const jaDest = runWithLocale("ja", () => liveHostJudgmentRuleAuthoringCatalog([], [])).destinations[0]!;
-  for (const text of [enDest.when, enDest.configure_at, enDest.effect, jaDest.when, jaDest.configure_at, jaDest.effect]) {
-    assert.doesNotMatch(text, /发布后|系统里建好的|每次拿到结果/u);
-  }
-  assert.notEqual(enDest.configure_at, jaDest.configure_at);
-});
-
-test("built-in function keys exist in the Module store once the uses that declare them have registered", async (t) => {
-  const home = await openHomeWithRules(t);
-  const functions = createFunctionsService({ home, provider: NO_JUDGE });
-  try {
-    const keys = functions.list().map((row) => row.function_key);
-    assert.ok(keys.includes(SYSTEM_HOME_DOCK_FUNCTION_KEY));
-    assert.ok(keys.includes(SYSTEM_INBOX_ADMIT_FUNCTION_KEY));
-    assert.ok(keys.includes(SYSTEM_INBOX_NEXT_FUNCTION_KEY));
-    const homeDock = functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!;
-    assert.ok(functions.summaries().some(row => row.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY), "a declared rule is in effect");
-    assert.ok(
-      Array.isArray(homeDock.criteria)
-      && homeDock.criteria.some((row) => "key" in row && row.key === INBOX_DISMISS_OPTION_ID),
-    );
-  } finally {
-    functions.close();
-  }
-});
-
-test("the built-in Home rule is seeded for the Home use and Inbox entries", async (t) => {
-  const home = await openHomeWithRules(t);
-  const functions = createFunctionsService({ home, provider: NO_JUDGE });
-  try {
-    assert.equal(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.use_id, HOME_DOCK_USE_ID);
-    assert.deepEqual(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.subject_kinds, ["inbox_entry"]);
-  } finally {
-    functions.close();
-  }
 });
 
 test("a judgment's choice follows the rule's option map", () => {
@@ -432,11 +351,6 @@ test("home dock HTTP puts a rule to use without executing writes", async (t) => 
 
   const unbound = await personActions.invoke(person, { capability_id: "home.judgment.write" }, { function_key: null }) as { function_key: string | null };
   assert.equal(unbound.function_key, null);
-});
-
-test("Functions' declared failures surface from the Module with their code and kind", () => {
-  const error = functionsErrors.invalid("x", { key: "" });
-  assert.deepEqual([error.code, error.kind], ["functions.invalid", "invalid"]);
 });
 
 

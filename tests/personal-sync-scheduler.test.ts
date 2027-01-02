@@ -7,7 +7,8 @@ import {
   pluginSyncDatabaseDeclaration, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest, FeedOutRuleStore } from "@molis-ai/molis-work-plugin-feed";
-import { SourcesModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { applySqliteBaseline, openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { personalSyncFixture } from "./fixtures/personal-sync-coordinator.js";

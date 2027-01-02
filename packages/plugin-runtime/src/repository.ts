@@ -260,7 +260,7 @@ export class MemoryPluginRuntimeRepository implements PluginRuntimeRepository {
 /** The SQLite version the Host's runtime payload and authorizer boundaries are verified against (matches `.nvmrc` Node 24.15.0). */
 export const PLUGIN_STATEMENT_SQLITE_VERSION = "3.51.3";
 
-export const pluginProjectDatabaseErrors = defineErrorCodes("plugin.project_database", {
+const pluginProjectDatabaseErrors = defineErrorCodes("plugin.project_database", {
   declaration_invalid: "invalid",
 });
 
@@ -294,7 +294,7 @@ const invalid = (message: string) => pluginProjectDatabaseErrors.declaration_inv
 const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
 
 /** Pure, bounded lexical validation via shared SDK SSOT. The package reader uses this without executing any SQLite. */
-export function assertPluginHomeSchema(schema: string): void {
+function assertPluginHomeSchema(schema: string): void {
   const problems = partitionSchemaProblems("databases.partition", schema);
   if (problems.length > 0) throw invalid("Partition schema failed declaration checks");
 }

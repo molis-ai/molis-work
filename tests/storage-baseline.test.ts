@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeSqlitePath, isPathInsideRoot, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, releaseHeldHomeSqlite, resolveMolisWorkHome, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeKey, homeSqlitePath, isPathInsideRoot, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, realPathThroughExisting, releaseHeldHomeSqlite, resolveMolisWorkHome, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openOverviewIndex, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -706,4 +706,100 @@ test("PR-06 / P1-11: LocalSqliteJournal.appendEvent suppresses ghost events on r
   storage.appendEvent(event("e-manual-rollback"));
   storage.db.exec("ROLLBACK");
   assert.deepEqual(seen, ["p1"]);
+});
+
+// Merged from tests/storage-real-paths.test.ts: homeKey, canonicalHomePath, realPathThroughExisting, and dangling symlink containment (C-03).
+function realPathFolder(t: test.TestContext): string {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "molis-real-paths-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "real"));
+  symlinkSync(join(root, "real"), join(root, "link"));
+  return root;
+}
+
+test("one Home has one key through a link, before its folder is made and after", t => {
+  const root = realPathFolder(t), home = join(root, "link", "home");
+  const before = homeKey(home);
+  assert.equal(before, join(root, "real", "home"));
+  mkdirSync(home);
+  assert.equal(homeKey(home), before);
+  assert.equal(homeKey(join(root, "real", "home", "..", "home")), before);
+});
+
+test("a key is made for what cannot be read: a path below a file, or a loop of links", t => {
+  const root = realPathFolder(t);
+  writeFileSync(join(root, "file"), "");
+  symlinkSync(join(root, "loop"), join(root, "loop"));
+  assert.equal(homeKey(join(root, "file", "home")), join(root, "file", "home"));
+  assert.equal(homeKey(join(root, "loop")), join(root, "loop"));
+  assert.throws(() => canonicalHomePath(join(root, "loop")), { code: "ELOOP" });
+});
+
+test("another letter case names the same Home on a disk that does not tell them apart", t => {
+  const root = realPathFolder(t), home = join(root, "real", "CaseHome");
+  mkdirSync(home);
+  const typed = join(root, "real", "casehome");
+  if (!existsSync(typed)) return t.skip("this disk tells letter cases apart");
+  assert.equal(homeKey(typed), home);
+  assert.equal(realPathThroughExisting(typed), typed);
+});
+
+test("a key is made below a folder that cannot be entered, where the strict walk refuses", t => {
+  if (process.getuid?.() === 0) return t.skip("root reads every folder");
+  const root = realPathFolder(t), closed = join(root, "real", "closed");
+  mkdirSync(closed);
+  chmodSync(closed, 0);
+  try {
+    assert.equal(homeKey(join(root, "link", "closed", "home")), join(closed, "home"));
+    assert.throws(() => canonicalHomePath(join(closed, "home")), { code: "EACCES" });
+    assert.throws(() => realPathThroughExisting(join(closed, "home")), { code: "EACCES" });
+  } finally { chmodSync(closed, 0o700); }
+});
+
+test("C-03 the walk a write goes through follows links and throws on anything but a path not made yet", t => {
+  const root = realPathFolder(t);
+  writeFileSync(join(root, "file"), "");
+  symlinkSync(join(root, "loop"), join(root, "loop"));
+  assert.equal(realPathThroughExisting(join(root, "link", "new", "file.txt")), join(root, "real", "new", "file.txt"));
+  assert.throws(() => realPathThroughExisting(join(root, "file", "below")), { code: "ENOTDIR" });
+  assert.throws(() => realPathThroughExisting(join(root, "loop")), { code: "ELOOP" });
+});
+
+test("C-03 a link to nowhere is not taken for a place inside: what would be written through it is refused", t => {
+  const root = realPathFolder(t), space = join(root, "space"), outside = join(root, "outside");
+  mkdirSync(space); mkdirSync(outside); writeFileSync(join(outside, "file"), "");
+  symlinkSync(join(outside, "not-there-yet"), join(space, "file-link"));
+  symlinkSync(join(outside, "no-folder"), join(space, "folder-link"));
+  symlinkSync(join(outside, "file", "below"), join(space, "below-a-file"));
+  symlinkSync(join(space, "later"), join(space, "own-link"));
+  for (const path of ["file-link", "folder-link/new.txt", "below-a-file", "own-link"].map(name => join(space, name))) {
+    assert.throws(() => canonicalHomePath(path), { code: "actions.forbidden", text_key: "common.error.forbidden" }, path);
+    assert.throws(() => realPathThroughExisting(path), error => ["actions.forbidden", "ENOTDIR"].includes((error as { code: string }).code), path);
+    assert.equal(isPathInsideRoot(space, path), false, path);
+  }
+  const fresh = join(space, "new", "file.txt");
+  assert.deepEqual([canonicalHomePath(fresh), realPathThroughExisting(fresh), isPathInsideRoot(space, fresh)], [fresh, fresh, true]);
+  const belowFile = join(outside, "file", "below", "deeper");
+  assert.equal(canonicalHomePath(belowFile), belowFile, "below a plain file is only not there");
+});
+
+// Merged from tests/sync-baseline-triggers.test.ts (S08->S07)
+test("SLIM-05: a missing baseline trigger is recreated idempotently on reopen", t => {
+  const home = mkdtempSync(join(tmpdir(), "sync-trigger-baseline-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  ensureStorageSpace(home);
+  const baseline = { version: 1, schema: "CREATE TABLE business(id TEXT);CREATE TABLE changes(id TEXT);CREATE TRIGGER business_mark AFTER INSERT ON business BEGIN INSERT INTO changes VALUES(NEW.id);END;" };
+  const db = openBaselineHomeSqlite(home, "test", baseline);
+  db.close();
+  const filename = homeSqlitePath(home, "test"), modified = new DatabaseSync(filename);
+  modified.exec("DROP TRIGGER business_mark;PRAGMA wal_checkpoint(TRUNCATE)");
+  modified.close();
+  const reopened = openBaselineHomeSqlite(home, "test", baseline);
+  try {
+    assert.ok(reopened.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='business_mark'").get(), "missing trigger recreated idempotently");
+    reopened.exec("INSERT INTO business VALUES ('a')");
+    assert.equal(reopened.prepare("SELECT count(*) AS n FROM changes WHERE id='a'").get()!.n, 1);
+  } finally {
+    reopened.close();
+  }
 });

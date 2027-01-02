@@ -21,7 +21,7 @@ export const givenUp = (handouts: AgentConversationBoardPort["handouts"], of: Pi
 export const unsupportedFact = () => agentErrors.handout_scope("Use an exact fact from the assignment or ask the person for the missing information", { key: "common.error.forbidden" }, { reason: "delegateFacts" });
 const unfitAnswer = () => agentErrors.answer_invalid("The answer does not fit what was asked", { key: "common.error.invalid" }, { reason: "delegateAnswer" });
 
-export const questionGone = () => agentErrors.handout_changed("Original assignment or question changed", { key: "workbench.agent-host.error.handout-question" });
+const questionGone = () => agentErrors.handout_changed("Original assignment or question changed", { key: "workbench.agent-host.error.handout-question" });
 
 interface Returned {
   readonly part: DispatchConversation; readonly handout: AgentHandout; readonly step: AgentBoardCell; readonly state: string;

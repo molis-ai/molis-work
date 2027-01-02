@@ -120,11 +120,6 @@ export function planShards(items, { count, jobs = 1, browserJobs = 1, separateBr
   };
 }
 
-/** The files of shard index (0-based), preserving their input order. */
-export function pickShard(items, options, weights = {}, fileOf = (item) => item, browserOf = () => false) {
-  return planShards(items, options, weights, fileOf, browserOf).shards[options.index];
-}
-
 export function describeShards(loads) {
   const times = loads.map((load) => load.seconds);
   const average = times.reduce((sum, seconds) => sum + seconds, 0) / times.length;

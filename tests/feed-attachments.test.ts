@@ -9,7 +9,8 @@ import type { PluginBackgroundClient, PluginJobControl, PluginMaterialsClient, P
 import type { PluginConnectorSourceClient, SourceAttachmentSave } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { SourceAttachment } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { feedAttachmentActions, FeedAttachments, feedCaptureContent, feedItemContext, feedOutRuleMatches } from "@molis-ai/molis-work-plugin-feed";
-import { askForAttachments, fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
+import { askForAttachments, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { plainMarkdown } from "@molis-ai/molis-work-plugin-sdk/html-text";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";

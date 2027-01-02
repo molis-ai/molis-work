@@ -4,12 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SourcePullMaterial, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
-import { FEED_ACTION_PERMISSIONS, feedContentActions } from "@molis-ai/molis-work-plugin-feed";
-import { initializeBoard } from "./fixtures/goals-board.js";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { createFeedContentHandlers, FEED_PLUGIN_ID, feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { FEED_ACTION_PERMISSIONS } from "./fixtures/feed-permissions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { withMaterials, completedSourcePull, createTestSourcePull } from "./fixtures/source-pull.js";
 
@@ -23,29 +23,41 @@ const whole = (text: string, label: string) => {
 };
 
 test("BL-975 hand-in capture: the title is stored whole; a 🟢 across the summary preview limit is dropped whole, one inside is kept", async t => {
-  const home = await mkdtemp(join(tmpdir(), "feed-whole-units-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
-  const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
+  const home = await mkdtemp(join(tmpdir(), "feed-whole-units-"));
+  const dbPath = join(home, "project.sqlite");
+  seedDemoBoard(dbPath, "a");
+  const store = new LocalProjectDatabase(dbPath);
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db);
+  const handler = createFeedContentHandlers(feed, "a", async item => item)
+    .find(binding => binding.capability_id === feedContentActions.receive.capability_id)!;
   const permissions = [...new Set([...Object.values(feedContentActions).flatMap(definition => definition.action.permissions), ...FEED_ACTION_PERMISSIONS])];
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
-  const person = bindActionClient(host.actionClient(ref), () => caller);
-  const stored = (id: string) => host.withProject(ref, runtime => createLocalFeedApplication(runtime.store.db).getFeedItem("a", id));
+  const declared = feedManifest.actions!.find(entry => entry.capability_id === feedContentActions.receive.capability_id)!;
+  const { boundActions: person } = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: FEED_PLUGIN_ID,
+      actions: [{ ...declared, provider: { provider_id: FEED_PLUGIN_ID, plugin_id: FEED_PLUGIN_ID, kind: "plugin", title: feedManifest.name, project_id: "a" }, availability: { available: true } }],
+      invoke: (_reference, input, who) => handler.handle({ ...who, beforeEffect: async () => {} }, input),
+    }],
+  });
+  const stored = (id: string) => feed.getFeedItem("a", id);
 
   const across = await person.invoke(feedContentActions.receive, { request_id: "bl975-across", title: `${"a".repeat(299)}${GREEN}z`, body: `${"b".repeat(239)}${GREEN}tail` });
-  const acrossItem = await stored(across.subject.id);
+  const acrossItem = stored(across.subject.id);
   assert.equal(acrossItem.title, `${"a".repeat(299)}${GREEN}z`, "the title is stored as handed over");
   assert.equal(across.title, acrossItem.title, "the action answers with the title it saved");
   assert.equal(acrossItem.summary, "b".repeat(239), "the 🟢 that would end at unit 241 is dropped whole");
   whole(acrossItem.title, "title"); whole(acrossItem.summary, "summary");
 
   const inside = await person.invoke(feedContentActions.receive, { request_id: "bl975-inside", title: `${"a".repeat(298)}${GREEN}z`, body: `${"b".repeat(238)}${GREEN}tail` });
-  const insideItem = await stored(inside.subject.id);
+  const insideItem = stored(inside.subject.id);
   assert.equal(insideItem.title, `${"a".repeat(298)}${GREEN}z`);
   assert.equal(insideItem.summary, `${"b".repeat(238)}${GREEN}`, "a 🟢 that ends on unit 240 is kept whole");
 
   const plain = await person.invoke(feedContentActions.receive, { request_id: "bl975-plain", title: "  普通标题  ", body: "一条  普通的\n消息" });
-  const plainItem = await stored(plain.subject.id);
+  const plainItem = stored(plain.subject.id);
   assert.equal(plainItem.title, "普通标题");
   assert.equal(plainItem.summary, "一条 普通的 消息");
   assert.equal(plainItem.body, "一条  普通的\n消息", "the body is kept as given");

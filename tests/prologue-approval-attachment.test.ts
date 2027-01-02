@@ -206,7 +206,7 @@ test("Run 停下来等的副作用，会先出现在宿主审查队列里", asyn
   assert.deepEqual(ledger.answers, []);
 
   // 用户批准之后，答复才发给执行主人，而且只发一次
-  const receipt = await bridge.decide({
+  const receipt = await queue.respond({
     review_id: pendingReviews[0]!.review_id, version: pendingReviews[0]!.reference.version, decision: "approve", actor_id: "user",
   });
   assert.equal(receipt.status, "approved");
@@ -260,7 +260,7 @@ test("a long command stops saying awaiting-review only after SDK accepts the dec
     emit({ type: "awaiting-approval", effectRef: ledger.pending.effectRef!, pendingRef: ledger.pending.ref, why: "waiting" });
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal((await adapter.read(handle.ref)).phase, "awaiting-review");
-    const delivery = bridge.decide({ review_id: "prologue:pending-1", version: "proposal-1", decision: "approve", actor_id: "user" });
+    const delivery = queue.respond({ review_id: "prologue:pending-1", version: "proposal-1", decision: "approve", actor_id: "user" });
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal((await adapter.read(handle.ref)).phase, "awaiting-review", "Host decision alone does not release the waiting state");
     release();await delivery;

@@ -1,100 +1,4 @@
-import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type GoalDisplayStatus, type GoalsTreeItem, type GoalsTreeView, isAppliedGoalCompletion } from "./view-models.js";
-
-const PROGRESS_EVENT_PREFIXES = ["goal.work_event.", "goal.event_state.", "goal.event_config.", "contract_", "relation."];
-const WORK_EVENT_PREFIX = "goal.work_event.";
-export function time(value: string | null | undefined): number | null {
-  const parsed = value ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-/** Start of the person's local day `days - 1` days before `now`, so the window ends with their today. */
-export function windowStart(now: Date, days: 7 | 30): number {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime();
-}
-
-function isProgressEvent(type: string): boolean {
-  return PROGRESS_EVENT_PREFIXES.some((prefix) => type.startsWith(prefix));
-}
-
-export function goalActivityTimes(goal: GoalMomentumGoalInput): number[] {
-  return [
-    ...goal.events.filter((event) => isProgressEvent(event.type)).map((event) => time(event.at)),
-  ].filter((value): value is number => value !== null);
-}
-
-/** Work on a Goal starts with its first recorded work event. */
-function firstWorkStart(goal: GoalMomentumGoalInput): number | null {
-  const starts = goal.events
-    .filter((event) => event.type.startsWith(WORK_EVENT_PREFIX))
-    .map((event) => time(event.at))
-    .filter((value): value is number => value !== null)
-    .sort((left, right) => left - right);
-  return starts[0] ?? null;
-}
-
-/** A Goal is satisfied when an explicit closure first applied completion. */
-export function firstSatisfiedAt(goal: GoalMomentumGoalInput): number | null {
-  const events = goal.events
-    .filter(isAppliedGoalCompletion)
-    .map((event) => time(event.at))
-    .filter((value): value is number => value !== null)
-    .sort((left, right) => left - right);
-  return events[0] ?? null;
-}
-
-export function cadenceFor(
-  goals: readonly GoalMomentumGoalInput[],
-  now: Date,
-  days: 7 | 30,
-): GoalMomentumCadence {
-  const start = windowStart(now, days);
-  const end = now.getTime();
-  const firstDate = localDate(new Date(start));
-  const bucketMap = new Map<string, GoalMomentumCadenceBucket>();
-  for (let index = 0; index < days; index += 1) {
-    const date = addLocalDays(firstDate, index);
-    bucketMap.set(date, { date, started: 0, completed: 0 });
-  }
-  const within = (value: number | null): value is number => value !== null && value >= start && value <= end;
-  let started = 0;
-  let completed = 0;
-  let stalled = 0;
-  let historyIncomplete = 0;
-  for (const goal of goals) {
-    const startedAt = firstWorkStart(goal);
-    if (within(startedAt)) {
-      started += 1;
-      const bucket = bucketMap.get(localDate(new Date(startedAt)));
-      if (bucket) bucket.started += 1;
-    }
-    const satisfiedAt = firstSatisfiedAt(goal);
-    if (within(satisfiedAt)) {
-      completed += 1;
-      const bucket = bucketMap.get(localDate(new Date(satisfiedAt)));
-      if (bucket) bucket.completed += 1;
-    }
-    if (goal.completed) continue;
-    const activity = goalActivityTimes(goal);
-    const createdAt = time(goal.created_at);
-    const historySufficient = activity.length > 0 || firstSatisfiedAt(goal) !== null;
-    if (!historySufficient) historyIncomplete += 1;
-    if (
-      historySufficient &&
-      createdAt !== null &&
-      createdAt < start &&
-      activity.every((activityAt) => activityAt < start)
-    ) stalled += 1;
-  }
-  return {
-    days,
-    started,
-    completed,
-    stalled,
-    history_incomplete: historyIncomplete,
-    buckets: [...bucketMap.values()],
-  };
-}
+import { type GoalDisplayStatus, type GoalsTreeItem, type GoalsTreeView } from "./view-models.js";
 
 export function compareGoal(left: GoalMomentumGoalInput, right: GoalMomentumGoalInput): number {
   return left.title.localeCompare(right.title) || left.goal_id.localeCompare(right.goal_id);
@@ -250,14 +154,7 @@ export interface GoalMomentumNode extends GoalMomentumGoalInput {
   group_id: string;
   provider_goal_ids: string[];
   consumer_goal_ids: string[];
-  unsatisfied_provider_goal_ids: string[];
-  downstream_goal_ids: string[];
-  downstream_open_count: number;
-  completion_ratio: number;
   blocked: boolean;
-  startable: boolean;
-  stale: boolean;
-  history_sufficient: boolean;
 }
 
 export interface GoalMomentumGroup {
@@ -271,37 +168,6 @@ export interface GoalMomentumGroup {
   row_end: number;
 }
 
-export interface GoalMomentumCadenceBucket {
-  date: string;
-  started: number;
-  completed: number;
-}
-
-export interface GoalMomentumCadence {
-  days: 7 | 30;
-  started: number;
-  completed: number;
-  stalled: number;
-  history_incomplete: number;
-  buckets: GoalMomentumCadenceBucket[];
-}
-
-export type GoalMomentumActionKind =
-  | "decide"
-  | "finish"
-  | "start_high_impact"
-  | "start"
-  | "revive"
-  | "waiting";
-
-export interface GoalMomentumAction {
-  goal_id: string;
-  tier: 1 | 2 | 3 | 4 | 5;
-  kind: GoalMomentumActionKind;
-  downstream_open_count: number;
-  unsatisfied_provider_goal_ids: string[];
-}
-
 export interface GoalMomentumIntegrity {
   dangling_relation_ids: string[];
   dependency_cycle_goal_ids: string[];
@@ -309,15 +175,13 @@ export interface GoalMomentumIntegrity {
   part_of_cycle_goal_ids: string[];
 }
 
-export interface GoalMomentumView {
+export interface GoalMomentumGraph {
   selected_goal_id: string;
   level_count: number;
   grid_rows: number;
   nodes: GoalMomentumNode[];
   edges: GoalMomentumEdge[];
   groups: GoalMomentumGroup[];
-  actions: GoalMomentumAction[];
-  cadence: Record<7 | 30, GoalMomentumCadence>;
   integrity: GoalMomentumIntegrity;
 }
 
@@ -337,14 +201,13 @@ export interface GoalsMomentumUiPrimitives {
   renderVisibleGoalStatus(item: Pick<GoalsMomentumItem, "status" | "display_status">): string;
 }
 
-// Read-only presentation: queue hints never authorize Claim/Run or update facts.
-function momentumGraph(
+// Read-only presentation: canvas layout never authorizes Claim/Run or updates facts.
+export function buildGoalMomentumGraph(
   goals: readonly GoalMomentumGoalInput[],
   relations: readonly GoalMomentumRelationInput[],
   selectedGoalId?: string,
-  now = new Date(),
   standaloneTitle = "",
-) {
+): GoalMomentumGraph {
   const orderedGoals = [...goals].sort(compareGoal);
   const byId = new Map(orderedGoals.map((goal) => [goal.goal_id, goal]));
   const goalIds = new Set(byId.keys());
@@ -455,23 +318,6 @@ function momentumGraph(
     return compareGoal(byId.get(left)!, byId.get(right)!);
   });
 
-  const downstreamByGoal = new Map<string, string[]>();
-  const downstreamFor = (goalId: string): string[] => {
-    const cached = downstreamByGoal.get(goalId);
-    if (cached) return cached;
-    const reached = new Set<string>();
-    const pending = [...(consumers.get(goalId) ?? [])];
-    while (pending.length) {
-      const current = pending.shift()!;
-      if (current === goalId || reached.has(current)) continue;
-      reached.add(current);
-      pending.push(...(consumers.get(current) ?? []));
-    }
-    const result = uniqueSorted(reached);
-    downstreamByGoal.set(goalId, result);
-    return result;
-  };
-
   const rowByGoal = new Map<string, number>();
   const groups: GoalMomentumGroup[] = [];
   let rowCursor = 1;
@@ -502,37 +348,16 @@ function momentumGraph(
     rowCursor += rowCount + 1;
   }
 
-  const nowMs = now.getTime();
-  const staleStart = windowStart(now, 7);
-  const nodes = orderedGoals.map((goal): GoalMomentumNode => {
-    const providerGoalIds = providers.get(goal.goal_id) ?? [];
-    const unsatisfiedProviderGoalIds = providerGoalIds.filter((providerId) => !byId.get(providerId)?.completed);
-    const downstreamGoalIds = downstreamFor(goal.goal_id);
-    const downstreamOpenCount = downstreamGoalIds.filter((consumerId) => !byId.get(consumerId)?.completed).length;
-    const blocked = goal.display_status === "blocked";
-    const activity = goalActivityTimes(goal);
-    const historySufficient = activity.length > 0 || firstSatisfiedAt(goal) !== null;
-    const createdAt = time(goal.created_at);
-    const stale = !goal.completed && historySufficient && createdAt !== null && createdAt < staleStart &&
-      activity.every((activityAt) => activityAt < staleStart || activityAt > nowMs);
-    return {
-      ...goal,
-      level: levels.get(goal.goal_id) ?? 0,
-      row: rowByGoal.get(goal.goal_id) ?? 1,
-      group_id: groupIdByGoal.get(goal.goal_id) ?? "__standalone__",
-      provider_goal_ids: providerGoalIds,
-      consumer_goal_ids: consumers.get(goal.goal_id) ?? [],
-      unsatisfied_provider_goal_ids: unsatisfiedProviderGoalIds,
-      downstream_goal_ids: downstreamGoalIds,
-      downstream_open_count: downstreamOpenCount,
-      completion_ratio: goal.completed ? 1 : 0,
-      blocked,
-      startable: !goal.completed && goal.display_status === "continue" && unsatisfiedProviderGoalIds.length === 0,
-      stale,
-      history_sufficient: historySufficient,
-    };
-  });
-  return { orderedGoals, graph: {
+  const nodes = orderedGoals.map((goal): GoalMomentumNode => ({
+    ...goal,
+    level: levels.get(goal.goal_id) ?? 0,
+    row: rowByGoal.get(goal.goal_id) ?? 1,
+    group_id: groupIdByGoal.get(goal.goal_id) ?? "__standalone__",
+    provider_goal_ids: providers.get(goal.goal_id) ?? [],
+    consumer_goal_ids: consumers.get(goal.goal_id) ?? [],
+    blocked: goal.display_status === "blocked",
+  }));
+  return {
     selected_goal_id: selectedGoalIdResolved,
     level_count: Math.max(0, ...levels.values()) + (orderedGoals.length ? 1 : 0),
     grid_rows: Math.max(0, rowCursor - 1),
@@ -544,67 +369,6 @@ function momentumGraph(
       dependency_cycle_goal_ids: cycleGoalIds,
       multi_parent_goal_ids: multiParentGoalIds,
       part_of_cycle_goal_ids: [...partOfCycleGoalIds].sort(),
-    },
-  } };
-}
-
-export function buildGoalMomentumGraph(
-  goals: readonly GoalMomentumGoalInput[],
-  relations: readonly GoalMomentumRelationInput[],
-  selectedGoalId?: string,
-  now = new Date(),
-  standaloneTitle = "",
-): Omit<GoalMomentumView, "actions" | "cadence"> {
-  return momentumGraph(goals, relations, selectedGoalId, now, standaloneTitle).graph;
-}
-
-export function buildGoalMomentumView(
-  goals: readonly GoalMomentumGoalInput[],
-  relations: readonly GoalMomentumRelationInput[],
-  selectedGoalId?: string,
-  now = new Date(),
-  standaloneTitle = "",
-): GoalMomentumView {
-  const { orderedGoals, graph } = momentumGraph(goals, relations, selectedGoalId, now, standaloneTitle);
-  const { nodes } = graph;
-  const nodesById = new Map(nodes.map((node) => [node.goal_id, node]));
-  const actions = nodes
-    .filter((node) => !node.completed)
-    .map((node): GoalMomentumAction => {
-      const waitingForHuman = node.display_status === "waiting_user";
-      const nearComplete = node.display_status === "in_progress" || node.completion_ratio >= .6;
-      if (waitingForHuman) {
-        return { goal_id: node.goal_id, tier: 1, kind: "decide", downstream_open_count: node.downstream_open_count, unsatisfied_provider_goal_ids: node.unsatisfied_provider_goal_ids };
-      }
-      if (nearComplete && node.display_status !== "blocked" && node.display_status !== "waiting") {
-        return { goal_id: node.goal_id, tier: 2, kind: "finish", downstream_open_count: node.downstream_open_count, unsatisfied_provider_goal_ids: node.unsatisfied_provider_goal_ids };
-      }
-      if (node.startable && node.downstream_open_count >= 2) {
-        return { goal_id: node.goal_id, tier: 3, kind: "start_high_impact", downstream_open_count: node.downstream_open_count, unsatisfied_provider_goal_ids: [] };
-      }
-      if (node.stale && node.startable && node.downstream_open_count <= 1) {
-        return { goal_id: node.goal_id, tier: 5, kind: "revive", downstream_open_count: node.downstream_open_count, unsatisfied_provider_goal_ids: node.unsatisfied_provider_goal_ids };
-      }
-      if (node.startable) {
-        return { goal_id: node.goal_id, tier: 4, kind: "start", downstream_open_count: node.downstream_open_count, unsatisfied_provider_goal_ids: [] };
-      }
-      return { goal_id: node.goal_id, tier: 5, kind: "waiting", downstream_open_count: node.downstream_open_count, unsatisfied_provider_goal_ids: node.unsatisfied_provider_goal_ids };
-    })
-    .sort((left, right) => {
-      const leftGoal = nodesById.get(left.goal_id)!;
-      const rightGoal = nodesById.get(right.goal_id)!;
-      return left.tier - right.tier ||
-        right.downstream_open_count - left.downstream_open_count ||
-        rightGoal.priority - leftGoal.priority ||
-        compareGoal(leftGoal, rightGoal);
-    });
-
-  return {
-    ...graph,
-    actions,
-    cadence: {
-      7: cadenceFor(orderedGoals, now, 7),
-      30: cadenceFor(orderedGoals, now, 30),
     },
   };
 }

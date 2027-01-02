@@ -147,7 +147,7 @@ function configurationFailure(stage: GmailFailureStage, status: number): Connect
 }
 
 /** Reads only Google's documented closed reason fields; messages are ignored. */
-export const classifyGmailForbiddenPayload = (payload: unknown): GmailForbiddenDisposition => googleForbidden(payload) ?? "provider";
+const classifyGmailForbiddenPayload = (payload: unknown): GmailForbiddenDisposition => googleForbidden(payload) ?? "provider";
 
 function rateLimitedFailure(stage: GmailFailureStage, response: Response, now: number): ConnectorSyncFailure {
   const retryMs = parseRetryAfter(response.headers.get("retry-after"), now);

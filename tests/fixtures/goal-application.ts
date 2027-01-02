@@ -426,3 +426,19 @@ export function seedBoard(databasePath: string, projectId = DEMO_PROJECT_ID): vo
     store.checkpoint();
   } finally { store.close(); }
 }
+
+/** Test-only helper constructing a trusted event-decision authority (relocated from production GoalEventApplication). */
+export function hostEventDecisionAuthority(
+  source: GoalEventTrustedAuthority["authority_source"],
+  projectId: string,
+  actorId: string,
+  idempotencyKey: string,
+): GoalEventTrustedAuthority {
+  return {
+    actor_id: actorId,
+    actor_kind: "user",
+    authority_source: source,
+    conversation_ref: `${source}:${projectId}`,
+    message_ref: `${source}:${idempotencyKey}`,
+  };
+}

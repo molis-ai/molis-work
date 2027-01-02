@@ -1,5 +1,7 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createPptPlugin, pptManifest, PPT_STYLES, pptUiContribution } from "./index.js";
+import { createPptPlugin, pptManifest } from "./index.js";
+import { PPT_STYLES } from "./styles.js";
+import { pptUiContribution } from "./ui.js";
 
 /** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {

@@ -8,8 +8,10 @@ import assert from "node:assert/strict";
 import nodeTest from "node:test";
 import ts from "typescript";
 import { transformSync } from "esbuild";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
+import { renderSideViewDocument as renderSideViewDocumentRaw } from "../apps/workbench/dist/side-view-document.js";
 import { createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { htmlLang } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -128,6 +130,37 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
     "a project that has not enabled it is not offered it here");
   assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN }), null,
     "a plugin without a chord is not offered");
+});
+
+test("PR-35 P1-43 S3-3-P1-06 renderSideEnableDocument carries inert and data-account-registering barrier", () => {
+  const baseInput: Parameters<typeof renderSideViewDocumentRaw>[0] = {
+    projectPluginId: "11111111-1111-4111-8111-111111111111",
+    viewId: "issues",
+    projectId: PERSONAL_SPACE_PROJECT_ID,
+    routePrefix: "/projects/personal",
+    enabled: [],
+    directory: [{
+      plugin_id: "11111111-1111-4111-8111-111111111111",
+      name: "Issues",
+      ui: { views: [{ slot: "side", view_id: "issues", title: "Issues", contribution_id: "issues.side", keys: "Mod+Shift+I" }] },
+    }],
+    lang: "en",
+    headHtml: "",
+    themeBootstrapScript: "",
+    translate: (key: string) => key,
+  };
+
+  const guarded = renderSideViewDocumentRaw({ ...baseInput, accountRegistration: true });
+  assert.ok(guarded, "side-enable document should render for unenabled chord-summoned plugin in personal space");
+  const guardedBody = /<body\b[^>]*>/u.exec(guarded!)?.[0] ?? "";
+  assert.match(guardedBody, /\bdata-side-enable="11111111-1111-4111-8111-111111111111"/u);
+  assert.match(guardedBody, /\binert\b/u, "side-enable document must be inert while account registration is pending");
+  assert.match(guardedBody, /\bdata-account-registering\b/u, "side-enable document must mark data-account-registering");
+
+  const unguarded = renderSideViewDocumentRaw({ ...baseInput, accountRegistration: false });
+  const unguardedBody = /<body\b[^>]*>/u.exec(unguarded!)?.[0] ?? "";
+  assert.doesNotMatch(unguardedBody, /\binert\b/u);
+  assert.doesNotMatch(unguardedBody, /\bdata-account-registering\b/u);
 });
 
 // The compiled frame is exercised through a real button and the shell announcer in plugin-theme-controls.e2e.test.ts.

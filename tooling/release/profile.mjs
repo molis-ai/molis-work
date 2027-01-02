@@ -15,24 +15,12 @@ const profileConfiguration = JSON.parse(read(configurationFile));
 const releaseApplication = profileConfiguration.application;
 const releaseMacOS = profileConfiguration.macOS;
 const releaseRuntime = profileConfiguration.runtime;
-const connectorApplications = profileConfiguration.connectorApplications;
 
 function releaseProfile(name) {
   if (!Object.hasOwn(profileConfiguration.profiles, name)) {
     throw new Error("Choose a release profile: dev, test or release");
   }
   return profileConfiguration.profiles[name];
-}
-
-export function connectorApplicationReferences(profile, service) {
-  const { applicationRefs, applications } = releaseProfile(profile).connectors;
-  const table = applications === null ? undefined : connectorApplications[applications];
-  const primary = Object.hasOwn(applicationRefs, service)
-    ? applicationRefs[service]
-    : table?.secretPrefix
-      ? `${table.secretPrefix}${service.replaceAll("-", "_").toUpperCase()}`
-      : undefined;
-  return { primary, fallback: primary ? table?.fallbackMapRef ?? undefined : undefined };
 }
 
 export function nodeVersion(environment = process.env) {
@@ -179,7 +167,5 @@ function run(args) {
     default: throw new Error(`Unknown release profile option: ${command}`);
   }
 }
-
-export { releaseMacOS };
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) run(process.argv.slice(2));

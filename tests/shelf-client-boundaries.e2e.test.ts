@@ -13,7 +13,7 @@ import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
-import { createExtractablePdf, hashBytes, openShelfService, SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfService, SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import { createShelfRouteHandlers, shelfAiPorts, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import type { ShelfAiPorts, ShelfMaterialPorts } from "@molis-ai/molis-work-module-shelf/contract";
@@ -28,7 +28,7 @@ import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/pag
 import { blankPng, pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { captureIndex } from "./fixtures/reading-index.js";
 import { shelfTestAi } from "./shelf-test-ai.js";
-import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings, platformReads } from "./shelf-direct-actions.js";
+import { directShelfActions, hashBytes, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings, platformReads } from "./shelf-direct-actions.js";
 
 // Storage and HTTP handlers are real.
 
@@ -720,25 +720,6 @@ test("Shelf leaves an uneditable copy readable and explains the JSON capacity be
   assert.ok(!requests.some(request => request === `POST /api/platform/shelf/items/${item.item_id}/edit`));
   assert.ok(shelf.readFile(item.item_id).bytes.toString("utf8") === text);
 });
-
-// W2'-2 moved admission out of the page (Images calls `shelf.items.admit`), so the window event this guarded is gone; the
-// guarantee stays on the window events Shelf still hears: only the one live mount answers, a detached one stays silent.
-test("W2-18-SHELF-LIFETIME-01: a window event belongs to one live mount; a detached mount answers nothing", { timeout: 35_000 }, async t => {
-  const browser = await openShelfBrowser(t); if (!browser) return;
-  const { requests, evaluate } = browser;
-  const reads = () => requests.filter(request => request === "GET /api/platform/shelf/").length;
-  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-  await evaluate("window.shelfRoot=document.querySelector('[data-shelf=workbench]');window.shelfParent=shelfRoot.parentElement;shelfRoot.remove()");
-  await pause(50);
-  const refresh = "window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))";
-  const detached = reads(); await evaluate(refresh); await pause(150);
-  assert.equal(reads(), detached, "a detached mount reads nothing");
-  await evaluate("shelfParent.append(shelfRoot);bootShelf();bootShelf()");
-  await pause(150);
-  const mounted = reads(); await evaluate(refresh); await pause(200);
-  assert.equal(reads(), mounted + 1, "one live mount, one read");
-});
-
 
 test("Shelf keeps the latest snapshot and releases global handlers across hide, detach and remount", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;

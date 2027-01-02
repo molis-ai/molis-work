@@ -32,10 +32,10 @@ Public entry: [src/index.ts](src/index.ts) (plus subpaths `./capability-pack`, `
 | [src/styles/primitives.ts](src/styles/primitives.ts) | `mw-*` CSS |
 | [resources/](resources) | Single source of tokens: `ui-spec.json`, `skins/` (default `garden-pottery`), `fonts/`, and `registry.json` |
 | [src/baseline.ts](src/baseline.ts) | Parses `resources/` via SDK `/ui` on load (throws `ui.baseline_invalid` on malformed baseline); Node-only |
-| [src/palette.ts](src/palette.ts) | Emits baseline CSS tokens (`renderPaletteTokens`, `renderShellTokens`, `renderShapeTokens`, `renderControlMetrics`, `renderPluginTintBindings`) |
+| [src/palette.ts](src/palette.ts) | Palette/surface metadata tables and `renderPluginTintBindings` |
 | [src/icons.ts](src/icons.ts) | Lucide library and icon sprite (`status-*` routes to shared state rings) |
 | [src/state-ring-client.ts](src/state-ring-client.ts) | Browser enhancer for ring ticks; static rendering and geometry live in SDK `/ui` |
-| [src/typeface.ts](src/typeface.ts), [fonts/](fonts) | `FONT_STACK`, `MONO_FONT_STACK`, weight-role vars, and font file path helpers for Local Host |
+| [src/typeface.ts](src/typeface.ts), [fonts/](fonts) | `TYPEFACE_STYLES`, `PLUGIN_TYPEFACE_STYLES`, weight-role vars, and font file path helpers for Local Host |
 | [src/page-clients.ts](src/page-clients.ts) | Theme, density, layered stylesheet entry, and page client wrappers |
 | [src/styles/](src/styles) | Surface layers (`craft-finish.ts` Pure Studio final layer, `chrome-layout.ts`, `workflows.ts`, `motion-finish.ts`, `interaction.ts`, `surfaces.ts`, `primitives-plugin.ts`) |
 | [src/browser/craft-finish.ts](src/browser/craft-finish.ts) | Client behavior (`CRAFT_FINISH_CLIENT_SCRIPT`, `window.molisCraft`), bundled to `dist/craft-finish-client.js` |
@@ -62,12 +62,12 @@ Run from the repository root and compile to `dist` before previewing or testing 
 
 ```bash
 pnpm --filter @molis-ai/molis-work-design-system run build
-node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/style-source-rules.test.ts tests/visual-foundation.test.ts tests/design-system-giants.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts
+node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/style-source-rules.test.ts tests/visual-foundation.test.ts tests/design-language.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts
 ```
 
 Extra checks:
 - `tests/ui-baseline-release.test.ts` (after changing `resources/`, `package.json.files`, or font paths; needs `pnpm build`).
-- `tests/presentation-forms.test.ts`, `tests/keep-edits-parts.test.ts`, `tests/appearance-parts.test.ts`, `tests/work-records-board.test.ts` (when changing those sections).
+- `tests/presentation-forms.test.ts`, `tests/sdk-ui-markup.test.ts`, `tests/appearance-parts.test.ts`, `tests/work-records-board.test.ts` (when changing those sections).
 - `tests/touch-targets.e2e.test.ts` (when changing shell control sizes; isolated test browser).
 
 Isolated component board preview (do not touch port 4180):
@@ -89,5 +89,5 @@ Open `http://127.0.0.1:4182/__ui/catalog`.
   - Every shipped file under `resources/` or `fonts/` (except `fonts/README.md` and `registry.json`) has a row in `resources/registry.json` matching `apps/local-host/src/web-assets.ts` (`tests/ui-resources.test.ts`).
   - Server-side HTML escapes text and attributes with `escapeHtml`; browser-safe floating helpers stay in `@molis-ai/molis-work-plugin-sdk/browser` (`tests/design-system-floating.test.ts`).
   - `HIDDEN_SCROLLBAR_STYLES` hides scrollbars except under forced colors; `roving-focus` updates only affected focus groups; `styles/motion-finish.ts` avoids `:has()` on `::details-content`.
-- Run after a change: `node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/style-source-rules.test.ts tests/visual-foundation.test.ts tests/design-system-giants.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/style-has-scope.test.ts tests/style-source-rules.test.ts tests/visual-foundation.test.ts tests/design-language.test.ts tests/arrival-components.test.ts tests/interaction-components.test.ts tests/design-system-floating.test.ts tests/context-toolbar.test.ts`
 - Related handbooks: [DESIGN.md](../../docs/design/DESIGN.md), [UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md), [SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md), [tooling/design-board](../../tooling/design-board/README.md), [DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md). Historical rollout notes live in `specs/archive/soft-workbench-rollout/` and `specs/archive/coss-primitive-library/`.

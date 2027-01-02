@@ -8,11 +8,11 @@ import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openShelfService } from "@molis-ai/molis-work-module-shelf";
-import { SHELF_ACTION_PERMISSIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
+import { SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
-import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
+import { openTestShelfFiles, openTestShelfStore, SHELF_ACTION_PERMISSIONS } from "./shelf-direct-actions.js";
 
 /**
  * PG-026 (specs/archive/repository-anti-corruption/privileges.md): Shelf keeps its files through the owner-files client, over the entries it declares.

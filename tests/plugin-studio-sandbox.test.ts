@@ -21,6 +21,7 @@ import {
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioQaState, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { comes } from "../apps/local-host/dist/plugin-studio/qa-layout.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { writeHandbookPlugin } from "./fixtures/handbook-plugin.js";
 import { adds, checksBooks, counts, reopen } from "./fixtures/studio-books.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 
@@ -714,4 +715,28 @@ test("114-2 QA the examples QA is given work as they are written", { timeout: 60
   const used = examples.filter(({ kind }) => ["click", "drag", "scroll"].includes(kind));
   assert.deepEqual([...new Set(used.map(({ kind }) => kind))].sort(), ["click", "drag", "scroll"]);
   for (const example of used) assert.equal((await h.record([1, [example]]))[0]!.result, "passed");
+});
+
+// The development handbook is all a member of the Studio has to go by, so what it shows as a whole plugin is one: taken from the chapter as
+// it is written, it builds without a warning, starts, and its page and actions work.
+test("114-1 the handbook's complete plugin builds as it is written and runs in the Studio's sandbox", { timeout: 60_000 }, async t => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Reading list"), folders = drafts.folders(draft.build_uuid);
+  t.after(async () => { await sandbox.clear(draft.build_uuid); });
+  writeHandbookPlugin(folders.draft, draft.plugin_uuid);
+  const built = await drafts.build(draft.build_uuid);
+  assert.deepEqual([built.errors, built.warnings], [[], []]);
+  assert.deepEqual(drafts.description(draft.build_uuid)!.manifest.actions!.map(({ action }) => action.audiences), [["user", "agent"], ["user", "agent"]], "what it says nothing of is open to the Assistant too");
+
+  const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" }, call = async (capability_id: string, input: object) => sandbox.invoke(of, { capability_id: `reading.books.${capability_id}`, input });
+  assert.equal((await sandbox.preview(of)).ok, true);
+  assert.deepEqual((await call("list", {})).output, { books: [], next_cursor: null });
+  assert.equal((await call("add", { title: " " })).error?.code, "actions.input_invalid");
+  for (let at = 1; at <= 31; at++) assert.equal((await call("add", { title: `Book ${at}` })).ok, true);
+  type List = { books: { title: string }[]; next_cursor: string | null };
+  const first = (await call("list", {})).output as List, rest = (await call("list", { cursor: first.next_cursor })).output as List;
+  assert.equal(first.books.length, 30);
+  assert.equal(rest.next_cursor, null);
+  assert.equal(new Set([...first.books, ...rest.books].map(({ title }) => title)).size, 31, "every book once, over two pages");
 });

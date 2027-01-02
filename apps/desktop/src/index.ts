@@ -2,7 +2,6 @@
 export * from "./shell.js";
 
 export {
-  createDesktopUninstallService,
   MolisWorkServer,
   openMolisWorkProjectCatalog,
   withMolisWorkProjectCatalog,

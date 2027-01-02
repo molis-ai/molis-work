@@ -18,7 +18,7 @@ import { confirmAddresses, connectorWebDoor, connectorWebDoorActions } from "./w
 import { requestAbortSignal, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 export { connectorWebDoorActions, connectorWebDoorProvider, type ConnectorCliAvailabilityView } from "./web-connector-door-actions.js";
-export { handleConnectorApiMethodsHttp, handleConnectorLocalHttp, handleConnectorMethodsHttp } from "./web-connector-methods-http.js";
+export { handleConnectorApiMethodsHttp, handleConnectorMethodsHttp } from "./web-connector-methods-http.js";
 
 const CONNECTION_ITEM_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)$/u;
 
@@ -41,7 +41,7 @@ export async function handleLocalConnectorsSettingsHttp(
  * Settings checks use the common owner action for both Home and project connections. Where a connection is used, and moving those uses
  * to another account of the service (ASC-59), are the same registered actions Agents and MCP see; the page adds no check of its own.
  */
-export async function handleConnectionActionsHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: BoundActionClient): Promise<boolean> {
+async function handleConnectionActionsHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: BoundActionClient): Promise<boolean> {
   const match = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)(?:\/(verify|preview|manage|usages|switch))?$/.exec(url.pathname);
   if (!match || !match[1]!.startsWith("mcp-") && !["verify", "manage", "usages", "switch"].includes(match[2] ?? "")) return false;
   const connection_id = match[1]!;

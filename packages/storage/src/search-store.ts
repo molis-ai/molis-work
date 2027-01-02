@@ -105,7 +105,7 @@ type Row = Record<string, unknown>;
 
 const SEARCH_INDEX_INTEGRITY_ERROR = Symbol("searchIndexIntegrityError");
 
-export function searchIndexIntegrityError(message: string): Error {
+function searchIndexIntegrityError(message: string): Error {
   const error = new Error(message);
   Object.defineProperty(error, SEARCH_INDEX_INTEGRITY_ERROR, { value: true });
   return error;
@@ -114,7 +114,7 @@ export function searchIndexIntegrityError(message: string): Error {
 const REBUILDABLE_SQLITE_ERRORS = new Set(["SQLITE_CORRUPT", "SQLITE_NOTADB", "SQLITE_FORMAT"]);
 
 /** Only unrecoverable SQLite corruption may trigger deleting and rebuilding the cache file; lock contention and foreign space ownership must propagate. */
-export function isRebuildableSearchDbError(error: unknown): boolean {
+function isRebuildableSearchDbError(error: unknown): boolean {
   if (error && typeof error === "object" && SEARCH_INDEX_INTEGRITY_ERROR in error) return true;
   const name = sqliteErrorName(error);
   return typeof name === "string" && REBUILDABLE_SQLITE_ERRORS.has(name);

@@ -18,7 +18,6 @@ import {
 export const gmailSourcePresentation = (): SourcePresentation => ({ scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label_key }) => ({ value, label: gmailSays(label_key) })) });
 
 export {
-  classifyGmailForbiddenPayload,
   createGmailProvider,
   type GmailFetch,
   type GmailForbiddenDisposition,

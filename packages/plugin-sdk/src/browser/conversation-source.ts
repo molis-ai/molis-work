@@ -8,7 +8,7 @@ import { t } from "../ui/text.js";
 import { type AgentSubtaskRead, type AgentSubtaskSourcePorts, createAgentSubtaskSource } from "./subtask-state.js";
 
 /** The platform's actions a page calls for it, as the plugin. Their contracts with every schema stay out of a page's own code. */
-export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control", part: "agent.subagents.command", sent: "agent.subagents.request", undo: "agent.conversation.undo" } as const;
+const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control", part: "agent.subagents.command", sent: "agent.subagents.request", undo: "agent.conversation.undo" } as const;
 /** Those that only read: one with no answer can simply be asked again. */
 const READS: ReadonlySet<keyof typeof CONVERSATION_CALLS> = new Set(["session", "round", "waits", "sent"] as const);
 

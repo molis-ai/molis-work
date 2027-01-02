@@ -487,8 +487,10 @@ test("a picture the person brings is kept by the platform's attachments and show
     const inputs = await service.materialAccess.documentInputs(service.materialAccess.checkSend([long]));
     assert.equal(inputs[0]!.chunks, long.chunks);
     assert.deepEqual(inputs.map(item => item.text), [longBody]);
-    const last = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: long.chunks });
-    assert.ok(last.chunk?.text.endsWith("TAIL_MARKER_END"));
+    const longWork = store.create({ actor_id: "web-user", title: "Long doc", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    store.addRound(longWork.work_id, { run_id: "long-round", text: "Read", materials: inputs, context: null, started_at: new Date().toISOString() });
+    const last = await service.materialAccess.material(longWork.work_id, long.material_id, { runId: "long-round", chunk: long.chunks });
+    assert.ok(last.text?.endsWith("TAIL_MARKER_END"));
     const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
     assert.equal(short!.truncated, undefined);
     assert.equal(short!.text, "短短一句");

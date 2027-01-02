@@ -26,8 +26,8 @@ test("114-2 the Studio looks things up as the person: what they may use is there
   assert.partialDeepStrictEqual(catalog.elsewhere(["schedule.tasks.list", "nobody.offers"], { locale: "zh" }), [{ capability_id: "schedule.tasks.list", provider: "自动", title: "查看定时任务列表", available: false, elsewhere: true }]);
 });
 
-test("114-2 what a build is comes from its package: its pages and what it does by the names in its own language files, and where it could be used", { timeout: 90_000 }, async t => {
-  const home = await openTestHome(t), unused = async () => null, catalog = pluginStudioCatalog({ home: home.home, host: home.host, permissions: () => undefined, personalSpace: unused, person: () => assert.fail("nothing is looked up as the person") });
+test("114-2 what a build is comes from its package: its pages and what it does by the names in its own language files, and where it could be used", () => {
+  const unused = async () => null, catalog = pluginStudioCatalog({ home: "", host: {} as never, permissions: () => undefined, personalSpace: unused, person: () => assert.fail("nothing is looked up as the person") });
   const owner = crypto.randomUUID(), action = (id: string, more: object = {}) => ({ capability_id: `units.${id}`, operation: "query", action: { title: `Do ${id}`, title_text: { key: `units.${id}` }, description: `Do ${id}.`, kind: "query", effect: "read", scope: "project",
     audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...more } });
   const manifest = parsePluginManifest({ plugin_uuid: owner, name: "Units", entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: "storage:private", reason: "Keep the usual ones", reason_text: { key: "units.keep" } }], artifacts: { produces: [], consumes: [] },

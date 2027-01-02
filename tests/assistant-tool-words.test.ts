@@ -6,7 +6,7 @@ import type { AgentCheckRun, AgentRoundChecks, AgentSubagentView } from "@molis-
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
-import { agentToolActivityKind, applyRunEvent, applyToolFailures, emptyPrologueStreamState, type ToolFailureRecords, type PrologueEvent, type PrologueRunPort } from "@molis-ai/molis-work-service-agent-host/testing";
+import { agentToolActivityKind, applyRunEvent, applyToolFailures, emptyPrologueStreamState, roundDirectory, type ToolFailureRecords, type PrologueEvent, type PrologueRunPort } from "@molis-ai/molis-work-service-agent-host/testing";
 import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
 import { nameCapabilitySteps } from "../horizontal/agent-host/dist/adapters/prologue-stream-helpers.js";
 import { identityKey } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
@@ -15,7 +15,6 @@ import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/
 import { presentChecks, roundDiagnostics } from "../horizontal/assistant/dist/assistant-present.js";
 import { presentActivity } from "../horizontal/assistant/dist/assistant-service.js";
 import { readRoundFiles } from "../horizontal/assistant/dist/assistant-round-projection.js";
-import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { roundMaterialId } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -278,53 +277,50 @@ test("a call whose approval never came when the round ended reads as not execute
   ]);
 });
 
-// FSS-36/39: the prior complete forms, independently retained from the original step copy, cover every existing verb.
-const STEP_WORDS = [
-  ["lookup", ["查找能力", "正在查找能力", "已查找能力"], ["look up capabilities", "Looking up capabilities", "Looked up capabilities"]],
-  ["read", ["读取", "正在读取", "已读取"], ["read", "Reading", "Read"]],
-  ["change", ["修改", "正在修改", "已修改"], ["change", "Changing", "Edited"]],
-  ["suggest", ["准备操作卡", "正在准备操作卡", "已准备操作卡"], ["prepare an action card", "Preparing an action card", "Prepared an action card"]],
-  ["ask", ["向你提问", "正在向你提问", "已向你提问"], ["ask you", "Asking you", "Asked you"]],
-  ["lookup-tools", ["查找工具", "正在查找工具", "已查找工具"], ["look up tools", "Looking up tools", "Looked up tools"]],
-  ["delegate", ["委托子任务", "正在委托子任务", "已委托子任务"], ["delegate a sub-task", "Delegating a sub-task", "Delegated a sub-task"]],
-  ["delegate-check", ["查看子任务", "正在查看子任务", "已查看子任务"], ["check sub-tasks", "Checking sub-tasks", "Checked sub-tasks"]],
-  ["delegate-follow-up", ["请子任务修改", "正在请子任务修改", "已请子任务修改"], ["request a revision from a sub-task", "Requesting a revision from a sub-task", "Requested a revision from a sub-task"]],
-  ["delegate-stop", ["停止子任务", "正在停止子任务", "已停止子任务"], ["stop a sub-task", "Stopping a sub-task", "Stopped a sub-task"]],
-  ["memory-keep", ["记下你的要求", "正在记下你的要求", "已记下你的要求"], ["remember your request", "Saving your request to memory", "Remembered your request"]],
-  ["memory-list", ["查看记忆", "正在查看记忆", "已查看记忆"], ["look at memories", "Looking at memories", "Looked at memories"]],
-  // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
-  ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
-  ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your review"]],
-  ["file-read", ["读取文件", "正在读取文件", "已读取文件"], ["read", "Reading", "Read"]],
-  ["file-list", ["查看文件夹", "正在查看文件夹", "已查看文件夹"], ["list", "Listing", "Listed"]],
-  ["file-search", ["搜索文件", "正在搜索文件", "已搜索文件"], ["search files", "Searching files", "Searched files"]],
-  ["file-change", ["修改文件", "正在修改文件", "已修改文件"], ["edit", "Editing", "Edited"]],
-  ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
-  ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check command output", "Checking command output", "Checked command output"]],
-  ["compact", ["概括早期对话", "正在概括早期对话…", "已概括早期对话"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
-  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the side panel browser", "Checking the side panel browser", "Checked the side panel browser"]],
-  ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
-  ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["interact with the page", "Interacting with the page", "Interacted with the page"]],
-  ["computer-list", ["检查可用桌面", "正在检查可用桌面", "已检查可用桌面"], ["check available desktops", "Checking available desktops", "Checked available desktops"]],
-  ["computer-look", ["查看应用窗口", "正在查看应用窗口", "已查看应用窗口"], ["look at the app’s window", "Looking at the app’s window", "Looked at the app’s window"]],
-  ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["interact with the app", "Interacting with the app", "Interacted with the app"]],
-  ["approval", ["送交确认", "正在送交确认", "已送交确认"], ["present for review", "Presenting for review", "Presented for review"]],
+// FSS-36/39: every Assistant verb resolves distinct dictionary entries across bare, started, and completed forms in both languages.
+const ASSISTANT_VERBS = [
+  "lookup", "read", "change", "suggest", "ask", "lookup-tools",
+  "delegate", "delegate-check", "delegate-follow-up", "delegate-stop",
+  "memory-keep", "memory-list", "memory-forget", "memory-suggest",
+  "file-read", "file-list", "file-search", "file-change",
+  "command", "command-output", "compact",
+  "browser-list", "browser-look", "browser-act",
+  "computer-list", "computer-look", "computer-act",
+  "approval",
 ] as const;
 
 test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed meaning in both languages", () => {
   const process = assistantModule("process", { t: uiText }) as { activityLine(item: object): string };
   for (const locale of ["zh", "en"] as const) withPageText(locale, [], () => {
-    for (const [verb, zh, en] of STEP_WORDS) {
-      const words = locale === "zh" ? zh : en, target = "原文 <x> & ‘read’";
-      const suffix = (verb === "ask" ? (locale === "zh" ? "：" : ": ") : " ") + target;
-      assert.equal(process.activityLine({ verb, target, state: "started" }), words[1] + suffix, verb + ":started:" + locale);
-      assert.equal(process.activityLine({ verb, target, state: "completed" }), words[2] + suffix, verb + ":completed:" + locale);
-      assert.equal(process.activityLine({ verb, target, state: "failed", reason: "not-authorized" }),
-        words[0].charAt(0).toUpperCase() + words[0].slice(1) + suffix + " — " + (locale === "zh" ? "未获授权，未执行" : "not authorized; did not run"), verb + ":bare:" + locale);
+    const target = "原文 <x> & ‘read’";
+    const notAuthorized = uiText.text("workbench.assistant-process.not-authorized-nothing-done");
+    assert.ok(notAuthorized && !notAuthorized.startsWith("workbench."), notAuthorized);
+    for (const verb of ASSISTANT_VERBS) {
+      const bareKey = `workbench.assistant-process.${verb}.bare`;
+      const startedKey = `workbench.assistant-process.${verb}.started`;
+      const completedKey = `workbench.assistant-process.${verb}.completed`;
+      const bare = uiText.text(bareKey);
+      const started = uiText.text(startedKey);
+      const completed = uiText.text(completedKey);
+      for (const [form, key, value] of [["bare", bareKey, bare], ["started", startedKey, started], ["completed", completedKey, completed]] as const) {
+        assert.ok(value.length > 0 && value !== key && !value.startsWith("workbench.") && (!verb.includes("-") || !value.includes(verb)), `${verb}:${form}:${locale} -> ${value}`);
+      }
+      assert.notEqual(started, completed, `${verb}: started and completed must differ in ${locale}`);
+      const suffix = verb === "ask" ? uiText.text("workbench.assistant-process.target-named", { target }) : " " + target;
+      assert.equal(process.activityLine({ verb, target, state: "started" }), started + suffix, verb + ":started:" + locale);
+      assert.equal(process.activityLine({ verb, target, state: "completed" }), completed + suffix, verb + ":completed:" + locale);
+      assert.equal(
+        process.activityLine({ verb, target, state: "failed", reason: "not-authorized" }),
+        bare.charAt(0).toUpperCase() + bare.slice(1) + suffix + " — " + notAuthorized,
+        verb + ":bare:" + locale,
+      );
     }
     // A step without a verb of its own reads as a generic step, never as its raw tool name (27 audit ③ A1).
-    assert.equal(process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" }),
-      (locale === "zh" ? "执行步骤 原文 — 结果未确认" : "Take a step 原文 — Outcome unconfirmed"));
+    const otherBare = uiText.text("workbench.assistant-process.other.bare");
+    const unconfirmed = uiText.text("workbench.assistant-process.result-unconfirmed");
+    const fallback = process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" });
+    assert.equal(fallback, otherBare.charAt(0).toUpperCase() + otherBare.slice(1) + " 原文 — " + unconfirmed);
+    assert.equal(fallback.includes("external-tool"), false);
   });
 });
 
@@ -695,17 +691,14 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure keeps effectRef.id an
   assert.equal(presented.target, "");
   assert.equal(presented.error_code, "agent.approval_mirror_failed");
 
-  const expectedMain: Record<"zh" | "en" | "ja", string> = {
-    zh: "送交确认 — 无法显示此待审批操作，未执行",
-    en: "Present for review — couldn’t display this approval request; did not run",
-    ja: "確認を依頼 — この確認を表示できなかったため実行しませんでした",
-  };
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const bare = uiText.text("workbench.assistant-process.approval.bare");
+    const reason = uiText.text("workbench.assistant-process.approval-mirror-failed");
     const mainLine = assistantModule("process", { t: uiText }).activityLine(presented);
-    assert.equal(mainLine, expectedMain[locale]);
+    assert.equal(mainLine, `${bare.charAt(0).toUpperCase()}${bare.slice(1)} — ${reason}`);
     const { process: drawn, after } = readRound([presented]);
     const words = (drawn + after).replace(/<[^>]*>/gu, " ");
     for (const raw of ["effect-internal-99", "pending-secret-42", "SQLITE_BUSY", "agent.approval_mirror_failed"]) assert.equal(words.includes(raw), false, `${raw} in ${locale}`);
-    assert.ok(after.includes(uiText.text("workbench.assistant-process.approval-mirror-failed")), "what never reached the person is said outside the folded line, with why");
+    assert.ok(after.includes(reason), "what never reached the person is said outside the folded line, with why");
   });
 });

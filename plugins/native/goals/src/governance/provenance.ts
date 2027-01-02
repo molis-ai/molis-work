@@ -90,7 +90,6 @@ function unique(values?: string[]): string[] {
 
 export function createGovernanceDecisionTransactions(db: GovernanceSqliteDatabase): GovernanceDecisionApi {
   return {
-    materializeAtomically: (operation) => db.transaction(operation).immediate(),
     /** Runs the whole materialization to see what it would do, then undoes all of it, whether it finished or threw. */
     previewMaterialization: (operation) => db.savepoint(() => ({ keep: false, value: operation() })),
     /** One item's preview inside a preview: its writes stay only when the operation says `keep`; a throw undoes them. */

@@ -7,7 +7,8 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 
-import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
 import type {

@@ -78,9 +78,6 @@ export function slotLimit(directory = slotDirectory()) {
   return { capacity: sized, source: `${availableParallelism()} cores, ${Math.round(totalmem() / 1024 ** 3)} GB` };
 }
 
-/** How many heavy jobs this machine runs at once (slotLimit().capacity). */
-export const slotCapacity = (directory = slotDirectory()) => slotLimit(directory).capacity;
-
 // Slot 0 keeps the original name, so a checkout still on the one-slot script shares slot 0 with everyone.
 const slotPath = (directory, index) => path.join(directory, index === 0 ? "heavy.held" : `heavy.held.${index}`);
 

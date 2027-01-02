@@ -419,7 +419,7 @@ export function assistantCandidate(candidate: MemoryCandidate): AssistantMemoryC
 }
 
 /** Display only visible identities; current text must never impersonate an earlier injected version. */
-export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: ReadonlyMap<string, MemoryItem>): AssistantRound["memories_used"] {
+function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: ReadonlyMap<string, MemoryItem>): AssistantRound["memories_used"] {
   const view = (ref: { memory_id: string; version: number }): AssistantRoundMemory | null => {
     const item = items.get(ref.memory_id);
     if (!item) return null;
@@ -457,7 +457,7 @@ const identity = memorySourceIdentity;
  * Current work owner of a canonical Session; no display round or recent-work scan can stand in for it. Stopped or paused, nothing more is kept on
  * request (`explicit`), but what an earlier round finished is learned from as ever: only the round that was stopped is not (decision 139).
  */
-export function assistantMemorySourceWork(home: string, actorId: string, sessionId: string, explicit = false): { project_id: string } | undefined {
+function assistantMemorySourceWork(home: string, actorId: string, sessionId: string, explicit = false): { project_id: string } | undefined {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkForSession(db, actorId, sessionId);
@@ -467,7 +467,7 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
 }
 
 /** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
-export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string; renamed?: true } {
+function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string; renamed?: true } {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkIn(db, actorId, workId);
@@ -480,7 +480,7 @@ export function assistantChoiceOf(home: string, actorId: string, workId: string)
  * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
  * they do with a handover or another AI's words. `latest`: its latest round, whose model may be quicker than the note of its start here.
  */
-export async function assistantWordsFor(home: string, actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]> {
+async function assistantWordsFor(home: string, actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]> {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkCarriedIn(db, actorId, conversationId);
@@ -615,7 +615,7 @@ async function learnableWork(db: DatabaseSync, adapter: AgentRuntimeAdapter, { a
  * The person's messages in every round of one work, oldest first, for what took several of them. What is said while this goes on changes nothing;
  * `current` asks its owners again, and the runtime reads each message a memory rests on once more before it is written.
  */
-export async function assistantConversationSources(home: string, adapter: AgentRuntimeAdapter, conversation: AssistantConversationRef): Promise<{ caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> } | null> {
+async function assistantConversationSources(home: string, adapter: AgentRuntimeAdapter, conversation: AssistantConversationRef): Promise<{ caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> } | null> {
   const { actor_id, work_id, session_id } = conversation, runtime_id = adapter.descriptor.runtime_id;
   const opened = async <T>(read: (db: DatabaseSync) => Promise<T>): Promise<T> => { const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME); try { return await read(db); } finally { db.close(); } };
   return opened(async db => {
@@ -642,7 +642,7 @@ export async function assistantConversationSources(home: string, adapter: AgentR
 }
 
 /** The queue and its final write guard share this same owner lookup, including after a restart. */
-export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask, over: () => boolean, most_ms?: number): Promise<{
+async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask, over: () => boolean, most_ms?: number): Promise<{
   source: AssistantMemoryLearningRequest; request: MemoryLearningRequest; current(): Promise<boolean>;
 } | null> {
   const actor = object(task.payload)?.actor_id;

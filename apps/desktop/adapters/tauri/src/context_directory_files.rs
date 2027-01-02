@@ -170,37 +170,6 @@ fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-fn path_starts_with_home(canonical: &Path, home: &Path) -> bool {
-    if crate::sensitive_path::is_blocked_home_path(canonical, home) {
-        return true;
-    }
-    // macOS APFS/HFS+ is case-insensitive by default: a case-variant path segment still hits the same directory.
-    #[cfg(target_os = "macos")]
-    {
-        let mut canon_iter = canonical.components();
-        for home_part in home.components() {
-            let Some(canon_part) = canon_iter.next() else {
-                return false;
-            };
-            let matches = match (
-                canon_part.as_os_str().to_str(),
-                home_part.as_os_str().to_str(),
-            ) {
-                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-                _ => canon_part == home_part,
-            };
-            if !matches {
-                return false;
-            }
-        }
-        true
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
-}
-
 /// Active `MOLIS_WORK_HOME` and default `~/.molis-work` canonical roots + `(st_dev, st_ino)`
 /// identities so subdirectory scans and reads exclude Molis Work Home even when non-hidden (C-03).
 struct BlockedHomes {
@@ -243,7 +212,7 @@ impl BlockedHomes {
     fn matches_path(&self, canonical: &Path) -> bool {
         self.roots
             .iter()
-            .any(|home| path_starts_with_home(canonical, home))
+            .any(|home| crate::sensitive_path::is_blocked_home_path(canonical, home))
     }
 
     fn matches_file(&self, file: &File) -> bool {

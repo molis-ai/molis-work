@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { CHART_STYLES, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
-import { COMPOSITION_BUDGET, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
+import { COMPOSITION_BUDGET, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderMolisWorkWorkbenchStylesheet } from "../apps/workbench/dist/page-assets.js";
 import { withPageText } from "./fixtures/page-text.js";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";
@@ -199,16 +200,28 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
   assert.ok(CRAFT_FINISH_CLIENT_SCRIPT.includes("molisCraft"), "the bundled program publishes window.molisCraft");
 });
 
-test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and its rows carry no ink-blue button", () => {
-  const page = source("apps/workbench/src/project-home.ts");
-  assert.match(page, /<div class="mw-first-page__meta"><span>\$\{uiText\("workbench\.project-home\.project-home"\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
-  const render = source("apps/workbench/src/browser/project-home-render.ts");
-  assert.match(render, /primary: false \}\];/u, "a row's own actions are all at rest");
-  // What waits for the person is the bottom bar's (specs/screen-polish §八之二 第 4 条): the first page lists no second copy of it.
-  assert.doesNotMatch(render, /home-clear|data-home-group="attention"/u);
-  for (const locale of ["zh", "en"]) {
-    assert.ok(!("workbench.home.lead" in JSON.parse(source(`apps/workbench/resources/locales/${locale}.json`))), `${locale}: the lead sentence is gone with its key`);
+test("RAC-370 the component board lists every primitive's section once and carries the bundled demo script", () => {
+  const sections = [...board.matchAll(/<section class="mw-catalog__section" id="([^"]+)"/g)].map((match) => match[1]!);
+  assert.equal(new Set(sections).size, sections.length, "a section id appears twice");
+  for (const id of PRIMITIVE_CATALOG_IDS) assert.match(board, new RegExp(`data-primitive="${id}"`), `the board lost the ${id} specimen`);
+  for (const id of ["language", "palette", "typeface", "icons", "icon-inventory", "craft", "motion", "arrival", "choice", "compose", "button", "field", "form", "feedback", "overlay", "menu", "tabs", "directory", "layout"]) {
+    assert.ok(sections.includes(id), `the board lost the ${id} section`);
   }
+  for (const [before, after] of [["language", "icons"], ["icons", "button"], ["button", "feedback"], ["feedback", "directory"], ["directory", "arrival"]]) {
+    const from = sections.indexOf(before!), to = sections.indexOf(after!);
+    assert.ok(from >= 0 && to >= 0 && from < to, `the ${before} chapter comes after ${after}`);
+  }
+  const scripts = [...board.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
+  assert.ok(scripts.some((script) => script.includes("data-compose-menu") && script.includes("data-catalog-open")), "the demo script is not on the board");
+});
+
+test("DESIGN Motion: every shared entrance keyframe is written once in the workbench stylesheet and craft-landed respects reduced motion", () => {
+  const sheet = renderMolisWorkWorkbenchStylesheet();
+  for (const name of ["craft-rise", "craft-fade-in", "craft-drop", "craft-rise-from-bar", "craft-landed"]) {
+    assert.equal(sheet.split(`@keyframes ${name} {`).length - 1, 1, `${name} is in the Workbench sheet once`);
+  }
+  assert.match(sheet, /\[data-craft-new\]::after \{[^}]*animation: craft-landed/);
+  assert.match(sheet, /prefers-reduced-motion: reduce\) \{ \[data-craft-new\]::after \{ animation: none; \} \}/);
 });
 
 test("project examples display their actual initial in Chinese and Japanese", () => {

@@ -1,5 +1,5 @@
 import {SHELF_OWNER_FILES} from '@molis-ai/molis-work-module-shelf/surface';
-import { openTestShelfFiles, saveShelfSettings, testShelfRoot } from './shelf-direct-actions.js';
+import { hashBytes, openTestShelfFiles, saveShelfSettings, testShelfRoot } from './shelf-direct-actions.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createAtomicFileDocument,ensureStorageSpace,personalStorageSpace } from '@molis-ai/molis-work-storage';
 import {syncDocumentFiles,personalDocumentRegistrations} from '@molis-ai/molis-work-app-local-host/testing';
-import { openShelfService, SHELF_DOCUMENT_PATH, hashBytes } from '@molis-ai/molis-work-module-shelf';
+import { openShelfService, SHELF_DOCUMENT_PATH } from '@molis-ai/molis-work-module-shelf';
 import { shelfTestAi,shelfTestReceipt } from './shelf-test-ai.js';
 
 function fixture(t:import('node:test').TestContext,bound=false){

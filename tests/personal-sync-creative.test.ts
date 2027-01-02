@@ -39,7 +39,8 @@ import {SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleManifest} from '@molis-ai
 import {FEED_DATABASE, FEED_PLUGIN_ID, feedManifest,FeedOutRuleStore} from '@molis-ai/molis-work-plugin-feed';
 import {GOALS_PLUGIN_ID, goalsActions} from '@molis-ai/molis-work-plugin-goals';
 import { person } from './fixtures/home-runtime.js';
-import {SourcesModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
+import {SourcesModule} from '@molis-ai/molis-work-plugin-feed/store';
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { openCharacters } from './fixtures/characters-store.js';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';

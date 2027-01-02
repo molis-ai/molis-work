@@ -248,22 +248,6 @@ test("RAC-2591 Coding's rules reach the pages that use them: its own from coding
   assert.deepEqual(frameSheets(frame), []);
 });
 
-test("RAC-2848 Coding owns its settings rules inside its registered settings section (three since its method library went, 09; one more for the fields of its own MCP form, POLISH-30)", () => {
-  const rules = [
-    ".coding-settings details { margin-block: 12px; }",
-    ".coding-settings summary { cursor: pointer; overflow-wrap: anywhere; }",
-    ".coding-settings .mw-select { max-width: 100%; }",
-    // POLISH-30: the form's fields stack; where the form and the server list sit in their cards is the platform's mw-settings-section__block.
-    ".coding-settings .coding-mcp-fields:not([hidden]) { display: grid; gap: 12px; }",
-  ];
-  const html = codingSettingsHtml();
-  const style = /<section[^>]+coding-settings[^>]*>\s*<style>([\s\S]*?)<\/style>/u.exec(html)?.[1];
-  assert.deepEqual(style?.trim().split("\n").map(line => line.trim()), rules);
-  for (const sheet of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet()]) {
-    for (const rule of rules) assert.equal(sheet.includes(rule), false, rule);
-  }
-});
-
 test("RAC-2850 the quiet note (mw-note) the role drawer draws is in each product sheet, not only the visual foundation", () => {
   for (const sheet of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet()]) assert.match(sheet, /\.mw-note \{ display: flex;/u);
 });

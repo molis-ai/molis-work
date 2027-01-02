@@ -3,7 +3,8 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { FEED_ACTION_PERMISSIONS, feedCaptureUse, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { feedCaptureUse, feedInboxJudgmentTrigger, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS } from "./fixtures/feed-permissions.js";
 import { bindActionClient, JUDGMENT_RESULT_TYPE, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxNextUse, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxNextUse, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
@@ -128,7 +129,10 @@ test("HTTP admission, ingestion, workflow and scheduler events judge by the rule
     let captureCalls = 0;
     host.actionRegistry(reference).registerProvider({ provider: { provider_id: captureDefinition.capability_id, kind: "plugin", title: "Feed fixture" }, definitions: [captureDefinition],
       handlers: [{ ...captureDefinition, handle: () => { captureCalls++; return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] });
-    const feedOptions = { inboxJudgment: inboxJudgmentTrigger({ actions: host.actionClient(reference), context: () => caller, projectId: runtime.project_id }) };
+    const feedOptions = { inboxJudgment: feedInboxJudgmentTrigger({ projectId: runtime.project_id, directory: explicit => {
+      const actions = host.actionClient(reference), active = explicit ?? caller;
+      return { discover: async () => await actions.discover(active), invoke: <Output = unknown>(target: Parameters<typeof actions.invoke>[1], input: unknown) => actions.invoke(active, target, input) as Promise<Output> };
+    } }) };
     await assert.rejects(feedOptions.inboxJudgment({ project_id: "other", owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id }), { code: "actions.scope_mismatch" });
     const automatic = createLocalFeedApplication(runtime.store.db, feedOptions);
     const direct = automatic.ingestItem({ source, externalId: "module-attention", title: "直接带入箱请求的材料", summary: "内容", occurredAt: new Date().toISOString(), attention: { reason: "source_rule" } });

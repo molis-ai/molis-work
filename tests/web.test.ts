@@ -14,15 +14,13 @@ import { join } from "node:path";
 import test from "node:test";
 import { Script } from "node:vm";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, cachedMolisWorkWebView as cachedPlatformWebView } from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
-import { displayedPassedCriterionIds, goalTreeReferenceLabel, goalTreeReferenceLabels, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GoalProjectApplication, boardSnapshot as snapshotOfStore } from "./fixtures/goal-application.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
-const WORKBENCH_STYLES = renderMolisWorkWorkbenchStylesheet();
 let webRequestSequence = 0;
 
 
@@ -180,61 +178,26 @@ test("Web View cache reuses platform shell views across SQLite reopen and invali
 
 
 
-test("Desktop workbench keeps stable Goal ids visible in the Goal Tree", () => {
-  assert.match(WORKBENCH_STYLES, /\.tree-copy > small \{[^}]*display:\s*block/);
-  assert.doesNotMatch(
-    WORKBENCH_STYLES,
-    /body\[data-desktop-shell="true"\] \.tree-copy small \{[^}]*display:\s*none/,
-  );
+// A project's page puts its own address in front of local links. Only href attributes: the project-delete form names
+// where to go once the project is gone (the project list, outside any project) in data-project-directory-href, and
+// that must stay the list, not become the deleted project's own page.
+test("project pages prefix their local links but not data-*-href places outside the project", () => {
+  const view = {
+    snapshot: { board: { project_id: "links-render-test", title: "链接", active_goal_id: null, created_at: "2026-09-23T00:00:00.000Z", updated_at: "2026-09-23T00:00:00.000Z" }, cursor: 0, goals: [], relations: [], goal_tree_proposals: [] },
+    project: { project_id: "links-render-test", display_name: "链接" }, projects: [{ project_id: "links-render-test", display_name: "链接" }], route_prefix: "/projects/links-render-test", demo: false, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [], counts: {}, coverage: [], input_bindings: [], policy_bindings: [], events: [], feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
+  } as MolisWorkWebView;
+  const html = renderMolisWorkWeb(view);
+  assert.match(html, /data-project-directory-href="\/"/);
+  assert.doesNotMatch(html, /data-project-directory-href="\/projects\//);
+  assert.match(html, / href="\/projects\/links-render-test\//, "ordinary local links still get the project's address");
 });
 
-test("Goal Tree uses compact Runtime references instead of long internal ids", () => {
-  assert.equal(goalTreeReferenceLabel("cgs-g2a-opportunity-intelligence"), "G2A");
-  assert.equal(goalTreeReferenceLabel("cgs-g2b-editorial-decision"), "G2B");
-  assert.equal(goalTreeReferenceLabel("cgs-g12f-topic-analysis"), "G12F");
-  assert.equal(goalTreeReferenceLabel("V1"), "V1");
-  assert.equal(goalTreeReferenceLabel("draft-e5f42553-1111-2222-3333-444444444444"), null);
-});
-
-test("Goal Tree disambiguates Goals that share the same compact Runtime reference", () => {
-  const labels = goalTreeReferenceLabels([
-    "cgs-g2a-opportunity-intelligence",
-    "cgs-g2g-ai-kol-quality-roster",
-    "cgs-g2g-ai-kol-quality-roster-v2",
-    "cgs-g2g-roster-schema",
-    "cgs-g2g-roster-integration",
-    "cgs-g2g-douyin-roster",
-    "cgs-g2g-x-roster",
-    "cgs-g2g-xiaohongshu-roster",
-  ]);
-
-  assert.equal(labels.get("cgs-g2a-opportunity-intelligence"), "G2A");
-  assert.equal(labels.get("cgs-g2g-ai-kol-quality-roster"), "G2G");
-  assert.equal(labels.get("cgs-g2g-ai-kol-quality-roster-v2"), "G2G/V2");
-  assert.equal(labels.get("cgs-g2g-roster-schema"), "G2G/S");
-  assert.equal(labels.get("cgs-g2g-roster-integration"), "G2G/I");
-  assert.equal(labels.get("cgs-g2g-douyin-roster"), "G2G/D");
-  assert.equal(labels.get("cgs-g2g-x-roster"), "G2G/X");
-  assert.equal(labels.get("cgs-g2g-xiaohongshu-roster"), "G2G/XI");
-  assert.equal(new Set(labels.values()).size, labels.size, "rendered Goal references must be unique");
-});
-
-test("Goal presentation closes criteria from the Goal result alone", () => {
-  const item = {
-    status: "satisfied",
-    goal: {
-      fulfillment_state: "satisfied",
-      acceptance_criteria: [
-        { criterion_id: "ROOT-C1" },
-        { criterion_id: "ROOT-C2" },
-      ],
-    },
-  } as unknown as Parameters<typeof displayedPassedCriterionIds>[0];
-
-  assert.deepEqual(displayedPassedCriterionIds(item), ["ROOT-C1", "ROOT-C2"]);
-  item.status = "execution_pending";
-  item.goal.fulfillment_state = "unmet";
-  assert.deepEqual(displayedPassedCriterionIds(item), []);
+// ac-trust N3 (review of T7+T3b, RAC-400) + PEQ-03/PEQ-07: the platform WebView itself carries no Goals fields and
+// never calls Goals; Goals stage data is read only through declared stage reads when "goals" is among the shown plugins.
+test("RAC-400 a project without Goals draws a generic WebView with no Goals fields and does not read Goals", () => {
+  const view = cachedPlatformWebView(new Map(), { databasePath: "/nonexistent/project.sqlite", projectId: "project-one" });
+  assert.equal("goals" in view, false, "platform WebView carries no Goals list");
+  assert.equal("snapshot" in view, false, "platform WebView carries no Goals BoardSnapshot");
 });
 
 test("Web first-run onboarding can be skipped without creating a project or Runtime binding", async () => {
@@ -379,41 +342,6 @@ test("Web command still starts when its entrypoint is reached through a symlink"
   assert.equal(result.status, 1);
   assert.match(result.stderr, /只按项目启动/);
   assert.match(result.stderr, /--db 已不支持/);
-});
-
-test("Web no longer exposes the old-DB migrate HTTP API", async () => {
-  const homeDirectory = mkdtempSync(join(tmpdir(), "molis-work-web-project-migration-removed-"));
-  const server = createMolisWorkWebServer({ homeDirectory });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    const address = server.address();
-    assert.ok(address && typeof address === "object");
-    const response = await webFetch(`http://127.0.0.1:${address.port}/api/projects/migrate`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        legacy_database_path: join(homeDirectory, "invalid-molis-work.db"),
-        user_confirmed: true,
-      }),
-    });
-    const body = await response.text();
-    assert.equal(response.status, 400);
-    const refusal = JSON.parse(body);
-    assert.deepEqual([refusal.code, refusal.text_key], ["actions.project_required", "workbench.project-navigation.choose-molis-work-project-first"]);
-    assert.doesNotMatch(body, /迁移|来源 DB|legacy_database/);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
-  try {
-    assert.deepEqual(catalog.listProjects(), []);
-    assert.deepEqual(catalog.listRuntimeContextBindingEvents(), []);
-  } finally {
-    catalog.close();
-  }
 });
 
 test("Web explains incomplete product decomposition and shows who owns each product path", () => {

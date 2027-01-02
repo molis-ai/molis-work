@@ -11,8 +11,9 @@ import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/p
 import { TODO_ORGANIZER_ROLE } from "@molis-ai/molis-work-plugin-todo";
 import { homeLayoutActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { charactersActions as c, originalUsagesAction } from "@molis-ai/molis-work-module-characters";
-import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
+import { WORKFLOWS_ACTION_PERMISSIONS } from "./fixtures/workflows-home.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";

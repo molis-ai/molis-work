@@ -18,7 +18,7 @@ Feed 使用当前公开数据库声明、`project_root` 与外键校验，仍验
 
 - **MERGEFIX-01** Coding 巨大客户端不超过 merge-base 的 1581 行；按职责拆出结果索引为有类型的浏览器模块，保持可见分区导航、跳转焦点、伴随页切换与卸载清理，不删历史/草稿功能，不放宽门禁或新增宿主接口。`tests/coding-client-lifecycle.e2e.test.ts` 验证生产客户端路径。
 - **MERGEFIX-02** Cognia 的 `directory_unavailable` 按既有声明返回 503；错误码清单精确匹配声明，并通过真实 Host HTTP 边界验证，不修改生产错误类别。`tests/shelf-jelly-cognia-images-error-model.test.ts` 覆盖。
-- **MERGEFIX-03** 配置模型的两次连接检查仍精确计数，改名不能新增检查；后台资料卡片整理由已有替身协议正确回答且不消耗前台计数，重复检查和未知前台请求不能被过滤掉。`tests/model-stand-in.test.ts`、`tests/model-first-setup.e2e.test.ts` 覆盖。
+- **MERGEFIX-03** 配置模型的两次连接检查仍精确计数，改名不能新增检查；后台资料卡片整理由已有替身协议正确回答且不消耗前台计数，重复检查和未知前台请求不能被过滤掉。`tests/model-stand-in-http.test.ts`、`tests/model-first-setup.e2e.test.ts` 覆盖。
 
 ## 原因和验证记录
 

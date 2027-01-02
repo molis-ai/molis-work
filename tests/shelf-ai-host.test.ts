@@ -21,7 +21,7 @@ import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_PLUGIN_ID, createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -31,7 +31,7 @@ import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShelfJobOutcome, ShelfRunJobInput, ShelfTryRecipeInput } from "@molis-ai/molis-work-module-shelf/contract";
 import { pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
-import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
+import { openTestShelfFiles, openTestShelfStore, SHELF_ACTION_PERMISSIONS } from "./shelf-direct-actions.js";
 
 type Request = { model: string; messages: any[] };
 

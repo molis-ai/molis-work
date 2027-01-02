@@ -86,9 +86,9 @@ fn spawn_opener(target: std::ffi::OsString) -> std::io::Result<std::process::Chi
         .spawn()
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const MACOS_OPENER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(not(target_os = "macos"))]
 const XDG_OPEN_STARTUP_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
 fn reap_in_background(mut child: std::process::Child) {
@@ -248,15 +248,6 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
 mod tests {
     use super::{new_window_target, validated_external_url};
     use tauri::Url;
-
-    #[test]
-    fn opener_wait_bounds_are_finite() {
-        use std::time::Duration;
-        assert!(super::MACOS_OPENER_TIMEOUT > Duration::ZERO);
-        assert!(super::MACOS_OPENER_TIMEOUT <= Duration::from_secs(15));
-        assert!(super::XDG_OPEN_STARTUP_POLL > Duration::ZERO);
-        assert!(super::XDG_OPEN_STARTUP_POLL <= Duration::from_secs(1));
-    }
 
     #[test]
     fn bounded_opener_observes_failure_and_reaps_a_stalled_helper() {

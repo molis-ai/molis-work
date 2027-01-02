@@ -13,7 +13,7 @@ Verification:
 ```sh
 pnpm --filter @molis-ai/molis-work-app-workbench build
 pnpm --filter @molis-ai/molis-work-app-local-host build
-node --import tsx --test tests/functions-plugin.test.ts tests/functions-authoring-actions.test.ts tests/functions-draft-retention.test.ts tests/functions-agent-references.test.ts tests/capabilities-page.test.ts
+node --import tsx --test tests/functions-plugin.test.ts tests/functions-authoring-actions.test.ts tests/functions-draft-retention.test.ts tests/functions-store-versions.test.ts tests/capabilities-page.test.ts
 ```
 
 For the full scope and the open items, see [unified action architecture](../../../../specs/action-architecture/spec.md).

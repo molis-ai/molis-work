@@ -5,7 +5,7 @@ import test, { after } from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest, ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
@@ -989,4 +989,100 @@ test("122-2 a to-do is made from a work item with a day only when one was given,
   await mark(true); assert.ok((await named()).every(one => one.id !== weekly.id) && (await named()).length === 1, "the next one was made");
   await mark(false); assert.deepEqual((await named()).map(one => [one.id, one.status]), [[weekly.id, "doing"]]);
   assert.deepEqual((await item(weekly.id)).repeat, weekly.repeat);
+});
+
+// specs/unified-input-voice K5 (UIV-13): what Todo's composer source (`todo.composer.pick@1`) offers for what was typed.
+test("UIV-13 K5: ＋ offers only todos still to do, by title in any case, the ones due first, each pinned to the revision read", async t => {
+  let at = Date.parse("2026-11-01T00:00:00Z");
+  const f = fixture(t, () => new Date(at));
+  const other = (await f.me.invoke(actions.create, { title: "Book the room" })).item;
+  assert.ok(other.id);
+  const done = (await f.me.invoke(actions.create, { title: "Review done", status: "done" })).item;
+  assert.ok(done.id);
+  await f.me.invoke(actions.create, { title: "Review cancelled", status: "cancelled" });
+  const archived = (await f.me.invoke(actions.create, { title: "Review archived", status: "done" })).item;
+  await f.me.invoke(actions.archive, { id: archived.id, archived: true });
+  let soon = (await f.me.invoke(actions.create, { title: "review budget", due_date: "2026-11-12", due_time: "09:30" })).item;
+  for (const notes of ["v2", "v3", "v4"]) soon = (await f.me.invoke(actions.update, { id: soon.id, notes })).item;
+  assert.equal(soon.revision, 4);
+  const sooner = (await f.me.invoke(actions.create, { title: "Reviewing plan", due_date: "2026-11-11", status: "doing" })).item;
+  at = Date.parse("2026-11-05T00:00:00Z");
+  const later = (await f.me.invoke(actions.create, { title: "Review the release notes" })).item;
+
+  const found = (await f.me.invoke(actions.composerPick, { query: "  REVIEW ", limit: 10 })).items;
+  assert.deepEqual(found.map(one => one.ref.subject.id), [sooner.id, soon.id, later.id], "finished, cancelled and archived ones are not offered; due first");
+  assert.deepEqual(found[1], {
+    ref: { subject: { kind: "todo_item", id: soon.id }, pin: { mode: "current", read_revision: "4" } },
+    title: "review budget", hint: "2026-11-12 09:30",
+  });
+  assert.equal("hint" in found[2]!, false, "no due date, no hint");
+  assert.equal((await f.me.invoke(actions.composerPick, { query: "", limit: 2 })).items.length, 2, "nothing typed: all still to do, up to the limit");
+  assert.deepEqual((await f.me.invoke(actions.composerPick, { query: "nothing like it", limit: 10 })).items, []);
+});
+
+test("the directory lists active to-dos in the all view's order and never asks the person to act on someone else's turn", async t => {
+  const home = mkdtempSync(join(tmpdir(), "todo-directory-"));
+  const store = openTodoStore(home);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const handlers = createTodoActionHandlers(ownPartitionStores(run => run(store)));
+  const id = todoManifest.plugin_uuid;
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(todoManifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
+      id, actions: todoManifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "todo", provider_id: id }, availability: { available: true } })),
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
+    }],
+  });
+  const later = await boundActions.invoke(actions.create, { title: "Plan", due_date: "2026-09-13" });
+  const waiting = await boundActions.invoke(actions.create, { title: "Reply", status: "waiting", due_date: "2026-09-12",
+    waiting: { who: "Sam", what: "Review", follow_up_on: null } });
+  const first = await boundActions.invoke(actions.create, { title: "Draft", important: true, status: "doing" });
+  const done = await boundActions.invoke(actions.create, { title: "Done", status: "done" });
+  await boundActions.invoke(actions.archive, { id: done.item.id, archived: true });
+  await boundActions.invoke(actions.create, { title: "Cancelled", status: "cancelled" });
+  await boundActions.invoke(actions.create, { title: "Sent", status: "done" });
+  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 10 }), { tools: { page: "all", search: { key: "todo.chrome.search" },
+      filters: [{ id: "view", label: { key: "todo.chrome.views-label" }, choices: [
+        { value: "all", label: { key: "todo.view.all" } }, { value: "today", label: { key: "todo.date.today" } },
+        { value: "waiting", label: { key: "todo.view.waiting" } }, { value: "unscheduled", label: { key: "todo.view.unscheduled" } },
+        { value: "upcoming", label: { key: "todo.view.upcoming" } }, { value: "closed", label: { key: "todo.view.closed" } },
+      ] }],
+      add: { label: { key: "todo.intake.todo.verb" }, target: "intake", id: "todo" } },
+    sections: [{ rows: [
+      { id: first.item.id, title: "Draft", kind: "todo_item", state: "running" }, { id: later.item.id, title: "Plan", kind: "todo_item" }, { id: waiting.item.id, title: "Reply", kind: "todo_item" },
+    ] }], more: 0 });
+  const preview = await boundActions.invoke(actions.directoryList, { limit: 1 });
+  assert.equal(preview.sections[0]?.rows.length, 1);
+  assert.equal(preview.more, 2);
+  const match = (view: string) => boundActions.invoke(actions.directoryList, { limit: 1, search: "Sam", filters: [{ id: "view", value: view }] });
+  assert.deepEqual((await match("waiting")).sections.flatMap(group => group.rows.map(row => row.id)), [waiting.item.id]);
+  assert.deepEqual((await match("closed")).sections, []);
+});
+
+test("Todo work events speak the reader's language and keep the person's own words", async t => {
+  const HAN = /\p{Script=Han}/u;
+  removeDefaultText();
+  const restore = installTextForTest({ locale: "en", packs: [todoPack("zh"), todoPack("en")], owners: [pluginTextOwner(todoManifest)] });
+  t.after(() => { restore(); removeDefaultText = installDefaultText(); });
+  const now = new Date(2026, 8, 28, 10, 30);
+  const f = fixture(t, () => now);
+  const who = "王老师 <team> & co";
+  const waiting = (await f.me.invoke(actions.create, { title: "Contract", due_date: "2026-09-28", status: "waiting", waiting: { who, what: "signature", follow_up_on: null } })).item;
+  const overdue = (await f.me.invoke(actions.create, { title: "Report", due_date: "2026-09-20", due_time: "09:00" })).item;
+  const planned = (await f.me.invoke(actions.create, { title: "Plan", planned_date: "2026-09-28" })).item;
+  // Looks like an event, is not one: the words say "due today, still waiting", the fields carry no date and no waiting.
+  const lookalike = (await f.me.invoke(actions.create, { title: "今天截止，还在等别人", notes: "约定今天跟进 张三" })).item;
+
+  const { events } = await f.agent.invoke(actions.workEvents, { from: new Date(2026, 8, 28, 0, 0).toISOString(), to: new Date(2026, 8, 29, 0, 0).toISOString(), now: now.toISOString() });
+  const byId = new Map(events.map(event => [event.subject.id, event]));
+  assert.deepEqual([...byId.keys()].sort(), [waiting.id, overdue.id, planned.id].sort());
+  assert.equal(byId.has(lookalike.id), false);
+
+  const waitingEvent = byId.get(waiting.id)!;
+  assert.ok(waitingEvent.summary.includes(who), `the person's words go in unchanged: ${waitingEvent.summary}`);
+  for (const event of [byId.get(overdue.id)!, byId.get(planned.id)!]) {
+    for (const words of [event.summary, event.content, event.open?.label ?? "", ...event.facts.flat()]) assert.equal(HAN.test(words), false, words);
+  }
+  assert.equal(byId.get(overdue.id)!.needs_attention, true);
+  assert.notEqual(byId.get(overdue.id)!.summary, byId.get(planned.id)!.summary);
 });

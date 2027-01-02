@@ -1,16 +1,24 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, CATALOG_SCHEMA_VERSION, defaultProjectPluginUuids, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import * as projectsExports from "@molis-ai/molis-work-module-projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { PROJECT_DATABASE_FILENAME } from "@molis-ai/molis-work-storage";
 
 import {
   createProjectsSchema,
+  defaultInitialProjectPluginIds,
+  listCatalogProjectsForUninstall,
   ProjectsModule,
+  projectDatabasePath,
+  projectDirectoryPath,
 } from "@molis-ai/molis-work-module-projects";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 
@@ -428,4 +436,135 @@ test("P2-14 readSnapshot revision changes when a project plugin is switched off 
     db.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// Merged from tests/catalog-path-derivation.test.ts: catalog stores no database path, derives paths from projects_directory + project_id, and omits retired goal_desktop_* tables.
+const openDerivedProjects = (file: string, projectsDirectory: string, initialize = true) => {
+  const db = openTestSqlite(file);
+  db.pragma("foreign_keys = ON");
+  if (initialize) createProjectsSchema(db);
+  return {
+    db,
+    projects: new ProjectsModule({
+      db,
+      projects_directory: projectsDirectory,
+      outputs_directory: join(projectsDirectory, "..", "outputs"),
+      plugins: { has: (id: string) => id === "goals", companions: () => [] },
+    }),
+  };
+};
+
+test("RAC-2300 the catalog stores no path: a project's database is derived from the projects directory and its id, and follows the catalog into another Home", () => {
+  const first = mkdtempSync(join(tmpdir(), "catalog-path-derivation-"));
+  const second = mkdtempSync(join(tmpdir(), "catalog-path-derivation-"));
+  try {
+    const { db, projects } = openDerivedProjects(join(first, "catalog.db"), first);
+    const record = projects.lifecycle.prepareRecord({ project_id: "project-a", display_name: "甲" });
+    projects.lifecycle.register(record, "project.created", "tester");
+    assert.equal(record.database_path, join(first, "project-a", "molis-work.db"));
+    assert.equal(projects.query.getProject("project-a").database_path, record.database_path);
+    assert.deepEqual(
+      (db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>).map(column => column.name),
+      ["project_id", "display_name", "created_at", "updated_at"],
+      "the projects table has no path column",
+    );
+    db.pragma("wal_checkpoint(TRUNCATE)");
+    db.close();
+    copyFileSync(join(first, "catalog.db"), join(second, "catalog.db"));
+    const moved = openDerivedProjects(join(second, "catalog.db"), second, false);
+    assert.equal(moved.projects.query.getProject("project-a").database_path, join(second, "project-a", "molis-work.db"));
+    assert.deepEqual(
+      listCatalogProjectsForUninstall(moved.db, second).map(project => project.database_path),
+      [join(second, "project-a", "molis-work.db")],
+    );
+    moved.db.close();
+  } finally {
+    rmSync(first, { recursive: true, force: true });
+    rmSync(second, { recursive: true, force: true });
+  }
+});
+
+test("RAC-2301 a project id that is not one plain path segment has no directory: refused when a project is created and when a row is read", () => {
+  const directory = mkdtempSync(join(tmpdir(), "catalog-path-derivation-"));
+  try {
+    const { db, projects } = openDerivedProjects(join(directory, "catalog.db"), directory);
+    for (const id of ["..", ".", "../escape", "a/b", "a\\b", "nul\0byte", "/absolute"]) {
+      assert.throws(() => projectDatabasePath(directory, id), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
+      assert.throws(() => projectDirectoryPath(directory, id), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
+      assert.throws(() => projects.lifecycle.prepareRecord({ project_id: id, display_name: "逃逸" }), { code: "catalog.project_storage_invalid" }, JSON.stringify(id));
+    }
+    assert.equal(projects.query.listProjects().length, 0, "nothing was registered");
+    db.prepare("INSERT INTO projects (project_id, display_name, created_at, updated_at) VALUES ('../x', 'x', 't', 't')").run();
+    assert.throws(() => projects.query.listProjects(), { code: "catalog.project_storage_invalid" });
+    db.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("RAC-2302 the project.created event records the project, not a path; the module has no way to move a project's database", () => {
+  const directory = mkdtempSync(join(tmpdir(), "catalog-path-derivation-"));
+  try {
+    const { db, projects } = openDerivedProjects(join(directory, "catalog.db"), directory);
+    const record = projects.lifecycle.prepareRecord({ project_id: "project-b", display_name: "乙" });
+    projects.lifecycle.register(record, "project.created", "tester");
+    const payload = JSON.parse(String(db.prepare<unknown[], { payload_json: unknown }>("SELECT payload_json FROM project_events WHERE type = 'project.created'").get()?.payload_json));
+    assert.deepEqual(payload, { project_id: "project-b" });
+    assert.equal("updateDatabasePath" in projects.lifecycle, false);
+    db.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("RAC-2303 D0057 D0273 derived database filename matches storage constant, catalog version is 1, and new catalogs omit retired desktop tables", async () => {
+  assert.equal(projectDatabasePath("/home/projects", "p"), join("/home/projects", "p", PROJECT_DATABASE_FILENAME));
+  assert.equal(CATALOG_SCHEMA_VERSION, 1);
+  const home = mkdtempSync(join(tmpdir(), "catalog-path-derivation-"));
+  try {
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+    catalog.close();
+    const db = openTestSqlite(join(home, "projects", "catalog.db"));
+    try {
+      assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'goal_desktop_%'").all(), []);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Merged from tests/default-project-plugins.test.ts: release/dev/test/empty profiles and BUILTIN_PLUGIN_REGISTRY.initial.
+test("Q5: release, dev, test, and empty profiles determine default initial project plugins and BUILTIN_PLUGIN_REGISTRY.initial", () => {
+  const startingPlugins = (uuids: readonly string[]): string[] => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-default-plugins-")));
+    const db = openTestSqlite(":memory:");
+    try {
+      db.pragma("foreign_keys = ON");
+      createProjectsSchema(db);
+      const projects = new ProjectsModule({
+        db,
+        projects_directory: directory,
+        outputs_directory: join(directory, "outputs"),
+        plugins: {
+          has: id => PREINSTALLED_LIST.some(entry => entry.manifest.plugin_uuid === id),
+          companions: () => [],
+          initial: () => defaultInitialProjectPluginIds(PREINSTALLED_LIST, uuids),
+        },
+      });
+      const record = projects.lifecycle.prepareRecord({ display_name: "新项目" });
+      projects.lifecycle.register(record, "project.created", "user-1");
+      return projects.query.listProjectPlugins(record.project_id);
+    } finally {
+      db.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+  for (const name of ["release", "dev", "test"]) {
+    assert.deepEqual(startingPlugins(defaultProjectPluginUuids(releaseProfile(name))), [builtinPluginUuid("schedule")], name);
+  }
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.initial?.("any-project"), [builtinPluginUuid("schedule")]);
+  assert.deepEqual(defaultProjectPluginUuids({}), []);
+  assert.deepEqual(startingPlugins(defaultProjectPluginUuids({})), []);
 });

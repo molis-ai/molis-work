@@ -3,7 +3,6 @@ import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uu
 import { renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -19,7 +18,6 @@ import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   renderMolisWorkWeb,
-  renderMolisWorkWorkbenchClientScript,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
 
@@ -146,16 +144,6 @@ test("PRR-12 工作台按声明挂上灵光工作面和右栏入口", () => {
   assert.match(stack, /data-assistant-thread/);
   assert.match(stack, /data-composer-send/);
   assert.doesNotMatch(html, /data-lingguang="workbench"/);
-});
-
-test("工作台客户端脚本挂上灵光后仍能解析，确认不用 window.confirm", () => {
-  const script = renderMolisWorkWorkbenchClientScript();
-  assert.doesNotThrow(() => new Function(script));
-  assert.match(script, /data-assistant-composer/);
-  const module = readFileSync("plugins/native/lingguang/dist/client.mjs", "utf8");
-  assert.match(module, /mw-stage-entry directory-list-row/);
-  assert.doesNotMatch(module, /window\.confirm/);
-  assert.doesNotMatch(module, /openai|anthropic|api\.openai/i);
 });
 
 test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表", async t => {

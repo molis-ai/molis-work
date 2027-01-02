@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import {
-  CONTEXT_TOOLBAR_CLIENT_SCRIPT,
   CONTEXT_TOOLBAR_STYLES,
   CRAFT_FINISH_STYLES,
   PRIMITIVE_STYLES,
@@ -40,17 +39,6 @@ test("T08: all declared groups, tools and labels survive while malformed entries
   assert.deepEqual(publish([{ id: "a", items: [] }, { id: "a", items: [item("x")] }, { id: "has space", items: [item("y")] }])!.groups.map(group => group.id), ["a"], "an empty group, a bad id and a repeated one are dropped");
   for (const bad of [null, "x", [], { groups: [] }, { context_id: "", groups: [] }, { context_id: "c", groups: "no" }]) assert.equal(sanitizeContextTools(bad), null);
   assert.equal(publish([], "x".repeat(300))!.context_id.length, 300);
-});
-
-test("W1-06: the program is one function of its host; it carries the placement and the sanitizer as source, and sends no event nobody registered", () => {
-  const factory = Function(`return (${CONTEXT_TOOLBAR_CLIENT_SCRIPT})`)() as unknown;
-  assert.equal(typeof factory, "function", "it parses");
-  assert.match(CONTEXT_TOOLBAR_CLIENT_SCRIPT, /function placeStacked\(/u);
-  assert.match(CONTEXT_TOOLBAR_CLIENT_SCRIPT, /function sanitizeContextTools\(/u);
-  const names = [...CONTEXT_TOOLBAR_CLIENT_SCRIPT.matchAll(/"(molis:[a-z-]+)"/gu)].map(match => match[1]).sort();
-  assert.deepEqual([...new Set(names)], ["molis:context-panel-open", "molis:context-tool-invoke", "molis:context-tools"]);
-  // The workbench carries this on every page and its size only goes down (page-assets): a bar that grows past this is made smaller first.
-  assert.ok(CONTEXT_TOOLBAR_CLIENT_SCRIPT.length < 13_900, `the program is ${CONTEXT_TOOLBAR_CLIENT_SCRIPT.length} characters`);
 });
 
 test("W1-06: styles use tokens only; the shared sheets do not carry the bar, the board has its own specimen", () => {

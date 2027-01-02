@@ -56,8 +56,6 @@ interface MakeState {
   pressing: boolean;
   owed: boolean;
   parked: string;
-  finding: AbortController | undefined;
-  findTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 function createMakeDrawer(
@@ -267,19 +265,21 @@ function createMakeOperations(
       say(error); ui.draw();
     }
   }
+  let findTimer: ReturnType<typeof setTimeout> | undefined, finding: AbortController | undefined;
+  const stopFinding = () => { clearTimeout(findTimer); finding?.abort(); };
   function find(query: string) {
-    clearTimeout(state.findTimer); state.finding?.abort();
+    stopFinding();
     const now = state.seek;
     if (!now) return;
-    now.query = query;
-    if (!query.trim()) { now.found = undefined; state.failure = ""; ui.list(); return; }
-    const turn = state.finding = new AbortController(), current = () => state.seek === now && !turn.signal.aborted && !signal.aborted;
+    now.query = query; now.found = undefined; state.failure = ""; ui.list();
+    if (!query.trim()) return;
+    const turn = finding = new AbortController(), current = () => state.seek === now && !turn.signal.aborted && !signal.aborted;
     const search = () => void now.ask(query.trim(), turn.signal).then(found => {
       if (!current()) return;
       now.found = found; state.failure = ""; ui.list();
-      if (found.indexing && !found.targets.length) state.findTimer = setTimeout(search, 1_000);
+      if (found.indexing && !found.targets.length) findTimer = setTimeout(search, 1_000);
     }, error => { if (current()) { say(error); ui.list(); } });
-    state.findTimer = setTimeout(search, 180);
+    findTimer = setTimeout(search, 180);
   }
   const look = (next: MakeSeek) => { state.seek = next; state.failure = ""; ui.draw(); panel.querySelector<HTMLElement>("[data-make-find]")?.focus(); };
   const pick = (at: number, item: ContextualDraftField) => look({
@@ -305,7 +305,7 @@ function createMakeOperations(
       go("", { intake_id: place.intake, plugin_id: place.plugin });
     } catch (error) { state.saving = false; say(error); ui.draw(); }
   }
-  return { stop, draft, again, make, release, put, find, look, pick, go, turnOn };
+  return { stop, draft, again, make, release, put, find, stopFinding, look, pick, go, turnOn };
 }
 
 function bindMakePanelEvents(
@@ -398,11 +398,10 @@ function open(request: MakeRequest): void {
     rows: [], several: false, drafting: undefined, read: undefined,
     destinations: [], off: [], chosenOff: undefined, fallback: undefined, failure: "", saving: false, seek: undefined,
     wrote: request.wrote, move: request.instead ? { original: request.instead } : undefined, mine: false, pressing: false, owed: false, parked: "",
-    finding: undefined, findTimer: undefined,
   };
   const close = (back: "selection" | "focus" | false = "selection") => {
     if (signal.aborted) return;
-    ops.stop(); clearTimeout(state.findTimer); state.finding?.abort(); lifetime.abort(); panel.remove(); closeOpen = undefined;
+    ops.stop(); ops.stopFinding(); lifetime.abort(); panel.remove(); closeOpen = undefined;
     // One being saved answers for itself when it comes back.
     if (!state.saving) ops.release();
     request.back(back);
@@ -420,7 +419,7 @@ function open(request: MakeRequest): void {
     attach: () => ops.look({ label: uiText.text("workbench.make.find"), hint: uiText.text("workbench.make.find-hint"), query: "",
       ask: (query, stopSeek) => api.find(focus!, query, stopSeek), take: target => void ops.put(target) }),
     pick: control => { const at = Number(control.dataset.row), item = state.rows[at]?.draft.form.find(entry => entry.field === control.dataset.field); if (item) ops.pick(at, item); },
-    back: () => { state.seek = undefined; state.failure = ""; ui.draw(); ui.aim(); },
+    back: () => { ops.stopFinding(); state.seek = undefined; state.failure = ""; ui.draw(); ui.aim(); },
     to: control => { if (!state.several || control.getAttribute("aria-pressed") !== "true") ops.go(control.dataset.key!); },
     take: control => { const target = state.seek?.found?.targets[Number(control.dataset.at)]; if (target) state.seek!.take(target); },
     models: () => { close(false); document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: "/settings/models" } })); },

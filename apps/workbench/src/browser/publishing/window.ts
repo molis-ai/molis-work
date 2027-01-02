@@ -15,6 +15,7 @@ import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { PublishingFlow } from "./personal.js";
 import { latestRead, sameSubject, type PublishSubject, type PublishingHost, type PublishingRequest, type ToPublish, type ToPublishItem } from "./ports.js";
 import { versionHeading, versionName } from "./reference.js";
+import { toastFailure } from "../browser-utils.js";
 
 export interface PublishWindowHost extends Pick<PublishingHost, "route" | "openObject" | "showToast" | "kinds"> {
   readonly ask: PublishingRequest;
@@ -244,7 +245,7 @@ function bindPublishWindowEvents(root: HTMLElement, m: PublishModel, a: PublishW
     input.disabled = true;
     molisWorkRequest<{ project: { project_id: string } }>("/api/settings/projects", { body: { display_name: name } }).then(
       ({ project }) => { m.naming = false; host.toPublish.tick(project.project_id, true); void a.read(true); },
-      (error) => { input.disabled = false; host.showToast(error, true); },
+      (error) => { input.disabled = false; toastFailure(error); },
     );
   });
 }
@@ -292,7 +293,7 @@ async function checkUnknownDeliveries(m: PublishModel, draw: () => void, finish:
       }
     }
     finish();
-  } catch (error) { m.host.showToast(error, true); draw(); }
+  } catch (error) { toastFailure(error); draw(); }
 }
 
 /** The window the circle opens: what goes, which projects get all of it, and what came of it. It goes on when it is closed. */
@@ -386,8 +387,8 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
 
   bindPublishWindowEvents(root, m, {
     draw, read, find: (query) => findPublishCandidates(root, m, query), send, check: () => checkUnknownDeliveries(m, draw, finish),
-    resume: async (version) => { await ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid: version }).then(({ targets }) => sayMissing(targets), (e) => host.showToast(e, true)); await host.changed(); await read(true); },
-    withdrawAgain: async (version) => { await ask<PushWithdrawResult>("withdraw", { version_uuid: version }).then(({ unfinished }) => unfinished.length && host.showToast(t.text("workbench.publishing.withdrawn-not-everywhere"), true), (e) => host.showToast(e, true)); await host.changed(); await read(true); },
+    resume: async (version) => { await ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid: version }).then(({ targets }) => sayMissing(targets), (e) => toastFailure(e)); await host.changed(); await read(true); },
+    withdrawAgain: async (version) => { await ask<PushWithdrawResult>("withdraw", { version_uuid: version }).then(({ unfinished }) => unfinished.length && host.showToast(t.text("workbench.publishing.withdrawn-not-everywhere"), true), (e) => toastFailure(e)); await host.changed(); await read(true); },
     deliverOne: (at) => {
       const round = m.deliveries, one = round[at]!;
       one.state = "running"; draw();
@@ -398,7 +399,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
             if (answer) other.state = answer.error_code ? "missing" : "there";
           }
           sayMissing(targets);
-        }, (error) => { one.state = "missing"; host.showToast(error, true); })
+        }, (error) => { one.state = "missing"; toastFailure(error); })
         .then(() => (m.deliveries === round ? become("sent") : undefined)).then(() => void sync());
     },
   });

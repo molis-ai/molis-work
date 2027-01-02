@@ -26,14 +26,8 @@ export const createSurroundings = ({
     const wrap = el("div", "assistant-group");
     const msg = el("p", "assistant-item-sub is-blocked");
     msg.setAttribute("role", "alert");
-    molisWorkRequest.show(msg, error, globalThis.t.text(fallbackKey), { retry });
+    molisWorkRequest.show(msg, error, globalThis.t.text(fallbackKey), { read_again: retry });
     wrap.append(msg);
-    if (!stepOf(error)) {
-      const btn = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
-      btn.type = "button";
-      btn.addEventListener("click", retry);
-      wrap.append(btn);
-    }
     return wrap;
   };
   const paint = (work: AssistantWork | null, read: AssistantWorkSurroundings | null) => {

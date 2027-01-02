@@ -33,7 +33,7 @@ export interface Host {
   interaction(root: HTMLElement, handlers: InteractionClientHost): InteractionClient;
   receipts: InputReceipts;
   teamComposerDrafts?: boolean;
-  showToast?(message: unknown, failed?: boolean): void;
+  showToast?(message: string, failed?: boolean): void;
   openItem?(surface: string, id: string, title: string, opened?: { focus?: boolean; /** What to show of it: a round of a conversation. */ at?: string }): void;
   openBeside?(surface: string, id: string, title: string): void;
   pluginTitle?(surface: string): string;

@@ -2,6 +2,7 @@ import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/service
 import { activityLine, createRetries } from "./process.js";
 import { el, setText } from "./stage.js";
 import type { Host, Store } from "./types.js";
+import { toastFailure } from "../browser-utils.js";
 
 interface SideCard {
   icon?: string | HTMLElement; tone?: string; title: string; sub?: string; subTone?: string;
@@ -59,7 +60,7 @@ export function createSideKit({ island, host, showObject, store }: Options) {
     btnEl.addEventListener("click", async (event) => {
       event.stopPropagation();
       btnEl.disabled = true; btnEl.setAttribute("aria-busy", "true");
-      try { await run(); } catch (error) { host.showToast?.(error); } finally { if (btnEl.isConnected) { btnEl.disabled = false; btnEl.removeAttribute("aria-busy"); } }
+      try { await run(); } catch (error) { toastFailure(error); } finally { if (btnEl.isConnected) { btnEl.disabled = false; btnEl.removeAttribute("aria-busy"); } }
     });
     return btnEl;
   };

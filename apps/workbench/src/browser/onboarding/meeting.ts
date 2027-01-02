@@ -2,6 +2,7 @@ import type * as Meet from "../meet/entry.js";
 import { settingsPath } from "../settings/assets.js";
 import { showAssistant } from "../assistant-shown.js";
 import { EASE, still } from "../meet/still.js";
+import { toastFailure } from "../browser-utils.js";
 
 export interface MeetingEnds { back(): void; done(): void }
 export const meetingContext = () => molisWorkRequest<{ account_name: string | null; taken: string[] }>("/api/assistant/introduction");
@@ -27,7 +28,7 @@ export async function openMeeting(over: HTMLElement, ends: MeetingEnds, atEnd = 
       if (figure) settleInto(figure, over.querySelector<HTMLElement>(".ob-who .mw-assistant-face"));
     } });
   } catch (failure) {
-    window.molisToast?.(molisWorkRequest.text(failure), true);
+    toastFailure(failure);
     ends.done();
   }
 }

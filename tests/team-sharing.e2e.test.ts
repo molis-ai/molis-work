@@ -256,7 +256,7 @@ test("member saves a draft, owner inspects only after confirmation and loses the
           }
           return (await fetch(url,{...init,body:JSON.stringify(init.body)})).json();
         };
-        molisWorkRequest.show=(target,error,fallback)=>{target.textContent=error?.message||fallback;};
+        molisWorkRequest.show=(target,error,fallback,steps)=>{target.textContent=error?.message||fallback;if(!steps?.read_again)return;const again=document.createElement("button");again.textContent=Desk.t.text("common.control.retry");again.onclick=steps.read_again;target.append(again);};
         Desk.bindMyWorkbench(document.body);
         document.querySelector("aside").append(Desk.teamWorkbenchManagement("team",{teamId:"team",role:"OWNER",membershipId:"boss",workbenchEpoch:0},new AbortController().signal));
         </script></body>`);return;
@@ -287,7 +287,7 @@ test("member saves a draft, owner inspects only after confirmation and loses the
     const page=await browser.page();
     await page.command("Page.navigate",{url:"http://127.0.0.1:"+address.port+"/"});
     // Not read at first: the page says why beside the retry, and both are gone once it is.
-    await page.wait("document.querySelector('[data-my-workbench] [role=alert]')?.textContent==='teams offline'");
+    await page.wait("document.querySelector('[data-my-workbench] [role=alert]')?.textContent.startsWith('teams offline')");
     await page.click("[data-my-workbench] button");
     await page.wait("!!document.querySelector('[data-my-workbench] summary')");
     assert.equal(await page.evaluate("document.querySelector('[data-my-workbench] [role=alert]')"),null);

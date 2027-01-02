@@ -176,6 +176,9 @@ export function workbenchStylesheetSent(page: ServerResponse, withinMs: number):
 
 type LoadedAsset = Omit<CompiledAsset, "etag"> & { compact?: boolean };
 
+/** The name and suffix of a file among the plugin packs. The one pattern for them: `scripts/gates/page-assets.mjs` measures no route spelled another way. */
+const pluginPackFile = (pathname: string) => pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
+
 /** The static files the document of a plugin's page loads: the platform's frame programs, its base styles, fonts and pictures. */
 function frameAsset(pathname: string, baseStylesheet: () => string = defaultPluginBaseStylesheet): LoadedAsset | null {
   switch (pathname) {
@@ -185,7 +188,7 @@ function frameAsset(pathname: string, baseStylesheet: () => string = defaultPlug
     case "/assets/molis-work-composer.js": return { body: COMPOSER_CLIENT_SCRIPT, contentType: "text/javascript; charset=utf-8" };
     default: {
       // The platform's sheet for a part the page names in `style_features`; a plugin's own sheet is the workbench's to serve.
-      const feature = /^\/assets\/molis-work-plugins\/(feature-[a-z-]+)\.css$/u.exec(pathname), sheet = feature && pluginFrameServedStylesheet(feature[1]!);
+      const [, name, suffix] = pluginPackFile(pathname) ?? [], sheet = suffix === "css" && name?.startsWith("feature-") ? pluginFrameServedStylesheet(name) : null;
       return sheet ? { body: sheet, contentType: "text/css; charset=utf-8" } : bundledAppearanceFile(pathname);
     }
   }
@@ -255,7 +258,7 @@ export function createLocalWebAssets(ports: {
   }
 
   const serve = assetServer((pathname): LoadedAsset | null => {
-    const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
+    const plugin = pluginPackFile(pathname);
     const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
     const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
     const settingsClient = settingsClientAsset(pathname);

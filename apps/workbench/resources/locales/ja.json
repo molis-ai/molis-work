@@ -15441,6 +15441,7 @@
     "workbench.sessions.handoff.heading-whole": "元の会話全体は以下のファイルにあります（読み取り専用）：",
     "workbench.sessions.error.person-only": "この操作はご本人のみ行えます。",
     "workbench.sessions.error.control-tool-missing": "このコンピューターにツールが見つかりません。インストールしてからもう一度お試しください。",
+    "workbench.sessions.error.control-tool-unusable": "このツールはインストールされていますが、実行できないか、バージョンを認識できませんでした。ターミナルで一度実行し、必要に応じて更新してから、もう一度お試しください。",
     "workbench.sessions.error.control-folder-missing": "セッションの元のフォルダーが見つからないため、起動していません。",
     "workbench.sessions.error.control-needs-login": "このツールにサインインしていません。ターミナルでサインインしてから、もう一度お試しください。",
     "workbench.sessions.error.control-tool-failed": "ツールが途中で停止し、このターンは完了していません。書き込み済みの内容は残っています。",

@@ -310,7 +310,7 @@ async function previewRead(home: string, connection: ConnectorConnectionRecord, 
   const bound = await registry.bind(source.integration_id, "source", bindingOf(connection, "preview", undefined));
   const read = await withAccount(home, registry.connectionService(service)!.declaration, { kind: "saved", connection }, scope,
     control, call => bound.connector_driver.poll({ cursor: null, intent: { sync_mode: "preview" } }, call));
-  assertProviderEvents(read);
+  assertProviderEvents(read, source.messages);
   if (!read.ok) throw connectorReadFailure({ ...read, retryAfterAt: read.retry_after_at });
   return { record_count: read.events.length, items: read.events.map(event => event.payload) };
 }

@@ -13,6 +13,8 @@ import {
   type ActionProvider,
   type ActionReference,
   defineErrorCodes,
+  isSubjectReader,
+  parseServiceSubjectId,
   serviceOutcomeUnknown,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -173,7 +175,7 @@ export function listActionAccounts(home: string, caller: ActionCallContext, use:
     .sort((one, other) => Number(other.chosen) - Number(one.chosen)).map(item => ({ service_id, ...item.choice })));
 }
 
-function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined, action: ActionReference) {
+function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: Pick<ActionProvider, "plugin_id">, permissions: Permissions, account: string | undefined, action?: ActionReference) {
   const id = use.service_id;
   const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account, action);
   // What the person chose for the calling plugin comes before the other accounts it may reach, and also when it cannot be used now.
@@ -196,6 +198,13 @@ export function chosenActionAccount(home: string, caller: ActionCallContext, use
   try { return selectActionCandidate(home, caller, use, provider, permissions, undefined, action).choice.account; }
   catch (error) { if (error instanceof ActionError) return undefined; throw error; }
 }
+
+/**
+ * The account one of a service's things is waited for with by this caller (S-97): the one named, or else the one it would be read with. Refused as a call that needs `use`
+ * would be now. `owner`: the plugin that says it can be waited for, which has to be the service's own.
+ */
+export const accountToHear = (home: string, caller: ActionCallContext, use: Pick<ActionAccount, "service_id" | "methods" | "scopes">, owner: string, permissions: Permissions, account: string | undefined): string =>
+  selectActionCandidate(home, caller, use, { plugin_id: owner }, permissions, account).choice.account;
 
 function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string, query: unknown) {
   if (typeof body !== "string") refuse("forbidden", id);
@@ -380,8 +389,10 @@ async function encodeActionUpload(
 export function resolveActionAccount(home: string, caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown, permissions: Permissions,
   files: SavedFiles): ActionInputAuthority {
   const use = definition.action.account!, id = use.service_id;
-  const { account, ...fields } = input as Record<string, unknown>;
-  if (account !== undefined && typeof account !== "string") refuse("account_unavailable", id);
+  const { account: asked, ...fields } = input as Record<string, unknown>;
+  // A thing of the service is read with the account its id names, and with no other.
+  const named = isSubjectReader(definition.action) && typeof fields.subject_id === "string" ? parseServiceSubjectId(fields.subject_id)?.account : undefined, account = asked ?? named;
+  if (account !== undefined && typeof account !== "string" || named !== undefined && account !== named) refuse("account_unavailable", id);
   const current_action = { capability_id: definition.capability_id, provider_id: provider.provider_id };
   const resolve = () => selectActionCandidate(home, caller, use, provider, permissions, account, current_action);
   const first = resolve();

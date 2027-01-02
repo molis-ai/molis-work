@@ -156,7 +156,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
       const wide = slot.querySelector<HTMLElement>("[data-giant]"), caret = wide?.querySelector<HTMLElement>(".meet-caret") ?? null;
       slot.querySelector("input")!.disabled = true; slot.querySelector(".meet-under")?.classList.add("is-gone"); wide?.classList.add("is-set");
       says.querySelectorAll(".meet-line").forEach(line => line.classList.add("is-going")); stage.classList.add("is-crossing"); label(); go.focus({ preventScroll: true });
-      standing = false; later(() => { standing = true; }, 230);
+      if (!still()) { standing = false; later(() => { standing = true; }, 230); }
       later(() => figure.born(caret, me.face!, later), 520);
       later(() => wide?.classList.add("is-small"), 600);
       later(() => { stage.classList.remove("is-crossing"); speak(LINES.form()); }, 2300);

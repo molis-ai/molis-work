@@ -210,6 +210,7 @@ const datasetSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: DATASET_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(datasetAggregates),
+    subjects: [{ kind: "dataset", table: "datasets", id: "id", revision: "version", parts: [{ table: "dataset_rows", of: "dataset_id" }] }],
   }],
 };
 

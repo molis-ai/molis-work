@@ -14,8 +14,8 @@ import { foldConversation } from "./workbench-bar.js";
 export const FACE = ".mt-face", NOW = `document.querySelector('${FACE} [data-stop=now] .mt-title')?.textContent`, LINK = `${FACE} .mt-link[data-at=later]`, SCENE = ".mt-scene";
 export type MatterThing = { kind: string; id: string };
 
-export async function openedMatters(t: TestContext) {
-  const behavior: IssueModelBehavior = { script: [] }, page = await sendBrowser(t, true, ["todo"], behavior);
+export async function openedMatters(t: TestContext, extraPlugins: readonly string[] = []) {
+  const behavior: IssueModelBehavior = { script: [] }, page = await sendBrowser(t, true, ["todo", ...extraPlugins], behavior);
   if (!page) return null;
   const { evaluate, waitFor, click, navigate, command, sessionId, projectId } = page;
   const post = <T>(path: string, body: object) => evaluate<T>(`fetch("/projects/${projectId}/api/${path}", { method: "POST", headers: molisWorkControlHeaders(), body: ${JSON.stringify(JSON.stringify(body))} }).then(answer => answer.json())`);

@@ -17,7 +17,8 @@ export const riskSync: PluginSyncDeclaration = { protocol_version: 1, collection
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   { id: collection,
     adapter: { projection: "owner", conflict: "keep-both", availability: "passive", location: { surface: RISK_PLUGIN_ID, project: true, record: 2 } },
-    title: "项目风险", schema_version: 1, requires: [], tracking },
+    title: "项目风险", schema_version: 1, requires: [], tracking,
+    subjects: [{ kind: "risk", table: "risk_items", id: "risk_id", revision: "revision", state: "status" }] },
 ] };
 
 function refuse(): never {

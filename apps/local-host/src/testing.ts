@@ -195,7 +195,7 @@ export {
 export { readPartitionPrivateValues } from "./partition-private-storage.js";
 export {
   forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, overviewWriteJoiner,
-  PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, ATTENTION_OVERVIEW_SOURCE,
+  PartitionPlatformServices, partitionOverviewLibraries, platformDueEntries, runningPartitionPlatformServices, personSettingsInstallations, ATTENTION_OVERVIEW_SOURCE,
   attentionOverviewLibrary,
 } from "./partition-platform-services.js";
 export {

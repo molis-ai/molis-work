@@ -32,6 +32,6 @@
     "slack.message.context.help": "读取一条写给你的 Slack 消息，也就是私信或 @ 你的消息：谁写的、什么时候、写了什么。",
     "slack.does.things": "频道和消息",
     "slack.does.writes": "发送消息",
-    "slack.does.watches": "频道列表"
+    "slack.does.watches": "频道列表，以及{assistant}在等的消息和回复"
   }
 }

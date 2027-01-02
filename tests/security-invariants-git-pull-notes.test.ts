@@ -7,6 +7,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { hearForPlugins } from "../apps/local-host/dist/plugin-service-watches.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { CODER, CODER_ROLE } from "./fixtures/coder-plugin.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";
@@ -204,6 +205,38 @@ test("C-09 S-git-pull-notes turned off, or taken back in Settings, what goes on 
   s.say(s.words("z1", "/molis 换了账号以后"));
   await s.look();
   assert.deepEqual([s.coding.given.length, (await s.view()).on, (await s.view()).stopped, s.grants()], [given, false, "account", []]);
+});
+
+test("S-97 S-git-pull-notes what is written on GitHub wakes Git before its own time comes, the platform asking once and only while Git waits with an account it may use", { timeout: 240_000 }, async t => {
+  const s = await shop(t), hears = () => hearForPlugins(s.home.home, () => s.home.host.permissions!.service, new AbortController().signal), asked = () => s.world.requests.filter(one => one.kind === "PullsNow").length;
+  const changed = () => s.due().filter(entry => entry.entry_key === "notes-changed"), soon = () => runningPartitionPlatformServices(s.home.home)!.timer.fire(new Date(Date.now() + 2_000));
+  await hears();
+  assert.equal(asked(), 0, "off, nobody asks");
+  await s.open();
+  await hears(); await soon();
+  assert.deepEqual([asked(), changed()], [1, []]);
+  await hears();
+  assert.deepEqual([asked(), changed()], [2, []], "nothing happened there");
+  s.say(s.words("n1", "/molis 改一处"));
+  await hears();
+  const [entry] = changed();
+  assert.ok(entry && Date.parse(entry.due_at) < Date.now() + 2_000);
+  await soon();
+  await until(() => s.coding.given.length === 1, "it is begun");
+  // What the register keeps of it says neither what was written nor with whose account it was seen.
+  const [watched] = runningPartitionPlatformServices(s.home.home)!.due.watched("slot:");
+  assert.deepEqual([watched!.subject.kind, watched!.subject.id], ["github_pulls", `slot:${JSON.stringify([GIT, "github", "corner-coffee/shop-site"])}`]);
+  // The person keeps accounts from Git: the service is not asked for it any more.
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: s.project.project_id, permissions: [], audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const } };
+  const turn = (effect: "deny" | "allow") => s.home.host.permissions!.service.applySync(person, [{ kind: "store", effect, input: { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: pluginSubjectKey(GIT), capability: capability.service("connections:use"), source: "ui_toggle", origin: "explicit_grant" } }]);
+  turn("deny");
+  const before = asked();
+  await hears();
+  assert.equal(asked(), before);
+  turn("allow");
+  await s.actions.invoke(gitActions.notesClose, {});
+  await hears();
+  assert.deepEqual([asked(), runningPartitionPlatformServices(s.home.home)!.due.watched("slot:")], [before, []], "nor once it is turned off");
 });
 
 test("S-partition-wake-scope S-git-pull-notes with the project closed, the time wakes Git and whoever changes the files, and the note is begun", { timeout: 240_000 }, async t => {

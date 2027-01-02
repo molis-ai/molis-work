@@ -21,6 +21,8 @@
     "github.notification.context.help": "读取账号收到的一条通知：说的是什么、为什么发给你，以及那里最新的一条评论。",
     "github.pull.context": "GitHub · 读取拉取请求的文字",
     "github.pull.context.help": "读取一个拉取请求现在的状态、评审意见和评论。",
+    "github.pulls.context": "GitHub · 读取仓库的拉取请求动静",
+    "github.pulls.context.help": "读取一个仓库里最近有变化的拉取请求，包括推送、评审和评论。",
     "github.checks.context": "GitHub · 读取检查结果",
     "github.checks.context.help": "读取一个提交的检查结果：合起来是还在跑、全部通过还是有失败，以及每一项。",
     "github.issue.context": "GitHub · 读取议题的文字",

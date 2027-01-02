@@ -1,0 +1,33 @@
+import { ActionError, isSubjectReader, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDueServiceWatch, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { ServiceKind } from "@molis-ai/molis-work-service-assistant";
+import { installedPluginDeclaration } from "./effective-plugin-manifests.js";
+import { syncIntegrationRegistry } from "./integration-registry.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+
+/** What of outside services can be waited for (S-97), from what is installed: a plugin that sleeps says the same as one that runs, and is started as it is asked. */
+export function serviceKinds(home: string): readonly ServiceKind[] {
+  return (existingPartitionPluginHost(home)?.declaring(one => one.kind === "source" && !!one.messages) ?? []).flatMap(plugin_uuid => {
+    const { integrations = [], actions = [] } = installedPluginDeclaration(home, plugin_uuid)?.manifest ?? {};
+    return integrations.flatMap(({ kind: of, integration_id, service_id, messages = [] }) => of !== "source" || !service_id ? [] : messages.flatMap(({ kind, target, states, scopes = [], private_scopes }) => {
+      const use = actions.find(({ action }) => action?.account?.service_id === service_id && isSubjectReader(action) && action.subject_kinds.includes(kind))?.action?.account;
+      const named = syncIntegrationRegistry(home)?.connectionService(service_id), service = named?.word(named.declaration.title) ?? service_id;
+      return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
+    }));
+  });
+}
+
+/** Where a service is asked for who waits in that project. An account is the person's and no project's: where its plugin runs in their own space too, it is asked there, and no project is opened for it. */
+export const askedIn = (home: string, plugin_uuid: string, project: string): string => existingPartitionPluginHost(home)?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
+
+/** In the register such a thing goes by the slot of the plugin that waits for it, whatever account is bound to that: nobody else hears of it under this name. */
+export const SERVICE_WATCH = "slot:";
+export const watchedByService = (id: string): { readonly slot_id: string; readonly name: string } => { const [, slot_id, name] = JSON.parse(id.slice(SERVICE_WATCH.length)) as [string, string, string]; return { slot_id, name }; };
+/** What the register is to wait for (`services.due.watch` with `thing`); refused for what no service tells of, and for a slot that is not this plugin's own. */
+export function serviceWatchSubject(home: string, manifest: PluginManifest, { slot_id, kind, name }: PluginDueServiceWatch["thing"]): ObjectChange["subject"] {
+  const slot = manifest.connections?.slots.find(one => one.slot_id === slot_id && one.service_id !== undefined && one.binding !== "per_record");
+  const of = slot && serviceKinds(home).find(one => one.kind === kind && one.target && one.use.service_id === slot.service_id);
+  if (!of || typeof name !== "string" || !name.trim()) throw new ActionError("actions.input_invalid", "No service tells of such a thing", { text_key: "common.error.invalid" });
+  return { plugin_uuid: of.plugin_uuid, kind, id: `${SERVICE_WATCH}${JSON.stringify([manifest.plugin_uuid, slot_id, name])}` };
+}

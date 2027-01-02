@@ -323,6 +323,12 @@ export class DueRegistry {
     this.keepWatch(owner, entryKey, { subject_plugin: subject.plugin_uuid, subject_kind: subject.kind, subject_id: subject.id, quiet_ms, most_ms, under_way: under_way ? 1 : 0, not_of: null }, () => ({ heard: this.lastSeq(), missing: 0 }));
   }
 
+  /** What plugins wait for whose id begins so, each entry by itself: what only the platform can tell the register of (`plugin-service-watches.ts`). */
+  watched(prefix: string): readonly (DueEntryOwner & { readonly entry_key: string; readonly subject: Subject })[] {
+    return (this.db.prepare("SELECT * FROM due_waits WHERE substr(subject_id, 1, ?) = ? ORDER BY id").all(prefix.length, prefix) as unknown as WatchRow[])
+      .map(({ install_id, plugin_id, partition_id, entry_key, subject_plugin, subject_kind, subject_id }) => ({ install_id, plugin_id, partition_id, entry_key, subject: { plugin_uuid: subject_plugin!, kind: subject_kind!, id: subject_id! } }));
+  }
+
   /**
    * As `watch`, for a part of the platform (S-partition-wake-scope): also all of one kind or whatever changes in the project, and from `since` on.
    * The same again changes nothing, so a part may say what it waits for each time it starts and is handed nothing twice. A plugin is refused.

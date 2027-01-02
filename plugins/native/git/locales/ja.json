@@ -191,6 +191,7 @@
     "git.cap.pulls-check.title": "チェック結果を読み取る",
     "git.cap.pulls-check.description": "PR のチェック結果とその詳細・失敗理由を読み取ります。",
     "git.permission.connections-use.reason": "選択した GitHub アカウントでこのリポジトリの PR を読み取ります",
+    "git.permission.sources-pull-connector.reason": "PR コメントの自動実行を有効にすると、選択した GitHub アカウントでこのリポジトリの PR の動きをプラットフォームが確認します",
     "git.permission.actions-invoke.reason": "GitHub プラグインを通じて PR、チェック、コメントを読み取ります",
     "git.error.pulls.not-github": "このフォルダーのリモートは GitHub リポジトリではないため、PR を読み込めません。",
     "git.error.pulls.moved": "この PR は更新されたばかりで、ファイル一覧が変わっています。更新してから確認してください。",

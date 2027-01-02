@@ -10932,6 +10932,7 @@
     "workbench.periodic-tasks.computer-records": "Clear expired desktop screenshots",
     "workbench.periodic-tasks.connector-device-authorization": "Finish device sign-in authorizations",
     "workbench.periodic-tasks.onboarding-staging-cleanup": "Clear setup drafts left untouched for 30 days",
+    "workbench.periodic-tasks.plugins-service-watches": "Ask outside services for what plugins wait for",
     "workbench.periodic-tasks.project-deletions": "Finish pending project deletions",
     "workbench.periodic-tasks.project-schedules": "Put idle projects to sleep",
     "workbench.periodic-tasks.project-lines": "Save open projects’ work items for the project list",

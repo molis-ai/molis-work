@@ -16,14 +16,19 @@ import type { GitPlatform } from "./vcs.js";
 
 /** The one piece of work of Git's that may run with nobody there, in each project (S-unattended-work, S-git-pull-notes). */
 export const NOTES_WORK = "git-pull-notes";
-const ENTRY = "notes", EVERY_MINUTES = 2, ASKED_MS = 60_000;
+/**
+ * Git is woken once something happens to the repository's pull requests on GitHub, which the platform asks about for all who wait for it (S-97). Beside that it looks now and then:
+ * for what it could not read as it was woken, and for a folder that is another repository's by now.
+ */
+const CHANGED = "notes-changed", ENTRY = "notes", LOOKS_EVERY_MINUTES = 15, ASKED_MS = 60_000;
 
 /** What the person agreed to, and whether it is on. `since`: only what is written after it is gone by. */
-interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_role: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; readonly round: number; readonly stopped: "account" | null; /** The pull requests the person was told are too long to be heard on. */ readonly long: readonly string[] }
+interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_role: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; /** Whose pull requests it hears of: `owner/name`. */ readonly repository: string; readonly round: number; readonly stopped: "account" | null; /** The pull requests the person was told are too long to be heard on. */ readonly long: readonly string[] }
 interface Row { readonly comment_id: string; readonly repository: string; readonly number: number; /** Why nothing was begun; none while it is being begun and once it was. */ readonly refused: GitReadText | null; /** The person knows how it ended. */ readonly told: boolean }
 type Note = { readonly id: string; readonly at: string };
 
 const versionOf = (account: string, executor: string): string => sha256Json([account, executor]).slice(0, 40);
+const nameOf = ({ owner, name }: { readonly owner: string; readonly name: string }): string => `${owner}/${name}`.toLowerCase();
 const notesIn = ({ comments, threads }: PullTalk): Note[] => [...comments, ...threads.filter(thread => !thread.resolved).flatMap(thread => thread.comments)].filter(message => message.note === "own");
 
 const watchIn = (db: PluginDatabaseTransaction): Watch | null => { const row = db.get("SELECT watch FROM git_note_watch WHERE one = 1", []); return row ? JSON.parse(String(row.watch)) as Watch : null; };
@@ -46,6 +51,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
   }), { label: "a note on a pull request" });
   const rowOf = (row: Record<string, unknown>): Row => ({ comment_id: String(row.comment_id), repository: String(row.repository), number: Number(row.number), refused: row.refused === null ? null : JSON.parse(String(row.refused)) as GitReadText, told: Number(row.told) === 1 });
   const watched = () => stores().read(store => store.watch());
+  const listen = ({ repository }: Watch): void => { services.due?.watch(CHANGED, { thing: { slot_id: GITHUB_SLOT, kind: "github_pulls", name: repository }, quiet_ms: 1_000, most_ms: 60_000 }); };
   /** On as the person agreed to it: their own record here, and the platform's grant for that very version. */
   const stands = (watch: Watch | null): boolean => watch?.on === true && services.unattended?.standing(NOTES_WORK)?.version === watch.version;
 
@@ -56,7 +62,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     if (!taker) throw gitRefusal("No plugin here works on the project's files", { key: "git.fix.error.nobody" });
     // What is written there is dated by GitHub's clock; this computer's own can be minutes off.
     const own = list.open.find(pull => pull.mine), there = own && (await pulls.talk(workspace_id, own.number)).read_at;
-    return { account: list.viewer, ahead: there ? Date.parse(there) - Date.now() : 0, taker, reader, version: versionOf(list.viewer, taker.plugin_id) };
+    return { account: list.viewer, repository: nameOf(list.repository), ahead: there ? Date.parse(there) - Date.now() : 0, taker, reader, version: versionOf(list.viewer, taker.plugin_id) };
   };
   /**
    * The platform reads what the card stands for again at each of its steps, a dozen times for one press, and turning it on holds the project's line: GitHub is
@@ -137,7 +143,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     await pulls.awake(watch.reader);
     const { workspace_id } = await folder(), list = await pulls.list(workspace_id);
     if (list.state !== "ready") return null;
-    const since = Date.parse(watch.since), repository = `${list.repository.owner}/${list.repository.name}`.toLowerCase(), notes: NotesFound["notes"][number][] = [], long: number[] = [];
+    const since = Date.parse(watch.since), repository = nameOf(list.repository), notes: NotesFound["notes"][number][] = [], long: number[] = [];
     if (list.viewer === watch.account) for (const { number, mine, here, updated_at } of list.open) {
       if (!mine || Date.parse(updated_at) < since || !here && quiet.get(placeOf(repository, number)) === updated_at) continue;
       // One that cannot be read now is read next time, and keeps nobody from being heard on the others.
@@ -158,6 +164,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     const { workspace_id, repository, account, notes } = found;
     // Another account than the one agreed to: whose word it would be is no longer the same.
     if (account !== watch.account) { await tell("note-stopped", `account:${watch.round}`, { text_key: "git.notes.notice.account" }, { text_key: "git.notes.notice.account-why", text_args: { account: watch.account } }); await close("account"); return; }
+    if (repository !== watch.repository) await stores().write(store => { const now = store.watch(); if (now) store.keep({ ...now, repository }); });
     for (const number of untoldLong(watch, found)) {
       await tell("note-stopped", `long:${placeOf(repository, number)}:${watch.round}`, { text_key: "git.notes.notice.long", text_args: { number } }, { text_key: "git.notes.notice.long-why", text_args: { executor: watch.executor_title } }, number);
       await stores().write(store => { const now = store.watch(); if (now) store.keep({ ...now, long: [...now.long, placeOf(repository, number)] }); });
@@ -172,7 +179,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   /** Whatever it had going ends with the grant (C-09), so that goes first when the person turns it off: should it fail, the switch still says on. */
   const close = async (stopped: Watch["stopped"] = null): Promise<void> => {
-    const keep = async () => { await stores().write(store => { const watch = store.watch(); if (watch) store.keep({ ...watch, on: false, stopped }); }); services.due?.cancel(ENTRY); services.due?.cancel(FIX_ENTRY); };
+    const keep = async () => { await stores().write(store => { const watch = store.watch(); if (watch) store.keep({ ...watch, on: false, stopped }); }); for (const entry of [CHANGED, ENTRY, FIX_ENTRY]) services.due?.cancel(entry); };
     // The work ends itself: nothing can be written in its name once its grant is gone.
     if (stopped) await keep();
     await services.unattended?.withdraw(NOTES_WORK);
@@ -212,14 +219,15 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       if (now.version !== input.version || input.version !== versionOf(input.account, input.executor)) throw gitRefusal("Who writes or who changes the files is another now", { key: "git.notes.error.changed" }, gitErrors.changed);
       await beforeWrite();
       const since = new Date(Date.now() + now.ahead).toISOString();
-      await stores().write(store => { store.settle(); store.keep({ on: true, since, version: input.version, account: input.account, executor: input.executor, executor_role: input.executor_role, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
-      services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + 60_000).toISOString() });
+      await stores().write(store => { store.settle(); store.keep({ on: true, since, repository: now.repository, version: input.version, account: input.account, executor: input.executor, executor_role: input.executor_role, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
+      listen(watched()!);
+      services.due?.repeat(ENTRY, { every_minutes: LOOKS_EVERY_MINUTES, from: new Date(Date.now() + 60_000).toISOString() });
       return { on: true };
     },
     close: () => close(),
     /**
-     * Whether there is anything to wake for, asked by Git itself every time: a question leaves no line in the person's record of calls, where one every two
-     * minutes would bury their own.
+     * Whether there is anything to wake for, asked by Git itself every time: a question leaves no line in the person's record of calls, where one for whatever
+     * happens on GitHub would bury their own.
      */
     async check(): Promise<boolean> {
       const watch = watched();
@@ -232,17 +240,21 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     /** Its time came, or Git was `started` again and its times were let go meanwhile: a look, as the work the person let run, for as long as they do. */
     async wake(started: boolean): Promise<void> {
       const watch = watched();
-      if (!watch?.on) { services.due?.cancel(ENTRY); return; }
+      const letGo = () => { for (const entry of [CHANGED, ENTRY]) services.due?.cancel(entry); };
+      if (!watch?.on) { letGo(); return; }
       if (!stands(watch)) {
         // The grant is written after the command that turned it on: the first time to look comes a minute later, and by then one that is not there was taken back.
-        if (!started) services.due?.cancel(ENTRY);
+        if (!started) letGo();
         return;
       }
-      if (started) services.due?.repeat(ENTRY, { every_minutes: EVERY_MINUTES, from: new Date(Date.now() + EVERY_MINUTES * 60_000).toISOString() });
+      if (started) services.due?.repeat(ENTRY, { every_minutes: LOOKS_EVERY_MINUTES, from: new Date(Date.now() + LOOKS_EVERY_MINUTES * 60_000).toISOString() });
       // One look after another: what a fix came to while the last one looked is not left for later.
       const before = looking, next = (async () => { await before?.catch(() => undefined); await services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).catch(offline); })();
       looking = next;
       try { await next; } finally { if (looking === next) looking = undefined; }
+      const now = watched();
+      // While the person keeps an account from Git there is nothing to hear: it asks again the next time it looks.
+      try { if (now?.on) listen(now); } catch (error) { if (!(error instanceof ActionError && error.kind === "forbidden")) throw error; }
     },
     /** What it reads, and what it does about it: each only as the work itself, as the platform's grant names it. */
     async find(caller: ActionExecutionContext): Promise<{ found: NotesFound | null }> { return { found: await find(itself(caller)) }; },

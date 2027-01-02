@@ -24,6 +24,7 @@ export function githubThings() {
       world.asked.push(name);
       if (world.hidden) return json({ data: { repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
       if (name.startsWith("Release")) return json({ data: { repository: { releases: page(world.releases.map(one => ({ ...one, url: `https://github.com/corner/shop/releases/${one.tagName}`, isPrerelease: false }))) } } });
+      if (name.startsWith("Pulls")) { const { title, state, updatedAt } = world.pull; return json({ data: { repository: { pullRequests: page([{ number: 12, title, url: "https://github.com/corner/shop/pull/12", state, updatedAt, isDraft: false, author: { login: "linwan" } }]) } } }); }
       if (variables.pull === false) return json({ data: { repository: { object: variables.ref === "main" ? commit() : null } } });
       if (variables.number !== 12) return json({ data: { repository: { pullRequest: null, issue: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });
       const { comments, ...pull } = world.pull, of = { number: 12, url: "https://github.com/corner/shop/pull/12", body: "客人可以到窗口取。", author: { login: "linwan" } };

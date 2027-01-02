@@ -3,6 +3,8 @@ import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type ActionCallContext, type ActionSubject, ActionError, LOCAL_PERSON_ACTOR_ID, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
@@ -26,6 +28,7 @@ import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
+import { serviceWatchSubject } from "./service-kinds.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -788,9 +791,12 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       const record = repeatPartitionDue(home, owner, entryKey, timing);
       return record && entry(record);
     },
-    watch(entryKey, { subject, quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms), under_way }) {
+    watch(entryKey, watch) {
       assertActive();
       assertPluginActionCurrent(instance);
+      const { quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms) } = watch;
+      if ("thing" in watch) for (const permission of [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION]) instance.requireGrant(permission);
+      const { subject, under_way } = "thing" in watch ? { subject: serviceWatchSubject(home, manifest, watch.thing), under_way: undefined } : watch;
       // Asked again before what changed is handed over (`deliverDue`).
       if (subject.plugin_uuid !== manifest.plugin_uuid) instance.requireGrant(ACTIONS_DELEGATE_PERMISSION);
       watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms, ...(under_way === true ? { under_way } : {}) });

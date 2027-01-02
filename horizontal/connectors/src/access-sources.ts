@@ -104,8 +104,9 @@ interface AccountAsked {
   readonly record: string;
   readonly partitionId?: string | undefined;
   account(): ConnectorConnectionRecord | null;
-  /** The record's own binding; none for one of the Assistant's waits. */
   readonly binding?: Parameters<typeof withConnectorRequest>[4];
+  /** Somebody waits for it: also what is no source of any plugin may be asked for (`only_messages`). */
+  readonly waits?: true;
 }
 const boundTo = (home: string, target: PluginConnectionTarget): AccountAsked => ({ service_id: target.service_id, record: target.record_key!, partitionId: target.project_id ?? undefined,
   account: () => accountOf(home, target), binding: { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id } });
@@ -138,7 +139,7 @@ interface AccountSourceCall {
 async function withAccountSource<T>(options: ConnectorSourcePortOptions, target: AccountAsked, request: SourceRequest, run: SourceRun,
   unbound: () => T, work: (call: AccountSourceCall) => Promise<T>): Promise<T> {
   const { home } = options;
-  const registry = await options.registry(), source_id = target.record, waits = target.binding ? undefined : true;
+  const registry = await options.registry(), source_id = target.record, { waits } = target;
   requireAccountSource(registry, request.integration_id, target.service_id, waits);
   run.current();
   const account = target.account();
@@ -254,22 +255,24 @@ async function pullAccountSource(
   });
 }
 
-/** What is waited for through a source, and with which account. */
-export interface MessagesAsked { readonly integration_id: string; readonly connection_id: string; readonly service_id: string; readonly settings?: Readonly<Record<string, string>>; readonly partitionId: string }
+/** What is waited for through a source, and with which account: that one, or the one the person bound to a plugin's slot. */
+export type MessagesAsked = { readonly integration_id: string; readonly service_id: string; readonly settings?: Readonly<Record<string, string>>; readonly partitionId: string } &
+  ({ readonly connection_id: string } | { readonly slot: Pick<PluginConnectionTarget, "plugin_id" | "install_id" | "slot_id"> });
 /**
- * Pulls what is new of it for one of the Assistant's waits (`by`), along with everybody else who takes it (S-97). `may` throws where the Assistant may not use that account
- * for it: asked before the request goes out, as it returns and before anything is handed over. `first`: it begins to wait, and hears what was there already.
+ * Pulls what is new of it for one that waits (`by`), along with everybody else who takes it (S-97). `may` throws where who waits may not use that account for it: asked before
+ * the request goes out, as it returns and before anything is handed over. `first`: it begins to wait, and hears what was there already.
  */
-export async function pullMessages(options: ConnectorSourcePortOptions, { integration_id, connection_id, service_id, settings, partitionId }: MessagesAsked, { cursor, by, first }: { readonly cursor: unknown; readonly by: string; readonly first?: boolean },
+export async function pullMessages(options: ConnectorSourcePortOptions, asked: MessagesAsked, { cursor, by, first }: { readonly cursor: unknown; readonly by: string; readonly first?: boolean },
   { signal, may }: { readonly signal: AbortSignal; may(): void }): Promise<ConnectorPullReceipt> {
-  const { home } = options, current = () => { signal.throwIfAborted(); may(); };
+  const { home } = options, { integration_id, service_id, settings, partitionId } = asked, current = () => { signal.throwIfAborted(); may(); };
   const run: SourceRun = { signal, current, beforeEffect: async () => current(), retainProvider: () => undefined };
-  const account = () => withConnectorConnections(home, store => {
-    const row = store.get(connection_id);
-    return row && row.service_id === service_id && usableAccount(home, store, row) ? row : null;
-  }, true) ?? null;
-  return withAccountSource(options, { service_id, record: connection_id, partitionId, account }, { integration_id, ...(settings ? { settings } : {}) }, run, () => refusal(integration_id), async call => {
-    const receipt = await takeMessages({ home, connection_id, marker: call.marker, integration_id, settings }, { cursor, by, own: first },
+  const target: AccountAsked = "slot" in asked ? { ...boundTo(home, { ...asked.slot, service_id }), record: asked.slot.slot_id, partitionId, waits: true } : { service_id, record: asked.connection_id, partitionId, waits: true,
+    account: () => withConnectorConnections(home, store => {
+      const row = store.get(asked.connection_id);
+      return row && row.service_id === service_id && usableAccount(home, store, row) ? row : null;
+    }, true) ?? null };
+  return withAccountSource(options, target, { integration_id, ...(settings ? { settings } : {}) }, run, () => refusal(integration_id), async call => {
+    const receipt = await takeMessages({ home, connection_id: call.connection_id, marker: call.marker, integration_id, settings }, { cursor, by, own: first },
       from => pullOnce(call, run, { cursor: from, ...(first ? { intent: { sync_mode: "first_read" } } : {}) }, first ? "first_read" : undefined));
     current();
     return receipt;

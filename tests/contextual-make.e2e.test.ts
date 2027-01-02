@@ -29,6 +29,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   const todos = () => { const store = openTodoStore(homeDirectory, undefined, projectId!); try { return store.list({ actor: "user", actorId: "test" }); } finally { store.close(); } };
   const paragraphs = (lines: readonly string[]) => ({ type: "doc" as const, content: lines.map((text, at) => ({ type: "paragraph", attrs: { id: `p${at}` }, content: [{ type: "text", text }] })) });
   const [from, into] = pages(store => [store.create({ title: "志愿者提醒", body: paragraphs(LINES) }).id, store.create({ title: "入场指引", body: paragraphs(["原有的一段"]) }).id]);
+  const previous = pages(store => store.create({ title: "车辆调度", body: paragraphs(["只供查找"]) }));
   const shot = async (name: string) => {
     if (!process.env.BL_SCREENSHOT_DIR) return;
     const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
@@ -130,12 +131,19 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor(`${CARD}?.textContent.includes('待转移到文档')`, 20_000);
   assert.equal(todos().length, 1);
   await move();
-  await act("attach");
-  await waitFor(`document.activeElement?.matches('[data-make-find]')`);
-  await command("Input.insertText", { text: "入场指引" }, sessionId);
-  await waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes('入场指引')`, 30_000);
-  await act("take");
-  await waitFor(`${CARD}?.textContent.includes('入场指引')`, 20_000);
+  const firstDocument = (title: string) => waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes(${JSON.stringify(title)})`, 30_000);
+  const findDocument = async (search: string) => {
+    await act("attach");
+    await waitFor(`document.activeElement?.matches('[data-make-find]')`);
+    await command("Input.insertText", { text: search }, sessionId);
+    await firstDocument(search);
+  };
+  const appendToGuide = async () => {
+    await act("take");
+    await waitFor(`${CARD}?.textContent.includes('入场指引')`, 20_000);
+  };
+  await findDocument("入场指引");
+  await appendToGuide();
   assert.equal(todos().length, 0, "put() under 改放到 must undo the original todo once added");
 
   // One passage, two things: each can be left out, and all are taken back together.
@@ -232,14 +240,23 @@ test("selected words open what will be made, with what it needs; made on one pre
 
   // Added to a document found by name, at its end, with where it came from.
   await open("zh", false);
-  await act("attach");
-  await waitFor(`document.activeElement?.matches('[data-make-find]')`);
-  await command("Input.insertText", { text: "入场指引" }, sessionId);
-  await waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes('入场指引')`, 30_000);
+  const before = pages(store => store.get(into!)).version;
+  await findDocument("车辆调度");
+  // Change the query and press Enter before the next lookup can start.
+  assert.ok(await evaluate(`(() => {
+    const field = ${PANEL}.querySelector('[data-make-find]');
+    field.value = "入场指引";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    return document.activeElement === field && !${PANEL}.querySelector('[data-make=take]');
+  })()`));
+  await firstDocument("入场指引");
   await shot("attach-zh");
-  await act("take");
-  await waitFor(`${CARD}?.textContent.includes('入场指引')`, 20_000);
-  const body = JSON.stringify(pages(store => store.get(into!)).body);
+  await appendToGuide();
+  const current = pages(store => store.get(into!));
+  assert.ok(current.version > before);
+  assert.equal(pages(store => store.get(previous.id)).version, previous.version);
+  const body = JSON.stringify(current.body);
   assert.ok(body.includes("原有的一段") && body.includes(LINES[0]!) && body.includes("志愿者提醒"), body);
 
   for (const [locale, width, theme] of [["en", 1024, "dark"], ["ja", 390, "light"]] as const) {

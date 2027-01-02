@@ -1,6 +1,6 @@
 {
   "revision": "5dd2c8bd579da55736aee26a10bd246920669113",
-  "generatedAt": "2027-01-02T16:31:03Z",
+  "generatedAt": "2027-01-02T16:34:54Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -7293,8 +7293,8 @@
       "batch": "117",
       "title": "安静准备，避免无谓通知",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

@@ -1,6 +1,6 @@
 {
-  "revision": "504ef7c0bb790381a229d5579947b047aef70343",
-  "generatedAt": "2027-01-02T04:24:07Z",
+  "revision": "6e77c68bec824e5243a74fa350c8f4ad7d77fed6",
+  "generatedAt": "2027-01-02T04:33:56Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9238,7 +9238,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/504ef7c0bb790381a229d5579947b047aef70343/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6e77c68bec824e5243a74fa350c8f4ad7d77fed6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10191,10 +10191,6 @@
     {
       "number": 5061,
       "title": "P0-04 AI 用量计费、中断归因与团队流式撤权"
-    },
-    {
-      "number": 5109,
-      "title": "问卷 · 切换试填时让更多和丢弃按钮留在原位"
     },
     {
       "number": 5111,

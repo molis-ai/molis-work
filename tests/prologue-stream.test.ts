@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
-import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, checkName, cutAtSpace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type PrologueUsageReceipt, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
 import { createPrologueSavedHistory } from "../horizontal/agent-host/dist/adapters/prologue-recovery.js";
 import { confirmedSteps } from "../horizontal/agent-host/dist/adapters/prologue-unknown-writes.js";
@@ -277,8 +277,8 @@ test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in 
     attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null },
       checks: { runs: [{ run_id: "k", check_id: "language-server", display_name: "tsserver", when: "after-changes", origin: "platform", files: [first], state: "failed", at: AT, output: `${first}:1 not "sk-checkout"`,
         errors: { count: 1, files: 1, first: { path: first, line: 1, text: 'Type "sk-checkout" is not a number' } } },
-        { run_id: "k2", check_id: "own", display_name: `curl ${"x".repeat(100)} https://me:${"hunter2".repeat(3)}@example.test/`.slice(0, 120), when: "after-changes", origin: "own", files: [second], state: "failed", at: AT,
-          errors: { count: 1, files: 1, first: { path: second, line: 2, text: `${"wrong ".repeat(46)}https://me:${"hunter2".repeat(3)}@example.test/`.slice(0, 300) } } }] } }],
+        { run_id: "k2", check_id: "own", display_name: checkName(`curl ${"x".repeat(100)} https://me:${"hunter2".repeat(3)}@example.test/`), when: "after-changes", origin: "own", files: [second], state: "failed", at: AT,
+          errors: { count: 1, files: 1, first: { path: second, line: 2, text: cutAtSpace(`${"wrong ".repeat(46)}https://me:${"hunter2".repeat(3)}@example.test/`, 300) } } }] } }],
   };
   const fakeRuntime = {
     listOpenWork: async () => ({ items: [], unavailable: [] }),

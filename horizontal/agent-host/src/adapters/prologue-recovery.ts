@@ -7,7 +7,7 @@ import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentExecutionReminderFacts, AgentUnsettledItem } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
@@ -408,6 +408,14 @@ const stepsIn = (run: AgentRunRef, started_at: string, events: readonly ModelEve
 /** A note of the Host's to the model. Nobody is shown its wording, which quotes lines that were cut before any key was taken out of them: it stays here (C-02). */
 const withoutWording = (event: ModelEvent): ModelEvent => event.type === "prompt" && event.role === "user" && event.source === "app" && takenUpAnswer(event) === undefined ? { ...event, text: "" } : event;
 
+/** What the model said or thought as it streamed, each stretch in one piece: a key that came in several reads as none in any of them (C-02). */
+const joined = (events: readonly ModelEvent[]): ModelEvent[] => events.reduce<ModelEvent[]>((all, event) => {
+  const last = all.at(-1);
+  if (last && (event.type === "text-delta" || event.type === "reasoning-delta") && last.type === event.type) all[all.length - 1] = { ...last, text: last.text + event.text };
+  else all.push(event);
+  return all;
+}, []);
+
 /**
  * Of those notes only that the model was told what was left goes along, with its facts. A command goes by the name its step has in the copy; one that has
  * no step there, a sub-task's or an earlier round's, is among those that were not named.
@@ -420,7 +428,7 @@ function savedNotes(index: Pick<SessionIndexStore, "supplement">, run: AgentRunR
   if (!notes.length) return {};
   const there = stepsIn(run, started_at, copied), names = new Map(stepsIn(run, started_at, events).flatMap(({ activity_kind, target }, at) => activity_kind === "command" && there[at] ? [[target, there[at].target] as const] : []));
   return { told: Object.fromEntries(notes.map(([id, note]) => {
-    const items = note.items.flatMap((item): AgentUnsettledItem[] => item.what === "command" ? names.has(item.command) ? [{ ...item, command: names.get(item.command)! }] : [] : [item.what === "check" ? { ...item, name: redactCut(item.name, AGENT_CHECK_LIMITS.name) } : item]), more = (note.more ?? 0) + note.items.length - items.length;
+    const items = note.items.flatMap((item): AgentUnsettledItem[] => item.what === "command" ? names.has(item.command) ? [{ ...item, command: names.get(item.command)! }] : [] : [item.what === "check" ? { ...item, name: redactText(item.name) } : item]), more = (note.more ?? 0) + note.items.length - items.length;
     return [id, { kind: "unsettled" as const, items, ...(more ? { more } : {}) }];
   })) };
 }
@@ -438,11 +446,9 @@ async function savedStandings(run: AgentRunRef, started_at: string, events: read
 
 /** A check still running when the Host stopped has no result, and will have none. */
 const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
-/** Words kept only up to a length: where they were cut, the last of them may be the first half of a key, which nothing would know for one any more (C-02). */
-const redactCut = (words: string, limit: number) => redactText(words.length < limit ? words : words.replace(/\S+$/u, "…"));
 /** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02), and so does what is only kept to check it later. */
-const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactCut(run.display_name, AGENT_CHECK_LIMITS.name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
-  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactCut(run.errors.first.text, AGENT_CHECK_LIMITS.error) } } } : {}) })) });
+const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
+  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactText(run.errors.first.text) } } } : {}) })) });
 const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) && checks.runs.every(run => text(run?.run_id) && text(run.check_id) && text(run.display_name) && text(run.at) && AGENT_CHECK_MOMENTS.includes(run.when)
   && AGENT_CHECK_STATES.includes(run.state) && optional(run.reason, (reason: AgentCheckReason) => AGENT_CHECK_REASONS.includes(reason)) && Array.isArray(run.files) && run.files.every(text) && optional(run.exit_code, Number.isInteger));
 
@@ -538,7 +544,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    runs.push({runId:run.runId,events:kept});
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
-  const portable=buildExport({sessionId:exported.sessionId,runs:runs.map(run=>({...run,events:run.events.map(withoutWording)})),...(exported.entries?{entries:exported.entries}:{})});
+  const portable=buildExport({sessionId:exported.sessionId,runs:runs.map(run=>({...run,events:joined(run.events.map(withoutWording))})),...(exported.entries?{entries:exported.entries}:{})});
   const settlementsOf = new Map<string, ReturnType<typeof readSettlements>>();
   const openings = new Set<string>();
   const rounds=[];for(const run of portable.runs){

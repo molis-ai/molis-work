@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer, type HookHandler, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer, type Runtime, type ExactRef, type PendingAnswer, type SubagentHandle } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { type AgentQuestion, type AgentQuestionProblem, AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentSaidAnswer, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentQuestion, type AgentQuestionProblem, AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentSaidAnswer, pickedOptions, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { RunDeps } from "./prologue-node-port.js";
 import { type NodeHost, sameRef } from "./prologue-node-kit.js";
@@ -122,15 +122,15 @@ export function takenUpAnswer({ key, steerId, text }: { readonly key?: string | 
 /**
  * What the Host heard the person write on its question cards, by the card: the round that asked, and for each question a digest of the words with when
  * they came. The words themselves stay in the runtime's receipt, and only the very same words there are the person's: an answer that was refused, or
- * that another one got ahead of, leaves nothing behind.
+ * that another one got ahead of, leaves nothing behind. `picks`: the same for the options they picked.
  */
-export type HeardAnswers = Record<string, { run: string; words: Record<string, number> }>;
+export type HeardAnswers = Record<string, { run: string; words: Record<string, number>; picks?: Record<string, number> }>;
 const heardKey = (question: number, text: string) => `${question}:${createHash("sha256").update(text.trim()).digest("hex")}`;
 
 /** With these words heard too. Heard before, they keep the moment they were first said. */
-export function withHeard(heard: HeardAnswers | undefined, run: string, card: string, written: readonly { question: number; text: string }[], at_ms: number): HeardAnswers {
-  const words = Object.fromEntries(written.map(one => [heardKey(one.question, one.text), at_ms]));
-  return { ...heard, [card]: { run, words: { ...words, ...heard?.[card]?.words } } };
+export function withHeard(heard: HeardAnswers | undefined, run: string, card: string, written: readonly { question: number; text: string }[], picked: readonly { question: number; label: string }[], at_ms: number): HeardAnswers {
+  const words = Object.fromEntries(written.map(one => [heardKey(one.question, one.text), at_ms])), picks = Object.fromEntries(picked.map(one => [heardKey(one.question, one.label), at_ms])), before = heard?.[card];
+  return { ...heard, [card]: { run, words: { ...words, ...before?.words }, ...(picked.length || before?.picks ? { picks: { ...picks, ...before?.picks } } : {}) } };
 }
 
 /** What the person wrote themselves in one answer, out of the runtime's receipt of it. */
@@ -145,12 +145,21 @@ export function saidIn(receipt: unknown, heard: HeardAnswers | undefined): Agent
     return at_ms === undefined ? [] : [{ input_id: `${card.run}/${answered as string}/${question as number}`, question: question as number, text: text as string, at_ms }];
   });
 }
+/** The options the person picked in one answer, out of the same receipt. */
+export function pickedIn(receipt: unknown, heard: HeardAnswers | undefined): string[] {
+  const { answered, answeredBy, picked } = (receipt ?? {}) as { answered?: unknown; answeredBy?: unknown; picked?: unknown };
+  const picks = typeof answered === "string" && !answeredBy && heard && Object.hasOwn(heard, answered) ? heard[answered]!.picks : undefined;
+  return !picks || !Array.isArray(picked) ? [] : (picked as { question?: unknown; labels?: unknown }[]).flatMap(({ question, labels }) =>
+    typeof question === "number" && Array.isArray(labels) ? labels.filter((label): label is string => typeof label === "string" && Object.hasOwn(picks, heardKey(question, label))) : []);
+}
 const parsed = (json: string): unknown => { try { return JSON.parse(json); } catch { return undefined; } };
 /** `saidIn` of an `ask-user` step's result. */
 export const saidInStep = (text: string, heard: HeardAnswers | undefined): AgentSaidAnswer[] => saidIn(parsed(text), heard);
+export const pickedInStep = (text: string, heard: HeardAnswers | undefined): string[] => pickedIn(parsed(text), heard);
+const takenUp = (text: string): unknown => (parsed(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown } | undefined)?.answer;
 /** `saidIn` of an answer a later round was given (`takenUpAnswer`). */
-export const saidInTakenUp = (text: string, heard: HeardAnswers | undefined): AgentSaidAnswer[] =>
-  saidIn((parsed(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown } | undefined)?.answer, heard);
+export const saidInTakenUp = (text: string, heard: HeardAnswers | undefined): AgentSaidAnswer[] => saidIn(takenUp(text), heard);
+export const pickedInTakenUp = (text: string, heard: HeardAnswers | undefined): string[] => pickedIn(takenUp(text), heard);
 
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */
 export function answeredWords(receipt: string) {
@@ -250,12 +259,12 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();
-    const written = heard && !fromParent && !scope && !pending.options.length ? writtenAnswers(pending.questions, answer) : [];
-    if (written.length) {
-      const at_ms = (await runtime.readClock()).wallTimeMs, add = (held: HeardAnswers | undefined) => withHeard(held, run.run_id, pending.ref.id, written, at_ms);
+    const theirs = heard && !fromParent && !scope && !pending.options.length, written = theirs ? writtenAnswers(pending.questions, answer) : [], picked = theirs && heard.what === true ? pickedOptions(pending.questions, answer) : [];
+    if (written.length || picked.length) {
+      const at_ms = (await runtime.readClock()).wallTimeMs, add = (held: HeardAnswers | undefined) => withHeard(held, run.run_id, pending.ref.id, written, picked, at_ms);
       // Kept first: the round goes on with the answer at once.
       await deps.index.update(run.session_id, saved => { saved.heard_answers = add(saved.heard_answers); });
-      heard!(add);
+      heard!.keep(add);
     }
     if (fromParent) {
       // For an SDK child, childQuestionScope has proved the exact parent, original run and owner.

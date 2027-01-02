@@ -206,6 +206,8 @@
     "workflows.item.stopped": "未実行（次回処理）",
     "workflows.list.empty-hint": "複数のプラグイン操作をつなげてワークフローを作成できます。手動・スケジュール・変更検知で実行でき、外部送信の前には必ず確認します。",
     "workflows.list.empty-title": "ワークフローはまだありません",
+    "workflows.list.failed-hint": "しばらくしてからもう一度お試しください。",
+    "workflows.list.failed-title": "一覧を読み込めませんでした",
     "workflows.mark.done": "ステップ {step}：完了",
     "workflows.mark.running": "ステップ {step}：実行中",
     "workflows.mark.you": "ステップ {step}：対応待ち",

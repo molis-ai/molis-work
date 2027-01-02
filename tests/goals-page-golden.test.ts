@@ -210,7 +210,7 @@ const reviewedChinese: Readonly<Record<string, string>> = {
 
 const reviewedEnglish: Readonly<Record<string, string>> = {
   "goals.guidance-document.project-s-stable-way-working": "The usual order of steps in this project",
-  "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "This project’s Assistant, plugin AI, and connected external AI tools use this shared guidance. Only active entries are sent to AI. You can edit the guidance and view its history at any time.",
+  "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "Shared guidance for Assistant, plugin AI, and connected external AI tools in this project. Only active entries are sent to AI. You can edit the guidance and view its history at any time.",
   "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "Write clear background and rules that AI can follow accurately without guessing",
   "goals.guidance-document.how-runtime-uses": "How AI uses this guidance",
   "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "Only active entries are sent to AI before each turn’s task. Edits and deactivations take effect on the next turn.",

@@ -14,6 +14,7 @@ import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-spac
 import { person } from "./fixtures/home-sandbox.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { every, found, library, money, type Money, moves, ONCE, rowsIn, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
+import { sandboxRuns } from "./fixtures/studio-space.js";
 import { teamHome } from "./fixtures/team-home.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
@@ -180,6 +181,24 @@ test("a team project they were taken out of is neither copied nor named, though 
   assert.deepEqual((await asks()).shut_out, ["Night train"]);
   assert.equal(started.length, 2, "on the one that is left, and on the space it runs in");
   assert.equal(fs.existsSync(library(h.f.home, id, trip!.project_id)), true);
+});
+
+test("a team project they are taken out of while the sheet is made is not copied after that, nor named where it was found out before", { timeout: 300_000 }, async t => {
+  const names = ["River night", "Night train", "Boat show"], member = teamHome(t), { spaces, asks, again } = await trying(t, Object.fromEntries(names.map(name => [name, "Boat"])), member.home);
+  await again({ start: NO_BOATS });
+  const copied: string[] = [], start = SandboxSpace.prototype.start, ids = spaces.map(({ project_id }) => project_id);
+  t.mock.method(SandboxSpace.prototype, "start", function (this: SandboxSpace, ...given: Parameters<typeof start>) {
+    const there = sandboxRuns(member.home).flatMap(run => fs.readdirSync(run, { recursive: true }) as string[]), come = ids.find(id => !copied.includes(id) && there.some(path => path.includes(id)));
+    if (come) {
+      copied.push(come);
+      // With the first, one that is still to come; with the next, the first.
+      member.takenOut(copied.length === 1 ? ids.find(id => id !== come)! : copied[0]!);
+    }
+    return start.apply(this, given);
+  });
+  const { shut_out } = await asks();
+  assert.equal(copied.length, 2);
+  assert.deepEqual(shut_out, [names[ids.indexOf(copied[1]!)]]);
 });
 
 test("a project is not named where the copy may be why it did not start there", { timeout: 300_000 }, async t => {

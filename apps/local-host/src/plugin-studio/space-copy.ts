@@ -91,10 +91,10 @@ export class SpaceCopy {
 
   get beside(): readonly RoomPlugin[] { return this.#peers?.plugins ?? []; }
 
-  /** Throws `NoRoomForCopy` before anything is made where the disk `at` would not hold all of it. */
-  static assertFits(home: string, space: OpenSpace, own: InstalledPlugin, beside: readonly PluginManifest[], at: string): void {
+  /** Throws `NoRoomForCopy` before anything is made where the Home's disk would not hold all of it. */
+  static assertFits(home: string, space: OpenSpace, own: InstalledPlugin, beside: readonly PluginManifest[]): void {
     const taken = [own, ...beside.filter(({ plugin_uuid }) => space.uses.has(plugin_uuid)).map(asPlugin)].reduce((sum, plugin) => sum + copyTakes(home, plugin, space), 0);
-    const { bavail, bsize } = statfsSync(at), short = taken - bavail * bsize;
+    const { bavail, bsize } = statfsSync(home), short = taken - bavail * bsize;
     if (short > 0) throw new NoRoomForCopy(short);
   }
 

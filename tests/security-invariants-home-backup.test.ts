@@ -161,6 +161,9 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   // Nor does what a local MCP program downloaded for itself: `uvx` keeps links there.
   await mkdir(join(f.home, "mcp-programs", "own", "one"), { recursive: true });
   symlinkSync(process.execPath, join(f.home, "mcp-programs", "own", "one", "python"));
+  // Nor are the copies of what the person keeps, on which the Plugin Studio tries a version.
+  await mkdir(join(f.home, "cache", "plugin-studio-sandbox", "run-1"), { recursive: true });
+  writeFileSync(join(f.home, "cache", "plugin-studio-sandbox", "run-1", "copy.db"), "a copy, and no library of the Home's");
   await mkdir(join(f.area, "real-parent"));
   symlinkSync(join(f.area, "real-parent"), join(f.area, "linked-parent"));
   await mkdir(join(f.area, "taken"));
@@ -183,7 +186,7 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
   const paths = manifestOf(f.snapshot).entries.map(entry => entry.path);
   for (const secret of ["agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token", "agent-runtime/.molis-runtime-owner.db", "storage-space.json",
-    "config/casebook.json", "outputs", "outputs/project-a/report.txt", "mcp-programs", "mcp-programs/own/one/python"]) {
+    "config/casebook.json", "outputs", "outputs/project-a/report.txt", "mcp-programs", "mcp-programs/own/one/python", "cache", "cache/plugin-studio-sandbox/run-1/copy.db"]) {
     assert.equal(paths.includes(secret), false, secret);
     assert.equal(existsSync(join(f.snapshot, "data", secret)), false, secret);
   }

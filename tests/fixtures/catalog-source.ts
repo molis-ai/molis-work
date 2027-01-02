@@ -24,6 +24,12 @@ function reader(driver: ConnectorDriver, control: () => ConnectorCallControl) {
       if (!result.ok) return { ok: false as const, failure: result.failure, message: result.message, action: result.action, httpStatus: result.http_status, retryAfterAt: result.retry_after_at };
       return { ok: true as const, items: result.events.map(event => event.payload as unknown as IntegrationProviderItem), cursor: result.cursor_after, more: result.more === true };
     },
+    /** What one pull tells whoever waits, event by event. */
+    async told(cursor: unknown = null, since?: string) {
+      const result = await driver.poll({ cursor: structuredClone(cursor), ...(since ? { intent: { since } } : {}) }, control());
+      assert.ok(result.ok, JSON.stringify(result));
+      return { messages: result.events.map(({ message }) => message), cursor: result.cursor_after };
+    },
     /** One pull as the Listener makes it: batch after batch while the source says there is more, each from the position the last one stored. */
     async pull(cursor: unknown = {}) {
       const items: IntegrationProviderItem[] = [];

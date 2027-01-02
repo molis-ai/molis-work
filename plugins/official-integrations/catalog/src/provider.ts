@@ -141,7 +141,8 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   const { json, headers } = answer;
   // The service's clock, not this computer's. An entry dated ahead of it must not hide what comes in until then.
   const clock = Date.parse(headers.get("date") ?? "") || now.getTime();
-  const items = feed.read(json, ctx);
+  // Each pull lists the newest page again.
+  const items = feed.read(json, ctx).map(entry => entry.message ? { ...entry, message: { ...entry.message, listed: true as const } } : entry);
   const times = items.map(entry => Date.parse(entry.occurredAt ?? "")).filter(Number.isFinite);
   const met = progress.newest ? [Date.parse(progress.newest), ...times] : times;
   const latest = met.length ? new Date(Math.min(Math.max(...met), clock)).toISOString() : undefined;
@@ -211,7 +212,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
         };
       }
     },
-    async sync({ cursor, mode }, control) {
+    async sync({ cursor, mode, since }, control) {
       control.current();
       if (spec.source_available === false) {
         const locale = activeUiLocale();
@@ -237,7 +238,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
           // Another account's position says nothing of this one: its entries would be skipped, and its marks refused.
           const same = previous && (previous.account_id && account.account_id ? previous.account_id === account.account_id : previous.account_login === account.login);
           // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
-          const progress: FeedProgress = !previous || !same ? {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
+          const progress: FeedProgress = !previous || !same ? since ? { since } : {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
           return { ...account, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
         });
         return {

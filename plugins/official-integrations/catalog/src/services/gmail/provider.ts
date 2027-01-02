@@ -133,7 +133,8 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
   }
 }
 
-async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: Parameters<IntegrationProviderPort["sync"]>[0], control: ConnectorCallControl): Promise<IntegrationProviderSyncResult> {
+const LATE_MS = 60 * 60_000;
+async function syncGmail(operations: GmailProviderOperations, { cursor, mode, since }: Parameters<IntegrationProviderPort["sync"]>[0], control: ConnectorCallControl): Promise<IntegrationProviderSyncResult> {
   const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
   const fetchImpl = request ? controlledConnectorFetch(request, control) : undefined;
   const usable = await operations.resolveUsable(control);
@@ -149,10 +150,12 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     : baseDecision;
   // A full sync of another range is not gone on with either.
   const from = decision.decision === "full_sync" && decision.from?.scope === operations.scope ? decision.from : undefined;
+  // One may be dated a little earlier than it came in: who waits knows which of these it was told of.
+  const within = since && new Date(Date.parse(since) - LATE_MS).toISOString();
   const ctx: GmailFetchContext = { fetchImpl, token: usable.accessToken, scope: operations.scope, nowMs: operations.getNowMs?.() };
   try {
-    const result = decision.decision === "full_sync" ? await runFullSync(ctx, from)
-      : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
+    const result = decision.decision === "full_sync" ? await runFullSync(ctx, from, within)
+      : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor, since !== undefined) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
     return result;
   } catch (e) {

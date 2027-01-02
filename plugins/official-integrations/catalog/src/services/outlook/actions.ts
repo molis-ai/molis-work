@@ -1,7 +1,10 @@
-import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { graphNext, graphQuery } from "../microsoft-graph.js";
-import { cursor, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
+import { catalogFallback } from "../../fallback-text.js";
+import { cursor, definite_failures, nonNegativeIntSchema, segment, str, stringSchema as text } from "../action-helpers.js";
+import { conversationText, ifTooLarge, type Letter } from "../thing-text.js";
+import { OUTLOOK_CONVERSATION } from "./conversation.js";
 
 const account = { service_id: "outlook", methods: ["oauth", "token"] } as const;
 const mail = { ...account, scopes: ["Mail.Read"] };
@@ -36,6 +39,33 @@ const thread = serviceAction("outlook.thread.read", {
   const { data } = await call.request(`/v1.0/me/messages?${params}`, { headers: { prefer: 'outlook.body-content-type="text"' }, response });
   return { items: data.value.map(({ id, subject, receivedDateTime, from, body }) =>
     ({ id, subject, receivedDateTime, from: from?.emailAddress.address ?? "", body: body.content })), next_cursor: graphNext(call, data["@odata.nextLink"]) };
+});
+
+const LATEST = 8;
+const context = serviceSubject("outlook.conversation.context", OUTLOOK_CONVERSATION, {
+  title: "Outlook · Read a conversation as text", description: "Read the latest mails of one Outlook conversation: who wrote each, when and what. Its subject id is <account>:<conversationId>, with the connection id of the Outlook account.",
+  title_text: { key: "outlook.conversation.context" }, description_text: { key: "outlook.conversation.context.help" }, account: mail, tells_of: MAIL,
+}, async (name, { request, refuse }) => {
+  const listed = objectSchema({ id: str, receivedDateTime: str, isDraft: { type: "boolean" }, parentFolderId: text }, ["id", "receivedDateTime"]), folder = objectSchema({ id: str });
+  // Outlook orders by a time only where the filter names it too, and first.
+  const of = new URLSearchParams({ $filter: `receivedDateTime ge 1970-01-01T00:00:00Z and conversationId eq '${name.replaceAll("'", "''")}'`, $orderby: "receivedDateTime desc", $select: "id,receivedDateTime,isDraft,parentFolderId", $count: "true", $top: "50" });
+  const { data } = await request(`/v1.0/me/messages?${of}`, { response: objectSchema({ value: arraySchema(listed), "@odata.count": nonNegativeIntSchema }, ["value"]) });
+  // One after the other: Microsoft takes four requests at once of an app for one mailbox.
+  const idOf = async (known: string) => (await request(`/v1.0/me/mailFolders/${known}?$select=id`, { response: folder })).data.id, sent = await idOf("sentitems"), thrown_away = [await idOf("deleteditems"), await idOf("junkemail")];
+  // What was not sent, or was thrown away, was said to nobody.
+  const all = data.value.filter(one => !one.isDraft && !thrown_away.includes(one.parentFolderId ?? "")), latest = all.slice(0, LATEST).reverse(), letters: Letter[] = [];
+  if (!latest.length) return refuse("not_found");
+  let subject = "";
+  for (const { id, receivedDateTime } of latest) {
+    const path = `/v1.0/me/messages/${encodeURIComponent(id)}?$select=id,subject,receivedDateTime,from,`, head = objectSchema({ id: str, subject: text, from: letter.properties.from, bodyPreview: text }, ["id", "subject", "bodyPreview"]);
+    const one = await request(`${path}body`, { headers: { prefer: 'outlook.body-content-type="text"' }, response: letter }).then(({ data: { body, ...rest } }) => ({ ...rest, words: body.content, cut: false }))
+      .catch(ifTooLarge(async () => { const { bodyPreview: words, ...rest } = (await request(`${path}bodyPreview`, { response: head })).data; return { ...rest, words, cut: true }; }));
+    subject ||= one.subject;
+    letters.push({ from: one.from?.emailAddress.address ?? "", at: receivedDateTime, body: one.words, cut: one.cut });
+  }
+  // Its version is the latest that came in: what the person writes in it is no news to who waits for an answer.
+  const title = subject || catalogFallback("catalog.fallback.no-subject"), came = all.find(({ parentFolderId }) => parentFolderId !== sent);
+  return { title, revision: came?.id ?? "none", content: conversationText(title, letters, Math.max(0, (data["@odata.count"] ?? 0) - data.value.length) + all.length - latest.length) };
 });
 
 const time = objectSchema({ dateTime: str, timeZone: str });
@@ -106,6 +136,6 @@ const create = serviceAction("outlook.event.create", {
   return { id: data.id, webLink: data.webLink };
 });
 
-export default { actions: [search, thread, list, draft, send, reply, create],
+export default { actions: [search, thread, context, list, draft, send, reply, create],
   additional_scopes: ["Calendars.ReadBasic", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"],
   scope_upgrade: "incremental" } satisfies ServiceActions;

@@ -9,6 +9,7 @@ import { AssistantService, AssistantStore, runningPartitionPlatformServices } fr
 import { LOCAL_PERSON_ACTOR_ID, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { KnowledgeCardsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Call, conversation, lists, type Reply, takesUp, until, waitFor } from "./fixtures/assistant-conversation.js";
@@ -182,9 +183,9 @@ test("S-partition-wake-scope 120-4 what the conversation changes itself, or has 
   await c.stands(1, "waiting");
   await c.say("先记一条待办：问小王要报价。再找人记一条：问小王要总价。");
   await until("the part to be back", async () => (await c.read()).rounds.at(-1)!.turns.at(-1)?.text === "都记好了。", async () => (await c.read()).rounds.map(({ phase }) => phase));
-  const { db } = runningPartitionPlatformServices(f.home)!.due as unknown as { db: { prepare(sql: string): { all(...values: string[]): Record<string, unknown>[] } } };
-  const made = () => db.prepare("SELECT DISTINCT c.subject_id FROM due_changes AS c JOIN due_change_works AS w USING (seq) WHERE c.subject_kind = 'todo_item' AND c.what = 'made' AND w.plugin_uuid = 'system.assistant-waits' AND w.work = ?").all(c.id()).length;
-  assert.equal(made(), 2, "the platform keeps of both which conversation they come from");
+  const db = runningPartitionPlatformServices(f.home)!.due["db"];
+  const made = db.prepare("SELECT DISTINCT c.subject_id FROM due_changes AS c JOIN due_change_works AS w USING (seq) WHERE c.subject_kind = 'todo_item' AND c.what = 'made' AND w.plugin_uuid = 'system.assistant-waits' AND w.work = ?").all(c.id()).length;
+  assert.equal(made, 2, "the platform keeps of both which conversation they come from");
   await timer();
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual([judged, f.host.assistantStore!().changeWaits.of(c.id())[0]!.pending], [[], []], "neither is anything that came");
@@ -202,8 +203,11 @@ test("R-46 120-4 what a conversation waits for is in the list of what runs by it
   // To an AI that reads the list what the person keeps from AI has no name, also not in what the conversation called it.
   const listed = async () => (await c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.followups.running", provider_id: RULES }, {}) as SelfRunningCollection).items.find(({ id }) => id === row!.id)!;
   assert.equal((await listed()).title, "投影仪确认好");
-  // Its card is made a moment after the to-do.
-  await until("the to-do to be kept from AI", () => c.call("system.knowledge", "knowledge.card.exclude", { subject: { kind: "todo_item", id: c.item() }, excluded: true }).then(() => true, () => false));
+  // Reading the card catches up the index. Exclude the item once and surface any refusal.
+  const subject = { kind: "todo_item", id: c.item() };
+  await until("the to-do's card", async () => (await c.call<KnowledgeCardsResponse>("system.knowledge", "knowledge.cards", { subject })).cards
+    .some(card => card.subject.kind === subject.kind && card.subject.id === subject.id));
+  await c.call("system.knowledge", "knowledge.card.exclude", { subject, excluded: true });
   const hidden = await listed();
   assert.ok(!/投影仪/u.test(hidden.title) && "awaits" in hidden.when && !/投影仪/u.test(hidden.when.awaits));
   await assert.rejects(c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.waits.stop", provider_id: RULES }, row!.stop!.input), { code: "actions.forbidden" });

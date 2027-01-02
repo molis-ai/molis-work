@@ -54,7 +54,7 @@
     "ppt.error.no-project": "プロジェクトが指定されていません",
     "ppt.error.not-found": "このプレゼンテーションが見つかりません。",
     "ppt.error.request": "プレゼンテーションの処理を完了できませんでした。少し待ってからもう一度お試しください。",
-    "ppt.export.json": "データをエクスポート（JSON・スライドファイルではありません）",
+    "ppt.export.json": "データのみ（JSON）",
     "ppt.export.json-format": "データファイル（スライドファイルではありません）",
     "ppt.export.menu": "エクスポート",
     "ppt.export.pdf": "印刷または PDF で保存",

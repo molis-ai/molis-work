@@ -4,13 +4,21 @@ import { SLIDE_STYLES } from "./slide-styles.js";
 
 export const PPT_STYLES = `${RECORD_LIST_STYLES}
   ${SLIDE_STYLES}
-  [data-ppt=workbench] { --plugin-tint: var(--ink-soft); }
+  /* Use the workbench colours until the deck supplies its own palette. */
+  [data-ppt=workbench] {
+    --plugin-tint: var(--ink-soft);
+    --ppt-bg: var(--paper); --ppt-ink: var(--ink); --ppt-accent: var(--accent);
+  }
   /* The facts of a row stand under each other from deck to deck: what it is about, how many slides, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-ppt-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem; }
     body.immersive-workbench [data-ppt-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem 7rem; }
   }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
+  [data-ppt-stage-workspace] .plugin-stage-more-actions {
+    width: max-content; max-width: min(20rem, calc(100cqi - 40px));
+    > .mw-btn { white-space: normal; overflow-wrap: anywhere; text-align: start; }
+  }
 
   [data-ppt-stage-workspace] > .plugin-stage-detail-bar {
     position: relative; z-index: 3; flex-wrap: wrap;
@@ -37,7 +45,10 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
       > .plugin-stage-back::after, .ppt-export-menu > summary span { display: none; }
       [data-ppt-editor-status]:not([data-mw-state="failed"]) { display: none; }
       .ppt-export-menu > summary { padding-inline: 6px; min-width: var(--compact-h); border-color: transparent; }
-      [data-stage-discard-new] { margin-inline-start: auto; }
+      > .plugin-stage-more { position: static; }
+      .plugin-stage-more-actions { right: 12px; }
+      [data-stage-new] & > .plugin-stage-about { order: 1; flex: 1 0 100%; }
+      [data-stage-new] & > .ppt-export-menu { margin-inline-start: auto; }
     }
     @container plugin-stage (370px < width <= 540px) { > .plugin-stage-back span { display: none; } }
     @container plugin-stage (max-width: 370px) {

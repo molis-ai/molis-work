@@ -54,7 +54,7 @@
     "ppt.error.no-project": "Missing project",
     "ppt.error.not-found": "This presentation couldn’t be found.",
     "ppt.error.request": "Couldn’t complete that presentation action. Please try again.",
-    "ppt.export.json": "Export data (JSON, not a presentation)",
+    "ppt.export.json": "Data only (.json)",
     "ppt.export.json-format": "Data file, not a presentation",
     "ppt.export.menu": "Export",
     "ppt.export.pdf": "Print or save as PDF",

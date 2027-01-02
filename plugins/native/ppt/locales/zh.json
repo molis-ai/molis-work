@@ -54,7 +54,7 @@
     "ppt.error.no-project": "缺少项目",
     "ppt.error.not-found": "找不到这份演示稿。",
     "ppt.error.request": "演示稿操作未能完成，请稍后重试。",
-    "ppt.export.json": "导出数据（JSON，不是演示文稿）",
+    "ppt.export.json": "仅导出数据（JSON）",
     "ppt.export.json-format": "数据文件，不是演示文稿",
     "ppt.export.menu": "导出",
     "ppt.export.pdf": "打印或存为 PDF",

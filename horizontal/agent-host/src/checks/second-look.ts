@@ -251,7 +251,7 @@ async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef, ask
   if (!last || !folder) return undefined;
   // Where the platform goes on once a sub-task is back, what that did is what it goes on with; otherwise only one this work sent on itself is its own.
   if (!asked && !changedFiles(mine) && !(await helpedAfter(ports.rounds, session_id, rounds.slice(0, own), mine[0]!.run.started_at, folder, own < at ? "worked" : "sent")).length) return undefined;
-  const looks = await ports.looks(session_id), { before, helped } = await unseenBefore(ports.rounds, session_id, rounds, own, mine[0]!.run.started_at, folder, id => { const look = looks.get(id); return look && settledLook(look); }, asked), from = before.length ? rounds.findIndex(one => one.run_id === before[0]!.run.ref.run_id) : own;
+  const looks = await ports.looks(session_id), { before, helped } = await unseenBefore(ports.rounds, session_id, rounds, own, folder, id => { const look = looks.get(id); return look && (ports.goesOn(id) ? look : settledLook(look)); }, asked), from = before.length ? rounds.findIndex(one => one.run_id === before[0]!.run.ref.run_id) : own;
   // What a sub-task did that an earlier round had first sent off stands at the end: no step of these rounds names it.
   const piece = [...before, ...mine.slice(0, -1), helped.length ? { ...last, children: [...last.children ?? [], ...helped] } : last];
   // A sub-task answers for all its attempts (`childWork`), and the step that names it has only one of them.
@@ -262,7 +262,8 @@ async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef, ask
   const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
   if (!paths.length) return undefined;
   const lookIn = (rounds: readonly ReadRound[]) => rounds.flatMap(({ run }) => { const kept = looks.get(run.ref.run_id); return kept && !kept.review ? [{ run: run.ref, look: kept.before ? settledLook(kept) : kept as AgentSecondLook }] : []; }).at(-1);
-  const cut = lookIn(before)?.look;
+  // That nobody had begun to look says nothing of what was found before that.
+  const cut = lookIn(before.filter(({ run }) => looks.get(run.ref.run_id)?.missing !== "not-begun"))?.look;
   return { session_id, piece, mine, folder, paths, looks, last: lookIn(mine), shape: structure(piece),
     /** What had been found before the work was cut off and is not put right: it is asked about again, and where it still holds, whoever goes on with the work hears of it. */
     due: (cut?.findings ?? []).filter(one => one.stands === "open" || one.stands === "left"), there: cut?.session_id,

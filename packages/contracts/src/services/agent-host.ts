@@ -216,7 +216,7 @@ export { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHE
   type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckPace, type AgentCheckProblem, type AgentCheckProblemCode, type AgentCheckReason, type AgentCheckRow, type AgentCheckRun, type AgentCheckScript, type AgentCheckState, type AgentCheckSteps,
   type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentHeldCheck, type AgentRoundAsks, type AgentRoundChecks } from "./agent-host-checks.js";
 export { childWork, commandEnd, delegated, didNotPass, editedPaths, lastSuccessfulCheck, leftRunning, namesItsObject, newestRun, roundChecks, stepsInOrder, trailOf, unsettledKey, unsettledWork, WorkStanding, type CommandCheck, type CommandStand, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type TrailActivity, type TrailStep, type WorkAttempt, type WorkBefore, type WorkRound, type WriteRun } from "./agent-round-trail.js";
-export { attemptsOf, changedFiles, helpedSince, leavesUnseen, wasCutOff, type EndedRound } from "./agent-unseen-work.js";
+export { attemptsOf, changedFiles, helpedSince, leavesUnseen, lookedFrom, wasCutOff, worksIn, type EndedRound } from "./agent-unseen-work.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export { carriedMemories, memoryStorePlace } from "./agent-host-memory.js";
 export type { AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentMemoryDirectory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,

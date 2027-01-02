@@ -1,4 +1,4 @@
-import { attemptsOf, childWork, helpedSince, leavesUnseen, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type EndedRound, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { attemptsOf, childWork, helpedSince, leavesUnseen, worksIn, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type EndedRound, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** A conversation's round as its record lists it. `by_itself`: the platform started it, going on with the one before; `telling`: to pass something on. */
 export interface ListedRound { readonly run_id?: string | undefined; readonly by_itself?: true | undefined; readonly telling?: true | undefined; readonly refused?: unknown; readonly frozen?: { readonly goes_on?: "wait" | "answer" | undefined } }
@@ -51,23 +51,23 @@ export async function helpedAfter(ports: WorkPorts, session_id: string, rounds: 
   const sent = await Promise.all(rounds.map(async ({ run_id }) => run_id && (await ports.children({ session_id, run_id })).some(child => attemptsOf(child).some(({ started_at, ended_at }) => after(started_at) || after(ended_at))) ? [await readWorkRound(ports, { session_id, run_id })] : []));
   return helpedSince(sent.flat().filter(one => worksIn(one, folder)), then, by);
 }
-const worksIn = ({ run }: ReadRound, folder: string | undefined) => run.frozen.directory?.canonical_path === folder;
-/** What another AI came to of a round's work, by the round: the rounds themselves need not have it (`LookPorts.looks`). */
+/** What another AI came to of a round's work, by the round, or that it is at it: the rounds themselves need not have it (`LookPorts.looks`). */
 export type SeenOf = (run_id: string) => EndedRound["run"]["second_look"];
 /**
  * What stands before a piece of work and nobody has looked over (115-8): the rounds from the oldest one that was cut off on, up to where the piece begins at
- * `from`, and what sub-tasks of the rounds before those changed since. `asked`: the person asks for it, so what they stopped themselves counts too.
+ * `from`, and what sub-tasks of the rounds before those changed since the last that is settled. `asked`: the person asks for it, so a round a sub-task of which
+ * they stopped counts too.
  */
-export async function unseenBefore(ports: WorkPorts, session_id: string, rounds: readonly ListedRound[], from: number, began: string, folder: string, seen: SeenOf, asked: boolean): Promise<{ readonly before: readonly ReadRound[]; readonly helped: NonNullable<WorkRound["children"]> }> {
-  let before: readonly ReadRound[] = [], start = from, read: readonly ReadRound[] = [];
+export async function unseenBefore(ports: WorkPorts, session_id: string, rounds: readonly ListedRound[], from: number, folder: string, seen: SeenOf, asked: boolean): Promise<{ readonly before: readonly ReadRound[]; readonly helped: NonNullable<WorkRound["children"]> }> {
+  let before: readonly ReadRound[] = [], start = from, read: readonly ReadRound[] = [], settled: string | undefined;
   for (let at = from; at > 0;) {
     const first = pieceFrom(rounds, at - 1), piece = await readPiece(ports, session_id, rounds.slice(first, at));
-    const left = !asked && piece.some(one => one.stopped) ? "stop" : leavesUnseen(piece.map(one => ({ ...one, run: { ...one.run, second_look: seen(one.run.ref.run_id) } })));
-    if (left === "stop" || left === "take" && !piece.every(one => worksIn(one, folder))) break;
+    const left = !asked && piece.some(one => one.stopped) ? { settled: piece.at(-1)!.run.ended_at ?? undefined } : leavesUnseen(piece.map(one => ({ ...one, run: { ...one.run, second_look: seen(one.run.ref.run_id) } })), folder);
+    if (typeof left === "object") { settled = left.settled; break; }
     read = [...piece, ...read];
     at = first;
     if (left === "take") { before = read; start = at; }
   }
-  const earlier = rounds.slice(0, start), last = earlier.filter(one => one.run_id).at(-1)?.run_id, ended = last && (await ports.read({ session_id, run_id: last })).ended_at;
-  return { before, helped: await helpedAfter(ports, session_id, earlier, ended || began, folder, "worked") };
+  // Where nothing before is settled, the rounds left out have changed nothing, and neither has a sub-task of theirs.
+  return { before, helped: settled === undefined ? [] : await helpedAfter(ports, session_id, rounds.slice(0, start), settled, folder, "worked") };
 }

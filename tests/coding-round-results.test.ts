@@ -701,12 +701,20 @@ test("115-8: that nobody looked is said, with the way to have it done, wherever 
   assert.equal(offered(asked()), false);
   assert.equal(offered(asked(), { earlier: [cut()] }), true, "the one before it was cut off");
   assert.equal(offered(asked(), { earlier: [cut(), { run: asked() }] }), true, "also past a question");
-  assert.equal(offered(asked(), { earlier: [cut({ second_look: { state: "done", ended_at: at(5) } })] }), false, "the person had it looked over since");
-  assert.equal(offered(asked(), { earlier: [cut({ second_look: { state: "done", ended_at: at(1) } })] }), true, "what was seen before it was cut off is not all of it");
+  const seen = (from: number, more: object = {}) => ({ second_look: { state: "done", started_at: at(from), ended_at: at(from + 1), ...more } }), closer = (state: string) => ({ deeper: { state, started_at: at(5) } });
+  const after = (...earlier: readonly object[]) => offered(asked(), { earlier: earlier as never });
+  assert.deepEqual([after(cut(seen(5, { by_person: true }))), after(cut({ ...seen(5, { by_person: true }), ended_at: null })), after(cut(seen(5, { by_person: true, state: "looking" })))], [false, false, false], "the person had it looked over since, also where the Host was gone as it was cut off, or has it now");
+  assert.deepEqual([after(cut(seen(1))), after(cut(seen(1, closer("not-done")))), after(cut(seen(1, closer("done"))))], [true, true, false], "what was seen before it was cut off is not all of it, and a closer look that came to nothing saw nothing");
+  const goesOn = (from: number, more: object = {}) => ({ run: ended([wrote("w")], { frozen: { goes_on: "wait" }, started_at: at(from), ended_at: at(from + 1), ...more }) });
+  assert.deepEqual([after(cut({ phase: "completed", ...seen(2) }), goesOn(3)), after(cut({ phase: "completed", ...seen(2) }), goesOn(3, { phase: "failed" })), after(cut({ phase: "completed", ...seen(2) }), goesOn(3, { phase: "failed", activity: [] }))], [false, true, false], "the round that went on with it changed more, and was cut off");
+  const inFolder = (canonical_path: string) => ({ frozen: { directory: { canonical_path } } });
+  assert.deepEqual(["/one", "/two"].map(folder => offered({ ...asked(), ...inFolder(folder) } as never, { earlier: [cut(inFolder("/one"))] })), [true, false], "work in another folder is not this one's to have looked at");
   assert.equal(offered(asked(), { earlier: [cut(), { run: ended([wrote("w")], { started_at: at(6), ended_at: at(7) }) }] }), false, "work that ended as it does had its own word on it");
-  assert.deepEqual([offered(asked(), { earlier: [left(9)] }), offered(asked(), { earlier: [left(15)] }), offered(asked(), { earlier: [left(15, { second_look: { state: "done", ended_at: at(10) } })] })], [false, true, false], "one that was left waiting for its sub-task");
-  const before = (began: number, more: object = {}) => ({ run: ended([wrote("w")], { started_at: at(1), ended_at: at(10) }), children: [helper([{ activity: [wrote("h")], started_at: at(began) }], more)] });
-  assert.deepEqual([offered(asked(), { earlier: [before(5)] }), offered(asked(), { earlier: [before(15)] }), offered(asked(), { earlier: [before(15, { going: true })] })], [false, true, false]);
+  assert.deepEqual([offered(asked(), { earlier: [left(9)] }), offered(asked(), { earlier: [left(15)] }), offered(asked(), { earlier: [left(15, { second_look: { state: "done", started_at: at(9), ended_at: at(10) } })] })], [false, true, false], "one that was left waiting for its sub-task");
+  assert.equal(after({ ...left(9), children: [helper([{ activity: [], started_at: at(5) }])] }), true, "its sub-task was still at it as the Host went away");
+  const before = (began: number, more: object = {}, run: object = {}) => ({ run: ended([wrote("w")], { started_at: at(1), ended_at: at(10), ...run }), children: [helper([{ activity: [wrote("h")], started_at: at(began), ended_at: at(began + 1) }], more)] });
+  assert.deepEqual([after(before(5)), after(before(15)), after(before(15, { going: true }))], [false, true, false]);
+  assert.deepEqual([after(before(12), { run: asked() }), after(before(12), cut({ activity: [], started_at: at(11), ended_at: at(14) })), after(before(12, {}, seen(15, { by_person: true })))], [true, true, false], "it counts from when the work was last settled, whatever came after it");
 });
 
 test("115-8: what is left stands in two lines, a ring for what was read and the red mark for what a command showed; it can be left as it is or sent back by itself", () => {

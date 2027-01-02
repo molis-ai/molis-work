@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { editedPaths, type AgentRunRef, type AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { editedPaths, lookedFrom, type AgentRunRef, type AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLooker, AgentLookWish, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { deeperLook, movedSince, reviewedBy, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts, type ReadPrinted } from "../checks/second-look.js";
 import { helpedAfter, pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
@@ -70,7 +70,7 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
     // Only of the newest work: later rounds have changed these files for what was asked of them.
     if (now >= 0 || !folder || !settled.files.length || pieceFrom(attempts, attempts.length - 1) > at) return settled;
     // A sub-task may go on past the end of its round, or be sent on by the person: what it changes then the look has not seen, be it in other files.
-    const work = attempts.slice(pieceFrom(attempts, attempts.length - 1)), helped = await helpedAfter(rounds, run.session_id, work, settled.deeper?.ended_at ?? settled.ended_at ?? settled.started_at, folder, "worked");
+    const work = attempts.slice(pieceFrom(attempts, attempts.length - 1)), helped = await helpedAfter(rounds, run.session_id, work, lookedFrom(settled) ?? settled.started_at, folder, "worked");
     return moved(folder, settled, helped.flatMap(child => editedPaths(child.run)));
   }
 

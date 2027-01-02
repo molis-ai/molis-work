@@ -31,6 +31,8 @@ const QUIET = { quiet_ms: 2 * 60_000, most_ms: 30 * 60_000 } as const;
 const NOT_AGAIN_MS = 30 * 60_000;
 /** What could not be judged or read is tried again after this long, later each time it fails again and at least once an hour; nothing is let go of. */
 const TRY_AGAIN_MS = 10 * 60_000, TRY_AGAIN_MOST_MS = 60 * 60_000;
+/** Where one thing of a service stands counts once the service said so twice; it is asked every other minute. */
+const ONCE_MORE_MS = 60_000;
 /** Watches whose changes are handed over at about the same time are looked at together. */
 const GATHER_MS = 1_000;
 /** What one judgment is given; the rest goes into the next one. */
@@ -57,6 +59,8 @@ export interface ChangeWait {
   readonly created_at: string;
   /** What has to be there, in the words of the round that waits: all it is judged by. */
   readonly waits_for: string;
+  /** From when on what is new counts, where that is a time: since the round that waits began. Not where it read a version that is older than that, or did not say which. */
+  readonly waiting_since?: string;
   readonly to: DueSubscription["to"];
   /** What the one object is called, where it is one. */
   readonly title?: string;
@@ -194,9 +198,9 @@ const merged = (pending: readonly Came[], more: readonly ObjectChange[]): Came[]
 
 type Thing = { readonly key: string; readonly change: Came; readonly context: Pick<ActionSubjectContext, "title" | "content"> & { readonly no_text?: true } };
 /** What one judgment is asked: of each wait which of its things it is, if any, and all of these things as material (S-13). */
-export function arrivalAsk(waits: readonly { readonly waits_for: string; /** One object is waited for until it is so. */ readonly becomes: boolean; readonly among: readonly string[] }[], things: readonly Thing[]) {
+export function arrivalAsk(waits: readonly { readonly waits_for: string; readonly waiting_since?: string | undefined; /** One object is waited for until it is so. */ readonly becomes: boolean; readonly among: readonly string[] }[], things: readonly Thing[]) {
   return {
-    questions: Object.fromEntries(waits.map(({ waits_for, becomes, among }, at) => [`w${at + 1}`, { instructions: `${ARRIVED.body}\n${JSON.stringify({ waits_for, ...(becomes ? { becomes } : {}), among })}`,
+    questions: Object.fromEntries(waits.map(({ waits_for, waiting_since, becomes, among }, at) => [`w${at + 1}`, { instructions: `${ARRIVED.body}\n${JSON.stringify({ waits_for, ...(waiting_since ? { waiting_since } : {}), ...(becomes ? { becomes } : {}), among })}`,
       options: { ...Object.fromEntries(among.map(key => [key, key])), none: ARRIVED_NONE.body, cannot_tell: ARRIVED_CANNOT_TELL.body } }])),
     material: JSON.stringify(Object.fromEntries(things.map(({ key, change, context }) => [key, { kind: change.subject.kind, happened: change.what === "made" ? "appeared" : "changed", at: change.at, ...(change.state ? { state: change.state } : {}), title: context.title, ...(context.no_text ? { no_text: true } : { text: context.content }) }]))),
   };
@@ -283,7 +287,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (!first) return;
     let answers: Readonly<Record<string, string>>;
     try {
-      const reply = await judgment({ ...arrivalAsk(asking.map(wait => ({ waits_for: wait.waits_for, becomes: isOne(wait.to), among: mine(wait).map(({ key }) => key) })), things), signal: stopped.signal,
+      const reply = await judgment({ ...arrivalAsk(asking.map(wait => ({ waits_for: wait.waits_for, waiting_since: wait.waiting_since, becomes: isOne(wait.to), among: mine(wait).map(({ key }) => key) })), things), signal: stopped.signal,
         // What was given up or may not be read any more meanwhile is not asked about (C-09), nor anything while the person holds back what runs by itself.
         beforeDispatch: async () => {
           const { may, waiting } = await now_so(work);
@@ -375,6 +379,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       // An entry of a work's own is held back until the pause is over, and falls due then.
       if (paused) { remind(wait, partition, at); continue; }
       if (!came) continue;
+      // Where a service said for the first time that it stands there may be over the next moment (the checks that are there so far have passed, and more are yet to begin).
+      if (wait.from?.stands && wait.from.since <= wait.from.stands.at) { remind(wait, partition, later(ONCE_MORE_MS)); continue; }
       // Where the one object stands is told only to who may read it.
       if (isOne(wait.to) && ports.keptFromAi(work, wait.to)) { out_of_reach.add(wait.change_id); continue; }
       if (isOne(wait.to) && !came.may(wait.to, wait)) { if (wait.again_at && wait.again_at > at) remind(wait, partition, wait.again_at); else again(wait, partition, "unreadable"); continue; }
@@ -397,7 +403,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (!due_now.length) return;
     const ids = new Set(due_now.map(({ change_id }) => change_id)), left = () => records.of(workId).filter(wait => ids.has(wait.change_id) && !wait.answer);
     const changes = [...new Map(due_now.flatMap(({ pending }) => pending).filter(one => !one.unshown).map(one => [`${keyOf(one.subject)} ${one.at}`, one])).values()].sort((a, b) => Number(!!a.refused) - Number(!!b.refused) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)), so_far: SoFar = { worked: new Set(), told: new Set(), alone: new Map() };
-        const hidden: ObjectChange[] = [];
+    /** What the service does not show to the account. */
+    const hidden: ObjectChange[] = [];
     /** Nothing at all could be asked about for it: that is how the model is set up, or its own words, and not the things. */
     const failed = ({ change_id }: ChangeWait) => so_far.alone.has(change_id) && !so_far.worked.has(change_id);
     /** What is left of these is looked at later. After a "no" nothing is asked for a while, whatever else there is still to look at. */
@@ -576,13 +583,16 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       const heard = await hearOf(ports.services!, work, of, from, change_id, now, asking);
       // Taken back or held back meanwhile: nothing of it is told, and what is still waited for is heard from there the next time.
       if (!records.get(change_id) || ports.paused(work) || !ports.rests_on.of(change_id).length) return;
-      tell(work, of, heard);
+      // That it is not there for this account may be all the service says of what it does not show to it: it is asked from there again once it was granted what it lacks.
+      const gone = heard.messages.find(({ what }) => what === "gone"), kept_back = !!gone && await hides(work, { plugin_uuid: of.plugin_uuid, kind: of.kind, id: serviceSubjectId(from.connection_id, gone.id) });
+      tell(work, of, kept_back ? { ...heard, messages: heard.messages.filter(({ what }) => what !== "gone") } : heard);
+      if (kept_back) { if (records.get(change_id)?.from?.cut_off !== "thing") cutOff(work, records.get(change_id) ?? wait, of, "thing"); return; }
       // A look may have found meanwhile that something is not shown: that stays said.
       records.change(change_id, row => ({ ...row, from: { ...notCut(heard.from), ...(row.from?.cut_off ? { cut_off: row.from.cut_off } : {}) } }));
       const { from: now_from, pending } = records.get(change_id)!, unshown = pending.filter(one => one.unshown);
       if (heard.failed === "needs_auth") cutOff(work, wait, of, "account");
       else if (heard.failed === "network" || heard.failed === "provider" || heard.failed === "configuration") later();
-      else if (!heard.failed && now_from!.cut_off === "account") {
+      else if (!heard.failed && now_from!.cut_off && (now_from!.cut_off === "account" || !unshown.length)) {
         heardAgain(work, records.get(change_id)!);
         records.change(change_id, ({ problem, ...row }) => ({ ...row, from: notCut(row.from!), ...(problem && problem !== "cut_off" && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
       }
@@ -672,7 +682,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (!subject || !found) return { rests_on, to: { plugin_uuid, kind }, heard: [of, heard] };
     // What the round read as it stands now is not news to it.
     const read = revision !== undefined && found.revision === revision;
-    return { rests_on, stands: { subject, title: found.title, revision: found.revision, ...(heard.stands === undefined ? {} : { state: heard.stands }) }, moved_on: revision !== undefined && !read && !states, heard: [of, read ? { ...heard, messages: [] } : heard] };
+    return { rests_on, stands: { subject, title: found.title, revision: found.revision, ...(heard.from.stands ? { state: heard.from.stands.state } : {}) }, moved_on: revision !== undefined && !read && !states, heard: [of, read ? { ...heard, messages: [] } : heard] };
   }
 
   async function objectToWatch(work: StoredWork, { kind, id, plugin_id, revision }: WatchInput & { readonly kind: string }, given: readonly string[]): Promise<Watched> {
@@ -708,7 +718,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       // Another conversation may have it otherwise: that is told first, and this one hears only of what comes after.
       if (stood) await lookAfter({ subject: stands!.subject });
       if (heard) tell(work, ...heard);
-      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(stands ? { title: stands.title } : {}), ...(until?.length ? { states: [...until] } : {}), ...(stood ? { stood } : {}), ...(heard ? { from: heard[1].from } : {}), ...(stands?.absent ? { yet_to_come: true } : {}),
+      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, ...(moved_on || unseen || stood && revision !== undefined ? {} : { waiting_since: began }), to, ...(stands ? { title: stands.title } : {}), ...(until?.length ? { states: [...until] } : {}), ...(stood ? { stood } : {}), ...(heard ? { from: heard[1].from } : {}), ...(stands?.absent ? { yet_to_come: true } : {}),
         given, pending: unseen ? [{ subject: stands!.subject, what: "changed", at: before }] : [], declined: [] });
       for (const name of rests_on ?? []) ports.rests_on.keep(change_id, work, name);
       // From when the round began; from the version it read where there is another by now; and where that is the one, from just before it was looked at here.

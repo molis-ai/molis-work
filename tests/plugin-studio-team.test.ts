@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { StudioQa } from "@molis-ai/molis-work-plugin-studio";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
 
 // Batch 114-1: the creation assistant hands parts to the members a task needs, QA's records decide when the team may stop, and a draft
@@ -65,6 +67,116 @@ test("114-1 what QA did not record is not done, a new build needs a new check, a
   assert.deepEqual(state.requirements.map(({ result, carried_from }) => [result, carried_from]), [["passed", first], ["unverifiable", undefined]]);
   await world.until(async () => { const { latest_run } = await world.session(draft); return latest_run?.ended_at && !world.slots.reserved((await world.parts(draft)).at(-1)!.part_id); }, 30_000);
   assert.notEqual((await world.goal(draft))?.state, "met", "what cannot be verified is never called done");
+});
+
+test("114-3 a lead that would stop before QA looked is told what is still wanted: in its own words, and once when it reports the step blocked, which stands when it says so again", { timeout: 90_000 }, async t => {
+  const save = (draft: () => string) => () => act("plugin_builder.requirements.save", { build_uuid: draft(), requirements: [{ via: "action", statement: "Books can be added", expected: "A new book is in the list" }] });
+  const blocked: StudioTurn = body => finishSteps(body.messages as never, "blocked", "Waiting for QA") ?? "Waiting for QA.";
+  const wants = /QA itself recorded on the latest build[^]*delegate-work/u;
+  // Told, it hands the check over, and QA's word ends the work.
+  let draft = "";
+  const world = await studioWorld(t, {
+    lead: [save(() => draft), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("qa", "QA checks"), blocked, blocked, () => handTo("qa", "Verify r1"), () => "QA is on it.", finish, finish, finish],
+    qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Added a book and listed it." }] }), () => "It passes."],
+  });
+  draft = (await world.draft("Reading list")).build_uuid;
+  await world.send(draft, "Make me a reading list");
+  await world.until(async () => (await world.goal(draft))?.state === "met", 60_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), wants);
+  // It may be the person who has to go on: said a second time, the step is blocked and the turn ends with the goal open.
+  let second = "";
+  const other = await studioWorld(t, { lead: [save(() => second), () => act("plugin_builder.build", { build_uuid: second }), () => openStep("wait", "Wait for them"), ...Array.from({ length: 8 }, () => blocked)] });
+  second = (await other.draft("Another")).build_uuid;
+  await other.send(second, "Make one and wait for me");
+  const ended = await other.until(async () => { const { latest_run } = await other.session(second); return latest_run?.ended_at ? latest_run : undefined; }, 30_000);
+  assert.deepEqual([ended.phase, (await other.goal(second))?.state], ["completed", "open"]);
+  const said = saidIn(other.calls.at(-1)!.body);
+  assert.match(said, wants);
+  assert.match(said, /wait is blocked/u);
+});
+
+test("114-3 a part of the lead's goes to a member by its id or to nobody, and the lead is told so beside how a helper is sent", { timeout: 60_000 }, async t => {
+  const told: string[] = [], { name, input } = handTo("qa", "Verify");
+  const keep = (next: StudioTurn): StudioTurn => body => { told.push(JSON.stringify(body.messages.at(-1)!.content)); return next(body); };
+  const world = await studioWorld(t, {
+    lead: [() => openStep("check"), () => ({ name, input: { ...input, role: undefined } }), keep(() => ({ name, input: { ...input, role: "qa" } })), keep(() => ({ name, input })), () => "Handed out.", finish, finish],
+    qa: [() => "Not verified."],
+  });
+  const { build_uuid } = await world.draft("Counter");
+  await world.send(build_uuid, "Make a counter");
+  await world.until(() => world.calls.some(({ who }) => who === "qa"), 30_000);
+  assert.match(told[0]!, /role/u); assert.match(told[1]!, /exact ID from Available delegates/u);
+  assert.deepEqual((await world.parts(build_uuid)).length, 1, "only the one that named a member went out");
+  assert.deepEqual(world.others, [], "nobody else was sent");
+  const tool = world.calls[0]!.body.tools!.find(one => one.name === name)! as unknown as { description: string; input_schema: { required?: string[] } };
+  assert.match(tool.description, /To a member of your team[^]*To a helper/u);
+});
+
+test("114-3 a call that does not fit is told where and by which rule, before all that the action takes", { timeout: 60_000 }, async t => {
+  let draft = "", told = "";
+  const world = await studioWorld(t, {
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "page", statement: "It counts" }] }), body => { told = JSON.stringify(body.messages.at(-1)!.content); return "Later."; }, finish],
+  });
+  draft = (await world.draft("Counter")).build_uuid;
+  await world.send(draft, "Make a counter");
+  await world.until(() => told, 30_000);
+  assert.match(told, /do not fit, each with the rule it breaks: \/requirements\/0\/expected \(required\)[^]*must be a JSON value matching this schema/u);
+});
+
+test("114-3 what a member asks the lead is settled by the lead in its own words, also after it reported its step blocked; the person is not asked, and no answer passes for theirs", { timeout: 90_000 }, async t => {
+  const asked = Promise.withResolvers<void>();
+  t.after(() => asked.resolve());
+  /** Answers what the turn was told of, by the ids it was given. */
+  const answers = (...facts: string[]): StudioTurn => body => {
+    const [, work_id] = /work_id\\*":\s*\\*"([^"\\]+)/u.exec(saidIn(body))!, [, pending_id] = /pending_id\\*":\s*\\*"([^"\\]+)/u.exec(saidIn(body))!;
+    return { name: "follow-up-delegated-work", input: { work_id, pending_id, facts } };
+  };
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), body => ({ name: "board-read", input: { board: boardReport(saidIn(body), "", "", "").input.board } }),
+      body => boardReport(saidIn(body), "server", "blocked", "The person has to choose a rule"), () => "Which rule?",
+      answers("Round to the cent", "and one too many"), answers("Round to the cent"), finish, finish, finish],
+    backend: [async () => { await asked.promise; return { name: "ask-user", input: { purpose: "information", why: "How are the shares rounded?" } }; }, () => "Written."],
+  });
+  const { build_uuid } = await world.draft("Shares");
+  await world.send(build_uuid, "Make it");
+  const first = await world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at ? latest_run.ref.run_id : undefined; }, 30_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), /server is blocked/u);
+  asked.resolve();
+  const backend = () => world.calls.filter(({ who }) => who === "backend");
+  await world.until(() => backend().length === 2, 30_000);
+  assert.match(saidIn(backend()[1]!.body), /Round to the cent/u);
+  assert.match(world.calls.filter(({ who }) => who === "lead").map(({ body }) => saidIn(body)).join("\n"), /No answer accepted: it does not fit what was asked/u, "one entry for each thing asked");
+  const { runs } = await world.session(build_uuid), [part] = await world.parts(build_uuid), { latest_run } = await world.adapter.readSession({ runtime_id: "prologue", session_id: part!.part_id });
+  assert.notEqual(runs.at(-1)!.run_id, first, "the blocked step did not keep it from going on");
+  const { activity } = await world.adapter.read(latest_run!.ref);
+  assert.deepEqual(activity.flatMap(({ answers: given, answered_by_parent }) => given ? [[given.flatMap(({ values }) => values), answered_by_parent]] : []), [[["Round to the cent"], true]]);
+  assert.deepEqual(world.failures, []);
+});
+
+test("114-3 a turn that ended because a file was too long for one call: the next is told that nothing of it was written, and only that one", { timeout: 60_000 }, async t => {
+  const heard: string[] = [], hear = (next: StudioTurn): StudioTurn => body => { heard.push(saidIn(body)); return next(body); };
+  const world = await studioWorld(t, { lead: [() => ({ ...file("src/long.ts", "export const rows = 1;\n".repeat(50)), cut: true }), hear(() => file("src/short.ts", "export const rows = 1;\n")), () => "In parts now.", hear(() => "Still there.")] });
+  const { build_uuid } = await world.draft("Long page");
+  const ended = (phase: string) => world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at && latest_run.phase === phase ? latest_run : undefined; }, 30_000);
+  await world.send(build_uuid, "Make it");
+  assert.equal((await ended("failed")).model_failure, "output_truncated");
+  await world.send(build_uuid, "Go on");
+  await ended("completed");
+  await world.send(build_uuid, "Is it there?");
+  await world.until(() => heard.length === 2, 30_000);
+  const note = "nothing of it was written or sent";
+  assert.ok(heard[0]!.includes(note));
+  assert.equal(heard[1]!.split(note).length, heard[0]!.split(note).length, "it is not said anew");
+});
+
+test("114-3 a draft that was built without a requirement list is not done either", { timeout: 60_000 }, async t => {
+  let draft = "";
+  const world = await studioWorld(t, { lead: [() => act("plugin_builder.build", { build_uuid: draft }), () => "It is ready.", body => saidIn(body).includes("the requirement list saved with")
+    ? act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more" }] }) : "It is ready."] });
+  draft = (await world.draft("Counter")).build_uuid;
+  await world.send(draft, "Make a counter");
+  await world.until(async () => (await world.qa(draft)).requirements.length === 1, 30_000);
+  assert.equal((await world.goal(draft))?.description, "Make a counter");
 });
 
 test("114-1 a turn the restart cut off goes on from where it stopped, on the person's own message", { timeout: 90_000 }, async t => {
@@ -286,7 +398,12 @@ test("114-2 a question that was open when Molis Work closed is still there after
     return latest_run.awaiting_input[0]?.parked ? latest_run : undefined;
   }, 30_000);
   const { pending_id, pending_revision } = question!;
+  // Their answer is their word as a message is: what failed before it is counted no more.
+  const qa = new StudioQa(world.home), [need] = qa.save(build_uuid, [{ via: "page", statement: "It counts", expected: "One more" }]), stuck = () => qa.state(build_uuid, "3").requirements[0]!.stuck;
+  for (const version of ["1", "2", "3"]) qa.record(build_uuid, version, "qa", [{ requirement_id: need!.requirement_id, result: "failed", evidence: "It did not." }]);
+  assert.equal(stuck(), 3);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "answer", pending_id, pending_revision, text: "The first" } });
+  assert.equal(stuck(), undefined);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "take-up", pending_id } });
   await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
   assert.match(JSON.stringify(world.calls.at(-1)!.body), /The first/u);

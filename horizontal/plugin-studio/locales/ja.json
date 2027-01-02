@@ -216,6 +216,7 @@
     "plugin-builder.page.proof.incomplete": "検証はまだ完了していません",
     "plugin-builder.page.checks.passed": "検証済み",
     "plugin-builder.page.checks.failed": "未達",
+    "plugin-builder.page.checks.stuck": "{count} 回確認しても未達",
     "plugin-builder.page.checks.unverifiable": "手動確認が必要",
     "plugin-builder.page.checks.you-right": "確認済み：問題なし",
     "plugin-builder.page.checks.you-wrong": "確認済み：修正が必要",

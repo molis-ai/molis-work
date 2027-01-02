@@ -126,7 +126,7 @@ interface ScopeReadContext {
 }
 
 /** 本次对话不用: what the person keeps out of the conversation this AI works in. In a round, what they kept out as it began, as its store is asked. */
-const skippedHere = (ports: Pick<ScopeCommandsPorts, "conversations">, caller: MemoryCaller): ReadonlySet<string> =>
+export const skippedHere = (ports: { readonly conversations: Pick<MemoryConversationsApi, "skipped"> }, caller: Pick<MemoryCaller, "actor_id" | "person" | "session_id" | "skipped">): ReadonlySet<string> =>
   new Set(caller.person || !caller.session_id ? [] : caller.skipped ?? ports.conversations.skipped(caller.actor_id, caller.session_id));
 
 async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, request: MemoryListRequest = {}): Promise<MemoryListResponse> {

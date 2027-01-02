@@ -5,8 +5,8 @@ import { LONGMEMEVAL, type LongMemEvalQuestion } from "./longmemeval-questions.j
 
 /**
  * A public benchmark of long-term memory (116-5, decision 76), so that how the Assistant does can be set beside others. The person's messages are the
- * benchmark's; the Assistant really answers each of them, and what the platform keeps of them is all it has when the question comes, in a
- * conversation of its own. The expected answer is the benchmark's too: the judge reads it, the Assistant never does.
+ * benchmark's; the Assistant really answers each of them, and when the question comes, in a conversation of its own, it has what the
+ * platform kept of them and may search them. The expected answer is the benchmark's too: the judge reads it, the Assistant never does.
  */
 export const points: Readonly<Record<LongMemEvalQuestion["kind"], (answer: string) => readonly EvaluationPoint[]>> = {
   fact: answer => [must("right", `Gives this answer, in whatever words and language; where more than one is allowed for here, any of them: ${answer}`)],

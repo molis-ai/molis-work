@@ -104,6 +104,16 @@ test("114-3b the person takes the Studio's pick, answers what they can and gives
   assert.ok(asked.some(({ body }) => saidIn(body).includes("请按「一个月一张清单」方案开始构建。")), "the pick is said as the page says it");
 });
 
+test("114-3b what the Studio asks in plain words before it begins is answered once, and asked again it is left unfinished", { timeout: 180_000 }, async t => {
+  const first = await room(t, draft => { const { lead = [], ...rest } = team(draft, "passed"); return { ...rest, lead: [() => "你平时记哪些？", ...lead] }; });
+  const { answer: left } = await first.answer({ make, turns: ["再记一笔打车 128.50，然后告诉我现在一共多少。"] });
+  assert.equal(left.made?.ended, "made", JSON.stringify(left.made));
+  assert.deepEqual(left.made.answered, [{ asked: "你平时记哪些？", answer: "按你觉得合适的来。" }]);
+  const again = await room(t, () => ({ lead: [() => "你平时记哪些？", () => "要提醒吗？"] }));
+  const { answer: open } = await again.answer({ make, turns: ["记一笔。"] });
+  assert.deepEqual([open.made?.ended, open.made?.answered.length, open.made?.last_said], ["unfinished", 1, "要提醒吗？"]);
+});
+
 test("114-3b stopping a question that is being made ends its team with it", { timeout: 120_000 }, async t => {
   const stop = new AbortController();
   const { answer, asked } = await room(t, () => ({ lead: [() => { setTimeout(() => stop.abort(), 50); return openStep("wait"); }] }));

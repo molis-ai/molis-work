@@ -44,12 +44,16 @@ function quoted(text: string, fact: string): boolean {
   return false;
 }
 
-export function verifiedAnswer(pending: AgentPendingQuestion, facts: readonly string[], sources: readonly { key: string; text: string }[], unsupported: () => Error) {
+/** What an answer rests on where whoever gives it settled it itself (`AgentDelegation.decides`). */
+const DECIDED = "decision";
+
+/** `decides`: what none of the sources says may be settled by whoever answers. */
+export function verifiedAnswer(pending: AgentPendingQuestion, facts: readonly string[], sources: readonly { key: string; text: string }[], unsupported: () => Error, decides?: boolean) {
   if (!pending.pending_revision || facts.length !== (pending.questions?.length ?? 1)) throw unsupported();
   const basis = facts.map(fact => {
     const source = fact.trim() && sources.find(item => quoted(item.text, fact));
-    if (!source) throw unsupported();
-    return source.key;
+    if (!source && !(decides && fact.trim())) throw unsupported();
+    return source ? source.key : DECIDED;
   });
   const answer = { pending_id: pending.pending_id, pending_revision: pending.pending_revision,
     ...(pending.questions ? { answers: pending.questions.map((field, index) => {
@@ -85,14 +89,15 @@ export async function deliverSubagentAnswer(child: AgentRunRef, answer: Omit<Age
 }
 
 const stale = () => agentErrors.collaboration_unknown("Original subtask question is unavailable", { key: "workbench.prologue.error.subtask-changed" });
-const unsupported = () => agentErrors.answer_invalid("A fact must come from the original instruction or this assignment", { key: "common.error.invalid" }, { reason: "delegateFacts" });
+const unsupported = (decides?: boolean) => agentErrors.answer_invalid(decides ? "The answer does not fit what was asked" : "A fact must come from the original instruction or this assignment",
+  { key: "common.error.invalid" }, { reason: decides ? "delegateAnswer" : "delegateFacts" });
 
 export type ChildInformation = NonNullable<Awaited<ReturnType<typeof childInformation>>>;
 
-/** Fixed-tool sessions can answer just the live information requests in their own background wake.
+/** Fixed-tool sessions can answer just the live information requests in their own background wake. `decides`: as `AgentDelegation.decides`.
  * Only expose question data to the model. The Host keeps the receipts and verifies each proposed quote. */
 export async function childInformation(host: AgentHost, authority: AgentStartAuthority, session: AgentSessionView,
-  parts: readonly AgentSubagentReturn[]) {
+  parts: readonly AgentSubagentReturn[], decides?: boolean) {
   const { session_id, runtime_id } = session.session;
   const adapter = host.adapter(runtime_id), port = adapter.subagents;
   const candidates = port?.questionCandidates?.(session_id);
@@ -118,7 +123,7 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
     const item = requests.find(q => q.id === id && q.pending.pending_id === pendingId);
     if (!item || sender.session_id !== session_id) throw stale();
     const { parent, child, pending, sources, origin } = item;
-    const { answer, basis } = verifiedAnswer(pending, facts, sources, unsupported);
+    const { answer, basis } = verifiedAnswer(pending, facts, sources, () => unsupported(decides), decides);
     const execution = sessionSubagentExecution(host, authority, session, origin);
     const proof = await execution.childSlot?.(child.session_id);
     if (!proof || proof.reservation !== await port.admission!(parent, child)) throw stale();
@@ -138,7 +143,7 @@ export async function childInformation(host: AgentHost, authority: AgentStartAut
     const fromParent = { run: sender, basis: [...new Set(basis)].join(",") };
     const result = await deliverSubagentAnswer(child, answer, command =>
       port.command!(parent, id, command, command.kind === "answer" ? { ...control, fromParent } : control));
-    if (result.state === "not-applied" && result.problems) throw unsupported();
+    if (result.state === "not-applied" && result.problems) throw unsupported(decides);
     if (result.state === "not-applied") throw stale();
     if (result.state === "unknown") throw agentErrors.collaboration_unknown("Subtask answer delivery needs verification", { key: "workbench.prologue.error.subtask-changed" });
     return { basis };

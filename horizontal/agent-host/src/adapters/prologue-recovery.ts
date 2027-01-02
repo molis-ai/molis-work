@@ -7,7 +7,7 @@ import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -336,10 +336,15 @@ type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["mat
   /** Per-call outcomes only. A saved copy never carries the local decision, effect handle or authority to act. */
   settled_steps?: readonly SettledStep[];
   /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
-  failures?: ToolFailureRecords; ends?: Record<string, CommandEnd> } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
+  failures?: ToolFailureRecords; ends?: Record<string, CommandEnd>;
+  /** What the conversation's work had come to before the round, so whose a failure is reads there as it does here: its commands by their calls. */
+  before?: { readonly changed?: true; readonly commands?: Readonly<Record<string, CommandStand>> };
+  /** Commands it left in the background that were cut off: nothing more comes of them, there either. */
+  cut_off?: string[] } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
 
-/** The two readings of a round's steps the Host does beside its events, as every view of the round gets them. */
-interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecords>; ends(run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>> }
+/** The readings of a round's steps the Host does beside its events, as every view of the round gets them. */
+interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecords>; ends(run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>>;
+  before(run: AgentRunRef, commands: readonly string[]): Promise<WorkBefore | undefined>; /** By their calls. */ cutOff(run: AgentRunRef, activity: readonly AgentToolActivity[]): readonly string[] }
 
 type SavedHistory = Omit<SessionExport, "runs"> & { runs: Array<SessionExport["runs"][number] & { round: SavedRoundRecord }> };
 
@@ -394,6 +399,14 @@ async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["atte
     ...(Object.keys(refused).length ? { failures: refused } : {}), ...(Object.keys(ends).length ? { ends } : {}), ...(capability_words ? { capability_words: words } : {}), ...(timing ? { timing } : {}), ...(attempt.checks ? { checks: checksToTake(attempt.checks) } : {}) };
 }
 
+/** How the round's commands stood before it, and which of them were cut off. Read from its events as they were written: what they name is known here by its whole words. */
+async function savedStandings(run: AgentRunRef, started_at: string, events: readonly ModelEvent[], reads: SavedRoundReads): Promise<Pick<SavedRoundRecord, "before" | "cut_off">> {
+  const activity = restorePrologueRun({ ref: run, started_at, task: "", frozen: { skills: [], text_materials: [] }, events: events as PrologueEvent[] }).state.activity.filter(item => item.activity_kind === "command" && item.target);
+  const { changed, commands = {} } = await reads.before(run, activity.map(item => item.target)) ?? {};
+  const stood = activity.flatMap(({ call_id, target }) => Object.hasOwn(commands, target) ? [[redactText(call_id), commands[target]!] as const] : []), cut = reads.cutOff(run, activity).map(redactText);
+  return { ...(changed || stood.length ? { before: { ...(changed ? { changed } : {}), ...(stood.length ? { commands: Object.fromEntries(stood) } : {}) } } : {}), ...(cut.length ? { cut_off: cut } : {}) };
+}
+
 /** A check still running when the Host stopped has no result, and will have none. */
 const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
 /** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02), and so does what is only kept to check it later. */
@@ -420,6 +433,8 @@ const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
     && optional(round.checks, isRoundChecks)
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
+    && optional(round.before, (before: NonNullable<SavedRoundRecord["before"]> | null) => isRecord(before) && optional(before.changed, (changed: unknown) => changed === true) && optional(before.commands, entries((stand: CommandStand) => ["own", "before", "passed"].includes(stand))))
+    && optional(round.cut_off, (ids: string[]) => Array.isArray(ids) && ids.every(text))
     && optional(round.capability_words, entries((one: AgentCapabilityWords | null) => text(one?.title) && text(one.provider?.title)))
     && Array.isArray(round.materials) && round.materials.every(item => typeof item?.material_id === "string" && (item.title === undefined || typeof item.title === "string"));
 };
@@ -441,7 +456,7 @@ const saidWhileRunning = (event: ModelEvent) => event.type !== "prompt" || event
 export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   const value = readSavedAgentHistory(json);
   return { runs: value.runs.map(({ runId, events, round }) => {
-    const { request, materials, started_at, acts, failures, ends, file_numbers, write_file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
+    const { request, materials, started_at, acts, failures, ends, before, cut_off, file_numbers, write_file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
     const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning) as PrologueEvent[] }, undefined, acts);
     nameCapabilitySteps(state);
     if (file_numbers) {
@@ -464,7 +479,9 @@ export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
     }
     if (failures) applyToolFailures(state.activity, failures);
     for (const item of [...state.activity]) if (item.activity_kind === "command" && item.state === "completed" && ends && Object.hasOwn(ends, item.call_id)) replaceActivity(state.activity, item, { command_end: ends[item.call_id] });
-    return { ref, phase, started_at, ended_at: endedAt, requested: request !== undefined, materials, ...(state.checks ? { checks: state.checks } : {}), turns: state.turns, activity: state.activity,
+    for (const item of [...state.activity]) if (cut_off?.includes(item.call_id) && item.command_end === undefined) replaceActivity(state.activity, item, { cut_off: true });
+    const stood = state.activity.flatMap(({ call_id, target }) => before?.commands && Object.hasOwn(before.commands, call_id) ? [[target, before.commands[call_id]!] as const] : []);
+    return { ref, phase, started_at, ended_at: endedAt, requested: request !== undefined, materials, ...(state.checks ? { checks: state.checks } : {}), ...(before ? { before: { ...(before.changed ? { changed: true as const } : {}), ...(stood.length ? { commands: Object.fromEntries(stood) } : {}) } } : {}), turns: state.turns, activity: state.activity,
       ...(state.error_code ? { error_code: state.error_code } : {}), ...(state.stop_reason ? { stop_reason: state.stop_reason } : {}), ...(state.stop_category ? { stop_category: state.stop_category } : {}),
       ...(state.model_failure ? { model_failure: state.model_failure } : {}), ...turnChangeFacts(state) };
   }) };
@@ -501,7 +518,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
    const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
      .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);
-   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
+   rounds.push({...run,round:{...round,...await savedStandings({session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,reads),...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
   }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;

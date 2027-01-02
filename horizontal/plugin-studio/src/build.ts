@@ -315,8 +315,9 @@ function buildFailure({ code, text, file, line, imported }: BundleProblem): Stud
   const text_key = code === "platform_import_unresolved" ? "workbench.plugin-studio.error.import-missing"
     : code === "import_outside_draft" ? "workbench.plugin-studio.error.import-outside"
     : code === "import_private_package" ? "workbench.plugin-cli.error.private-package"
+    : code === "import_outside_page" ? "workbench.plugin-cli.error.page-import"
     : code === "import_outside_platform" ? "workbench.plugin-cli.error.platform-import" : "workbench.plugin-studio.error.compile";
-  const text_args: TextArgs | undefined = code === "import_private_package" ? { name: imported ?? "" } : code === "import_outside_platform" ? { file: imported ?? "" } : undefined;
+  const text_args: TextArgs | undefined = code === "import_private_package" || code === "import_outside_page" ? { name: imported ?? "" } : code === "import_outside_platform" ? { file: imported ?? "" } : undefined;
   return { code, text_key, ...(text_args ? { text_args } : {}), ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }), 
     // Never echo an out-of-draft path or filename back into the report (C-03).
     detail: imported === undefined || isAbsolute(imported) || code === "import_outside_draft" ? text : `${text}: ${imported}` };

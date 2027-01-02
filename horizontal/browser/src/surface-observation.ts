@@ -32,10 +32,10 @@ const MEASURE = readFileSync(new URL("./surface-measure.js", import.meta.url), "
 
 /**
  * Asks the one document a page frames about words on it (`programs/surface-layout.ts`): whether it says them (`says`), whether a person can read
- * them there (`shows`), or how they and its controls stand in a theme (`measure`). Only this fixed program runs, in a world of its own; the words
- * are an argument, never code.
+ * them there (`shows`) or has them before them as it is scrolled now (`seen`), where a passage stands on the screen (`where`), or how they and its
+ * controls stand in a theme (`measure`). Only this fixed program runs, in a world of its own; the words are an argument, never code.
  */
-export const askFramed = async (session: BrowserPageSession, ask: "says" | "shows" | "measure", words: string, theme?: "light" | "dark"): Promise<unknown> =>
+export const askFramed = async (session: BrowserPageSession, ask: "says" | "shows" | "seen" | "where" | "measure", words: string, theme?: "light" | "dark"): Promise<unknown> =>
   (await runFramed(session, [ask, words, theme], true)).value;
 
 /** Keeps how far the framed document, and all in it, is scrolled. What it answers puts that back once the page has its old width again; a page that is gone has nothing to put back. */

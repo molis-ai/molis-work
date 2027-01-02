@@ -7,6 +7,14 @@ WITH selected AS MATERIALIZED (
         +length(CAST(json_quote(operation) AS BLOB))+128 AS size
     FROM sync_events WHERE space=?1 AND namespace=?2 AND revision>?3 AND action<>'archive'
         AND EXISTS(SELECT 1 FROM selected)
+        -- Filter before the cursor limit, even while the scheduled sweep is delayed.
+        -- Heads (including tombstones) have no replacement row. Pins outlive it.
+        AND NOT EXISTS (
+          SELECT 1 FROM sync_version_retention r
+          WHERE r.space=?1 AND r.namespace=?2 AND r.revision=sync_events.revision
+            AND r.retained_until<=unixepoch()*1000 AND NOT EXISTS (
+              SELECT 1 FROM sync_history_pins p
+              WHERE p.space=r.space AND p.namespace=r.namespace AND p.revision=r.revision))
         AND (?7 IS NULL OR
           (CASE WHEN ?8 THEN json_extract(sync_events.key,'$[0]') ELSE sync_events.key END)
           IN (SELECT key FROM json_each(?7,CASE WHEN sync_events.value='null' THEN '$.all' ELSE '$.live' END)))

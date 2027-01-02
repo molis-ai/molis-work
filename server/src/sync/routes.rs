@@ -36,6 +36,16 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     if url.path() == "/health" && req.method() == Method::Get {
         return Ok(Response::from_json(&json!({"ok":true}))?);
     }
+    if matches!(
+        (req.method(), url.path()),
+        (Method::Get, "/v1/subscription/lifecycle")
+            | (Method::Post, "/v1/subscription/lifecycle/ack")
+    ) {
+        trace.enter("subscription.lifecycle");
+        return Ok(Response::from_json(
+            &super::lifecycle::request(&mut req, &env).await?,
+        )?);
+    }
     let access = access::authorize(&req, &url, &env, trace).await?;
     let response = serve(&mut req, &url, &env, trace, &access).await?;
     // The atomic sharing transaction guards its own actor. Accepting leadership can itself
@@ -60,7 +70,7 @@ async fn serve(
     } = access;
     let (cleanup, limit, include_round_quota, writable) = (
         access.cleanup,
-        access.quota,
+        access.grant.limit,
         access.include_round_quota,
         access.writable,
     );
@@ -80,7 +90,7 @@ async fn serve(
     }
     if url.path().starts_with("/v1/history") {
         trace.enter("history");
-        return history::handle(req, db, space, cleanup, limit, team).await;
+        return history::handle(req, db, space, cleanup, access.grant, team).await;
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
@@ -150,7 +160,7 @@ async fn serve(
         }
         (Method::Post, "/v1/trash/restore") => {
             trace.enter("trash.restore");
-            retention::restore(req, db, space, limit, team).await
+            retention::restore(req, db, space, access.grant, team).await
         }
         (Method::Post, "/v1/trash/purge") => {
             trace.enter("trash.purge");
@@ -232,7 +242,7 @@ async fn serve(
                 }
                 trace.enter("changes.commit_batch");
                 return Ok(Response::from_json(
-                    &mutation::commit_batch(db, space, &mutations, limit, team).await?,
+                    &mutation::commit_batch(db, space, &mutations, access.grant, team).await?,
                 )?);
             }
             if let Some(team) = team {
@@ -250,7 +260,7 @@ async fn serve(
                 })
                 .transpose()?;
             trace.enter("changes.commit");
-            let mut receipt = mutation.commit(db, space, limit, team).await?;
+            let mut receipt = mutation.commit(db, space, access.grant, team).await?;
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
                 match changes::followup(db, space, mutation.namespace, after, team, limit).await {

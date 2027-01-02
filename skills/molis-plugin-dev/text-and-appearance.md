@@ -30,5 +30,6 @@ Try the same failure in each declared language. Verify the code stays the same, 
 
 - Official plugins ship `locales/{zh,en,ja}.json`.
 - Platform sentences never name a plugin: a platform sentence that needs a plugin's name leaves a `{plugin}` slot filled from that plugin's own `name_text`, for display only.
+- The person may have named their Assistant: write `{assistant}` where its name goes and pass nothing for it; the platform fills it in.
 - Run `pnpm health:check` for locale structure; unused keys fail the merge gate. Run `node scripts/audit-ui-copy.mjs --strict --owner plugins/<your-plugin>/` for wording hints. Inspect findings in context. A wording hint is advisory.
 - For product terms, see `docs/system/GLOSSARY.md`.

@@ -1,5 +1,5 @@
-import { actionReferenceOf } from "./actions.js";
-import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, ActionError, searchRevisionOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, actionErrorFromAvailability, findSubjectReader, subjectContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReferenceOf, serviceAction, type ServiceCall } from "./actions.js";
+import { type ActionAccount, type ActionMetadata, parseServiceSubjectId, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, ActionError, searchRevisionOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, actionErrorFromAvailability, findSubjectReader, subjectContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DirectoryList, DirectoryListInput, DirectoryTools, DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCaller, pageCursor } from "./pagination.js";
@@ -204,6 +204,18 @@ export function subjectContextPage(input: Parameters<typeof subjectContext>[0], 
   const more = end < input.content.length;
   return { ...result, content: input.content.slice(start, end), truncated: more || result.truncated, next_cursor: more ? cursor.encode(end, size) : null };
 }
+
+/**
+ * The reader of one kind of thing of an outside service (`PluginMessageDeclaration`), by the shared subject protocol: `read` gets its name in the service and answers with
+ * what it says now. The account it is read with is the one its id names, as the Host sees to; nobody has to name that beside it.
+ */
+export const serviceSubject = (id: string, kind: string,
+  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & { account: ActionAccount & { send?: never } },
+  read: (name: string, call: ServiceCall) => Promise<Pick<ActionSubjectContext, "revision" | "title" | "content"> & Partial<Pick<ActionSubjectContext, "omitted">>>) =>
+  serviceAction(id, { ...options, effect: "read", input: SUBJECT_CONTEXT_INPUT_SCHEMA, output: SUBJECT_CONTEXT_OUTPUT_SCHEMA }, async (input, call, caller): Promise<ActionSubjectContext> => {
+    const named = parseServiceSubjectId(input.subject_id);
+    return named ? subjectContextPage({ subject: { kind, id: input.subject_id }, ...await read(named.name, call) }, input, caller) : call.refuse("not_found");
+  }, { subject_kinds: [kind], input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE });
 
 /**
  * Protocol discovery confers no authority; invocation keeps the original caller and exact provider. A caller that already discovered

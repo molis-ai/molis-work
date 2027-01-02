@@ -40,3 +40,6 @@ export { ONBOARDING_PART_STYLES } from "./styles/arrival.js";
 export { renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow } from "./notification-parts.js";
 export { renderNotificationSettings, renderSystemNoticesOff, renderSystemQuiet } from "./settings-notifications.js";
 export { NOTIFICATION_STYLES } from "./styles/notifications.js";
+export { renderAssistantFace } from "./assistant-face.js";
+export { renderLookPicker } from "./settings-names.js";
+export { LOOK_PICKER_STYLES } from "./styles/names.js";

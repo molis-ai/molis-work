@@ -15,6 +15,7 @@ import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "
 import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-lookup.js";
+import { copyHomes } from "../copy-homes.js";
 import { hostTimeZone } from "../host-endpoint.js";
 import type { PluginInUse } from "../plugin-in-use.js";
 import {
@@ -457,7 +458,7 @@ function tierHost(homeDirectory: string, tier: string, localAccess?: LocalAccess
       home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port, forwarderSocket: forwarder?.socketPath,
     });
     if (listener && pool.forwarder !== listener) throw poolStopped();
-    return new ExtensionHost({ launch, forwarder, ...(tier === COPIES ? { quiet: true } : {}) });
+    return new ExtensionHost({ launch, forwarder, ...(tier === COPIES || copyHomes.get(home) ? { quiet: true } : {}) });
   })().catch(async error => {
     if (tiers.get(tier) === started) {
       tiers.delete(tier);

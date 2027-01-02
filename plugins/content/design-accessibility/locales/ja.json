@@ -14,7 +14,7 @@
     "design-accessibility.skill.ux-copy.name": "UI 文言",
     "design-accessibility.skill.ux-copy.argument-hint": "作成・修正したい文言、または該当する画面",
     "design-accessibility.directory.name": "デザインとアクセシビリティ",
-    "design-accessibility.directory.summary": "デザインレビュー、アクセシビリティ監査（WCAG 2.1 AA）、デザインハンドオフ、デザインシステム、UI 文言の 5 つのスキルを収録しています。アシスタント、Coding の UI タスク、Pages で利用できます。",
+    "design-accessibility.directory.summary": "デザインレビュー、アクセシビリティ監査（WCAG 2.1 AA）、デザインハンドオフ、デザインシステム、UI 文言の 5 つのスキルを収録しています。{assistant}、Coding の UI タスク、Pages で利用できます。",
     "design-accessibility.skill.accessibility-review.description": "ページ、コンポーネント、デザイン案、または UI コードを WCAG 2.1 AA に照らして監査し、該当箇所、該当する達成基準、影響を受ける人、具体的な修正方法を項目ごとに整理します。アクセシビリティ監査やキーボード・スクリーンリーダー対応の確認、リリース前チェック、UI 変更後の問題確認に利用します。",
     "design-accessibility.skill.accessibility-review.when-to-use": "確認できる具体的な対象（ページ、スクリーンショット、デザイン案、コンポーネントコード、開ける URL）があり、WCAG 2.1 AA に向けた不足点と優先的に直すべき箇所を知りたいとき。",
     "design-accessibility.skill.accessibility-review.when-not-to-use": "全体のデザイン品質を確認したいだけのとき（「デザインレビュー」を使用）、UI 文言の作成や改善を行いたいとき（「UI 文言」を使用）、法的な助言や公式な適合認証が必要なとき（この監査では代替できません）。",

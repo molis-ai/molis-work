@@ -52,8 +52,8 @@ export const layerHead = (text: string) => `<div class="mw-menu__label">${esc(te
 export const opens = (id: string, haspopup = "menu"): Attributes => ({ id: id + "-button", popovertarget: id, "data-anchored-menu": true, "aria-controls": id, "aria-haspopup": haspopup });
 
 /** Every step is the Assistant speaking: who, one sentence in large type, a quieter line, then what the person can do about it. */
-export const spokenBy = (who: string, heading: string, sub = "", body = "") =>
-  `<div class="ob-spoken"><div class="ob-who">${glyph("sparkles")}<span>${esc(who)}</span></div><h1 id="ob-title" tabindex="-1">${heading}</h1>${sub ? `<p class="ob-sub">${esc(sub)}</p>` : ""}${body}</div>`;
+export const spokenBy = (who: string, heading: string, sub = "", body = "", mark = glyph("sparkles")) =>
+  `<div class="ob-spoken"><div class="ob-who">${mark}<span>${esc(who)}</span></div><h1 id="ob-title" tabindex="-1">${heading}</h1>${sub ? `<p class="ob-sub">${esc(sub)}</p>` : ""}${body}</div>`;
 export const thinking = icons.running;
 /** What the person said before this step, in their own words. */
 export const saidBefore = (items: readonly string[]) => items.length ? `<div class="ob-said">${items.map(item => `<p>${item}</p>`).join("")}</div>` : "";

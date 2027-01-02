@@ -154,7 +154,7 @@ test('Team AI rejects member keys and releases managed plugin answers only to th
     if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
     return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice', accessRevision: revision });
   });
-  let overflow: { key: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; loseSeat: boolean } | undefined;
+  let overflow: { key: string; instructions: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; mode: 'unknown-fee' | 'lose-seat' | 'retain' } | undefined;
   const original = "Keep these instructions on every retry. ".repeat(100).trim();
   let calls = 0;
   let providerFailure: 'retain' | 'revoke' | 'credits' | undefined;
@@ -177,11 +177,17 @@ test('Team AI rejects member keys and releases managed plugin answers only to th
       }
       if (providerFailure === 'credits') throw new PrologueInferenceError('MODEL_HTTP_ERROR', 'Team credits insufficient', 402);
       if (overflow) {
-        const { key, attempts } = overflow;
-        attempts.push({ uses: homePrompts(teamHome).uses(key).length, inline: Boolean(input.system?.includes(original)),
-          data: input.prompt.includes('fixture question'), pointer: input.instruction_pages?.get(key) === original });
-        if (attempts.length === 1) throw new PrologueInferenceError('MODEL_CONTEXT_OVERFLOW', 'the provider has a smaller window', 400);
-        if (overflow.loseSeat) access = 'denied';
+        const { key, attempts, instructions, mode } = overflow;
+        attempts.push({ uses: homePrompts(teamHome).uses(key).length, inline: Boolean(input.system?.includes(instructions)),
+          data: input.prompt.includes('fixture question'), pointer: input.instruction_pages?.get(key) === instructions });
+        if (mode === 'unknown-fee') throw new PrologueInferenceError('MODEL_CONTEXT_OVERFLOW', 'the provider has a smaller window', 400);
+        const source = input.text_materials?.find(row => row.delivery === 'on-demand' && row.text === oversized.text);
+        assert.ok(source && input.pageSelection);
+        // The next send carries the selected instruction and the first page with its material notice.
+        input.pageSelection.instruction(key);
+        input.pageSelection.material(source.material_id, 0, 1024);
+        await input.beforeDispatch?.();
+        if (mode === 'lose-seat') access = 'denied';
       } else {
         assert.match(input.prompt, /fixture question/);
         if (calls <= 2) {
@@ -346,26 +352,48 @@ test('Team AI rejects member keys and releases managed plugin answers only to th
   const notice = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
   assert.deepEqual(register.uses(notice).map(row => row.call_id), register.uses(pagesKey).map(row => row.call_id));
   const material = fencedMaterialText({ source: 'page', content: 'fixture question'.repeat(400) });
+  const keys = [pagesKey, pointer, notice];
+  const overflowDeltas: string[] = [];
+  const completePage = (page: typeof material) => port.complete(pages.manifest.plugin_uuid, { prompt_id: 'pages.writing-assistant', data: page.text }, {
+    origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+    signal: new AbortController().signal, beforeDispatch: async () => {}, material_notice_offsets: page.material_notice_offsets,
+    onText: delta => { overflowDeltas.push(delta); },
+  });
   register.save(pagesKey, original, allowedEditor('alice'));
-  for (const loseSeat of [true, false]) await t.test(`${pagesKey} overflow, lost seat=${loseSeat}`, async () => {
+  await t.test('Pages sends once when provider overflow leaves the charge unknown', async () => {
     access = 'ok';
-    const keys = [pagesKey, pointer, notice];
     const before = keys.map(name => register.uses(name).length);
-    overflow = { key: pagesKey, attempts: [], loseSeat };
-    const call = port.complete(pages.manifest.plugin_uuid, { prompt_id: 'pages.writing-assistant', data: material.text }, {
-      origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
-      signal: new AbortController().signal, beforeDispatch: async () => {}, material_notice_offsets: material.material_notice_offsets,
-    });
-    if (loseSeat) await assert.rejects(call, { code: 'actions.forbidden' });
-    else assert.equal((await call).text, 'fixture answer');
+    const sent = calls;
+    overflow = { key: pagesKey, instructions: original, attempts: [], mode: 'unknown-fee' };
+    await assert.rejects(completePage(material), { code: 'plugin.model_failed', details: { reason: 'model_provider.context_overflow' } });
+    assert.equal(calls, sent + 1);
+    assert.deepEqual(overflow.attempts, [{ uses: before[0], inline: true, data: true, pointer: false }]);
+    assert.deepEqual(keys.map(name => register.uses(name).length), before);
+    assert.deepEqual(overflowDeltas, []);
+    observation.layer.flush();
+    assert.deepEqual(observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))?.value, usage);
+  });
+  // Exceed the managed window and instruction budget before dispatch, without a paid inline attempt.
+  const oversized = fencedMaterialText({ source: 'page', content: 'fixture question'.repeat(210_000) });
+  const instructions = original.repeat(20);
+  register.save(pagesKey, instructions, allowedEditor('alice'));
+  for (const loseSeat of [true, false]) await t.test(`${pagesKey} preflight references, lost seat=${loseSeat}`, async () => {
+    access = 'ok';
+    const before = keys.map(name => register.uses(name).length);
+    overflow = { key: pagesKey, instructions, attempts: [], mode: loseSeat ? 'lose-seat' : 'retain' };
+    const call = completePage(oversized);
+    if (loseSeat) {
+      await assert.rejects(call, { code: 'actions.forbidden' });
+      assert.deepEqual(overflowDeltas, []);
+    } else assert.equal((await call).text, 'fixture answer');
     assert.deepEqual(overflow.attempts, [
-      { uses: before[0], inline: true, data: true, pointer: false },
       { uses: before[0], inline: false, data: false, pointer: true },
-    ], 'no use before the answer has a recipient, including the first inline send');
+    ], 'no use before the answer has a recipient');
     assert.deepEqual(keys.map(name => register.uses(name).length), before.map(n => n + Number(!loseSeat)));
     if (!loseSeat) assert.equal(new Set(keys.map(name => register.uses(name)[0]!.call_id)).size, 1);
   });
   overflow = undefined;
+  register.save(pagesKey, original, allowedEditor('alice'));
   for (const membership of ['retain', 'revoke'] as const) {
     access = 'ok';
     providerFailure = membership;

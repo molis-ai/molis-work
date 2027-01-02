@@ -14,7 +14,7 @@
     "design-accessibility.skill.ux-copy.name": "UX writing",
     "design-accessibility.skill.ux-copy.argument-hint": "Interface text to write or revise, or the screen it appears on",
     "design-accessibility.directory.name": "Design and accessibility",
-    "design-accessibility.directory.summary": "Five Skills for Assistant, Coding, and Pages covering design critique, WCAG 2.1 AA accessibility reviews, design handoff, design systems, and UX writing.",
+    "design-accessibility.directory.summary": "Five Skills for {assistant}, Coding, and Pages covering design critique, WCAG 2.1 AA accessibility reviews, design handoff, design systems, and UX writing.",
     "design-accessibility.skill.accessibility-review.description": "Review a page, component, design or UI code against WCAG 2.1 AA. Each finding identifies the location, unmet criterion, people affected and a fix. Check keyboard and screen reader support, review before release or recheck after UI changes.",
     "design-accessibility.skill.accessibility-review.when-to-use": "When you have a concrete target (a page, screenshot, design, component code, or live URL) and want to find gaps against WCAG 2.1 AA and what to fix first.",
     "design-accessibility.skill.accessibility-review.when-not-to-use": "When you only want feedback on the overall design (use “Design critique”), want to write or revise copy (use “UX writing”), or need legal advice or formal compliance certification (which this review cannot replace).",

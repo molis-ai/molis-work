@@ -4,7 +4,7 @@ import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCardsApi } from "./cards.js";
 import { memoryNamesSince } from "./facts.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
-import type { MemoryScopeCommandsApi } from "./scope-commands.js";
+import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { spaceOf } from "./spaces.js";
 import type { NightlyGuess } from "./patterns.js";
 import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
@@ -48,6 +48,8 @@ export function createMemoryRenames(ports: {
   keep(caller: MemoryCaller, habit: NightlyGuess): Promise<void>; now(): Date;
   /** A pattern that is out of use with what it rests on is told of to no model. */
   stands(actorId: string): (entry: MemoryBackendEntry) => boolean;
+  /** Whether the model that is asked may be shown this one. */
+  givenAtNight(actorId: string): (one: Located) => boolean;
 }) {
   const { ledger } = ports, given = (actorId: string, thing: NamedThing) => ledger.nameOf(actorId, thing, memoryNamesSince(ports.now()))?.name;
   const forget = (actorId: string, thing: NamedThing) => ledger.dropPrefsNote(actorId, RENAMED, thingKey(thing));
@@ -65,7 +67,7 @@ export function createMemoryRenames(ports: {
     const on = () => ports.preferences.tidiesIn(actor_id, [space]) && [ports.preferences.prefsIn(actor_id, space)].every(prefs => prefs.learn_from_ui && prefs.auto) && ports.preferences.formAllowed(actor_id, space);
     const id = JSON.stringify({ spaces: [space], renames: group }), fingerprint = all.map(({ key, one }) => `${key}:${one.now}`).sort().join("|");
     if (all.length < RENAMES_SHOWN || !on() || readTask(ledger, "tidy", actor_id, id)?.fingerprint === fingerprint || !await alive([space])) return true;
-    const stands = ports.stands(actor_id), kept = (await ports.scopes.located(there)).filter(one => one.meta.state === "active" && stands(one.entry) && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
+    const stands = ports.stands(actor_id), given = ports.givenAtNight(actor_id), kept = (await ports.scopes.located(there)).filter(one => one.meta.state === "active" && stands(one.entry) && given(one) && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
       .sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, SHOWN_KEPT).map(one => one.entry.text);
     const shown = new Map(all.map((one, index) => [`r${index}`, one])), told = await ask({ renames: [...shown].map(([short, { one }]) => ({ id: short, was: one.was, now: one.now })), kept }, project_id);
     if (told === undefined) return false;

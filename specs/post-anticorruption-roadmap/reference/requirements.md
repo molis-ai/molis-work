@@ -35,7 +35,7 @@
 
 **Memory 当前范围。** P0 已合入（[#2020](https://github.com/molis-ai/molis-work/pull/2020)），P1 随 [31-2](batches/31.md#batch-31-item-2) 交付有界历史、恢复与权威正文。SDK 有 Export v2 和分批能力，产品仍使用 v1 信封，余项见 [P1 残留](../../backlog/BL-memory-p1-residuals.md)。原性能与 token 差距及本人走查见[P0 验收边界](../../prologue-memory-strategy/spec.md#p0-收尾与验收边界2026-11-13)。
 
-P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.md#decision-52) 与[决定 58](decisions.md#decision-58)排批。[110-1](batches/110.md#batch-110-item-1) 与 [111](batches/111.md) 明确本人及分区作用域；62 窗口 B 交 LRU 与按 scope 列行，63 登记样本；63A 负责形成、候选公平、获准原文、整理与常驻，承接 BL-memory-p2-consolidation、dedup、decay。64-5 消费常驻，64-6 复用原文查询，76 核长期效果。P2-06 主题导览、广义语义召回与额外规模优化仍按各自待办的证据触发。换包、搬迁正文、真实 Home 按原授权边界执行。[批次顺序](dependencies.md#recall-delivery-order) · [Memory 需求](../../prologue-memory-strategy/spec.md#dreaming-comparison)
+P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.md#decision-52) 与[决定 58](decisions.md#decision-58)排批。[110-1](batches/110.md#batch-110-item-1) 与 [111](batches/111.md) 明确本人及分区作用域；62 窗口 B 交 LRU 与按 scope 列行，63 登记样本；63A 负责形成、候选公平、获准原文、整理与常驻，整理、去重和衰减已随第 116-4 步合入。64-5 消费常驻，64-6 复用原文查询，76 核长期效果。P2-06 主题导览、广义语义召回与额外规模优化仍按各自待办的证据触发。换包、搬迁正文、真实 Home 按原授权边界执行。[批次顺序](dependencies.md#recall-delivery-order) · [Memory 需求](../../prologue-memory-strategy/spec.md#dreaming-comparison)
 
 <a id="section-3-2"></a>
 

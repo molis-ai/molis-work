@@ -47,6 +47,9 @@ export interface AssistantHostParts {
   citedMaterials(replies: readonly string[], sources: readonly (AssistantMaterial["citation"] | null)[]): ReadonlySet<number>;
 }
 
+/** Its name, what it calls the person and how it talks (117-6): the person's own setting, told in every round they have with it. */
+export interface AssistantAcquaintance { readonly your_name?: string; readonly your_look?: string; readonly call_the_person?: string; readonly how_you_talk: string }
+
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
@@ -65,6 +68,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   chosenFolder?: (project: string, workspaceId: string) => ReturnType<import("./assistant-hosted.js").HoldFolder>;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
+  /** Who the two of them are to each other, as the person set it, read as each round of theirs begins. Null: nothing set. */
+  acquaintance?(): AssistantAcquaintance | null;
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
   lastLocale?(): UiLanguageTag;
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
@@ -88,6 +93,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
   /** What of the computer and of other tools can be waited for though no plugin lists it: a file of the project's folders, another AI tool's session. */
   waitedThings?: readonly import("./assistant-waited-things.js").WaitedThing[];
+  /** What of outside services can be waited for. */
+  serviceMessages?: import("./assistant-waited-messages.js").ServiceMessages;
   /** Whether that project is open and that plugin runs there just now; neither is started to answer. */
   pluginRuns?(projectId: string, plugin_uuid: string): boolean;
   /** Runs `read` without it counting as use of the projects it reads. */

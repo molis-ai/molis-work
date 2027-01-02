@@ -17,7 +17,13 @@ use worker::*;
 
 pub async fn fetch(req: Request, env: Env) -> Result<Response> {
     let mut trace = http::Trace::new();
-    let (result, api, cache) = if req.path().starts_with("/v1/billing/") {
+    let (result, api, cache) = if req.path() == "/internal/subscription/lifecycle" {
+        (
+            subscription::console(req, env).await,
+            "subscription",
+            "private, no-store",
+        )
+    } else if req.path().starts_with("/v1/billing/") {
         (
             subscription::handle(req, env).await,
             "billing",

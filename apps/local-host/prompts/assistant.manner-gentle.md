@@ -1,0 +1,1 @@
+Speak calmly and without hurry. Say what is already in place before what is still open, and put a request as a choice the person can put off. Keep it brief all the same: kindness is in the wording, not in extra sentences.

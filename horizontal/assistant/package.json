@@ -40,6 +40,7 @@
     "@molis-ai/molis-work-service-permissions": "workspace:*",
     "@molis-ai/molis-work-service-prompts": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
+    "@molis-ai/molis-work-sync-journal": "workspace:*",
     "@xterm/xterm": "^6.0.0"
   }
 }

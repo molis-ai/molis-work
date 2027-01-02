@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { createServer } from 'node:http';
 import { openD1 } from '../../scripts/bench-personal-sync/d1.mjs';
 import { aiGateway, internalQuote } from '../src/ai-gateway/router.mjs';
 import { AIBillingGuard } from '../src/ai-gateway/guard-do.mjs';
@@ -132,6 +133,9 @@ function makeBilling(state) {
     expiresAt: hold.expiresAt,
     renewCount: hold.renewCount ?? 0,
   });
+  // Offline Billing partner: only the hold response drives Work's policy.
+  const streaks = new Map();
+  const caller = body => JSON.stringify([body.owner.kind, body.owner.id, body.actorUserId]);
   const receiptKeyOf = (body, key, path) => `${body.callingService}|${body.actorUserId}|${body.product}|${body.owner.kind}:${body.owner.id}|${path}|${key}`;
   const remember = (receiptKey, status, json, body) => {
     receipts.set(receiptKey, { status, json: structuredClone(json), body: JSON.stringify(stable(body)) });
@@ -256,7 +260,8 @@ function makeBilling(state) {
         data: {
           hold: holdView(hold),
           remainingAvailable: state.remainingAvailable ?? '0',
-          abusePolicy: state.abusePolicy ?? 'NORMAL',
+          abusePolicy: (streaks.get(caller(body)) ?? 0) >= 3
+            ? 'FORCE_NON_STREAM_AND_CAP_INPUT' : state.abusePolicy,
         },
       };
       remember(receiptKey, 201, json, body);
@@ -374,6 +379,15 @@ function makeBilling(state) {
         billedUnits: settled.toString(),
         releasedUnits: released.toString(),
       };
+      const scope = caller(body);
+      if (record.attribution !== 'PLATFORM_FAULT') {
+        if (record.terminationReason === 'NORMAL_COMPLETE' ||
+            (record.terminationReason === 'USER_ABORT' && record.usageSource === 'OFFICIAL')) {
+          streaks.set(scope, 0);
+        } else if (record.terminationReason === 'USER_ABORT') {
+          streaks.set(scope, (streaks.get(scope) ?? 0) + 1);
+        }
+      }
       procurements.push(record);
       const json = { data: { hold: holdView(hold), settledSegments, procurement: record } };
       remember(receiptKey, 200, json, body);
@@ -396,11 +410,13 @@ function makeBilling(state) {
   };
   return {
     handle, calls, holds, receipts, procurements,
+    streakFor: body => streaks.get(caller(body)) ?? 0,
     reset() {
       calls.length = 0;
       holds.clear();
       receipts.clear();
       procurements.length = 0;
+      streaks.clear();
       sequence = 0;
     },
   };
@@ -452,8 +468,7 @@ function fixture(t, { guards = true } = {}) {
   const auth = makeAuth(state);
   const billing = makeBilling(state);
   const deepseek = { requests: [], handler: null };
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
+  const fetchImpl = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
     if (url.startsWith('https://billing.test.molis.ai/api/v1/subscriptions')) {
       const headers = new Headers(init?.headers);
@@ -475,13 +490,13 @@ function fixture(t, { guards = true } = {}) {
       if (!deepseek.handler) throw new Error('unexpected DeepSeek call');
       return deepseek.handler({ url, headers, body: parsed, signal: init?.signal });
     }
-    return realFetch(input, init);
+    throw new Error('unexpected external request');
   };
-  t.after(() => { globalThis.fetch = realFetch; });
   const waits = [];
   const ctx = { waitUntil(promise) { waits.push(promise); } };
   const env = {
     DB: db,
+    fetchImpl,
     AUTH_ORIGIN: 'https://auth.test.molis.ai',
     BILLING_ORIGIN: 'https://billing.test.molis.ai',
     AI_GATEWAY_ENV: 'test',
@@ -556,7 +571,7 @@ function fixture(t, { guards = true } = {}) {
     CAST(completion_tokens AS TEXT) AS completion_tokens,
     CAST(estimated_input_tokens AS TEXT) AS estimated_input_tokens,
     CAST(estimated_output_tokens AS TEXT) AS estimated_output_tokens,
-    usage_source, attribution,
+    usage_source, attribution, termination_reason, metering_status, usage_evidence, model_version, tokenizer_version, tokenizer_sha256,
     CAST(held_credits AS TEXT) AS held_credits,
     CAST(settled_credits AS TEXT) AS settled_credits,
     CAST(released_credits AS TEXT) AS released_credits,
@@ -571,7 +586,7 @@ function fixture(t, { guards = true } = {}) {
   const receiptRows = () => sql.prepare(`SELECT
     attempt_id, request_id, reference_id, hold_id, owner_kind, owner_id, actor_user_id,
     space_kind, task_id, prompt_id, provider, model, upstream_model, upstream_request_id,
-    pricing_version, usage_source, attribution,
+    pricing_version, usage_source, attribution, termination_reason, metering_status, usage_evidence, model_version, tokenizer_version, tokenizer_sha256,
     CAST(reserved_units AS TEXT) AS reserved_units,
     CAST(requested_units AS TEXT) AS requested_units,
     CAST(billed_units AS TEXT) AS billed_units,
@@ -809,6 +824,8 @@ test('3. local space bills USER credits with CAP_TO_HOLD, receipt, ledger and ef
   assert.equal(rows.length, 1);
   const row = rows[0];
   const held = f.billing.calls[0].body.amount;
+  assert.equal(procurement.terminationReason, 'NORMAL_COMPLETE');
+  assert.equal(row.termination_reason, 'NORMAL_COMPLETE');
   assert.equal(row.request_id, 'req_local_1');
   assert.equal(row.attempt_id, procurement.attemptId);
   assert.equal(row.space_kind, 'local');
@@ -894,6 +911,7 @@ test('5. team space verifies TENANT, bills TENANT, and enforces seat requirement
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, 'forbidden');
   assert.equal(rows[0].error_code, 'SEAT_REQUIRED');
+  assert.deepEqual(f.billing.calls[0].body.owner, { kind: 'TENANT', id: 'team-1' });
   assert.equal(rows[0].settled_credits, '0');
 });
 
@@ -1043,7 +1061,7 @@ test('8. SSE stream passes chunks through, settles CAP_TO_HOLD exact usage and m
   assert.equal(JSON.stringify(log).includes('PROMPT_MARKER_XYZ'), false);
 });
 
-test('9. client abort mid-stream settles fallback_estimate via CAP_TO_HOLD and records abort risk', async (t) => {
+test('9. client abort mid-stream bills only received tokens via CAP_TO_HOLD and records abort risk', async (t) => {
   const f = fixture(t);
   const encoder = new TextEncoder();
   let upstreamCancelled = false;
@@ -1068,9 +1086,7 @@ test('9. client abort mid-stream settles fallback_estimate via CAP_TO_HOLD and r
   assert.deepEqual(calls.map((call) => call.action), ['holds', 'settle']);
   const held = calls[0].body.amount;
   const inputTokens = BigInt(measureInputBytes(requestBody)) / 4n;
-  const outputTokens = BigInt(encoder.encode('partial answer').byteLength) / 4n;
-  const costMicro = (inputTokens * 40000n + outputTokens * 8000000n + 999999n) / 1000000n;
-  const requested = costMicro * 1150n;
+  const outputTokens = 2n, costMicro = 16n, requested = 18400n;
   const abortRisk = (inputTokens * (2000000n - 40000n) + 999999n) / 1000000n;
   assert.equal(calls[1].body.mode, 'CAP_TO_HOLD');
   assert.equal(calls[1].body.requestedUnits, requested.toString());
@@ -1083,8 +1099,8 @@ test('9. client abort mid-stream settles fallback_estimate via CAP_TO_HOLD and r
   assert.equal(row.status, 'cancelled');
   assert.equal(row.usage_source, 'FALLBACK_ESTIMATE');
   assert.equal(row.attribution, 'USER');
-  assert.equal(row.prompt_tokens, inputTokens.toString());
-  assert.equal(row.cache_hit_tokens, inputTokens.toString());
+  assert.equal(row.prompt_tokens, '0');
+  assert.equal(row.cache_hit_tokens, '0');
   assert.equal(row.cache_miss_tokens, '0');
   assert.equal(row.completion_tokens, outputTokens.toString());
   assert.equal(row.settled_credits, requested.toString());
@@ -1095,13 +1111,13 @@ test('9. client abort mid-stream settles fallback_estimate via CAP_TO_HOLD and r
   assert.ok(row.ttft_ms === 0 || (Number.isSafeInteger(row.ttft_ms) && row.ttft_ms >= 0));
 });
 
-test('10. upstream errors call DeepSeek once per attempt and expose retryable pre-header contract with zero fee', async (t) => {
+test('10. upstream errors call DeepSeek once per attempt and keep unknown spend pending without retries', async (t) => {
   const f = fixture(t);
   const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'retry' }], stream: false };
   for (const [status, expectedStatus, expectedCode, expectedRetryable] of [
-    [429, 429, 'UPSTREAM_RATE_LIMITED', true],
-    [503, 503, 'UPSTREAM_RETRYABLE', true],
-    [500, 503, 'UPSTREAM_RETRYABLE', true],
+    [429, 429, 'UPSTREAM_RATE_LIMITED', false],
+    [503, 503, 'UPSTREAM_RETRYABLE', false],
+    [500, 503, 'UPSTREAM_RETRYABLE', false],
     [400, 502, 'UPSTREAM_ERROR', false],
   ]) {
     f.reset();
@@ -1116,12 +1132,13 @@ test('10. upstream errors call DeepSeek once per attempt and expose retryable pr
     assert.equal(f.billing.calls[1].body.mode, 'CAP_TO_HOLD');
     assert.equal(f.billing.calls[1].body.requestedUnits, '0');
     assert.equal(f.billing.calls[1].body.procurement.usageSource, 'ZERO');
-    assert.equal(f.billing.calls[1].body.procurement.attribution, 'PLATFORM_FAULT');
+    assert.equal(f.billing.calls[1].body.procurement.attribution, 'ZERO_COST');
     const row = f.ledgerRows()[0];
     assert.equal(row.status, 'upstream_error');
+    assert.equal(row.termination_reason, 'UPSTREAM_ERROR');
     assert.equal(row.error_code, expectedCode);
     assert.equal(row.usage_source, 'ZERO');
-    assert.equal(row.attribution, 'PLATFORM_FAULT');
+    assert.equal(row.attribution, 'ZERO_COST');
     assert.equal(row.held_credits, f.billing.calls[0].body.amount);
     assert.equal(row.settled_credits, '0');
     assert.equal(row.released_credits, f.billing.calls[0].body.amount);
@@ -1136,7 +1153,7 @@ test('10. upstream errors call DeepSeek once per attempt and expose retryable pr
   assert.equal(network.status, 503);
   const networkBody = await network.json();
   assert.equal(networkBody.error.code, 'UPSTREAM_RETRYABLE');
-  assert.equal(networkBody.retryable, true);
+  assert.equal(networkBody.retryable, false);
   assert.equal(f.deepseek.requests.length, 1);
 
   // An error after the 200 SSE headers were sent becomes a stream error event with retryable:false.
@@ -1160,12 +1177,13 @@ test('10. upstream errors call DeepSeek once per attempt and expose retryable pr
   await flushWaits(f);
   assert.equal(f.deepseek.requests.length, 1);
   assert.deepEqual(f.billing.calls.map((call) => call.action), ['holds', 'settle']);
-  assert.equal(f.billing.calls[1].body.procurement.attribution, 'PLATFORM_FAULT');
-  assert.equal(f.billing.calls[1].body.procurement.usageSource, 'ZERO');
+  assert.equal(f.billing.calls[1].body.procurement.attribution, 'USER');
+  assert.equal(f.billing.calls[1].body.procurement.usageSource, 'FALLBACK_ESTIMATE');
   const brokenRow = f.ledgerRows()[0];
+  assert.equal(brokenRow.termination_reason, 'UPSTREAM_ERROR');
   assert.equal(brokenRow.status, 'upstream_error');
-  assert.equal(brokenRow.attribution, 'PLATFORM_FAULT');
-  assert.equal(brokenRow.settled_credits, '0');
+  assert.equal(brokenRow.attribution, 'USER');
+  assert.equal(brokenRow.settled_credits, '18400');
 
   // A 200 SSE stream closing early without [DONE], finish_reason or usage is also interrupted.
   f.reset();
@@ -1181,11 +1199,12 @@ test('10. upstream errors call DeepSeek once per attempt and expose retryable pr
   assert.equal(cut.status, 200);
   const cutText = await cut.text();
   assert.match(cutText, /cut/u);
+  assert.match(cutText, /UPSTREAM_CHARGED/u);
   assert.match(cutText, /event: error/u);
   assert.match(cutText, /"retryable":false/u);
   await flushWaits(f);
-  assert.equal(f.ledgerRows()[0].attribution, 'PLATFORM_FAULT');
-  assert.equal(f.ledgerRows()[0].settled_credits, '0');
+  assert.equal(f.ledgerRows()[0].attribution, 'USER');
+  assert.equal(f.ledgerRows()[0].settled_credits, '9200');
 });
 
 test('11. usage beyond the hold is capped as HOLD_OVERRUN via CAP_TO_HOLD and zero cost stays ZERO_COST', async (t) => {
@@ -1256,7 +1275,7 @@ test('11. usage beyond the hold is capped as HOLD_OVERRUN via CAP_TO_HOLD and ze
   assert.equal(zeroRow.hold_overrun_micro_cny, '0');
 });
 
-test('11b. partial official usage keeps official zero and estimates only missing input and output', async (t) => {
+test('11b. partial official usage keeps official zero and leaves missing fields pending', async (t) => {
   const f = fixture(t);
   f.deepseek.handler = async () => Response.json({
     id: 'ds-partial-1',
@@ -1274,15 +1293,13 @@ test('11b. partial official usage keeps official zero and estimates only missing
     body,
   });
   assert.equal(response.status, 200, await response.clone().text());
-  const inputTokens = BigInt(measureInputBytes(body)) / 4n;
-  const costMicro = (inputTokens * 40000n + 999999n) / 1000000n;
-  const requested = costMicro * 1150n;
+  const inputTokens = 0n, costMicro = 0n, requested = 0n;
   const calls = f.billing.calls;
   assert.deepEqual(calls.map((call) => call.action), ['holds', 'settle']);
   const procurement = calls[1].body.procurement;
   assert.equal(calls[1].body.mode, 'CAP_TO_HOLD');
   assert.equal(procurement.usageSource, 'PARTIAL_OFFICIAL');
-  assert.equal(procurement.attribution, 'USER');
+  assert.equal(procurement.attribution, 'ZERO_COST');
   assert.equal(procurement.inputHitTokens, inputTokens.toString());
   assert.equal(procurement.inputMissTokens, '0');
   assert.equal(procurement.outputTokens, '0');
@@ -1292,7 +1309,7 @@ test('11b. partial official usage keeps official zero and estimates only missing
   const row = f.ledgerRows()[0];
   assert.equal(row.status, 'succeeded');
   assert.equal(row.usage_source, 'PARTIAL_OFFICIAL');
-  assert.equal(row.attribution, 'USER');
+  assert.equal(row.attribution, 'ZERO_COST');
   assert.equal(row.prompt_tokens, inputTokens.toString());
   assert.equal(row.cache_hit_tokens, inputTokens.toString());
   assert.equal(row.cache_miss_tokens, '0');
@@ -1305,7 +1322,7 @@ test('11b. partial official usage keeps official zero and estimates only missing
   assert.equal(f.receiptRows()[0].output_tokens, '0');
 
   // The same partial-receipt rule applies to streamed chunks: the official zero completion
-  // stays zero while the missing input is estimated at floor(bytes / 4).
+  // stays zero while the missing input is left pending.
   f.reset();
   const streamingBody = {
     model: 'molis/deepseek-flash',
@@ -1326,9 +1343,7 @@ test('11b. partial official usage keeps official zero and estimates only missing
   assert.equal(streamed.status, 200);
   await streamed.text();
   await flushWaits(f);
-  const streamInput = BigInt(measureInputBytes(streamingBody)) / 4n;
-  const streamCost = (streamInput * 40000n + 999999n) / 1000000n;
-  const streamRequested = streamCost * 1150n;
+  const streamInput = 0n, streamRequested = 0n;
   const streamSettle = f.billing.calls.find((call) => call.action === 'settle');
   assert.equal(streamSettle.body.procurement.usageSource, 'PARTIAL_OFFICIAL');
   assert.equal(streamSettle.body.procurement.inputHitTokens, streamInput.toString());
@@ -1336,7 +1351,7 @@ test('11b. partial official usage keeps official zero and estimates only missing
   assert.equal(streamSettle.body.requestedUnits, streamRequested.toString());
   const streamRow = f.ledgerRows()[0];
   assert.equal(streamRow.usage_source, 'PARTIAL_OFFICIAL');
-  assert.equal(streamRow.attribution, 'USER');
+  assert.equal(streamRow.attribution, 'ZERO_COST');
   assert.equal(streamRow.cache_hit_tokens, streamInput.toString());
   assert.equal(streamRow.cache_miss_tokens, '0');
   assert.equal(streamRow.completion_tokens, '0');
@@ -1402,12 +1417,14 @@ test('12. AIBillingGuard alarm recovers an orphaned hold with CAP_TO_HOLD zero f
   assert.equal(settle.body.requestedUnits, '0');
   assert.equal(settle.body.procurement.attribution, 'PLATFORM_FAULT');
   assert.equal(settle.body.procurement.usageSource, 'ZERO');
+  assert.equal(settle.body.procurement.terminationReason, 'UNKNOWN');
   assert.equal(settle.body.procurement.attemptId, 'att_guard_1');
   const rows = f.ledgerRows();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].request_id, 'req_guard_1');
   assert.equal(rows[0].billing_hold_id, holdId);
   assert.equal(rows[0].status, 'upstream_error');
+  assert.equal(rows[0].termination_reason, 'UNKNOWN');
   assert.equal(rows[0].error_code, 'GATEWAY_INTERRUPTED');
   assert.equal(rows[0].usage_source, 'ZERO');
   assert.equal(rows[0].attribution, 'PLATFORM_FAULT');
@@ -2456,6 +2473,7 @@ test('21b. crash after upstream response before credential commit recovers zero-
   const rows = f.ledgerRows();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, 'upstream_error');
+  assert.equal(rows[0].termination_reason, 'UNKNOWN');
   assert.equal(rows[0].error_code, 'GATEWAY_INTERRUPTED');
   assert.equal(rows[0].usage_source, 'ZERO');
   assert.equal(rows[0].attribution, 'PLATFORM_FAULT');
@@ -2627,6 +2645,7 @@ test('24c. user cancellation with a complete official receipt stays cancelled th
   assert.equal(f.billing.calls.filter((call) => call.action === 'settle').length, 1);
   assert.equal(f.ledgerRows().length, 0);
   const receipt = f.receiptRows()[0];
+  assert.equal(receipt.termination_reason, 'USER_ABORT');
   assert.equal(receipt.terminal_status, 'cancelled');
   assert.equal(receipt.error_code, null);
   assert.equal(receipt.usage_source, 'OFFICIAL');
@@ -2637,16 +2656,19 @@ test('24c. user cancellation with a complete official receipt stays cancelled th
   });
   const guardState = f.guardObjects.get(guardId).store.get('guard');
   assert.equal(guardState.phase, 'settling');
+  assert.equal(guardState.terminationReason, 'USER_ABORT');
   assert.equal(guardState.statusHint, 'cancelled');
   await f.alarmGuard(guardId);
   const rows = f.ledgerRows();
   assert.equal(rows.length, 1);
+  assert.equal(rows[0].termination_reason, 'USER_ABORT');
   assert.equal(rows[0].status, 'cancelled');
   assert.equal(rows[0].error_code, null);
   assert.equal(rows[0].usage_source, 'OFFICIAL');
   assert.equal(rows[0].attribution, 'USER');
   assert.equal(rows[0].abort_risk_micro_cny, '0');
   assert.equal(rows[0].settled_credits, '25990000');
+  assert.equal(f.guardObjects.get(guardId).store.get('guard').terminationReason, 'USER_ABORT');
   assert.equal(f.guardObjects.get(guardId).store.get('guard').phase, 'done');
 });
 
@@ -2899,6 +2921,7 @@ test('24h. duplicate lookup settles a cancelled official receipt as cancelled, n
     upstreamModel: 'deepseek-flash',
     upstreamRequestId: 'ds-cancel-dup',
     pricingVersion: 'v2026.12',
+    terminationReason: 'USER_ABORT',
     usageSource: 'OFFICIAL',
     attribution: 'USER',
     estimatedInputTokens: '1000',
@@ -3503,6 +3526,7 @@ for (const mode of ['joined','split','limited','unavailable']) {
     if(mode==='limited'||mode==='unavailable'){
       assert.match(text,mode==='limited'?/SYNC_RATE_LIMITED/u:/AUTH_UNAVAILABLE/u);
       assert.doesNotMatch(text,/TEAM_ACCESS_CHANGED|hello|\[DONE\]/u);
+      assert.equal(JSON.parse(text.split('data: ')[1]).retryable, false);
     }else{
       assert.ok(text===frames.join(''));
       assert.ok(f.teamAccess.requests.length<=600);
@@ -3514,3 +3538,1110 @@ for (const mode of ['joined','split','limited','unavailable']) {
     assert.equal(f.billing.calls.filter(c=>c.action==='settle').length,1);
   });
 }
+
+function teamPermit(userId) {
+  return Response.json({ userId, teamId: 'team-1', accessRevision: 'original',
+    proof: { space: 's', userId, versions: { membership: 0 } } });
+}
+
+for (const scenario of ['delivered', 'downstream', 'before-token']) {
+  test('stream disconnect: ' + scenario, async (t) => {
+    const f = fixture(t);
+    const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream: true };
+    const team = '/v1/ai/team/team-1/chat/completions';
+    const personal = '/v1/ai/personal/chat/completions';
+    let actor = 'alice';
+    f.teamAccess.answer = () => teamPermit(actor);
+    let sequence = 0;
+    const invoke = (route, extra = {}) => f.call(route, {
+      requestId: 'req_disconnect_' + (++sequence), token: actor + '-token', body, ...extra,
+    });
+    const delta = 'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n';
+    const done = 'data: [DONE]\n\n';
+    const expected = { delivered: 'NORMAL_COMPLETE', downstream: 'UNKNOWN', 'before-token': 'USER_ABORT' }[scenario];
+    for (let i = 0; i < 3; i++) {
+      const abort = new AbortController();
+      let upstream;
+      f.deepseek.handler = async () => new Response(new ReadableStream({
+        start(stream) {
+          upstream = stream;
+          if (scenario === 'before-token') return;
+          const finish = i === 1 ? 'data: {"choices":[{"finish_reason":"stop"}]}\n\n' : done;
+          stream.enqueue(new TextEncoder().encode(delta + (scenario === 'delivered' ? finish : '')));
+        },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+      f.state.settleAbortOnce = scenario === 'downstream' && i === 0;
+      const response = await invoke(team, { signal: abort.signal });
+      assert.equal(response.status, 200);
+      assert.equal(f.deepseek.requests.at(-1).body.stream, true);
+      const reader = response.body.getReader();
+      if (scenario !== 'before-token') {
+        const text = new TextDecoder().decode((await reader.read()).value);
+        assert.ok(text.includes('hello'));
+        if (scenario === 'delivered') assert.ok(text.includes(i === 1 ? 'finish_reason' : '[DONE]'));
+      }
+      if (scenario === 'before-token' || (scenario === 'delivered' && i === 2)) {
+        abort.abort();
+        await reader.cancel().catch(() => {});
+      } else {
+        await reader.cancel(new Error('proxy disconnected'));
+        const trailing = scenario === 'downstream' && i === 1 ? done : ': heartbeat\n\n';
+        upstream.enqueue(new TextEncoder().encode(trailing));
+      }
+      await flushWaits(f);
+      const settlement = f.billing.calls.at(-1).body;
+      assert.equal(settlement.procurement.terminationReason, expected);
+      assert.equal(settlement.procurement.abortRiskMicroCny, '0');
+      if (scenario === 'before-token') {
+        assert.equal(settlement.procurement.usageSource, 'ZERO');
+        assert.equal(settlement.procurement.attribution, 'ZERO_COST');
+        assert.equal(settlement.requestedUnits, '0');
+      }
+      if (scenario === 'downstream' && i === 0) {
+        const id = guardObjectName({
+          ownerKind: 'TENANT', ownerId: 'team-1', actorUserId: actor, requestId: settlement.referenceId,
+        });
+        assert.equal(f.receiptRows()[0].termination_reason, 'UNKNOWN');
+        assert.equal(f.guardObjects.get(id).store.get('guard').terminationReason, 'UNKNOWN');
+        await f.alarmGuard(id);
+        assert.equal(f.guardObjects.get(id).store.get('guard').terminationReason, 'UNKNOWN');
+      }
+      assert.equal(f.ledgerRows().find(row => row.request_id === settlement.referenceId).termination_reason, expected);
+    }
+    async function checkStream(route, streaming) {
+      f.deepseek.handler = async () => streaming ? sseResponse([delta, done]) : Response.json(usageSuccess());
+      const response = await invoke(route);
+      assert.equal(response.status, 200);
+      assert.match(await response.text(), streaming ? /hello/u : /choices/u);
+      await flushWaits(f);
+      assert.equal(f.deepseek.requests.at(-1).body.stream, streaming);
+    }
+    actor = 'bob';
+    await checkStream(team, true);
+    actor = 'alice';
+    await checkStream(personal, true);
+    if (scenario === 'before-token') {
+      const refused = await invoke(team, { body: { ...body, messages: [{ role: 'user', content: 'x'.repeat(50000) }] } });
+      assert.equal(refused.status, 413);
+    }
+    await checkStream(team, scenario !== 'before-token');
+  });
+}
+
+for (const scope of ['personal', 'team/team-1']) {
+  test(scope + ': non-stream cancellation before first byte counts only client aborts', async (t) => {
+    const f = fixture(t);
+    const route = '/v1/ai/' + scope + '/chat/completions';
+    f.teamAccess.answer = () => teamPermit('alice');
+    const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream: false };
+    for (let i = 0; i < 4; i++) {
+      const client = new AbortController();
+      let cancelled = false;
+      f.deepseek.handler = async () => new Response(new ReadableStream({
+        cancel() { cancelled = true; },
+        pull(stream) {
+          if (i > 0) client.abort();
+          if (i === 2) return;
+          stream.error(new DOMException('read failed', 'AbortError'));
+        },
+      }, { highWaterMark: 0 }));
+      const response = await f.call(route, { requestId: 'read_' + i, body, signal: client.signal });
+      if (i === 2) assert.equal(cancelled, true);
+      assert.equal(response.status, i ? 499 : 503);
+      assert.equal((await response.json()).error.code, i ? 'CLIENT_CANCELLED' : 'UPSTREAM_RETRYABLE');
+      const fact = f.billing.calls.at(-1).body.procurement;
+      assert.equal(fact.terminationReason, i ? 'USER_ABORT' : 'UPSTREAM_ERROR');
+      assert.equal(fact.usageSource, 'ZERO');
+      assert.equal(fact.attribution, 'ZERO_COST');
+      if (i) assert.equal(fact.faultReason, null);
+    }
+    const large = { ...body, messages: [{ role: 'user', content: 'x'.repeat(50_000) }] };
+    assert.equal((await f.call(route, { requestId: 'read_large', body: large })).status, 413);
+    assert.equal(f.deepseek.requests.length, 4);
+    f.deepseek.handler = async () => Response.json(usageSuccess());
+    const limited = await f.call(route, { requestId: 'read_next', body: { ...body, stream: true } });
+    assert.equal(limited.status, 200);
+    await limited.text();
+    assert.equal(f.deepseek.requests.at(-1).body.stream, false);
+  });
+
+  test(scope + ': incomplete usage preserves normal streams and only user aborts trigger limits', async (t) => {
+    const f = fixture(t);
+    const route = '/v1/ai/' + scope + '/chat/completions';
+    const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream: true };
+    let sequence = 0;
+    let actor = 'alice';
+    f.teamAccess.answer = () => teamPermit(actor);
+    const invoke = (extra = {}) => f.call(route, {
+      requestId: 'req_reason_' + (++sequence), token: actor + '-token', body, ...extra,
+    });
+    const delta = 'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n';
+    const partial = 'data: {"choices":[],"usage":{"prompt_tokens":10}}\n\n';
+    const done = 'data: [DONE]\n\n';
+    async function complete(withPartial = false) {
+      f.deepseek.handler = async () => sseResponse([delta, withPartial ? partial : '', done]);
+      const response = await invoke();
+      assert.equal(response.status, 200);
+      assert.match(await response.text(), /hello/u);
+      await flushWaits(f);
+      assert.equal(f.deepseek.requests.at(-1).body.stream, true);
+      const fact = f.billing.calls.at(-1).body.procurement;
+      assert.equal(fact.terminationReason, 'NORMAL_COMPLETE');
+      assert.equal(fact.usageSource, withPartial ? 'PARTIAL_OFFICIAL' : 'FALLBACK_ESTIMATE');
+      assert.equal(fact.abortRiskMicroCny, '0');
+    }
+    for (const withPartial of [false, true]) {
+      for (let i = 0; i < 4; i++) await complete(withPartial);
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const controller = new AbortController();
+      f.deepseek.handler = async () => new Response(new ReadableStream({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode(delta + (i === 1 ? partial : '')));
+        },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+      const response = await invoke({ signal: controller.signal });
+      const reader = response.body.getReader();
+      assert.ok((await reader.read()).value.byteLength);
+      controller.abort();
+      await reader.cancel().catch(() => {});
+      await flushWaits(f);
+      const fact = f.billing.calls.at(-1).body.procurement;
+      assert.equal(fact.terminationReason, 'USER_ABORT');
+      assert.equal(fact.usageSource, i === 1 ? 'PARTIAL_OFFICIAL' : 'FALLBACK_ESTIMATE');
+    }
+    if (scope.startsWith('team/')) {
+      actor = 'bob';
+      await complete();
+      assert.equal(f.billing.calls.at(-1).body.actorUserId, 'bob');
+      assert.deepEqual(f.billing.calls.at(-1).body.owner, { kind: 'TENANT', id: 'team-1' });
+      actor = 'alice';
+    }
+    const before = f.deepseek.requests.length;
+    const refused = await invoke({ body: { ...body, messages: [{ role: 'user', content: 'x'.repeat(50_000) }] } });
+    assert.equal(refused.status, 413);
+    assert.equal(f.deepseek.requests.length, before);
+    assert.equal(f.billing.calls.at(-1).body.procurement.terminationReason, 'UNKNOWN');
+    f.deepseek.handler = async () => Response.json(usageSuccess());
+    const limited = await invoke();
+    assert.equal(limited.status, 200);
+    await limited.text();
+    await flushWaits(f);
+    assert.equal(f.deepseek.requests.at(-1).body.stream, false);
+    assert.ok(f.billing.calls.every(call => call.body.owner.kind === (scope === 'personal' ? 'USER' : 'TENANT')));
+  });
+}
+
+test('provider AbortError without a client signal and platform errors are never user stops', async (t) => {
+  const f = fixture(t);
+  const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'test' }], stream: false };
+  f.deepseek.handler = async () => { throw new DOMException('provider timeout', 'AbortError'); };
+  const upstream = await f.call('/v1/ai/local/chat/completions', { body });
+  assert.equal(upstream.status, 502);
+  assert.equal(f.billing.calls.at(-1).body.procurement.terminationReason, 'UPSTREAM_ERROR');
+  f.reset();
+  // Simulate a binding outage after the preflight check and successful reserve.
+  Object.defineProperty(f.env, 'DEEPSEEK_API_KEY', {
+    get: () => f.billing.calls.length ? undefined : 'offline-fixture',
+  });
+  const platform = await f.call('/v1/ai/local/chat/completions', { body });
+  assert.equal(platform.status, 503);
+  assert.equal(f.billing.calls.at(-1).body.procurement.terminationReason, 'PLATFORM_FAULT');
+  assert.equal(f.deepseek.requests.length, 0);
+});
+
+test('team credit refusal never retries against the actor account', async (t) => {
+  const f = fixture(t);
+  f.state.holdError = { status: 402, code: 'INSUFFICIENT_CREDITS' };
+  const response = await f.call('/v1/ai/team/team-1/chat/completions', {
+    body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: true },
+  });
+  assert.equal(response.status, 402);
+  assert.deepEqual(f.billing.calls.map(call => call.body.owner), [{ kind: 'TENANT', id: 'team-1' }]);
+  assert.equal(f.deepseek.requests.length, 0);
+});
+
+for (const scope of ['personal', 'team/team-1']) {
+  for (const [format, separator, multiline] of [
+    ['LF', '\n', false], ['multiline', '\n', true], ['CR', '\r', false], ['CRLF', '\r\n', false],
+  ]) {
+    test(scope + ': official input-only usage before content survives abort and replay ' + format, async t => {
+      const f = fixture(t);
+      f.teamAccess.answer = () => teamPermit('alice');
+      const route = '/v1/ai/' + scope + '/chat/completions';
+      const body = {model:'molis/deepseek-flash', messages:[{role:'user', content:'hello'}], stream:true};
+      const usage = {prompt_tokens:100, prompt_cache_hit_tokens:0, prompt_cache_miss_tokens:100, completion_tokens:0};
+      async function stop(i, withContent = false) {
+        const requestId = 'req_usage_first_' + i;
+        const client = new AbortController();
+        f.deepseek.handler = async () => new Response(new ReadableStream({
+          start(stream) {
+            const chunk = {choices:[], usage};
+            const prefix = withContent ? 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n' : '';
+            const payload = multiline ? JSON.stringify(chunk).replace(',', ',' + separator + 'data: ') : JSON.stringify(chunk);
+            for (const text of [prefix + 'data: ' + payload, ...separator, ...separator]) {
+              stream.enqueue(new TextEncoder().encode(text));
+            }
+          },
+        }), {headers:{'Content-Type':'text/event-stream'}});
+        f.state.settleAbortOnce = i === 1;
+        const response = await f.call(route, {requestId, body, signal:client.signal});
+        assert.equal(response.status, 200);
+        const reader = response.body.getReader();
+        const first = new TextDecoder().decode((await reader.read()).value);
+        assert.match(first, /prompt_tokens/u);
+        for (const byte of separator + separator) {
+          assert.deepEqual((await reader.read()).value, new TextEncoder().encode(byte));
+        }
+        client.abort();
+        await reader.cancel().catch(() => {});
+        await flushWaits(f);
+        const {procurement, requestedUnits} = f.billing.calls.at(-1).body;
+        assert.equal(procurement.terminationReason, 'USER_ABORT');
+        assert.equal(procurement.usageSource, 'OFFICIAL');
+        assert.equal(procurement.attribution, 'USER');
+        assert.equal(procurement.abortRiskMicroCny, '0');
+        assert.ok(BigInt(requestedUnits) > 0n);
+        if (!withContent) assert.equal(requestedUnits, '230000');
+        if (i === 1) {
+          const id = guardObjectName({ownerKind:scope === 'personal' ? 'USER' : 'TENANT',
+            ownerId:scope === 'personal' ? 'alice' : 'team-1', actorUserId:'alice', requestId});
+          assert.equal(f.guardObjects.get(id).store.get('guard').terminationReason, 'USER_ABORT');
+          const firstCall = f.billing.calls.at(-1);
+          await f.alarmGuard(id);
+          assert.equal(f.billing.calls.at(-1).key, firstCall.key);
+          assert.deepEqual(f.billing.calls.at(-1).body, firstCall.body);
+        }
+        for (const row of [f.receiptRows().find(r => r.request_id === requestId),
+          f.ledgerRows().find(r => r.request_id === requestId)]) {
+          assert.equal(row.termination_reason, 'USER_ABORT');
+          assert.equal(row.usage_source, 'OFFICIAL');
+        }
+        const row = f.ledgerRows().find(r => r.request_id === requestId);
+        assert.deepEqual([row.prompt_tokens,row.cache_hit_tokens,row.cache_miss_tokens,row.completion_tokens],
+          ['100','0','100','0']);
+        assert.equal(row.status, 'cancelled');
+        assert.equal(row.settled_credits, requestedUnits);
+        assert.equal(BigInt(row.held_credits), BigInt(requestedUnits) + BigInt(row.released_credits));
+      }
+      for (let i = 0; i < 3; i++) await stop(i);
+      f.deepseek.handler = async () => sseResponse(['data: {"choices":[{"delta":{"content":"ok"}}]}\n\n','data: [DONE]\n\n']);
+      const fourth = await f.call(route, {requestId:'req_usage_fourth',
+        body:{...body, messages:[{role:'user',content:'x'.repeat(50_000)}]}});
+      assert.equal(fourth.status, 200);
+      assert.match(await fourth.text(), /ok/u);
+      await flushWaits(f);
+      assert.equal(f.deepseek.requests.at(-1).body.stream, true);
+      assert.equal(f.billing.calls.at(-1).body.procurement.terminationReason, 'NORMAL_COMPLETE');
+      await stop(4, true);
+    });
+  }
+}
+
+for (const scope of ['personal', 'team/team-1']) {
+  test(scope + ': blocked SSE writes settle on signal alone', { timeout: 5000 }, async t => {
+    const f = fixture(t);
+    const route = '/v1/ai/' + scope + '/chat/completions';
+    const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: '' }], stream: true };
+    let actor = 'alice';
+    f.teamAccess.answer = () => teamPermit(actor);
+    const encode = text => new TextEncoder().encode(text);
+    const delta = 'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n';
+    const partial = 'data: {"choices":[],"usage":{"prompt_tokens":10}}\n\n';
+    const done = 'data: [DONE]\n\n';
+    const finish = 'data: {"choices":[{"finish_reason":"stop"}]}\n\n';
+    const clear = t.mock.method(globalThis, 'clearInterval');
+    async function pause(requestId, queued) {
+      const client = new AbortController();
+      let source;
+      let cancellations = 0;
+      f.deepseek.handler = async () => new Response(new ReadableStream({
+        start(controller) {
+          source = controller;
+          controller.enqueue(encode(delta));
+        },
+        cancel() { cancellations++; },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+      const response = await f.call(route, { requestId, body, token: actor + '-token', signal: client.signal });
+      assert.equal(response.status, 200);
+      const reader = response.body.getReader();
+      assert.deepEqual((await reader.read()).value, encode(delta));
+      source.enqueue(encode(queued));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(source.desiredSize, 1);
+      return { requestId, client, reader, source, cancellations: () => cancellations };
+    }
+    const paused = [];
+    for (const queued of [delta, partial, delta + done]) {
+      paused.push(await pause('req_paused_' + paused.length, queued));
+    }
+    for (const { client } of paused) client.abort();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([...f.billing.holds.values()].map(h => h.status), ['CLOSED', 'CLOSED', 'CLOSED']);
+    await flushWaits(f);
+    assert.equal(clear.mock.callCount(), 3);
+    for (const [i, { requestId, cancellations, source }] of paused.entries()) {
+      assert.equal(cancellations(), 1);
+      const guard = [...f.guardObjects.values()].find(g => g.store.get('guard').requestId === requestId);
+      assert.equal(guard.store.get('guard').phase, 'done');
+      for (const rows of [f.receiptRows(), f.ledgerRows()]) {
+        const matches = rows.filter(r => r.request_id === requestId);
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0].termination_reason, 'USER_ABORT');
+        assert.equal(matches[0].usage_source, i === 1 ? 'PARTIAL_OFFICIAL' : 'FALLBACK_ESTIMATE');
+      }
+      const row = f.ledgerRows().find(r => r.request_id === requestId);
+      assert.equal(row.completion_tokens, i === 1 ? '1' : '2');
+      assert.equal(row.settled_credits, i === 1 ? '10350' : '18400');
+      assert.ok(BigInt(row.abort_risk_micro_cny) > 0n);
+      assert.equal(BigInt(row.held_credits), BigInt(row.settled_credits) + BigInt(row.released_credits));
+      assert.throws(() => source.enqueue(encode(done)), TypeError);
+      source.error(new Error('late failure'));
+    }
+    await f.alarmAll();
+    assert.equal(f.billing.procurements.length, 3);
+    assert.equal(f.deepseek.requests.length, 3);
+    // The existing input estimator adds 256 tokens to ceil(bytes * 2 / 5).
+    async function boundary(bytes) {
+      const content = 'x'.repeat(bytes - JSON.stringify(body).length);
+      return f.call(route, { body: { ...body, messages: [{ role: 'user', content }] } });
+    }
+    assert.equal((await boundary(40321)).status, 413);
+    assert.equal(f.deepseek.requests.length, 3);
+    f.deepseek.handler = async () => Response.json(usageSuccess());
+    const limited = await boundary(40320);
+    assert.equal(limited.status, 200);
+    assert.match(await limited.text(), /choices/u);
+    assert.equal(f.deepseek.requests.at(-1).body.messages[0].content.length, 40320 - JSON.stringify(body).length);
+    assert.equal(f.deepseek.requests.at(-1).body.stream, false);
+    await paused[0].reader.cancel().catch(() => {});
+    for (const {reader, client} of paused.slice(1)) {
+      await assert.rejects(reader.read(), error => error === client.signal.reason);
+    }
+
+    actor = 'bob';
+    for (const [i, terminal] of [done, finish].entries()) {
+      const late = await pause('req_late_' + i, terminal);
+      f.state.loseOnce = 'settle';
+      late.client.abort();
+      await late.reader.read().catch(() => {});
+      await flushWaits(f);
+      const first = f.billing.calls.at(-1);
+      assert.equal(first.body.procurement.terminationReason, 'USER_ABORT');
+      const count = f.billing.procurements.length;
+      const attempts = f.billing.calls.length;
+      await f.alarmAll();
+      assert.equal(f.billing.calls.length, attempts + 1);
+      assert.equal(f.billing.calls.at(-1).key, first.key);
+      assert.deepEqual(f.billing.calls.at(-1).body, first.body);
+      assert.equal(f.billing.procurements.length, count);
+      assert.equal(f.ledgerRows().find(r => r.request_id === late.requestId).termination_reason, 'USER_ABORT');
+    }
+    for (const [i, terminal] of [done, finish].entries()) {
+      const delivered = await pause('req_sent_' + i, terminal);
+      assert.deepEqual((await delivered.reader.read()).value, encode(terminal));
+      delivered.client.abort();
+      await flushWaits(f);
+      assert.equal(f.billing.calls.at(-1).body.procurement.terminationReason, 'NORMAL_COMPLETE');
+    }
+    const usage = { prompt_tokens: 10, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 10, completion_tokens: 0 };
+    for (let i = 0; i < 3; i++) {
+      const official = await pause('req_blocked_usage_' + i, 'data: ' + JSON.stringify({ choices: [], usage }) + '\n\n');
+      official.client.abort();
+      await flushWaits(f);
+      const fact = f.billing.calls.at(-1).body.procurement;
+      assert.equal(fact.terminationReason, 'USER_ABORT');
+      assert.equal(fact.usageSource, 'OFFICIAL');
+      assert.equal(fact.abortRiskMicroCny, '0');
+      assert.equal(f.ledgerRows().find(r => r.request_id === official.requestId).completion_tokens, '0');
+    }
+    f.deepseek.handler = async () => sseResponse([delta, done]);
+    const normal = await f.call(route, { token: 'bob-token', body });
+    assert.match(await normal.text(), /hello/u);
+    assert.equal(f.deepseek.requests.at(-1).body.stream, true);
+  });
+}
+
+for (const scope of ['personal', 'team/team-1']) {
+  for (const [scenario, expected] of [
+    ['only', 'USER_ABORT'], ['late', 'USER_ABORT'], ['official', 'USER_ABORT'],
+    ['responsive', 'USER_ABORT'], ['directZero', 'USER_ABORT'], ['wrapped', 'USER_ABORT'], ['nested', 'USER_ABORT'],
+    ['cycle', 'UPSTREAM_ERROR'], ['unrelated', 'UPSTREAM_ERROR'], ['independent', 'UPSTREAM_ERROR'],
+    ['tcp', 'UPSTREAM_ERROR'], ['error', 'UPSTREAM_ERROR'], ['drain', 'UPSTREAM_ERROR'],
+    ['split', 'USER_ABORT'], ['sent', 'NORMAL_COMPLETE'], ['truncated', 'UPSTREAM_ERROR'], ['eof', 'USER_ABORT'],
+  ]) {
+    const official = ['official', 'wrapped'].includes(scenario);
+    const limited = expected === 'USER_ABORT' && !official;
+    const network = ['tcp', 'only', 'late', 'official'].includes(scenario);
+    test(scope + ': SSE order ' + scenario, { timeout: 10000 }, async t => {
+      const f = fixture(t);
+      f.teamAccess.answer = () => teamPermit('alice');
+      const route = '/v1/ai/' + scope + '/chat/completions';
+      const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: '' }], stream: true };
+      const delta = 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n';
+      const terminals = ['data: [DONE]', 'data: {"choices":[{"finish_reason":"stop"}]}'];
+      const encode = text => new TextEncoder().encode(text);
+      let socket;
+      let url;
+      const first = official
+        ? 'data: {"choices":[],"usage":{"prompt_tokens":100,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":100,"completion_tokens":0}}\n\n'
+        : delta;
+      if (network) {
+        const server = createServer((req, res) => {
+          socket = res;
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          res.write(first);
+        });
+        t.after(() => {
+          server.closeAllConnections();
+          server.close();
+        });
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        url = 'http://127.0.0.1:' + server.address().port;
+      }
+      const write = WritableStreamDefaultWriter.prototype.write;
+      let pending;
+      t.mock.method(WritableStreamDefaultWriter.prototype, 'write', function (value) {
+        const result = write.call(this, value);
+        pending?.resolve({ result });
+        return result;
+      });
+      for (let i = 0; i < 3; i++) {
+        const client = new AbortController();
+        let source;
+        let closed;
+        f.deepseek.handler = async ({ signal }) => {
+          const response = network ? await fetch(url, { signal })
+            : new Response(new ReadableStream({
+              start(controller) {
+                source = controller;
+                source.enqueue(encode(first));
+                if (['responsive', 'directZero', 'wrapped', 'nested', 'cycle', 'unrelated'].includes(scenario)) {
+                  signal.addEventListener('abort', () => {
+                    const error = new Error('read stopped', { cause: signal.reason });
+                    if (scenario === 'cycle') error.cause = error;
+                    if (scenario === 'unrelated') error.cause = new DOMException('timeout', 'AbortError');
+                    if (scenario === 'nested') error.cause = new Error('inner', { cause: signal.reason });
+                    controller.error(['responsive', 'directZero'].includes(scenario) ? signal.reason : error);
+                  }, { once: true });
+                }
+              },
+            }), { headers: { 'Content-Type': 'text/event-stream' } });
+          const getReader = response.body.getReader.bind(response.body);
+          t.mock.method(response.body, 'getReader', () => {
+            const reader = getReader();
+            closed = reader.closed;
+            return reader;
+          });
+          return response;
+        };
+        const requestId = 'req_order_' + scenario + '_' + i;
+        f.state.loseOnce = i === 1 ? 'settle' : null;
+        const response = await f.call(route, { requestId, body, signal: client.signal });
+        assert.equal(response.status, 200);
+        const reader = response.body.getReader();
+        const receive = async text => assert.deepEqual(new Uint8Array((await reader.read()).value), encode(text));
+        await receive(first);
+        const terminal = terminals[i % 2];
+        const ending = ['\n', '\r', '\r\n'][i];
+        if (scenario === 'split' || scenario === 'sent') {
+          source.enqueue(encode(terminal + ending));
+          await receive(terminal + ending);
+        }
+        const queued = scenario === 'split' || scenario === 'sent' ? ending
+          : scenario === 'truncated' ? terminal + ending : delta;
+        pending = Promise.withResolvers();
+        let completed = false;
+        if (['nested', 'directZero'].includes(scenario)) {
+          source.enqueue(encode('data: {"choices":[],"usage":{"prompt_tokens":0}}\n\n'));
+        } else if (scenario === 'only' || scenario === 'late') {
+          socket.write(i === 1 ? 'data: {"choices":[],"usage":{"prompt_tokens":0}}\n\n' : delta);
+        } else if (network) socket.write(official ? ': heartbeat\n\n' : queued);
+        else source.enqueue(encode(queued));
+        const { result } = await pending.promise;
+        result.then(() => { completed = true; }, () => { completed = true; });
+        pending = null;
+        if (scenario === 'sent' || scenario === 'drain' || scenario === 'truncated') await receive(queued);
+        if (scenario === 'independent') {
+          source.error(new DOMException('provider timeout', 'AbortError'));
+        }
+        if (scenario === 'tcp' || scenario === 'error' || scenario === 'drain') {
+          if (socket) socket.destroy();
+          else source.error(new Error('provider disconnected'));
+          await assert.rejects(closed, socket
+            ? { name: 'TypeError', message: 'terminated' }
+            : { name: 'Error', message: 'provider disconnected' });
+        }
+        assert.equal(client.signal.aborted, false);
+        if (scenario === 'truncated') {
+          source.close();
+          let tail = '';
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            tail += new TextDecoder().decode(value);
+          }
+          // Iteration 1 loses the settlement reply. The alarm verifies the charge below.
+          assert.equal(JSON.parse(tail.split('data: ')[1]).code, i === 1 ? 'UPSTREAM_ERROR' : 'UPSTREAM_CHARGED');
+          assert.match(tail, /"retryable":false/u);
+        } else {
+          if (scenario === 'eof') {
+            source.close();
+            await closed;
+          }
+          if (scenario !== 'drain' && scenario !== 'sent') assert.equal(completed, false);
+          if (network && scenario !== 'tcp') assert.equal(socket.destroyed, false);
+          client.abort();
+          if (scenario === 'late') socket.destroy();
+          if ((network && scenario !== 'tcp') || scenario === 'responsive') {
+            await assert.rejects(closed, error => error === client.signal.reason);
+          }
+          source?.error(new Error('late error'));
+        }
+        await flushWaits(f);
+        const settlement = f.billing.calls.at(-1);
+        if (i === 1) {
+          await f.alarmAll();
+          const replay = f.billing.calls.at(-1);
+          assert.notEqual(replay, settlement);
+          assert.equal(replay.key, settlement.key);
+          assert.deepEqual(replay.body, settlement.body);
+        }
+        const fact = settlement.body.procurement;
+        assert.equal(fact.terminationReason, expected);
+        assert.equal(f.billing.streakFor(settlement.body), limited ? i + 1 : 0);
+        assert.equal(f.deepseek.requests.length, i + 1);
+        for (const rows of [f.receiptRows(), f.ledgerRows()]) {
+          const matches = rows.filter(row => row.request_id === requestId);
+          assert.equal(matches.length, 1);
+          assert.equal(matches[0].termination_reason, expected);
+          assert.equal(matches[0].usage_source, fact.usageSource);
+        }
+        const row = f.ledgerRows().find(entry => entry.request_id === requestId);
+        assert.equal(BigInt(row.held_credits), BigInt(row.settled_credits) + BigInt(row.released_credits));
+        if (scenario === 'truncated') {
+          assert.equal(row.settled_credits, '9200');
+          assert.equal(fact.usageEvidence, 'MMMT');
+        }
+        if (official) {
+          assert.equal(fact.usageSource, 'OFFICIAL');
+          assert.equal(fact.attribution, 'USER');
+          assert.equal(f.billing.calls.at(-1).body.requestedUnits, '230000');
+          assert.equal(row.settled_credits, '230000');
+        }
+        const zeroInput = ['nested', 'directZero'].includes(scenario) || (['only', 'late'].includes(scenario) && i === 1);
+        assert.equal(BigInt(fact.abortRiskMicroCny) > 0n, limited && !zeroInput);
+        assert.equal(f.billing.procurements.length, i + 1);
+      }
+      f.deepseek.handler = async () => limited ? Response.json(usageSuccess()) : sseResponse([delta, 'data: [DONE]\n\n']);
+      const boundary = bytes => f.call(route, { body: { ...body, messages: [
+        { role: 'user', content: 'x'.repeat(bytes - JSON.stringify(body).length) },
+      ] } });
+      const fourth = await boundary(40321);
+      assert.equal(fourth.status, limited ? 413 : 200);
+      if (limited) {
+        assert.equal(f.deepseek.requests.length, 3);
+        assert.equal(f.billing.calls.at(-1).body.requestedUnits, '0');
+      }
+      const answer = limited ? await boundary(40320) : fourth;
+      assert.equal(answer.status, 200);
+      assert.match(await answer.text(), limited ? /choices/u : /ok/u);
+      await flushWaits(f);
+      assert.equal(f.deepseek.requests.length, 4);
+      assert.equal(f.deepseek.requests.at(-1).body.stream, !limited);
+    });
+  }
+}
+
+for (const scope of ['personal', 'team/team-1']) {
+  for (const phase of ['headers', 'cleanup', 'http', 'body', 'pending', 'preflight']) {
+    test(scope + ': provider order ' + phase, { timeout: 10000 }, async t => {
+      const f = fixture(t);
+      f.teamAccess.answer = () => teamPermit('alice');
+      const route = '/v1/ai/' + scope + '/chat/completions';
+      const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: '' }], stream: false };
+      let socket;
+      let headersPending;
+      const server = createServer((req, res) => {
+        socket = res.socket;
+        if (phase === 'preflight') {
+          headersPending.resolve();
+          return;
+        }
+        res.writeHead(phase === 'http' ? 503 : 200);
+        res.write('{"choices":');
+      });
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+      t.after(() => {
+        server.closeAllConnections();
+        server.close();
+      });
+      const url = 'http://127.0.0.1:' + server.address().port;
+      for (let i = 0; i < 4; i++) {
+        const client = new AbortController();
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        f.deepseek.handler = async ({ signal }) => {
+          if (phase === 'preflight') {
+            headersPending = entered;
+            return fetch(url, { signal });
+          }
+          if (phase === 'headers') {
+            const failure = Promise.reject(new DOMException('independent', 'AbortError'));
+            failure.catch(() => entered.resolve());
+            return failure;
+          }
+          if (phase === 'cleanup') return new Response(new ReadableStream({
+            cancel() { entered.resolve(); return release.promise; },
+          }), { status: 503 });
+          const response = await fetch(url, { signal });
+          if (phase === 'http') {
+            const cancel = response.body.cancel.bind(response.body);
+            t.mock.method(response.body, 'cancel', () => {
+              entered.resolve();
+              return cancel();
+            });
+          } else {
+            const text = Response.prototype.text;
+            t.mock.method(Response.prototype, 'text', function () {
+              const reading = text.call(this);
+              if (phase === 'pending') entered.resolve();
+              else {
+                reading.catch(error => {
+                  entered.resolve(error.message);
+                  if (i > 0) client.abort();
+                });
+                socket.destroy();
+              }
+              return reading;
+            }, { times: 1 });
+          }
+          return response;
+        };
+        f.state.loseOnce = i === 2 ? 'settle' : null;
+        const requestId = 'phase_' + phase + '_' + i;
+        const call = f.call(route, { body, signal: client.signal, requestId });
+        const observation = await entered.promise;
+        if (phase === 'body') assert.equal(observation, 'terminated');
+        assert.equal(f.deepseek.requests.at(-1).signal.aborted, phase === 'body' && i > 0);
+        const userStop = phase === 'pending' || phase === 'preflight';
+        const stopped = i > 0 || userStop;
+        if (stopped && phase !== 'body') client.abort();
+        release.resolve();
+        const result = await call;
+        if (i !== 2) assert.equal(result.status === 499, userStop);
+        const settlement = f.billing.calls.at(-1);
+        if (i === 2) {
+          await f.alarmAll();
+          const replay = f.billing.calls.at(-1);
+          assert.notEqual(replay, settlement);
+          assert.equal(replay.key, settlement.key);
+          assert.deepEqual(replay.body, settlement.body);
+        }
+        assert.equal(f.deepseek.requests.length, i + 1);
+        assert.equal(f.billing.procurements.length, i + 1);
+        assert.equal(settlement.body.procurement.terminationReason, userStop ? 'USER_ABORT' : 'UPSTREAM_ERROR');
+        assert.equal(f.billing.streakFor(settlement.body), userStop ? i + 1 : 0);
+        assert.equal(settlement.body.requestedUnits, '0');
+        const row = f.ledgerRows().find(entry => entry.request_id === requestId);
+        assert.equal(row.termination_reason, settlement.body.procurement.terminationReason);
+        assert.equal(row.settled_credits, '0');
+        assert.equal(row.released_credits, row.held_credits);
+      }
+      if (!['pending', 'preflight'].includes(phase)) {
+        f.deepseek.handler = async () => sseResponse(['data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', 'data: [DONE]\n\n']);
+        const reply = await f.call(route, { body: { ...body, stream: true, messages: [
+          { role: 'user', content: 'x'.repeat(40321 - JSON.stringify({ ...body, stream: true }).length) },
+        ] } });
+        assert.equal(reply.status, 200);
+        assert.match(await reply.text(), /ok/u);
+        await flushWaits(f);
+        assert.equal(f.deepseek.requests.at(-1).body.stream, true);
+        assert.equal(f.deepseek.requests.length, 5);
+      }
+    });
+  }
+}
+
+for (const loseComplete of [false, true]) {
+  test('guard retains the receipt reason after losing metered, lost complete=' + loseComplete, async t => {
+    const f = fixture(t);
+    const guards = f.env.AI_BILLING_GUARDS;
+    f.env.AI_BILLING_GUARDS = {
+      idFromName: guards.idFromName,
+      get(id) {
+        return { fetch(request) {
+          const path = new URL(request.url).pathname;
+          if (path === '/metered' || (loseComplete && path === '/complete')) throw new Error('lost notification');
+          return guards.get(id).fetch(request);
+        } };
+      },
+    };
+    f.deepseek.handler = async () => new Response(null, { status: 503 });
+    const response = await f.call('/v1/ai/personal/chat/completions', {
+      requestId: 'guard_notify', body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }] },
+    });
+    assert.equal(response.status, 503);
+    await flushWaits(f);
+    await f.alarmAll();
+    const guard = [...f.guardObjects.values()][0].store.get('guard');
+    assert.equal(guard.phase, 'done');
+    assert.equal(guard.terminationReason, 'UPSTREAM_ERROR');
+    assert.equal(f.ledgerRows()[0].termination_reason, guard.terminationReason);
+    assert.equal(f.billing.procurements.length, 1);
+    assert.equal(f.deepseek.requests.length, 1);
+  });
+}
+
+for (const streaming of [false, true]) {
+  test('provider error settles confirmed input once without an answer, stream=' + streaming, async t => {
+    const f = fixture(t);
+    const data = { id: 'upstream-input', error: { code: 'failure' },
+      usage: { prompt_tokens: 100, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 100, completion_tokens: 0 } };
+    f.deepseek.handler = async () => streaming ? sseResponse(['data: ' + JSON.stringify(data) + '\n\n']) : Response.json(data);
+    const response = await f.call('/v1/ai/personal/chat/completions', {
+      requestId: 'paid_failure', body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream: streaming },
+    });
+    if (streaming) {
+      assert.equal(response.status, 200);
+      const events = await response.text();
+      assert.match(events, /event: error/u);
+      assert.match(events, /UPSTREAM_CHARGED/u);
+    } else {
+      assert.equal(response.status, 502);
+      const failure = await response.json();
+      assert.deepEqual([failure.code, failure.retryable, failure.billedUnits], ['UPSTREAM_CHARGED', false, '230000']);
+    }
+    await flushWaits(f);
+    await f.alarmAll();
+    assert.equal(f.deepseek.requests.length, 1);
+    assert.equal(f.billing.procurements.length, 1);
+    const [row] = f.ledgerRows();
+    assert.deepEqual([row.termination_reason, row.attribution, row.usage_source, row.settled_credits],
+      ['UPSTREAM_ERROR', 'USER', 'OFFICIAL', '230000']);
+    assert.equal(BigInt(row.released_credits) + 230000n, BigInt(row.held_credits));
+    assert.equal(f.billing.streakFor(f.billing.calls.at(-1).body), 0);
+  });
+}
+
+for (const tokens of [0,100]) {
+  test('HTTP 503 uses confirmed input and allows retry only on a confirmed zero, tokens=' + tokens, async t => {
+    const f = fixture(t);
+    f.deepseek.handler = async () => Response.json({ usage: { prompt_tokens: tokens, prompt_cache_hit_tokens: 0,
+      completion_tokens: 0 } }, { status: 503 });
+    const response = await f.call('/v1/ai/personal/chat/completions', {
+      requestId: 'http_receipt', body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream: true },
+    });
+    assert.equal(response.status, 503);
+    const error = await response.json();
+    assert.deepEqual([error.code, error.retryable, error.billedUnits],
+      tokens ? ['UPSTREAM_CHARGED', false, '230000'] : ['UPSTREAM_RETRYABLE', true, '0']);
+    await flushWaits(f);
+    const [row] = f.ledgerRows();
+    assert.deepEqual([row.termination_reason, row.metering_status, row.settled_credits],
+      ['UPSTREAM_ERROR', 'CONFIRMED', error.billedUnits]);
+    assert.equal(f.deepseek.requests.length, 1);
+  });
+}
+
+test('HTTP 503 with received content cannot be retried even with a confirmed zero', async t => {
+  const f = fixture(t);
+  f.deepseek.handler = async () => Response.json({
+    choices: [{ message: { content: 'hello' } }],
+    usage: { prompt_tokens: 0, prompt_cache_hit_tokens: 0, completion_tokens: 0 },
+  }, { status: 503 });
+  const response = await f.call('/v1/ai/personal/chat/completions', {
+    requestId: 'zero_content', body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream: true },
+  });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).retryable, false);
+  assert.equal(f.deepseek.requests.length, 1);
+});
+
+for (const [model, version, sha, rate] of [
+  ['deepseek-flash', 'DeepSeek-V4.1-Flash-1214', 'c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b', 8],
+  ['deepseek-v4-pro', 'DeepSeek-V4-Pro-0813', '8f9f37ca37fdc4f5fd36d5cf4d3b0e8392edb4e894fd10cc0d70b4957c8633cf', 27],
+]) {
+  test(model + ' meters received fields once, including tool deltas, on provider disconnect', async t => {
+    const f = fixture(t);
+    const frame = (id, delta) => 'id: ' + id + '\ndata: ' +
+      JSON.stringify({ id: 'shared-response-id', choices: [{ delta }] }) + '\n\n';
+    const args = (index, value) => ({ index, function: { arguments: value } });
+    const first = frame(1, { reasoning_content: '思', tool_calls: [args(0, '{"ci')] });
+    f.deepseek.handler = async () => sseResponse([
+      first, first, frame(2, { reasoning_content: '考', content: '你', tool_calls: [args(1, '{"value":')] }),
+      frame(3, { content: '好', tool_calls: [args(0, 'ty":"北京"}')] }),
+    ]);
+    const response = await f.call('/v1/ai/personal/chat/completions', {
+      body: { model: 'molis/' + model, messages: [{ role: 'user', content: 'x' }], stream: true },
+    });
+    const text = await response.text();
+    assert.match(text, /UPSTREAM_CHARGED/u);
+    await flushWaits(f);
+    assert.equal(f.deepseek.requests.length, 1);
+    const settle = f.billing.calls.at(-1).body;
+    // Official tokenizer.json counts 1 + 1 + 5 + 3. No synthetic thinking end.
+    assert.equal(settle.requestedUnits, String(10 * rate * 1150));
+    assert.equal(settle.procurement.outputTokens, '10');
+    assert.equal(settle.procurement.inputHitTokens, '0');
+    assert.equal(settle.procurement.tokenizerSha256, sha);
+    for (const row of [f.receiptRows()[0], f.ledgerRows()[0]]) {
+      assert.equal(row.termination_reason, 'UPSTREAM_ERROR');
+      assert.equal(row.usage_evidence, 'MMMT');
+      assert.equal(row.metering_status, 'ESTIMATED');
+      assert.equal(row.model_version, version);
+      assert.equal(row.tokenizer_sha256, sha);
+      assert.equal(row.tokenizer_version, settle.procurement.tokenizerVersion);
+      assert.doesNotMatch(JSON.stringify(row), /北京|思考|你好/u);
+    }
+  });
+}
+
+test('only absent counters are supplemented, preserving official zero and the cheapest input rate', async t => {
+  const f = fixture(t);
+  for (const [usage, evidence, hit, output, charge] of [
+    [null, 'TMMT', '5', '1', '10350'],
+    [{ completion_tokens: 0 }, 'TMMV', '5', '0', '1150'],
+    [{ prompt_tokens: 0 }, 'VMMT', '0', '1', '9200'],
+    [{ prompt_tokens: 0, prompt_cache_hit_tokens: 0, completion_tokens: 0 }, 'VVVV', '0', '0', '0'],
+  ]) {
+    f.reset();
+    f.deepseek.handler = async () => Response.json({ choices: [{ message: { content: 'ok' } }], usage });
+    const response = await f.call('/v1/ai/personal/chat/completions', {
+      requestId: 'meter_' + evidence, body: { model: 'molis/deepseek-flash', stream: false,
+        thinking: { type: 'disabled' }, messages: [{ role: 'user', content: 'hello' }] },
+    });
+    assert.equal(response.status, 200);
+    const item = f.billing.calls.at(-1).body;
+    assert.equal(item.requestedUnits, charge);
+    const p = item.procurement;
+    assert.deepEqual([p.usageEvidence, p.inputHitTokens, p.inputMissTokens, p.outputTokens], [evidence, hit, '0', output]);
+    assert.equal(!!p.tokenizerSha256, evidence.includes('T'));
+  }
+});
+
+for (const stream of [false, true]) {
+  test('freeze the metering event across a delayed settlement and replay, stream=' + stream, async t => {
+    const f = fixture(t);
+    const start = Date.now();
+    let now = start;
+    t.mock.method(Date, 'now', () => now);
+    f.state.loseOnce = 'settle';
+    f.deepseek.handler = async () => {
+      now = start + 5000;
+      if (!stream) return Response.json(usageSuccess());
+      return sseResponse(['data: ' + JSON.stringify(usageSuccess()) + '\n\n', 'data: [DONE]\n\n']);
+    };
+    const response = await f.call('/v1/ai/team/team-1/chat/completions', {
+      body: { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hello' }], stream },
+    });
+    assert.equal(response.status, 200);
+    await response.text();
+    await flushWaits(f);
+    const [hold, settle] = f.billing.calls;
+    assert.equal(hold.body.occurredAt, start);
+    assert.equal(settle.body.occurredAt, start + 5000);
+    assert.equal(settle.body.procurement.occurredAt, start + 5000);
+    now = start + 11000;
+    await f.alarmAll();
+    assert.equal(f.billing.calls.length, 3);
+    assert.deepEqual(f.billing.calls.at(-1).body, settle.body);
+    assert.equal(f.billing.calls.at(-1).key, settle.key);
+    assert.equal(f.deepseek.requests.length, 1);
+    assert.equal(f.ledgerRows()[0].created_at, start);
+  });
+}
+
+for (const scenario of ['finish-ping', 'done-ping', 'finish-usage', 'regrant-abort',
+  'split', 'duplicate', 'partial-duplicate', 'updated', 'more-content',
+  'same-frame', 'same-after-output', 'split-after-output', 'partial-after-output', 'repeated-event']) {
+  test('team stream freezes delivery and usage at the observed event: ' + scenario, {timeout: 5000}, async t => {
+    const f = fixture(t);
+    const start = Date.now();
+    let now = start;
+    t.mock.method(Date, 'now', () => now);
+    const client = new AbortController();
+    let source;
+    f.deepseek.handler = async () => new Response(new ReadableStream({
+      start(controller) { source = controller; },
+    }), {headers: {'Content-Type': 'text/event-stream'}});
+    const response = await f.call('/v1/ai/team/team-1/chat/completions', {
+      signal: client.signal,
+      body: {model: 'molis/deepseek-flash', messages: [{role: 'user', content: 'hello'}], stream: true},
+    });
+    const reader = response.body.getReader();
+    const send = text => source.enqueue(new TextEncoder().encode(text));
+    const read = async () => new TextDecoder().decode((await reader.read()).value);
+    const frame = body => 'data: ' + JSON.stringify(body) + '\n\n';
+    const delta = frame({choices: [{delta: {content: 'hello'}}]});
+    const done = 'data: [DONE]\n\n';
+    const input = {prompt_tokens: 100, prompt_cache_hit_tokens: 0};
+    const output = {completion_tokens: 1};
+    const full = {...input, ...output};
+    const first = 'id: first\n' + delta;
+    send(first);
+    assert.equal(await read(), first);
+    now = start + 5000;
+    let occurred = now;
+    if (scenario === 'regrant-abort') {
+      f.teamAccess.answer = () => Response.json({userId: 'alice', teamId: 'team-1', accessRevision: 'new',
+        proof: {space: 's', userId: 'alice', versions: {membership: 0}}});
+      send(delta);
+      const denied = await read();
+      assert.match(denied, /TEAM_ACCESS_CHANGED/u);
+      assert.doesNotMatch(denied, /hello/u);
+      client.abort();
+    } else if (scenario.startsWith('finish-') || scenario === 'done-ping') {
+      const terminal = scenario === 'done-ping' ? done : frame({choices: [{finish_reason: 'stop'}]});
+      send(delta);
+      send(terminal);
+      send(scenario === 'finish-usage' ? frame({usage: full}) : ': heartbeat\n\n');
+      assert.equal(await read(), delta);
+      assert.equal(await read(), terminal);
+      client.abort();
+    } else {
+      const report = async usage => {
+        const event = frame({usage});
+        send(event);
+        assert.equal(await read(), event);
+      };
+      await report(scenario === 'split' ? input : full);
+      now = start + 6000;
+      if (scenario === 'split') {
+        await report(output);
+        occurred = now;
+      }
+      if (['same-after-output', 'split-after-output', 'partial-after-output'].includes(scenario)) {
+        now = start + 8000;
+        send(delta);
+        assert.equal(await read(), delta);
+        now = start + 8500;
+        await report(scenario === 'same-after-output' ? full : input);
+        occurred = scenario === 'partial-after-output' ? start + 12000 : now;
+      }
+      now = start + 11500;
+      if (scenario === 'same-frame') {
+        const event = frame({choices: [{delta: {content: 'tail'}}], usage: full});
+        send(event);
+        assert.equal(await read(), event);
+        occurred = now;
+      }
+      if (scenario === 'split-after-output') {
+        await report(output);
+        occurred = now;
+      }
+      if (scenario === 'repeated-event') {
+        send(first);
+        assert.equal(await read(), first);
+        await report(full);
+      }
+      if (scenario === 'duplicate') await report(full);
+      if (scenario === 'partial-duplicate') await report(output);
+      if (scenario === 'updated') {
+        await report({...full, completion_tokens: 2});
+        occurred = now;
+      }
+      if (scenario === 'more-content') {
+        send(delta);
+        assert.equal(await read(), delta);
+        occurred = start + 12000;
+      }
+      now = start + 12000;
+      send(done);
+      source.close();
+      assert.equal(await read(), done);
+      assert.equal((await reader.read()).done, true);
+    }
+    await flushWaits(f);
+    assert.equal(f.deepseek.requests.length, 1);
+    assert.equal(f.billing.calls.length, 2);
+    const settle = f.billing.calls.at(-1).body;
+    assert.equal(settle.procurement.terminationReason, 'NORMAL_COMPLETE');
+    assert.equal(settle.procurement.abortRiskMicroCny, '0');
+    assert.equal(settle.procurement.occurredAt, occurred);
+    assert.equal(settle.occurredAt, occurred);
+  });
+}
+
+for (const route of ['personal', 'team/team-1']) {
+  test('HTTP 503 freezes paid usage before cleanup and a later stop for ' + route, async t => {
+    const f = fixture(t);
+    const client = new AbortController();
+    const start = Date.now();
+    let now = start;
+    t.mock.method(Date, 'now', () => now);
+    f.deepseek.handler = async () => {
+      now = start + 5000;
+      const response = Response.json({usage: {prompt_tokens: 100, prompt_cache_hit_tokens: 0,
+        completion_tokens: 0}}, {status: 503});
+      const dispose = response.body.cancel.bind(response.body);
+      response.body.cancel = async reason => {
+        await dispose(reason);
+        now = start + 12000;
+        client.abort();
+      };
+      return response;
+    };
+    const response = await f.call('/v1/ai/' + route + '/chat/completions', {
+      signal: client.signal,
+      body: {model: 'molis/deepseek-flash', messages: [{role: 'user', content: 'hello'}], stream: true},
+    });
+    const error = await response.json();
+    assert.equal(response.status, 502);
+    assert.deepEqual([error.code, error.retryable, error.billedUnits], ['UPSTREAM_CHARGED', false, '230000']);
+    await flushWaits(f);
+    const settle = f.billing.calls.at(-1).body;
+    assert.equal(settle.procurement.terminationReason, 'UPSTREAM_ERROR');
+    assert.equal(settle.occurredAt, start + 5000);
+    assert.equal(settle.procurement.occurredAt, settle.occurredAt);
+    assert.equal(f.deepseek.requests.length, 1);
+    assert.equal(f.billing.streakFor(settle), 0);
+  });
+}
+
+test('team delivery rate limit after settlement does not advertise a free retry', async t => {
+  const f = fixture(t);
+  const limited = () => Response.json({error: 'SYNC_RATE_LIMITED'}, {status: 429});
+  f.teamAccess.answer = limited;
+  const call = () => f.call('/v1/ai/team/team-1/chat/completions', {
+    body: {model: 'molis/deepseek-flash', messages: [{role: 'user', content: 'hi'}], stream: false},
+  });
+  const early = await (await call()).json();
+  assert.deepEqual([early.code, early.retryable, early.billedUnits], ['SYNC_RATE_LIMITED', true, '0']);
+  f.teamAccess.answer = () => teamPermit('alice');
+  f.deepseek.handler = async () => {
+    f.teamAccess.answer = limited;
+    return Response.json(usageSuccess());
+  };
+  const late = await (await call()).json();
+  assert.deepEqual([late.code, late.retryable, late.billedUnits], ['SYNC_RATE_LIMITED', false, '25990000']);
+  assert.equal(f.deepseek.requests.length, 1);
+  assert.equal(f.ledgerRows()[0].settled_credits, late.billedUnits);
+});
+
+test('sustained team SSE batches independently arriving frames within the admission limit', async t => {
+  const f = fixture(t);
+  let source;
+  f.teamAccess.answer = () => f.teamAccess.requests.length > 600
+    ? Response.json({error: 'SYNC_RATE_LIMITED'}, {status: 429}) : teamPermit('alice');
+  f.deepseek.handler = async () => new Response(new ReadableStream({
+    start(controller) { source = controller; },
+  }), {headers: {'Content-Type': 'text/event-stream'}});
+  const response = await f.call('/v1/ai/team/team-1/chat/completions', {
+    body: {model: 'molis/deepseek-flash', messages: [{role: 'user', content: 'hi'}], stream: true},
+  });
+  const text = response.text();
+  const frames = Array.from({length: 603}, (_, i) =>
+    'data: ' + JSON.stringify({choices: [{delta: {content: '片段' + i}}]}) + '\n\n');
+  frames.push('data: ' + JSON.stringify(usageSuccess()) + '\n\n', 'data: [DONE]\n\n');
+  for (const frame of frames) {
+    source.enqueue(new TextEncoder().encode(frame));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  source.close();
+  assert.ok(await text === frames.join(''));
+  assert.ok(f.teamAccess.requests.length <= 600);
+  assert.equal(f.deepseek.requests.length, 1);
+  assert.equal(f.ledgerRows()[0].settled_credits, '25990000');
+});

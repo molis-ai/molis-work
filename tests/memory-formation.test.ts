@@ -90,7 +90,7 @@ test("MEM-FORM BL-1073 without the Host's rule for its protocol, a formation rep
   assert.deepEqual(result.formation.extraction.usage, { output_tokens: 75 });
 });
 
-test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason) and other-scene formal context without blocking new candidates", async t => {
+test("MEM-31 MEM-FORM extraction excludes expired and disabled (whatever the reason) formal context, keeps what another AI noted, and blocks no new candidates", async t => {
   let now = new Date("2026-10-23T10:00:00Z");
   const originals = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction();
   const contexts: Array<{ ids: string[]; targets: string[] }> = [];
@@ -101,7 +101,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
   const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), basisGone = await seed("依据不在的发布事实");
   await env.raw(person).disable({ memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "person" });
   await env.raw(person).disable({ memory_id: basisGone.memory_id, expected_version: basisGone.version, operation_id: "basis-gone-context", reason: "basis-gone" });
-  const other = await memory.write({ ...person, current_scene: "coding" }, { text: "仅编程场景可读事实", kind: "fact" });
+  const other = await memory.write({ ...person, current_scene: "coding" }, { text: "在编程里记下的事实", kind: "fact" });
   const active = await seed("仍然生效的发布事实"); now = new Date("2026-10-23T12:00:00Z");
   const before = await env.raw(person).list();
   const backend = observeMemoryBackend(env.raw(person), bound => ({ ...bound, candidates: { ...bound.candidates, async form(input) {
@@ -112,9 +112,10 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason
   extraction.set([proposal(text, { basis: "inferred" })]);
   const result = await service.learnFromWork(caller("exclude-inactive"), { said: [text], sources: [originals.add("active-source", text)] });
   assert.equal(result.formation.outcome, "completed"); assert.equal(result.learned.length, 1);
-  assert.deepEqual(contexts[0]!.ids, [active.memory_id]);
-  assert.deepEqual(new Set(contexts[0]!.targets), new Set([active.memory_id]));
-  for (const id of [expired.memory_id, disabled.memory_id, basisGone.memory_id, other.memory!.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
+  const standing = [active.memory_id, other.memory!.memory_id];
+  assert.deepEqual([...contexts[0]!.ids].sort(), [...standing].sort(), "what Coding noted is there too, or the same thing would be noted twice");
+  assert.deepEqual(new Set(contexts[0]!.targets), new Set(standing));
+  for (const id of [expired.memory_id, disabled.memory_id, basisGone.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
   assert.deepEqual(await env.raw(person).list(), before, "forming a candidate does not clear old states or extend their deadlines");
   savePrefs(memory, person, "personal", { task_recall: false }); savePrefs(memory, person, "project", { task_recall: false });
   const next = "以后发布后再归档", source = originals.add("recall-off-source", next); extraction.set([proposal(next, { basis: "inferred" })]);

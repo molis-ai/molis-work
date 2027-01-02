@@ -12,6 +12,7 @@ export { SESSIONS_SURFACE_ID, type HandedSession, type ReadMaterial } from "./as
 export type { ChangeWait } from "./assistant-change-waits.js";
 export { refusedAssistant } from "./assistant-requests.js";
 export { PRESENT, type Standing, UNKNOWN, type WaitedThing } from "./assistant-waited-things.js";
+export type { ServiceKind, ServiceMessages } from "./assistant-waited-messages.js";
 export { ASSISTANT_DUE_OWNER, AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant-followups.js";
 export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, nobodyAsked, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
 export { checkDelivery } from "./assistant-inputs.js";
@@ -45,7 +46,10 @@ export { callingWork, CHANGE_WAITS_DUE_OWNER, conversationWork,
   sessionRef, workPartition, workReference, type AssistantHostParts, type AssistantSendCaller,
 } from "./assistant-service-shared.js";
 export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";
+export type { AssistantAcquaintance } from "./assistant-service-shared.js";
 export { assistantSettingActions, assistantSettingOwner, assistantSettingsProvider } from "./assistant-setting-records.js";
+export { ASSISTANT_IDENTITY_JOURNAL, assistantIdentityReplica, readAssistantRow } from "./assistant-identity.js";
+export { ASSISTANT_NAME_ACTIONS, assistantNamesRegistration } from "./assistant-name-actions.js";
 export {
   ASSISTANT_STORE_NAME, AssistantStore, assistantWorkForSession, createQuestionDrafts, databaseFile, recoverAssistantDrafts, type QuestionDraftStore, type StoredWork,
 } from "./assistant-store.js";

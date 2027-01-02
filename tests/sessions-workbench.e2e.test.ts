@@ -411,12 +411,12 @@ test("SRB-19: after failing to locate an older hit, the next hit and a return to
     document.querySelector('[data-detail-query]').value = 'contrast';
     document.querySelector('[data-detail-search-run]').click();
   })()`);
-  await waitFor("document.querySelector('[data-detail-retry]')?.checkVisibility()");
+  await waitFor("document.querySelector('[data-session-failure] [data-molis-failure-step]')?.checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-session-failure] [data-molis-call-id]')?.dataset.molisCallId"), "hit-503");
   for (const [count, text] of [["2/2", "Updated contrast"], ["1/2", "Fix contrast"]]) {
     await evaluate("document.querySelector('[data-detail-hit-next]').click()");
     await waitFor(`document.querySelector('.sessions-detail-search output')?.textContent === '${count}' && document.querySelector('.mw-transcript mark[aria-current]')?.textContent === 'contrast'`);
-    assert.equal(await evaluate(`document.querySelector('.mw-transcript').textContent.includes('${text}') && !document.querySelector('[data-detail-retry]')`), true);
+    assert.equal(await evaluate(`document.querySelector('.mw-transcript').textContent.includes('${text}') && !document.querySelector('[data-session-failure] [data-molis-failure-step]')`), true);
   }
 });
 

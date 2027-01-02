@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_ASSISTANT_PROACTIVE, type ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { renderProactiveBody, renderProactiveSettings } from "../apps/workbench/src/settings-proactive.js";
-import { renderSuggestion } from "../apps/workbench/src/suggestion-parts.js";
+import { draftToCopy, renderSuggestion } from "../apps/workbench/src/suggestion-parts.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -223,6 +223,18 @@ test("117-8 what was written ahead stands on the card with what is missing and w
       assert.ok(!/\{\w+\}/u.test(closed), locale);
     });
   }
+});
+
+test("117-8 who copies a correction gets the new wording as it was written, without the old one struck through above it", () => {
+  const same = "# 议程\n\n1. 入口\n2. [名单](https://a.example)\n\n| 姓名 | 时间 |\n| --- | --- |\n| 王 | 17:30 |";
+  for (const [text, copied] of [
+    [same, same],
+    ["~~17:30 在南门集合。~~\n\n17:30 在东门集合。", "17:30 在东门集合。"],
+    ["## 提醒\n\n~~在南门集合。~~\n\n在东门集合。\n\n## 须知\n\n- ~~走南门~~\n- 走东门\n- 带手电", "## 提醒\n\n在东门集合。\n\n## 须知\n\n- 走东门\n- 带手电"],
+    ["| 姓名 | 时间 |\n| --- | --- |\n| 王 | ~~17:00~~ 17:30 |", "| 姓名 | 时间 |\n| --- | --- |\n| 王 | 17:30 |"],
+    ["~~旧~~ 新的写作 `~~原样~~`\n\n```\n~~代码~~\n```", "新的写作 `~~原样~~`\n\n```\n~~代码~~\n```"],
+    ["约 3~~5 人", "约 3~~5 人"], ["~~只有旧的~~", "~~只有旧的~~"],
+  ] as const) assert.equal(draftToCopy(text), copied);
 });
 
 test("117-8 what stands in the open list is told to have been seen, once", async t => {

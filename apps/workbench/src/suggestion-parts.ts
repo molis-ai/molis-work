@@ -4,6 +4,12 @@ import { dateArg, escapeHtml, format, icon, listArg, type PluginIconName, render
 /** The days something was done on, each once: five times in one morning is one day. */
 const daysOf = (occasions: ProactiveSuggestion["occasions"]): string[] => [...new Set([...occasions].sort((a, b) => a.at < b.at ? -1 : 1).map(({ at }) => format.date(at, "month-day")))];
 
+const CODE = /(^(?:```|~~~)[^\n]*\n[\s\S]*?^(?:```|~~~)[^\S\n]*$|`[^`\n]+`)/mu, STRUCK = "~~(?=[^\\s~])(?:[^~]|~(?!~))*~~";
+/** A line, or an item of a list, of old wording alone, with the blank lines under it; then what stands among other words. */
+const STRUCK_LINE = new RegExp(`^[^\\S\\n]*(?:(?:[-*+]|\\d+[.)])[^\\S\\n]+)?${STRUCK}[^\\S\\n]*(?:\\n+|$(?![\\s\\S]))`, "gmu"), STRUCK_WORDS = new RegExp(`${STRUCK}[^\\S\\n]?`, "gu");
+/** A correction shows the old wording struck through above the new. Who copies it wants the new one: the Markdown goes as it was written, without what is struck through outside code. */
+export const draftToCopy = (text: string): string => text.split(CODE).map((part, at) => at % 2 ? part : part.replace(STRUCK_LINE, "").replace(STRUCK_WORDS, "")).join("").trim() || text;
+
 /** What was written ahead (decision 163): its name and how much is missing on one line, and the whole of it in place once opened. The page sets the text itself, as the words of a document. */
 function renderDraft(id: string, { title, missing, changed }: ProactiveDraft, open: boolean): string {
   const region = `suggestion-draft-${escapeHtml(id)}`;

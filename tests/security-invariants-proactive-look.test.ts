@@ -815,6 +815,12 @@ test("S-task-report-read-only 117-8 in the conversation a draft stays as long as
   const [one] = b.gate.suggestions<KeptSuggestion>(PERSONAL_SPACE_PROJECT_ID);
   await b.write({ suggestion_id: one!.suggestion_id });
   assert.deepEqual((await b.looks.carried(one!))!.subjects, [row], "the row goes along with the space it stands in");
+  // What stands in the personal space itself goes by its own words, though its overview lists it.
+  b.world.overviews.push({ partition_id: PERSONAL_SPACE_PROJECT_ID, install_id: "i", plugin_id: "notes", kind: "note", row_id: "n1", fields: { title: "n1", status: "open", updated_at: "2026-12-30T00:30:00.000Z" } });
+  await b.write({ suggestion_id: one!.suggestion_id, sources: [{ kind: "note", id: "n1" }] });
+  assert.deepEqual((await b.looks.carried(one!))!.subjects, [row, own]);
+  b.things.set("n1", "入口改到东门。");
+  assert.deepEqual((await b.looks.carried(one!))!.changed, ["n1"], "and what it says now is noticed");
   b.gate.leaveOut("p-b", true);
   assert.equal(await b.looks.carried(one!), undefined, "left out, that project is not read for it");
   b.gate.leaveOut("p-b", false);

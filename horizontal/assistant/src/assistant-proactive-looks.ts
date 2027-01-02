@@ -516,9 +516,14 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       const reads = await ports.reads(work());
       if (!reads) throw assistantErrors.state("Nothing can be read now", { key: "common.error.unavailable" });
       const elsewhere = project_id === PERSONAL_SPACE_PROJECT_ID && named.length ? (await overviewsSeen(reads)).things : [];
-      const from = new Map<string, Pick<KeptDraft["sources"][number], "subject" | "space">>();
-      for (const { subject, space } of [...one.body.sources, ...named.map(subject => ({ subject, space: overviewThing(elsewhere, subject)?.row.partition_id }))]) from.set(JSON.stringify([subject.kind, subject.id, space ?? null]), { subject: { kind: subject.kind, id: subject.id }, ...(space === undefined ? {} : { space }) });
-      const read = readerOf(project_id, reads, signal), found = await Promise.all([...from.values()].map(async source => ({ source, now: await read(source) })));
+      const read = readerOf(project_id, reads, signal), from = new Map<string, Pick<KeptDraft["sources"][number], "subject" | "space">>();
+      // As in `checked`: what stands here itself goes by its own words where they can be read, and not by its row.
+      const placed = await Promise.all(named.map(async subject => {
+        const space = overviewThing(elsewhere, subject)?.row.partition_id, own = space === project_id ? await read({ subject }) : undefined;
+        return { subject, space: own && own !== "gone" && own.digest !== null ? undefined : space };
+      }));
+      for (const { subject, space } of [...one.body.sources, ...placed]) from.set(JSON.stringify([subject.kind, subject.id, space ?? null]), { subject: { kind: subject.kind, id: subject.id }, ...(space === undefined ? {} : { space }) });
+      const found = await Promise.all([...from.values()].map(async source => ({ source, now: await read(source) })));
       const unread = found.flatMap(({ source: { subject }, now }) => !now || now === "gone" ? [`${subject.kind} ${subject.id}`] : []);
       if (unread.length) throw refused(`${unread.join(", ")} cannot be read here. Write it without that, or leave this draft out. Nothing was kept.`);
       signal.throwIfAborted(); stands();

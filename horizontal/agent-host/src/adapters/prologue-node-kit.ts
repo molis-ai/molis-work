@@ -195,6 +195,7 @@ export interface RoundState {
     usePolicy?(id: string, assertCurrent: () => void): void;
     stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
+    readonly secondLook?: NonNullable<AgentStartExecution["secondLook"]>;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
     /** The person's own words opened it. */
@@ -498,6 +499,8 @@ export interface PrologueStartInput {
   round_tail?: readonly InstructionPart[];
   /** The plugin's own check of the conversation's goal, for this round (prologue-board-view.ts). */
   goal_check?: import("./prologue-board-view.js").GoalCheck;
+  second_look?: NonNullable<AgentStartExecution["secondLook"]>;
+  refuse_result?: NonNullable<AgentStartExecution["refuseResult"]>;
   compaction?: { prompt: string; above_tokens: number; keep_ratio?: number };
   /** Replies in a row that moved nothing on before the round stops (`AgentFrozenRole.stuck_after`). */
   stuck_after?: number;

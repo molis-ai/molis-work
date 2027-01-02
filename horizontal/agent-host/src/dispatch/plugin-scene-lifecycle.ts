@@ -182,6 +182,7 @@ export async function underPartAuthority(state: PluginSceneState, part: Dispatch
   const under: AgentStartAuthority = { ...authority, ...await forWorkOfPart(state, part, also), within: frozen, ...(authority.actions ? { actions: async (runtime, r) => ({ ...withinCharacter(await authority.actions!(runtime, r), frozen.character), reader: "work" as const }) } : {}),
     ...(also.task_instruction ? { task_instruction: also.task_instruction } : {}),
     ...(also.person ? { original_input: { ...also.person, install_id: owner.install_id } } : {}),
+    assertMayStart: () => state.ports.assertMayStart(),
     assertBeforeStart: () => {
       requireSynchronous(authority.assertBeforeStart?.()); state.ports.assertMayStart(); current(); also.check?.();
       if (!also.person && conversationOf(state, part.id)?.held === "stopped") throw handoutChanged("The person stopped it");

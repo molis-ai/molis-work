@@ -1,5 +1,5 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, UNSETTLED, hostNote } from "../run-prompts.js";
+import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, SECOND_LOOK_FOUND, UNSETTLED, hostNote } from "../run-prompts.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
@@ -23,7 +23,9 @@ import { createPrologueSavedHistory, type PrologueSavedHistoryPort, createProlog
 import { AsyncLocalStorage } from "node:async_hooks";
 import { errorMessage, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { isAbsolute } from "node:path";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import { isAbsolute, join } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers, gatewayStreamErrors } from "./prologue-gateway-answers.js";
@@ -32,7 +34,8 @@ import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
 import { unsettledNow, type Unsettled } from "../checks/before-stopping.js";
-import type { WorkPorts } from "../checks/work-rounds.js";
+import { secondLook, settledLook, toldFindings } from "../checks/second-look.js";
+import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
 import { createWorkStandings } from "../checks/work-standing.js";
 import { backgroundEndOf } from "./prologue-common.js";
 import { createChecksDesk } from "../checks/desk.js";
@@ -302,7 +305,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; workLifetimes: WorkLifetimes;
-  bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
+  bindChildPromptDispatch(dispatch: ChildPromptDispatch): void; secondLook(run: AgentRunRef): Promise<AgentSecondLook | undefined>;
   activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
@@ -642,10 +645,29 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   });
 
+  const attemptOf = (saved: SessionIndex | undefined, run: AgentRunRef) => saved?.attempts.find(one => one.run_id === run.run_id);
+  /** The conversations whose work is being looked over right now. */
+  const lookedOver = new Set<string>();
+  /** Whether another AI found something in what this round's work changed that the round is to deal with first. A look that cannot be made leaves the round to end as it would have. */
+  const lookOver = async (ref: AgentRunRef, active: NonNullable<ReturnType<typeof state.activeRuns.get>>, signal: AbortSignal): Promise<boolean> => {
+    const ask = active.secondLook, project = (await index.read(ref.session_id))?.owner.project_id, queue = options.reviewQueue;
+    if (!ask || !project || !queue) return false;
+    lookedOver.add(ref.session_id);
+    try {
+      await queue.refresh(project);
+      const found = await secondLook({ rounds: workRounds, now: () => new Date().toISOString(), kept: async run => attemptOf(await index.read(run.session_id), run)?.second_look,
+        keep: async (run, look) => { await index.update(run.session_id, saved => { const attempt = attemptOf(saved, run); if (attempt) attempt.second_look = look; }); },
+        written: runs => queue.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && runs.some(({ run_id }) => run_id === run.run_id) ? [{ path: document.workspace_path ? join(document.workspace_path, document.target_path) : document.target_path, before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) }, ref, ask, signal);
+      if (found === undefined || found === "waits") return found === "waits";
+      const told = await active.steer(hostNote(SECOND_LOOK_FOUND, { source: "second-look", findings: toldFindings(found.findings) }), SECOND_LOOK_FOUND, { reminder: { kind: "second-look", findings: found.findings.length } }).then(() => true, () => false);
+      if (!told) await found.untold();
+      return told;
+    } catch { return false; } finally { lookedOver.delete(ref.session_id); }
+  };
   checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), stopped: (board, session) => stoppedByThem(board, session, index), readView: session => port.conversationBoard!.read(session),
     readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run),
     subjectOf: effect => runtime.effects.get(effect)?.proposal.subject, ables: run => state.activeRuns.get(run)?.ables ?? [], asked: run => state.activeRuns.get(run)?.asked === true,
-    async tellUnsettled(session_id, run_id) {
+    async tellUnsettled(session_id, run_id, signal) {
       const active = state.activeRuns.get(run_id), able = active?.ables ?? [];
       if (!active?.live() || !active.selectPrompt || !able.length) return false;
       const told = await roundChecks.looked(run_id).catch(() => false);
@@ -653,7 +675,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       const found = await unsettledNow(workRounds, workStandings, { session_id, run_id }).catch((): Unsettled => ({ items: [] }));
       // One that runs no commands can still put right what a check of the person's found.
       const said = able.includes("commands") ? found : { items: found.items.filter(({ what }) => what === "check") };
-      return said.items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", ...said }), UNSETTLED, { reminder: { kind: "unsettled", ...said } }).then(() => true, () => false) || told;
+      return said.items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", ...said }), UNSETTLED, { reminder: { kind: "unsettled", ...said } }).then(() => true, () => false) || told || await lookOver({ session_id, run_id }, active, signal);
     },
     async writtenBefore(session_id, run, since) {
       const written: string[] = [];
@@ -669,7 +691,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return written;
     } });
 
-  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
+  return Object.assign(adapter, { /** What another AI found as it looked over the work that ended with this round. */ async secondLook(run: AgentRunRef): Promise<AgentSecondLook | undefined> {
+    const attempts = (await index.read(run.session_id))?.attempts ?? [], at = attempts.findIndex(one => one.run_id === run.run_id), look = attempts[at]?.second_look;
+    if (!look) return undefined;
+    // It still goes on only while a round of the same piece of work does.
+    const live = state.liveSessions.get(run.session_id), now = attempts.findIndex(one => one.run_id === live);
+    return now >= 0 && pieceFrom(attempts, now) <= at && (look.state !== "looking" || lookedOver.has(run.session_id)) ? look : settledLook(look);
+  }, inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
     roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];

@@ -21,6 +21,7 @@ import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY, memoryUpkeepNothing } from "./memory-extract.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
 import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
+import { secondLookAnswer } from "@molis-ai/molis-work-test-kit";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 export type CodingProviderRequest = { tools?: Array<{ name: string; description: string }>; system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
@@ -58,6 +59,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
    * so `respond` and `requests` see only the rounds' own calls. Off for tests that script the extraction themselves.
    */
   memoryExtractAside?: boolean;
+  /** `respond` answers another AI's look at what a round changed (115-8) as well. Otherwise each is answered with nothing found. */
+  looks?: "scripted";
   /** The provider speaks Chat Completions, as a service known to cache by exact prefix does (`ModelWireTraits`). */
   chatCompletions?: true;
   /** The model thinks before every answer, and the provider is set to it. */
@@ -99,6 +102,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       const payload = JSON.parse(body) as CodingProviderRequest;
       // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
       const night = memoryUpkeepNothing(body), result = isCodingSessionTitle(JSON.stringify(payload.system ?? payload.messages)) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
+        : !options.looks && secondLookAnswer(body) ? secondLookAnswer(body)!
         : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE_ANSWER)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY)
         : options.memoryExtractAside && night !== undefined ? cogniaModelResponse(night) : await respond(payload, requests.push(payload));

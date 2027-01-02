@@ -21,7 +21,7 @@ export const TASK_COLUMN_SHOWN = `document.querySelector(${JSON.stringify(TASK_C
  * `before` is a script run first in the workbench, which Coding's requests go through.
  */
 export async function openConversation(t: TestContext, respond: (request: CodingProviderRequest) => Response | Promise<Response>, before = "",
-  { extracted, ...options }: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions"> & {
+  { extracted, ...options }: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions" | "looks"> & {
     /** What is drawn out of what the person said, answered to the background extraction (memory.extract); nothing unless given. */ extracted?: (raw: string) => string } = {}) {
   const home = await codingProductHost(t, async request => {
     const raw = JSON.stringify(request), aside = extracted && isMemoryExtract(raw) ? extracted(raw) : asideReply(raw);

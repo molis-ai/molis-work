@@ -522,6 +522,14 @@ export interface AgentRuntimeAdapter {
   read(run: AgentRunRef): Promise<AgentRunView>;
   /** What the conversation's work had come to before a round (`AgentRunView.before`), for whoever shows what its commands came to. `read` leaves it out. */
   workBefore?(run: AgentRunView): Promise<AgentRunView["before"]>;
+  /** What another AI found as it looked over the work that ended with a round (`AgentRunView.second_look`), as it stands now. `read` leaves it out. */
+  secondLook?(run: AgentRunRef): Promise<AgentRunView["second_look"]>;
+  /** Has another AI look over the work of a round that is over, as the person asks. Answers once it has begun; what it comes to is on the round's record. */
+  lookOver?(run: AgentRunRef, looker: import("./agent-second-look.js").AgentLooker, wish: import("./agent-second-look.js").AgentLookWish, revoked?: AbortSignal): Promise<void>;
+  /** Ends a look the person asked for. */
+  stopLook?(run: AgentRunRef): Promise<void>;
+  /** The person's word on one finding: to leave it as it is, or that it is to be put right after all. */
+  settleFinding?(run: AgentRunRef, finding: string, waived: boolean): Promise<void>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
   /**
    * `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`),

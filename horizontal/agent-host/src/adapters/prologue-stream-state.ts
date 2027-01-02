@@ -80,6 +80,7 @@ export interface PrologueStreamState {
   command_preview?: AgentRunView["command_preview"];
   /** What the round waits for before its next look; the Host says so, no event of the runtime's. */
   surface_wait?: AgentRunView["surface_wait"];
+  second_look?: AgentRunView["second_look"];
   /** Why the round had no browser, where that is the person's to change; known as it starts. */
   no_browser?: AgentRunView["no_browser"];
   /** What the round took of a page for the person, oldest first. */

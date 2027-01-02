@@ -616,6 +616,11 @@ test("what has the plugin's AI work is asked for where it starts, whoever asks, 
   await ask(agentConversationActions.setCharacter, of(session.session_id));
   // Nor does a plugin take back by itself what its AI changed (S-agent-undo).
   await assert.rejects(byItself(agentConversationActions.undo, { session, run, undo_id: "u1" }), { kind: "forbidden" });
+  // Nor does it have its work looked over by itself, or leave as it is what another AI found in it (115-8).
+  await assert.rejects(byItself(agentConversationActions.lookOver, { session, run }), { kind: "forbidden" });
+  await assert.rejects(byItself(agentConversationActions.settleFinding, { session, run, finding: "f1", waived: true }), { kind: "forbidden" });
+  const elsewhere = { session, run: { ...run, run_id: "another" } };
+  for (const action of [agentConversationActions.lookOver, agentConversationActions.stopLook, agentConversationActions.settleFinding]) await assert.rejects(ask(action, { ...elsewhere, finding: "f1", waived: true }), { code: "agent.run_unknown" });
   await assert.rejects(ask(agentConversationActions.setCharacter, of(part.part_id)), { kind: "forbidden" });
   assert.deepEqual(await ask(agentHostCapabilities.commandSubagent, [session, run, part.part_id, { kind: "stop", request_id: "s1", child_run: child!.child_run }]), { state: "applied", run: child!.child_run });
   await until(async () => (await w.rounds(part.part_id)).at(-1)!.ended_at);

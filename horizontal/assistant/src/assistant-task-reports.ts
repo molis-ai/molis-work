@@ -343,7 +343,7 @@ export const REPORT_SURFACE = "assistant-report";
  * a tool of its own beside these reads; a call of it through them is refused as any other command is. `chosen`: whom the person chose beforehand for what
  * has to be changed: the round may hand work on to that one, and to nobody else (S-agent-handover). A round has one of the two at most.
  * `inside`: a look the Assistant takes by itself. It reads what is here and asks nobody outside (decision 141): a search of the web, of a connected mailbox or of an
- * outside MCP server only reads as well, and what it is asked with goes out all the same. `also`: what it may read beside that all the same.
+ * outside MCP server only reads as well, and what it is asked with goes out all the same. `also`: what of outside it may read all the same, unless that costs extra.
  */
 export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen, inside, also }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined; readonly inside?: boolean | undefined; readonly also?: ((view: ActionView) => boolean) | undefined } = {}): AgentStartAuthority {
   const actions = authority.actions;
@@ -351,7 +351,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority, { report, ch
   // What goes from here to the plugin they chose asks nobody either, and neither does what comes of it there.
   return { ...authority, ...(chosen ? { pieces_of_work: askingNobody(authority.pieces_of_work) } : {}), actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
     const all = await actions(...args), session = args[1]?.session;
-    const may = async (view: ActionView) => inside ? also?.(view) || readsInside(view) && !await actionReaches(all, view) : view.operation === "query";
+    const may = async (view: ActionView) => inside ? readsInside(view) && (also?.(view) || !await actionReaches(all, view)) : view.operation === "query";
     const reads = async () => { const views = await all.discover(), kept = await Promise.all(views.map(may)); return views.filter((_, at) => kept[at]); };
     const readOne = async (action: ActionReference) => {
       const view = await exactBoundActionView(all, action);

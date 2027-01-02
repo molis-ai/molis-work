@@ -6,7 +6,7 @@ import { subscribeConnectorChanges } from "./store-lifecycle.js";
 /**
  * What is pulled of one account and one kind of message, once for all that take it (S-97, 120-4): a plugin's source and the waits of the Assistant alike. Each taker keeps
  * its own cursor. What a pull brought is held here in memory and nowhere else, as the provider's events: for an hour, and for those of the others who have not got that far
- * for a day at most. It is gone once the account is let go of or signed in anew.
+ * for a day at most, and never more than so many. Whose place is not held is asked for from there. It is gone once the account is let go of or signed in anew.
  */
 export interface MessageStream {
   readonly home: string;
@@ -18,7 +18,7 @@ export interface MessageStream {
 }
 /** What another taker was told within this long is told again, and the service is not asked for it. */
 const FRESH_MS = 60_000;
-const HELD_MS = 3_600_000, HELD_FOR_ONE_MS = 24 * 3_600_000;
+const HELD_MS = 3_600_000, HELD_FOR_ONE_MS = 24 * 3_600_000, HELD_EVENTS = 2_000;
 
 type Pulled = ConnectorPullReceipt & { readonly result: Extract<ConnectorPullReceipt["result"], { readonly ok: true }> };
 interface Held {
@@ -52,7 +52,8 @@ const since = ({ end, links }: Held, from: string) => { const at = from === end 
 function prune(here: Held, now: number): void {
   for (const [by, { at }] of here.takers) if (now - at > HELD_FOR_ONE_MS) here.takers.delete(by);
   const first = here.links.length - Math.max(0, ...[...here.takers.values()].map(taker => since(here, taker.mark).length));
-  here.links = here.links.filter(({ at }, n) => now - at <= (n >= first ? HELD_FOR_ONE_MS : HELD_MS));
+  const from = here.links.findIndex(({ at }, n) => now - at <= (n >= first ? HELD_FOR_ONE_MS : HELD_MS) && here.links.slice(n).reduce((sum, { receipt }) => sum + receipt.result.events.length, 0) <= HELD_EVENTS);
+  here.links = from < 0 ? [] : here.links.slice(from);
 }
 
 /**
@@ -64,7 +65,7 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
   const name = canonicalJsonText([connection_id, integration_id, settings ?? {}])!;
   return queue.run(`${home}\0${name}`, async () => {
     const all = homeTable(home, streams).of, now = Date.now(), from = mark(cursor);
-    for (const [other, held] of all) { prune(held, now); if (!held.takers.size && other !== name) all.delete(other); }
+    for (const [other, held] of all) { prune(held, now); if (!held.takers.size && other !== name && !(held.limited && now < held.limited.until)) all.delete(other); }
     let here = all.get(name)!;
     if (here?.marker !== marker) all.set(name, here = { marker, links: [], takers: new Map() });
     if (here.limited && now < here.limited.until) return structuredClone(here.limited.receipt);
@@ -88,24 +89,25 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
       if (pulled(receipt)) { here.takers.set(by, { mark: mark(receipt.result.cursor_after), at: Date.now() }); prune(here, Date.now()); }
       return receipt;
     };
-    const { end } = here;
+    const { end, asked } = here, lately = asked && !asked.receipt.result.more && now - asked.at < FRESH_MS ? asked : undefined;
     if (own) {
-      const receipt = await ask(cursor);
-      if (pulled(receipt) && !receipt.result.more) here.end ??= mark(receipt.result.cursor_after);
+      const receipt = await ask(cursor), to = pulled(receipt) && !receipt.result.more ? mark(receipt.result.cursor_after) : undefined;
+      // It stands as it did before something that is held: that was before this one began, and is none of its business.
+      if (to !== undefined && (end === undefined || since(here, to).length)) { here.end = to; here.links = []; delete here.asked; }
       return told(receipt);
     }
     if (end !== undefined && from !== end && !here.links.some(link => link.from === from)) {
       // Nobody can tell which of two places is the later one: it is told what came since its own, and goes on from where the others are. They are asked for first, so that
       // what comes between the two requests is told twice rather than not at all.
-      const ahead = await go(end, JSON.parse(end));
+      const ahead = lately ? lately.receipt : await go(end, JSON.parse(end));
       if (here.limited) return ahead;
       const receipt = await ask(cursor);
       if (!pulled(receipt) || receipt.result.more || pulled(ahead) && ahead.result.more) return told(receipt);
       if (!pulled(ahead)) { here.end ??= mark(receipt.result.cursor_after); return told(receipt); }
       return told({ ...receipt, result: { ...receipt.result, cursor_after: structuredClone(ahead.result.cursor_after) } });
     }
-    const held = since(here, from).map(({ receipt }) => receipt), { asked } = here;
-    if (asked && asked.by !== by && !asked.receipt.result.more && now - asked.at < FRESH_MS) return told(held.length ? joined(held) : structuredClone({ ...asked.receipt, result: { ...asked.receipt.result, events: [] } }));
+    const held = since(here, from).map(({ receipt }) => receipt);
+    if (lately && lately.by !== by) return told(held.length ? joined(held) : structuredClone({ ...lately.receipt, result: { ...lately.receipt.result, events: [] } }));
     const receipt = await go(end ?? from, end === undefined || end === from ? cursor : JSON.parse(end));
     // What is there for it already is no less so because the service does not answer now.
     return told(pulled(receipt) ? joined([...held, receipt]) : held.length ? joined(held) : receipt);

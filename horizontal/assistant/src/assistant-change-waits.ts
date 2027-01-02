@@ -42,9 +42,10 @@ const AGAIN = "again:", AFTER_PAUSE = "after-pause:";
 type Subject = ObjectChange["subject"];
 /**
  * `refused`: a model would not be asked about it alone in an earlier look, `itself` where something else was judged for the same watch then. It is asked about after
- * all the others, once more: one bad answer is no reason to leave it to the person.
+ * all the others, once more: one bad answer is no reason to leave it to the person. `unshown`: the service told of it and does not show it to the account, so that it is not
+ * looked at until that was granted what it lacks.
  */
-type Came = ObjectChange & { readonly refused?: "once" | "itself" };
+type Came = ObjectChange & { readonly refused?: "once" | "itself"; readonly unshown?: true };
 export interface ChangeWaitObject { readonly subject: Subject; readonly title?: string; readonly what: ObjectChange["what"]; readonly state?: string; readonly at: string }
 /** Why what changed has not been looked at yet: no text model is set up, the call did not succeed, or it cannot be read now. `cut_off`: nothing is heard of it until the person sees to the account. */
 export type ChangeWaitProblem = "no_model" | "failed" | "unreadable" | "cut_off";
@@ -370,7 +371,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       // One the conversation deleted itself never comes, and nobody has to tell it so, unless it waits for something else along with it.
       const now_stands = wait.stood ? undefined : standsNow(wait, partition);
       if (now_stands?.what === "gone" && now_stands.own) { own_end.set(wait.change_id, now_stands); continue; }
-      if (!wait.pending.length) continue;
+      if (wait.pending.every(one => one.unshown)) continue;
       // An entry of a work's own is held back until the pause is over, and falls due then.
       if (paused) { remind(wait, partition, at); continue; }
       if (!came) continue;
@@ -395,17 +396,16 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (out_of_reach.size) await ports.end(work, out_of_reach, "out-of-reach");
     if (!due_now.length) return;
     const ids = new Set(due_now.map(({ change_id }) => change_id)), left = () => records.of(workId).filter(wait => ids.has(wait.change_id) && !wait.answer);
-    const changes = [...new Map(due_now.flatMap(({ pending }) => pending).map(one => [`${keyOf(one.subject)} ${one.at}`, one])).values()].sort((a, b) => Number(!!a.refused) - Number(!!b.refused) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)), so_far: SoFar = { worked: new Set(), told: new Set(), alone: new Map() };
-    /** What the service told of and does not show to the account. */
-    const hidden: ObjectChange[] = [];
+    const changes = [...new Map(due_now.flatMap(({ pending }) => pending).filter(one => !one.unshown).map(one => [`${keyOf(one.subject)} ${one.at}`, one])).values()].sort((a, b) => Number(!!a.refused) - Number(!!b.refused) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)), so_far: SoFar = { worked: new Set(), told: new Set(), alone: new Map() };
+        const hidden: ObjectChange[] = [];
     /** Nothing at all could be asked about for it: that is how the model is set up, or its own words, and not the things. */
     const failed = ({ change_id }: ChangeWait) => so_far.alone.has(change_id) && !so_far.worked.has(change_id);
     /** What is left of these is looked at later. After a "no" nothing is asked for a while, whatever else there is still to look at. */
     const later_on = (problem?: ChangeWaitProblem) => {
       for (const wait of left()) {
-        const told = so_far.told.has(wait.change_id), why = problem ?? (so_far.alone.has(wait.change_id) && wait.pending.some(({ refused }) => refused) ? "failed" : !wait.pending.some(one => changes.some(same(one))) ? undefined : wait.from?.cut_off ? "cut_off" : "unreadable");
+        const told = so_far.told.has(wait.change_id), why = problem ?? (so_far.alone.has(wait.change_id) && wait.pending.some(({ refused }) => refused) ? "failed" : wait.pending.some(one => !one.unshown && changes.some(same(one))) ? "unreadable" : undefined);
         if (told || why) again(wait, partition, why, told ? NOT_AGAIN_MS : undefined);
-        else records.change(wait.change_id, ({ problem: _problem, tries: _tries, ...row }) => row);
+        else records.change(wait.change_id, ({ problem, tries: _tries, ...row }) => ({ ...row, ...(problem === "cut_off" ? { problem } : {}) }));
       }
     };
     try {
@@ -423,7 +423,12 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           else if (context) things.push({ key: `t${from + index + 1}`, change, context });
           else if (unreadable(change.subject)) nobodys.push(change);
         }
-        for (const wait of left()) { const one = wait.from && wait.pending.find(one => hidden.some(same(one))); if (one) cutOff(work, wait, serviceKind(one.subject)!, "thing"); }
+        for (const wait of left()) {
+          const one = wait.from && wait.pending.find(one => hidden.some(same(one)));
+          if (!one) continue;
+          records.change(wait.change_id, row => ({ ...row, pending: row.pending.map(one => hidden.some(same(one)) ? { ...one, unshown: true } : one) }));
+          cutOff(work, wait, serviceKind(one.subject)!, "thing");
+        }
         // What was deleted since, or is kept from AI, is nothing that came; nor, where anything in the project may be it, what nobody here can read.
         // Nor what the wait does not read, though somebody does.
         for (const wait of left()) {
@@ -435,9 +440,9 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       }
       for (const id of ids) {
         const wait = records.get(id);
-        if (wait?.from?.cut_off !== "thing" || wait.pending.some(one => hidden.some(same(one)))) continue;
+        if (wait?.from?.cut_off !== "thing" || wait.pending.some(one => one.unshown)) continue;
         heardAgain(work, wait);
-        records.change(id, row => ({ ...row, from: notCut(row.from!) }));
+        records.change(id, ({ problem: _problem, ...row }) => ({ ...row, from: notCut(row.from!) }));
       }
       if (so_far.alone.size) {
         const { may, waiting } = await now_so(work);
@@ -563,7 +568,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     // Held back by the person, or what it was to be read with was taken back: the service is not asked.
     if (!from || to === "project" || !work || ports.paused(work) || !ports.rests_on.of(change_id).length) return;
     const over = new AbortController(), asking = AbortSignal.any([over.signal, stopped.signal, ...(signal ? [signal] : [])]);
-    const of = serviceKind(to), later = () => records.change(change_id, row => ({ ...row, problem: "unreadable" }));
+    const of = serviceKind(to), later = () => records.change(change_id, row => ({ ...row, problem: row.from?.cut_off ? "cut_off" : "unreadable" }));
     // Its plugin is gone, or says nothing of that kind any more.
     if (!of) { later(); return; }
     hearing.set(change_id, over);
@@ -572,15 +577,21 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       // Taken back or held back meanwhile: nothing of it is told, and what is still waited for is heard from there the next time.
       if (!records.get(change_id) || ports.paused(work) || !ports.rests_on.of(change_id).length) return;
       tell(work, of, heard);
-      records.change(change_id, row => ({ ...row, from: heard.from }));
+      // A look may have found meanwhile that something is not shown: that stays said.
+      records.change(change_id, row => ({ ...row, from: { ...notCut(heard.from), ...(row.from?.cut_off ? { cut_off: row.from.cut_off } : {}) } }));
+      const { from: now_from, pending } = records.get(change_id)!, unshown = pending.filter(one => one.unshown);
       if (heard.failed === "needs_auth") cutOff(work, wait, of, "account");
       else if (heard.failed === "network" || heard.failed === "provider" || heard.failed === "configuration") later();
-      else if (!heard.failed && from.cut_off !== "thing") {
-        heardAgain(work, wait);
+      else if (!heard.failed && now_from!.cut_off === "account") {
+        heardAgain(work, records.get(change_id)!);
         records.change(change_id, ({ problem, ...row }) => ({ ...row, from: notCut(row.from!), ...(problem && problem !== "cut_off" && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
       }
+      else if (!heard.failed && !now_from!.cut_off) records.change(change_id, ({ problem, ...row }) => ({ ...row, ...(problem && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
       // What was not shown to the account may be now: it is looked at again at once.
-      if (from.cut_off === "thing" && !(await Promise.all(wait.pending.map(({ subject }) => hides(work, subject)))).some(Boolean)) { records.change(change_id, ({ again_at: _again, ...row }) => row); soon(work.work_id); }
+      if (unshown.length && !(await Promise.all(unshown.map(({ subject }) => hides(work, subject)))).some(Boolean)) {
+        records.change(change_id, ({ again_at: _again, ...row }) => ({ ...row, pending: row.pending.map(({ unshown: _unshown, ...one }) => one) }));
+        soon(work.work_id);
+      } else if (unshown.length && !records.get(change_id)!.from!.cut_off) cutOff(work, wait, of, "thing");
       failures.worked(change_id);
     } catch (error) {
       if (asking.aborted) return;
@@ -667,8 +678,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   async function objectToWatch(work: StoredWork, { kind, id, plugin_id, revision }: WatchInput & { readonly kind: string }, given: readonly string[]): Promise<Watched> {
     const partition = workPartition(work), kinds = watchable(await ports.kinds(work)), { reads, views, may } = await access(work);
     const told = kinds.filter(one => one.kind === kind && (plugin_id === undefined || one.plugin_uuid === plugin_id));
-    // One object of a plugin that does not say what changes is looked at by the platform, as long as somebody can read it.
-    const owners = told.length || id === undefined ? told : findSubjectReaders(views, kind, plugin_id === undefined ? undefined : { plugin_id }).map(({ provider }) => ({ plugin_uuid: provider.plugin_id ?? provider.provider_id, owner: provider.title, kind }));
+    // One object of a plugin that does not say what changes is looked at by the platform, as long as somebody can read it. Of an outside service only what it declares is waited for (S-97).
+    const owners = told.length || id === undefined ? told : findSubjectReaders(views, kind, plugin_id === undefined ? undefined : { plugin_id }).filter(({ action }) => !action.account).map(({ provider }) => ({ plugin_uuid: provider.plugin_id ?? provider.provider_id, owner: provider.title, kind }));
     if (owners.length > 1) throw whose(kind, owners.map(one => `${one.owner} (${one.plugin_uuid})`));
     if (!owners.length) throw assistantErrors.invalid(`Nobody tells of the kind ${kind}`, { key: "workbench.assistant.error.watch-kind", args: { kind, kinds: listArg([...new Set([...kinds.map(one => `${one.title} (${one.kind})`), ...[...things, ...serviceKinds()].map(one => one.kind)])].sort()) } });
     const { plugin_uuid } = owners[0]!, readers = findSubjectReaders(views, kind, { plugin_id: plugin_uuid }), rests_on = readBy(readers, given);

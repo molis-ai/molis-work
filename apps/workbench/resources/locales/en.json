@@ -18948,7 +18948,7 @@
     "workbench.plugin-update.other-permissions-same": {
       "plural_arg": "count",
       "forms": {
-        "one": "The other permission is unchanged",
+        "one": "The other {count} permission is unchanged",
         "other": "The other {count} permissions are unchanged"
       }
     },
@@ -19156,7 +19156,13 @@
     },
     "workbench.plugin-update.again-numbered": "What you added since going back may not come along. Edits and deletions made meanwhile give way to the new version’s.",
     "workbench.plugin-update.open-talk": "Open the conversation",
-    "workbench.plugin-update.copied": "{done} of {count} items have come along",
+    "workbench.plugin-update.copied": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{done} of {count} item has come along",
+        "other": "{done} of {count} items have come along"
+      }
+    },
     "workbench.plugin-update.made-elsewhere": "Its source isn’t on this computer. To change it, use the computer it was made on."
   }
 }

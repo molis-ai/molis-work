@@ -41,7 +41,7 @@ test("120-4 what a device counts for itself is no change, what stands in another
   db.exec("CREATE TABLE goals (id TEXT PRIMARY KEY, title TEXT, kept TEXT, config TEXT); CREATE TABLE notes (id TEXT PRIMARY KEY, goal_id TEXT, text TEXT, place INTEGER) WITHOUT ROWID; CREATE TABLE stands (goal_id TEXT PRIMARY KEY, at TEXT); INSERT INTO goals VALUES ('a','甲','inbox','{}'),('b','乙','inbox','{}'); INSERT INTO notes VALUES ('1','a','一',1),('2','b','二',2); INSERT INTO stands VALUES ('a','open'),('b','open')");
   const sections = { kind: "board", platform: [], journal: false, business: [{ id: "goals", journalTypes: [], receiptOperations: [], sequenceFields: ["place"], tables: [{ name: "goals", columns: ["id", "title", "kept", "config"], keys: ["id"] }, { name: "notes", columns: ["id", "goal_id", "text", "place"], keys: ["id"] }, { name: "stands", columns: ["goal_id", "at"], keys: ["goal_id"] }] }] };
   const of = (gone: object) => parsePluginSyncDeclaration({ protocol_version: 1, collections: [{ id: "all", title: "All", schema_version: 1, requires: [], adapter: { projection: "owner", conflict: "keep-both" }, sections,
-    subjects: [{ kind: "goal", table: "goals", id: "id", record: "all", state: { table: "stands", of: "goal_id", column: "at" }, gone, parts: [{ table: "notes", of: "goal_id" }, { table: "stands", of: "goal_id" }] }] }] } as never).collections[0]!;
+    subjects: [{ kind: "goal", table: "goals", id: "id", record: "all", state: { table: "stands", of: "goal_id", column: "at" }, gone, parts: [{ table: "notes", of: "goal_id" }] }] }] } as never).collections[0]!;
   const told = (gone: object, change: string, how?: string) => { const said: SyncedChange[] = []; tellingReplica({ receive: () => { db.exec(change); }, ...(how ? { inspectReceive: () => how } : {}) } as unknown as SqliteReplica, db as never, of(gone), changes => { said.push(...changes); }).receive({ key: "[\"board\"]" } as never); return said; };
   const discarded = { column: "kept", is: ["discarded"] }, retired = { column: "config", at: "/life/deleted_at" };
   assert.deepEqual(told(discarded, "UPDATE notes SET place = place + 10"), []);
@@ -69,6 +69,15 @@ test("120-4 what comes in by the hundred is noted together and waited out once, 
   services.objectsSynced("project", "plugin", [{ kind: "doc", id: "d1" }]);
   services.subscribeDue({ ...owner, partition_id: "another" }, "any", { to: "project", quiet_ms: 120_000, most_ms: 1_800_000 });
   services.objectsSynced("project", "plugin", [{ kind: "doc", id: "d2" }]);
+  // A register that is busy just then is told again with what came meanwhile.
+  const busy = new PartitionPlatformServices({ home: join(home, "busy"), assembly: { acquire: async () => { throw new Error("nobody is woken"); } } }), noted = t.mock.method(busy.due, "report", () => false);
+  noted.mock.mockImplementationOnce(() => { throw new Error("database is locked"); });
+  busy.objectsSynced("project", "plugin", [{ kind: "doc", id: "b0" }]);
+  for (const end = Date.now() + 10_000; noted.mock.callCount() < 1 && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 20));
+  busy.objectsSynced("project", "plugin", [{ kind: "doc", id: "b1" }]);
+  for (const end = Date.now() + 10_000; noted.mock.callCount() < 2 && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(noted.mock.calls.map(({ arguments: [, changes] }) => changes!.map(({ subject }) => subject.id)), [["b0"], ["b0", "b1"]]);
+  busy.close();
   services.close();
   handed.push(...report.mock.calls.map(({ arguments: [, changes] }) => changes.length));
   assert.deepEqual(handed, [300, 1, 1, 1]);

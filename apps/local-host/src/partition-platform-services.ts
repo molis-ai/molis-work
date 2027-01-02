@@ -308,7 +308,8 @@ export class PartitionPlatformServices {
   private readonly home: string;
   private unwatchWake?: () => void;
   /** What came in by sync and is not in the register yet, by partition. */
-  private readonly synced = new Map<string, ReportedChange[]>();
+  /** `again`: they could not be noted once. */
+  private readonly synced = new Map<string, { changes: readonly ReportedChange[]; again?: true }>();
   private syncedTimer?: ReturnType<typeof setTimeout>;
 
   constructor(options: PartitionPlatformServicesOptions) {
@@ -415,7 +416,11 @@ export class PartitionPlatformServices {
   objectsSynced(partitionId: string, ownerId: string, changes: readonly SyncedChange[]): void {
     const told = changes.map(({ kind, id, ...what }) => ({ ...what, subject: { plugin_uuid: ownerId, kind, id } })).filter(({ subject }) => isSubject(subject));
     if (!told.length) return;
-    this.synced.set(partitionId, [...this.synced.get(partitionId) ?? [], ...told]);
+    const before = this.synced.get(partitionId);
+    this.synced.set(partitionId, { ...before, changes: [...before?.changes ?? [], ...told] });
+    this.noteSyncedSoon();
+  }
+  private noteSyncedSoon(): void {
     this.syncedTimer ??= setTimeout(() => this.noteSynced(), SYNCED_TOGETHER_MS);
     this.syncedTimer.unref();
   }
@@ -424,9 +429,13 @@ export class PartitionPlatformServices {
     this.syncedTimer = undefined;
     const all = [...this.synced];
     this.synced.clear();
-    for (const [partitionId, changes] of all) {
+    for (const [partitionId, { changes, again }] of all) {
       try { if (this.due.report(partitionId, changes, [], { synced: true })) this.timer.arm(); }
-      catch (error) { hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId }); }
+      catch (error) {
+        hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId });
+        // The register may have been busy: once more, and what comes in meanwhile with it.
+        if (!again) { this.synced.set(partitionId, { changes, again: true }); this.noteSyncedSoon(); }
+      }
     }
   }
 
@@ -522,6 +531,7 @@ export class PartitionPlatformServices {
 
   close(): void {
     this.noteSynced();
+    clearTimeout(this.syncedTimer);
     this.unwatchWake?.();
     this.unwatchWake = undefined;
     running.drop(this.home, this);
@@ -533,6 +543,7 @@ export class PartitionPlatformServices {
 
   async closeAsync(): Promise<void> {
     this.noteSynced();
+    clearTimeout(this.syncedTimer);
     this.unwatchWake?.();
     this.unwatchWake = undefined;
     running.drop(this.home, this);

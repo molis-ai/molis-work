@@ -66,19 +66,30 @@ test("S-partition-wake-scope 120-4 a result another device kept is told as one o
   for (const [plugin_uuid, kind, id] of [[PAGES_PLUGIN_ID, "pages_document", document.id], [ARTIFACTS_PROVIDER_ID, ARTIFACT_SUBJECT_KIND, version.version_uuid], [ARTIFACTS_PROVIDER_ID, ARTIFACT_SUBJECT_KIND, kept]] as const) assert.equal(due.lastOf(project_id, { plugin_uuid, kind, id })?.what, "made", `${kind} ${id}`);
 });
 
-test("S-partition-wake-scope 120-4 where one record is a whole board only the goals that changed are told of, each where it stands, and one that went into the trash is gone", { timeout: 120_000 }, async t => {
-  const { owner, source, target } = await syncOwnerPair(t, [GOALS_PLUGIN_ID]), { project_id } = source.project(), services = runningPartitionPlatformServices(target.home)!, client = bindActionClient(source.actions(), () => ({ ...person(GOALS_ACTION_PERMISSIONS, project_id), actor_id: owner }));
+test("S-partition-wake-scope 120-4 where one record is a whole board only the goals that changed are told of, each where it stands, also when one is linked to another or hands something over, and one that went into the trash is gone", { timeout: 120_000 }, async t => {
+  const { owner, source, target } = await syncOwnerPair(t, [GOALS_PLUGIN_ID]), { project_id } = source.project(), services = runningPartitionPlatformServices(target.home)!, client = bindActionClient(source.actions(), () => ({ ...person(GOALS_ACTION_PERMISSIONS, project_id), actor_id: owner, user_action: { source: "web", conversation_ref: "test://board", message_ref: "test://board/link" } }));
   const reported: string[][] = [], { report } = services.due, round = async () => { reported.length = 0; for (const { sync } of [source, target, source]) { await sync.run(); assert.equal(sync.status().error, null); } await new Promise(resolve => setTimeout(resolve, 700)); return reported.sort(); };
   t.mock.method(services.due, "report", (...of: Parameters<typeof report>) => { reported.push(...of[1].filter(({ subject }) => subject.kind === "goal").map(({ subject, gone, made, state }) => [subject.id, gone ? "gone" : made ? "made" : "changed", state ?? ""])); return report.apply(services.due, of); });
   for (const goal_id of ["a", "b", "c"]) { await client.invoke(goalsActions.create, { goal_id, title: `目标 ${goal_id}`, idempotency_key: goal_id }); await client.invoke(goalsActions.note, { goal_id, body: "先看看", idempotency_key: `first-${goal_id}` }); }
-  await source.sync.save({ ...source.sync.policy(), selections: [...goalsManifest.sync!.collections.map(({ id }) => ({ plugin_uuid: GOALS_PLUGIN_ID, collection_id: id })), projectApprovalSyncSelection] });
+  await source.sync.save({ ...source.sync.policy(), selections: [...goalsManifest.sync!.collections.map(({ id }) => ({ plugin_uuid: GOALS_PLUGIN_ID, collection_id: id })), projectApprovalSyncSelection, artifactSyncSelection] });
   await round(); await round();
   for (const id of ["a", "b", "c"]) assert.deepEqual([services.due.lastOf(project_id, { plugin_uuid: GOALS_PLUGIN_ID, kind: "goal", id })].map(last => [last?.what, last?.state]), [["made", "open"]], id);
   await client.invoke(goalsActions.note, { goal_id: "b", body: "报价到了", idempotency_key: "second" });
   assert.deepEqual(await round(), [["b", "changed", "open"]]);
+  // What it is linked to, given and hands over is part of it too, wherever that is kept.
+  await client.invoke(goalsActions.relationAdd, { from_goal_id: "a", to_goal_id: "b", type: "depends_on", reason: "要先订好场地", idempotency_key: "link" } as never);
+  assert.deepEqual(await round(), [["a", "changed", "open"], ["b", "changed", "open"]]);
+  const store = new LocalProjectDatabase(source.project().database_path);
+  let version_uuid: string;
+  try { version_uuid = (await keepLibraryVersion(source.home, new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }), { project_id, artifact_id: "quote", version: 1, actor_id: owner,
+    artifact_type_id: "io.molis.work.document", schema_version: 1, origin: { kind: "imported", file_name: "quote.json" }, title: "报价单", media_type: "application/json", producer: { plugin_id: GOALS_PLUGIN_ID }, payload: { text: "4800" } })).artifact.version_uuid; }
+  finally { store.close(); }
+  await client.invoke(goalsActions.deliverablesAdd, { goal_id: "c", reference: { version_uuid } });
+  assert.deepEqual(await round(), [["c", "changed", "open"]]);
   await client.invoke(goalsActions.close, { goal_id: "c", kind: "cancel", reason: "不办了", idempotency_key: "close" } as never);
   await client.invoke(goalsActions.trash, { goal_id: "a", trashed: true, reason: "重复了", idempotency_key: "trash" });
-  assert.deepEqual(await round(), [["a", "gone", ""], ["c", "changed", "cancelled"]]);
+  // Its link to the other ended with it.
+  assert.deepEqual(await round(), [["a", "gone", ""], ["b", "changed", "open"], ["c", "changed", "cancelled"]]);
 });
 
 test("S-partition-wake-scope 120-4 each plugin whose things can be waited for and are synced says which of its rows they are", () => {

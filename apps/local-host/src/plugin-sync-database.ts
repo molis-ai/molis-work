@@ -537,7 +537,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
       };
       try {
         const own = create(db, scoped, done), { cameIn } = port;
-        return run(metadata?.subjects && cameIn ? tellingReplica(own, db, metadata, cameIn) : own);
+        return run(metadata?.subjects && cameIn ? tellingReplica(own, db, { ...metadata, plugin_uuid: port.manifest.plugin_uuid }, cameIn) : own);
       }
       finally { end(); }
     }, write);

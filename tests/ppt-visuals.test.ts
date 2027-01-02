@@ -104,6 +104,29 @@ test("a picture is kept with its deck once, stays through edits that do not name
   assert.deepEqual(pictures(), [], "a deleted deck takes its pictures along");
 });
 
+test("duplicating the reviewed slide preserves its words, notes, chart and image without trusting another deck or version", t => {
+  const { store, pictures } = openStore(t);
+  const { id } = store.create({ title: "讲解" });
+  const source = store.update(id, { slides: [{ title: "开幕", bullets: ["十点"], notes: "从东门进入" }] }).slides[0]!.id;
+  store.addPicture(id, source, PNG, "东门");
+  const deck = store.setCharts(id, new Map([[source, { chart: CHART }]]));
+  const duplicate = (from: string, read_version = deck.version) => store.update(id, {
+    slides: [{ id: source }, { id: "second", duplicate_from: from }], read_version, edited: ["second"],
+  });
+  const other = store.create({ title: "别的演示稿" }).slides[0]!.id;
+  assert.throws(() => duplicate(other));
+  assert.throws(() => duplicate(source, deck.version - 1));
+  assert.deepEqual(store.get(id), deck);
+  const result = duplicate(source);
+  assert.equal(result.slides.length, 2);
+  const content = ({ title, bullets, notes, image, chart }: PptRecord["slides"][number]) => ({ title, bullets, notes, image, chart });
+  assert.deepEqual(result.slides.map(content), [content(deck.slides[0]!), content(deck.slides[0]!)]);
+  assert.equal(result.slides[1]!.id, "second");
+  assert.equal(pictures().length, 1);
+  const remaining = store.update(id, { slides: [{ id: "second" }], read_version: result.version, edited: [] });
+  assert.equal(store.picture(id, remaining.slides[0]!.image!.id).data, PNG);
+});
+
 test("a removed slide put back has its picture and its chart again, for as long as the removal can be undone", t => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-22T06:00:00.000Z") });
   const { store, pictures } = openStore(t);

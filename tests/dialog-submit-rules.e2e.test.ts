@@ -348,7 +348,7 @@ async function submitAudit(browser: Browser) {
         // Adding a slide can leave an autosave refusal. A background request during that refusal
         // still gets checked for duplicates, but only an outline POST counts as submitting this form.
         const submitted = !form.outline || sent.some(line =>
-          line.startsWith(`POST /projects/${browser.projectId}/api/plugins/${builtinPluginUuid("ppt")}/ppt/`) && line.endsWith("/outline"));
+          line.startsWith(`POST /projects/${browser.projectId}/api/plugins/${builtinPluginUuid("ppt")}/ppt/`) && line.endsWith("/preview"));
         if (form.outline && !submitted) {
           assert.equal(typed.length, 1);
           assert.ok(after.open && after.samePage && after.said.length, where);
@@ -464,7 +464,7 @@ test("VUX-29: dialogs contain Tab and Shift+Tab, send once and keep the input wi
     await readDirect(browser, view, ["ppt 「替换已有内容」", path, ["[data-ppt-outline-open]"]], async where => {
       await view.click("[data-ppt-outline-replace]");
       assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
-      await audit.read(where, view.evaluate, view.point, { path: deck + "/outline", version: original.version });
+      await audit.read(where, view.evaluate, view.point, { path: deck + "/preview", version: original.version });
       assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
     });
     assert.equal(audit.result.refusedWithInput, before + 1);

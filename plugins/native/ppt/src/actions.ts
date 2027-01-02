@@ -8,7 +8,7 @@ import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { choiceOf, sameFigures, type ChartReading, type PptCharts } from "./charts.js";
-import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptChart, type PptChartState, type PptFixedDeck, type PptOutline, type PptRecord } from "./contract.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, isBlank, type OutlineDocument, type PptChart, type PptChartState, type PptFixedDeck, type PptOutline, type PptRecord } from "./contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "./outline-helpers.js";
 import { chartWords } from "./words.js";
 import { chartFigure, chartLabel, chartMeasure } from "./visuals.js";
@@ -163,9 +163,10 @@ function createPptSearchHandlers(withStore: <T>(run: (store: PptStore) => T) => 
   ];
 }
 
-const OUTLINE_OUTPUT: PluginModelSchemaOutput = { name: "ppt_outline", schema: {
+const outlineSchema = {
   ...object({ title: text, slides: { ...array(outlineSlide), minItems: 1 } }), additionalProperties: false,
-} };
+} as const;
+const OUTLINE_OUTPUT: PluginModelSchemaOutput = { name: "ppt_outline", schema: outlineSchema };
 const { image: _image, chart: _chart, ...slideWords } = slideFields;
 const storedSlide = { ...slideWords, order: { type: "integer" } } as const;
 const nullableFigure = { type: ["string", "null"] } as const, chartColumn = object({ key: text, title: text });
@@ -186,8 +187,13 @@ const outlineInput = { ...object({ ...identity, read_version: version, text: { .
   oneOf: [{ required: ["text"] }, { required: ["page_id"] }],
   not: { required: ["text", "page_source"] },
 } as const;
-/** Exactly one source: pasted text, or a document read with the caller's own authority. */
+/** Select a single source. Only the local write also accepts the outline just reviewed. */
 type OutlineInput = InferActionInput<typeof outlineInput>;
+// The local write can take the exact slides already reviewed, without sending the material to the model again.
+const applyInput = { ...outlineInput, properties: { ...outlineInput.properties, draft: outlineSchema },
+  oneOf: [...outlineInput.oneOf, { required: ["draft"] }],
+  not: { anyOf: [outlineInput.not, { required: ["draft", "page_source"] }] },
+} as const;
 const deckResult = { result_subject: { id: "presentation.id", revision: "presentation.version" } } as const;
 const takenBack = { undo: { capability_id: "ppt.restore", input: { id: "presentation.id", version: "revision" } } } as const;
 const recordChange = { invalidates: indexedTopics, ...deckResult }, deckChange = { ...afterWrite, ...deckResult, ...takenBack };
@@ -205,9 +211,9 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
   "charts.refresh": { ...afterWrite, ...takenBack, result_subject: { id: "presentation.id", revision: "revision" } },
 };
 /** The figures of a chart are another plugin's table, and an outline or a picture comes out of its document. */
-const READS_OTHERS = new Set(["outline", "outline_ai", "outline_pages", "images.sources", "charts.tables", "charts.read", "charts.set", "charts.check", "charts.refresh"]);
+const READS_OTHERS = new Set(["preview", "preview_ai", "outline", "outline_ai", "outline_pages", "images.sources", "charts.tables", "charts.read", "charts.set", "charts.check", "charts.refresh"]);
 /** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
-const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);
+const CONCURRENT = new Set(["preview", "preview_ai", "outline", "outline_ai", "charts.set", "charts.refresh"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
   createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(READS_OTHERS.has(name) ? { reads_project: true as const } : {}), ...(name === "delete" ? { deletes: true as const, removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
@@ -229,16 +235,20 @@ export const pptActions = {
     object({ items: array(object({ ...recordFields, fixed_ordinal: fixedOrdinal })), next_cursor: PAGE_REQUEST_PROPERTIES.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })), { list: "items", id: "id", title: "title" }),
   get: define<{ presentation: PptRecord; fixed_ordinal: number }>()("get", "读取演示稿", "Read a presentation’s slides, colors and edit version. The separate fixed_ordinal identifies the latest fixed version, or zero if none.", "query", object({ id }), object({ presentation: record, fixed_ordinal: fixedOrdinal })),
   create: define<Changed>()("create", "新建演示稿", "Create a presentation with one blank slide.", "local_write", createInput, changed),
-  update: define<Changed>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
+  update: define<Changed>()("update", "编辑演示稿", "Update specific fields or replace the slides. To duplicate a slide at the current read_version, add a new entry with duplicate_from set to the source slide ID. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
   delete: define<{ ok: true; presentation_id: string; version: number; title: string }>()("delete", "删除演示稿", "Delete the editable presentation. ppt.restore brings it back within 30 days, with the presentation_id and version returned here. Its fixed versions remain in Artifacts. For a new presentation, pass discard_version from creation to refuse deletion after changes.", "local_write", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true }, presentation_id: id, version, title: text })),
   restore: onlyTakesBack(define<{ presentation?: PptRecord }>()("restore", "撤销对演示稿的改动", "Take back the last change of a presentation, its creation or its deletion, with its id and the version that change returned. Refused when the presentation changed since. Without version, only a creation is taken back. Returns nothing when taking back its creation deleted it.", "local_write", object({ ...identity, version }, ["id"]), object({ presentation: record }, []))),
   export: define<{ filename: string; mime_type: "application/json"; content: string }>()("export", "导出演示稿 JSON", "Return the saved presentation as JSON with its filename and MIME type. Use ppt.pptx for a PowerPoint file.", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
   pptx: define<{ filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>()("pptx", "导出 PowerPoint 文件",
     "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes, colors, pictures and charts. Charts carry the figures the deck shows now; refresh them first for newer ones.", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
+  preview: forPeople(define<PptOutline>()("preview", "预览大纲", "Preview local slides from text or one readable document without changing the deck.",
+    "query", outlineInput, outlineSchema, write)),
+  previewAi: forPeople(define<PptOutline>()("preview_ai", "用 AI 预览大纲", "Send text or one readable document to the configured model and return the slide outline without changing the deck.",
+    "query", outlineInput, outlineSchema, [...write, "model:invoke"], { cost: "metered" })),
   outline: define<Changed & { slide_count: number }>()("outline", "按文字生成大纲",
-    "Make slides locally from text or a document. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. A leading # heading supplies a title only for an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
-    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 }, revision }, ["presentation", "slide_count"])),
+    "Make slides locally from text or a document, or apply the reviewed outline in draft. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. A leading # heading supplies a title only for an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
+    applyInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 }, revision }, ["presentation", "slide_count"])),
   outlineAi: define<{ presentation: PptRecord; slide_count: number }>()("outline_ai", "AI 整理成大纲",
     "Send pasted text or one readable document to the configured text model. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. Append the new slides unless replacement was requested and the deck is still current. Pass read_version to protect concurrent edits. An invalid outline returns the full reply and leaves the deck unchanged.", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
@@ -301,7 +311,6 @@ function written(store: PptStore, presentation: PptRecord): Changed {
   return { presentation, ...(revision === undefined ? {} : { revision }) };
 }
 
-const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes && !deck.slides[0]!.image && !deck.slides[0]!.chart;
 
 /**
  * Slides from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
@@ -359,10 +368,25 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
-  const prepareOutline = async (input: OutlineInput, caller: ActionCallContext) => ({
-    asked: input.read_version ?? ports.read(store => store.get(input.id)).version,
-    source: await outlineSource(input, caller),
-  });
+  const readVersion = (input: OutlineInput) => {
+    const current = ports.read(store => store.get(input.id)).version;
+    return input.read_version ?? current;
+  };
+  const draftWithModel = async (input: OutlineInput, source: string, caller: ActionExecutionContext) => {
+    caller.signal?.throwIfAborted();
+    if (!ports.complete) throw new ActionError("actions.model_required", "No text model for the slide outline", { text_key: "common.error.model-required" });
+    const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
+      { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
+    caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
+    return () => {
+      result.validateResult();
+      // An outline that does not fit is refused with the whole answer kept; one cut short says so (the shared error words), not a bad format.
+      if (result.json_invalid) throw pptErrors.invalid(result.truncated ? "The slide outline reached the model output limit." : "The model returned an invalid slide outline.",
+        { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" },
+        { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) });
+      return result.value as PptOutline;
+    };
+  };
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? modelAvailabilityOf(undefined, "No text model for the slide outline");
   const withAuthority = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
@@ -465,29 +489,32 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       // A chart changed while its figures were read keeps that change, so nothing may be written.
       return fresh.size ? changedWrite(store => written(store, store.setCharts(deckId, fresh))) : { presentation: deck };
     }),
+    withAuthority(pptActions.preview, async (input, caller) => {
+      readVersion(input);
+      const source = await outlineSource(input, caller);
+      caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
+      return slidesFromMarkdown(source);
+    }),
+    withAuthority(pptActions.previewAi, async (input, caller) => {
+      readVersion(input);
+      const source = await outlineSource(input, caller);
+      const validated = await draftWithModel(input, source, caller);
+      return validated();
+    }, caller => actionAvailabilityForCaller(caller, modelAvailability())),
     withAuthority(pptActions.outline, async (input, caller) => {
-      const { asked, source } = await prepareOutline(input, caller);
+      const asked = readVersion(input);
+      const draft = input.draft ?? slidesFromMarkdown(await outlineSource(input, caller));
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(store => {
-        const { presentation, slide_count } = applyOutline(store, input, asked, slidesFromMarkdown(source));
+        const { presentation, slide_count } = applyOutline(store, input, asked, draft);
         return { ...written(store, presentation), slide_count };
       });
     }),
     withAuthority(pptActions.outlineAi, async (input, caller) => {
-      const { asked, source } = await prepareOutline(input, caller);
-      caller.signal?.throwIfAborted();
-      if (!ports.complete) throw new ActionError("actions.model_required", "No text model for the slide outline", { text_key: "common.error.model-required" });
-      const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
-        { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
-      caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(store => {
-        result.validateResult();
-        // An outline that does not fit is refused with the whole answer kept; one cut short says so (the shared error words), not a bad format.
-        if (result.json_invalid) throw pptErrors.invalid(result.truncated ? "The slide outline reached the model output limit." : "The model returned an invalid slide outline.",
-          { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" },
-          { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) });
-        return applyOutline(store, input, asked, result.value as PptOutline);
-      });
+      const asked = readVersion(input);
+      const source = await outlineSource(input, caller);
+      const validated = await draftWithModel(input, source, caller);
+      return ports.write(store => applyOutline(store, input, asked, validated()));
     }, caller => actionAvailabilityForCaller(caller, modelAvailability())),
     withAuthority(pptActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     withAuthority(pptActions.placementPut, (input) => {

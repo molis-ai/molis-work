@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -172,6 +173,19 @@ test("PPT rolls back a failed fixed version and the next pin uses the edited dra
   assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [pinned.artifact, 1, true]);
 });
 
+test("the project catalog offers the presentation method with the plugin's localized usage guidance", async t => {
+  const { client, caller } = await fixture(t);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { skills } = await client.invoke({ ...caller, locale, permissions: SKILLS_PERMISSIONS }, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+    const entry = skills.find(skill => skill.pack.plugin_id === PPT_PLUGIN_ID && skill.ref.skill_id === "ppt-compose");
+    assert.ok(entry);
+    const words = pageText(locale, "ppt");
+    assert.equal(entry.name, words("ppt.skill.ppt-compose.name"));
+    assert.equal(entry.when_to_use, words("ppt.skill.ppt-compose.when-to-use"));
+    assert.equal(entry.when_not_to_use, words("ppt.skill.ppt-compose.when-not-to-use"));
+  }
+});
+
 test("PPT outline: pasted Markdown becomes slides locally; the model path needs a text model", async t => {
   const f = await fixture(t);
   const { presentation: created } = await f.bound.invoke(actions.create, {});
@@ -182,8 +196,13 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.deepEqual(outlined.presentation.slides.map(slide => slide.title), ["结果", "计划"]);
   assert.deepEqual(outlined.presentation.slides[0]!.bullets, ["收入 +12%", "成本持平"]);
   assert.equal(outlined.presentation.slides[0]!.notes, "先讲结果");
+  const draft = await f.bound.invoke(actions.preview, { id: created.id, text: "## 外部风险\n- 营运\n> 最后说明" });
+  assert.deepEqual((await f.bound.invoke(actions.get, { id: created.id })).presentation, outlined.presentation);
   const appended = await f.bound.invoke(actions.outline, { id: created.id, text: "## 风险\n- 供应" });
   assert.deepEqual(appended.presentation.slides.map(slide => slide.title), ["结果", "计划", "风险"]);
+  const reviewed = await f.bound.invoke(actions.outline, { id: created.id, draft, replace: true, read_version: outlined.presentation.version });
+  assert.deepEqual(reviewed.presentation.slides.map(slide => slide.title), ["结果", "计划", "风险", "外部风险"]);
+  assert.equal(reviewed.presentation.slides.at(-1)!.notes, "最后说明");
   const replaced = await f.bound.invoke(actions.outline, { id: created.id, text: "## 只剩这页\n- 一条", replace: true });
   assert.deepEqual(replaced.presentation.slides.map(slide => slide.title), ["只剩这页"]);
   // B2 PP1: a deck has no page cap; a 45-page outline lands whole and still appends past 40 (decision 70).
@@ -588,7 +607,13 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     type = "";
     title = "";
     private _text = "";
-    readonly style: Record<string, string> = {};
+    readonly style = { setProperty: (name: string, value: string) => Object.assign(this.style, { [name]: value }) };
+    replaceWith(node: FakeEl) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      parent.childNodes.splice(parent.childNodes.indexOf(this), 1, node);
+      node.parentNode = parent;
+    }
     readonly dataset: Record<string, string | undefined>;
     readonly classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): boolean; contains(c: string): boolean };
     constructor(tag: string) {
@@ -755,6 +780,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   };
 
   const ctx = vm.createContext({
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: setImmediate,
     document: doc,
     window: win,
     HTMLElement: FakeEl,
@@ -879,7 +905,13 @@ function createPptDom() {
     parentNode: FakeEl | null = null;
     value = ""; disabled = false; open = false; scrollTop = 0; offsetWidth = 0; type = ""; title = ""; checked = false; required = false;
     private _text = "";
-    readonly style: Record<string, string> = {};
+    readonly style = { setProperty: (name: string, value: string) => Object.assign(this.style, { [name]: value }) };
+    replaceWith(node: FakeEl) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      parent.childNodes.splice(parent.childNodes.indexOf(this), 1, node);
+      node.parentNode = parent;
+    }
     readonly dataset: Record<string, string | undefined>;
     readonly classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): boolean; contains(c: string): boolean };
     constructor(tag: string) {
@@ -1042,7 +1074,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     const pathname = new URL(url, "http://local").pathname;
     calls.push({ method, url: pathname, body: init?.body });
     if (pathname.endsWith("/delete")) return { deleted: true };
-    if (pathname.endsWith("/outline-ai")) {
+    if (pathname.endsWith("/preview-ai")) {
       // As the action answers: the output limit's shared words before the format error's (`ppt/src/actions.ts`).
       throw Object.assign(new Error(pageText("zh", "ppt")(truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline")), { code: "ppt.invalid",
         body: { details: { json_invalid: true, truncated, text: "PAID_RAW_OUTLINE_REPLY" } } });
@@ -1069,6 +1101,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     return { items: [stored], next_cursor: null, ai_available: true };
   };
   const ctx = vm.createContext({
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: setImmediate,
     document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
     AbortController, AbortSignal, URL, crypto, Error,
@@ -1175,6 +1208,7 @@ test("P1-72: molis-work:model-ready localizes availability via text_key and fall
     let availability: ActionAvailability = { available: true };
     const molisWorkRequest = async () => ({ items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null });
     const ctx = vm.createContext({
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: setImmediate,
       document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
       HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
       AbortController, AbortSignal, URL, crypto, Error,
@@ -1301,6 +1335,7 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
     return { items: [deckA], next_cursor: null, ai_available: true };
   };
   const ctx = vm.createContext({
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: setImmediate,
     document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
     AbortController, AbortSignal, URL, crypto, Error,
@@ -1371,6 +1406,7 @@ test("PPT sends the space kept at the end of a deck or slide title once, not aga
     return { presentation: stored };
   };
   const ctx = vm.createContext({
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: setImmediate,
     document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
     AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v },
@@ -1433,6 +1469,7 @@ test("P1-21 PPT: createDeck checks fresh version before data-stage-new, 409 disc
     return { presentation: listDecks[0] };
   };
   const ctx = vm.createContext({
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: setImmediate,
     document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
     AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v },

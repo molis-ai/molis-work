@@ -1,6 +1,9 @@
 import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 
+import { SLIDE_STYLES } from "./slide-styles.js";
+
 export const PPT_STYLES = `${RECORD_LIST_STYLES}
+  ${SLIDE_STYLES}
   [data-ppt=workbench] { --plugin-tint: var(--ink-soft); }
   /* The facts of a row stand under each other from deck to deck: what it is about, how many slides, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
@@ -10,44 +13,61 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   [data-ppt-stage-workspace] > .plugin-stage-detail-bar {
-    position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap;
-    > .plugin-stage-about { min-width: 0; }
+    position: relative; z-index: 3; flex-wrap: wrap;
+    > .plugin-stage-back { display: inline-flex; width: auto; gap: 4px; padding-inline: 6px; white-space: nowrap; font: inherit; font-size: 13px; }
+    > .plugin-stage-back::after { content: ""; height: 14px; width: 1px; background: var(--line-strong); margin-inline-start: 6px; }
+    > .plugin-stage-about { flex: 1 1 0; min-width: 0; }
     > .plugin-stage-about:has([data-mw-state="failed"]) { flex-wrap: wrap; }
+    .ppt-name { display: grid; flex: 0 1 auto; min-width: min(6em, 100%); max-width: 100%; font-size: 14px; line-height: 1.5; padding: 3px; }
+    .ppt-name > * { grid-area: 1 / 1; min-width: 0; padding: 3px 5px; border: 0; }
+    .ppt-name span { visibility: hidden; }
+    .ppt-name input {
+      font: inherit; width: 100%; box-sizing: border-box; text-overflow: ellipsis; color: inherit; background: transparent; border-radius: var(--r-control);
+      &:hover { background-color: var(--nav-hover); }
+      &:focus-visible { outline: var(--focus-stroke); }
+    }
+    [data-ppt-editor-status] {
+      flex: none; white-space: nowrap;
+      &:empty { display: none; }
+      &[data-mw-state="failed"] { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+      .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
+    }
+    @container plugin-stage (max-width: 540px) {
+      gap: 3px;
+      > .plugin-stage-back span, .ppt-export-menu > summary span { display: none; }
+      [data-ppt-editor-status]:not([data-mw-state="failed"]) { display: none; }
+      .ppt-export-menu > summary { padding-inline: 6px; }
+      [data-stage-discard-new] { margin-inline-start: auto; }
+    }
   }
-  .plugin-stage-detail-bar [data-ppt-editor-status] {
-    flex: none; white-space: nowrap;
-    &:empty { display: none; }
-    &[data-mw-state="failed"] { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
-    .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
-  }
-  .ppt-export-menu > summary { list-style: none; }
-  @container plugin-stage (max-width: 600px) { .ppt-export-menu > .plugin-stage-more-actions { left: 0; right: auto; } }
+  [data-ppt-stage-workspace] summary { list-style: none; cursor: pointer; &::-webkit-details-marker { display: none; } }
   .ppt-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
   .ppt-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); overflow-wrap: anywhere; }
-
-  /* One axis for the title, the colors and the slides. The scroller keeps the full width. */
   .ppt-workspace {
-    display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto;
-    padding-block: 24px 48px; padding-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2));
-    > * { flex-shrink: 0; min-width: 0; }
+    flex: 1; min-height: 0; overflow: auto; padding-block-end: 32px;
+    padding-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2));
+    --control-h: var(--compact-h);
   }
-  /* Written straight onto the page: a field shows its ground under the pointer and its edge while it is being written in. */
-  .ppt-meta {
-    display: grid; gap: 4px;
-    > .mw-input {
-      box-sizing: border-box; inline-size: calc(100% + 16px); height: auto; max-height: none; margin-inline: -8px; padding-inline: 8px; overflow: hidden;
-      border-color: transparent; background-color: transparent; box-shadow: none;
-      &:hover:not(:focus) { background-color: var(--nav-hover); }
-    }
-    > .ppt-title { min-height: 40px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
-    > .ppt-description { min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
-    @media (pointer: coarse) { > .mw-input { min-height: 44px; } }
-  }
+  .ppt-meta { display: flex; gap: 8px; align-items: start; padding-top: 4px; textarea { flex: 1; min-width: 0; } }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
-
-  .ppt-style > summary { width: fit-content; cursor: pointer; }
-  .ppt-style[open] > summary svg { transform: rotate(180deg); }
-  .ppt-colors { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block-start: 12px; font-size: 12px; color: var(--muted); }
+  .ppt-tools, .ppt-slides-head { display: flex; align-items: center; min-height: 54px; gap: 4px; font-size: 13px; color: var(--muted); }
+  .ppt-tools { position: relative; z-index: 2; margin-inline: -8px; gap: 2px; }
+  .ppt-tools > *, .ppt-tools summary { flex: none; }
+  .ppt-tools [data-ppt-outline-open] { margin-inline-end: 8px; position: relative; }
+  .ppt-tools [data-ppt-outline-open]::after { content: ""; position: absolute; right: -5px; height: 14px; width: 1px; background: var(--line-strong); }
+  .ppt-slide-editor .ppt-page-menu { margin-inline-start: auto; }
+  .ppt-colors {
+    position: absolute; top: 100%; right: 0; box-sizing: border-box; max-width: 100%; width: 380px; padding: 16px;
+    display: grid; gap: 16px; max-height: 55vh; overflow: auto; font-size: 12px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: var(--r-card); background: var(--popover); box-shadow: var(--shadow-float, 0 8px 24px color-mix(in srgb, var(--ink) 10%, transparent));
+  }
+  .ppt-themes {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 10px;
+    .mw-btn { justify-content: start; }
+    span { width: 16px; height: 16px; border-radius: 50%; background: var(--theme); border: 4px solid var(--ground); box-shadow: 0 0 0 1px var(--line); }
+    svg { margin-inline-start: auto; }
+    [aria-pressed=false] svg { visibility: hidden; }
+  }
   .ppt-color-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .ppt-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
   .ppt-swatch {
@@ -63,97 +83,105 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
   @container plugin-stage (max-width: 760px) { .ppt-swatch { width: 44px; height: 44px; } }
   @media (pointer: coarse) { .ppt-swatch { width: 44px; height: 44px; } }
 
-  /* The slides, the one being written and how the deck looks, beside each other when there is room. */
-  .ppt-split { display: grid; gap: 24px; align-items: start; > * { min-width: 0; } }
-  .ppt-slides { display: grid; gap: 8px; }
-  .ppt-slides-head { display: flex; align-items: baseline; gap: 8px; min-height: 20px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); } }
-  .ppt-slides-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 4px; > .mw-btn { flex: none; width: auto; } }
-  [data-ppt-slide-list] { display: grid; gap: 2px; }
-  .ppt-slide-row {
-    display: flex; align-items: center; min-width: 0; min-height: 36px; border-radius: var(--r-control); transition: background-color var(--dur-hover) var(--ease-quint);
-    &:hover { background: var(--nav-hover); }
-    &.is-selected { background: var(--nav-active); }
-    > button:first-child {
-      display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 36px; padding: 0 8px; border: 0; border-radius: inherit; background: transparent;
-      color: inherit; font: inherit; font-size: 13px; text-align: start; cursor: pointer;
-      &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -2px); }
-    }
-    /* Moving and removing show on the slide being written and on the one pointed at; put away, they leave the title its room. */
-    > .mw-btn { flex: none; inline-size: 0; min-inline-size: 0; padding: 0; border-width: 0; overflow: hidden; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); }
-    &:is(:hover, :focus-within, .is-selected) > .mw-btn { inline-size: 28px; opacity: 1; }
+  .ppt-split { display: grid; gap: 24px; grid-template-columns: clamp(132px, 18%, 188px) minmax(0, 1fr); align-items: start; > * { min-width: 0; } }
+  .ppt-slides { position: sticky; top: 0; border-inline-end: 1px solid var(--line); padding-inline-end: 12px; }
+  .ppt-slides-head { padding-inline-start: 4px; strong { font-weight: var(--weight-control, 500); } span { font-size: 12px; } button { margin-inline-start: auto; } }
+  [data-ppt-slide-list] { display: grid; gap: 14px; padding: 4px 5px 16px 0; max-height: max(160px, calc(100vh - 138px)); overflow: auto; overscroll-behavior: contain; }
+  .ppt-slide-row { position: relative; min-width: 0; }
+  [data-slide-select] {
+    position: relative; display: grid; grid-template-columns: 1.5em minmax(0, 1fr); align-items: start; gap: 6px; min-height: 32px; width: 100%;
+    padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; }
+    &:hover .ppt-thumb { outline: 1px solid var(--line-strong); outline-offset: 2px; }
+    &[aria-current] { color: var(--accent); font-weight: var(--weight-title, 600); }
+    &[aria-current] .ppt-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
   }
-  @media (hover: none) { .ppt-slide-row > .mw-btn { inline-size: 44px; opacity: 1; } }
-  @media (pointer: coarse) { .ppt-slide-row > button:first-child { min-height: 44px; } }
-  .ppt-slide-index { flex: none; min-inline-size: 1.25em; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
-  .ppt-slide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ppt-slide-copy { flex: none; margin-inline-start: auto; }
-  /* The slide being written says it in full under its chart, and its title needs the room. */
+  .ppt-slide-row > [data-slide-remove] { position: absolute; top: 0; right: 0; background: var(--paper); opacity: 0; pointer-events: none; }
+  .ppt-slide-row:is(:hover, :focus-within) > [data-slide-remove] { opacity: 1; pointer-events: auto; }
+  @media (hover: none) { .ppt-slide-row > [data-slide-remove] { display: none; } }
+  .ppt-slide-index { line-height: 1.45; font-variant-numeric: tabular-nums; }
+  .ppt-slide-title { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .ppt-slide-copy, .ppt-slide-fresh { grid-column: 1 / -1; overflow-wrap: anywhere; font-size: 11px; }
   .ppt-slide-row.is-selected .ppt-slide-fresh { display: none; }
-  .ppt-slide-editor { display: grid; gap: 16px; }
-  /* What is seen on the slide: one line for the picture, one block for the chart and whether its figures are still the table's. */
+  .ppt-thumb { border-radius: 3px; box-shadow: 0 0 0 1px var(--line); font-weight: normal; }
+  @container plugin-stage (max-width: 680px) {
+    .ppt-split { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .ppt-slides { position: static; display: flex; align-items: center; gap: 8px; border: 0; padding: 0; }
+    .ppt-slides-head { order: 1; padding: 0; :is(strong, span) { display: none; } }
+    [data-ppt-slide-list] { display: flex; gap: 12px; flex: 1; padding: 6px 5px 2px; max-height: none; }
+    .ppt-slide-row { flex: 0 0 80px; }
+    [data-slide-select] { grid-template-columns: minmax(0, 1fr); }
+    .ppt-slide-index { grid-row: 2; font-size: 11px; }
+    .ppt-tools { min-height: 46px; }
+  }
+  @container plugin-stage (max-width: 540px) {
+    .ppt-tools .ppt-media { padding-inline: 6px; span { display: none; } }
+  }
+  @container plugin-stage (max-width: 370px) {
+    .ppt-tools [data-ppt-outline-open] span { display: none; }
+    .ppt-tools .mw-btn { padding-inline: 5px; }
+  }
   .ppt-visuals { display: grid; gap: 12px; min-width: 0; }
-  .ppt-visual { display: grid; gap: 4px; min-width: 0; > .mw-btn { justify-self: start; } }
+  .ppt-visual { display: grid; gap: 4px; min-width: 0; padding-top: 12px; > .mw-btn { justify-self: start; } &:empty { display: none; } }
   .ppt-visual-row { display: flex; align-items: center; gap: 4px; min-width: 0; > .mw-input { flex: 1; min-width: 0; } > .mw-btn { flex: none; } }
   .ppt-visual-row > .ppt-picture { flex: none; box-sizing: border-box; width: 56px; height: 36px; margin-inline-end: 4px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); }
   .ppt-chart-origin { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
   .ppt-chart-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; font-size: 12px; line-height: 1.6; color: var(--muted); p { margin: 0; flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
     &[data-ppt-chart-state="changed"] { color: var(--ink); } }
-  .ppt-slide-editor [data-ppt-slide-bullets] { min-height: 144px; max-height: 320px; }
-  .ppt-slide-editor [data-ppt-slide-notes] { min-height: 64px; max-height: 160px; }
-  .ppt-preview { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 16px; align-items: start; }
-  .ppt-preview-item { display: grid; gap: 8px; min-width: 0; }
-  .ppt-card-notes { margin: 0; padding: 0 4px; font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; }
-  .ppt-card {
-    box-sizing: border-box; aspect-ratio: 16 / 9; min-height: 140px; max-width: 100%; padding: 16px 24px; border: 1px solid transparent; border-radius: var(--r-card);
-    display: flex; flex-direction: column; justify-content: center; gap: 8px; transition: box-shadow var(--dur-hover) var(--ease-quint);
-    &.is-current { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
-    h2 { margin: 0; font-size: 17px; font-weight: 500; }
-    ul { margin: 0; padding-left: 16px; }
+  .ppt-preview {
+    position: relative; container-type: inline-size; aspect-ratio: 16 / 9; border-radius: var(--r-control); background: var(--ppt-bg);
+    box-shadow: 0 0 0 1px var(--line), 0 3px 12px color-mix(in srgb, var(--ink) 5%, transparent);
+    [data-ppt-surface], .ppt-card { position: absolute; inset: 0; border-radius: inherit; }
+    .is-placeholder { opacity: .55; }
+    > :is(input, textarea) {
+      position: absolute; left: 6.875%; width: 86.25%; padding: 0; margin: 0; box-sizing: border-box;
+      border: 0; resize: none; opacity: 0; background: var(--ppt-bg); color: var(--ppt-ink); font-family: inherit;
+      &:focus { opacity: 1; outline: var(--focus-stroke); outline-offset: 3px; border-radius: 3px; }
+      &::placeholder { color: inherit; opacity: .55; }
+    }
+    > input { top: 8.3%; height: 11%; color: var(--ppt-accent); font-size: 4.65cqi; line-height: 1.28; letter-spacing: .012em; font-weight: 680; }
+    > textarea { top: 26.667%; height: 63.333%; font-size: 2.34cqi; line-height: 1.95; padding-inline: .45cqi; }
+    &.has-visual > textarea { width: 35.4%; }
+    &.has-visual:not(.has-words) > textarea:not(:focus), &.has-visual:not(.has-words) .ppt-card > p.is-placeholder { top: 90%; height: 8%; }
   }
-  .ppt-card h2, .ppt-card li, .ppt-card-notes { overflow-wrap: anywhere; }
-  /* A slide with something to see is laid out by place, the same places the PowerPoint file has. */
-  .has-visuals { position: relative; }
-  /* On a card it is the stage made small, its words too: a narrow card would otherwise put the title under the picture. */
-  .ppt-card.has-visuals {
-    container-type: inline-size; min-height: 0; padding: 0; overflow: hidden;
-    > small { position: absolute; left: 6.9%; top: 4%; font-size: max(8px, 1.8cqi); line-height: 1; }
-    > h2 { position: absolute; left: 6.9%; top: 9%; width: 86%; max-height: 16%; overflow: hidden; font-size: 3.2cqi; line-height: 1.2; }
-    > :is(ul, p) { font-size: 2.1cqi; line-height: 1.6; }
-    > ul { padding-inline-start: 2.6cqi; }
+  .ppt-inspect-image { padding: 0; border: 0; background: transparent; cursor: pointer; img { display: block; width: 100%; height: 100%; } }
+  .ppt-inspect-image:is(:hover, :focus-visible) { outline: var(--focus-stroke); outline-offset: 2px; }
+  .ppt-overflow { margin-block-start: 8px; }
+  .ppt-notes {
+    margin-top: 16px;
+    summary { display: flex; align-items: center; gap: 6px; min-height: 28px; width: fit-content; font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink-soft); }
+    summary svg { width: 15px; height: 15px; }
+    &:not([open]) summary svg:last-child { transform: rotate(-90deg); }
+    [data-ppt-slide-notes] {
+      margin: 2px -7px 0; padding: 5px 6px; font-size: 14px; line-height: 1.75; width: calc(100% + 14px);
+      min-height: 60px; max-height: none; overflow: hidden; background: transparent; color: var(--ink-soft);
+      &:not(:focus) { border-color: transparent; box-shadow: none; }
+      &:hover:not(:focus) { background: var(--nav-hover); }
+    }
   }
-  .ppt-placed { position: absolute; margin: 0; overflow: hidden; }
-  .ppt-picture { object-fit: contain; }
-  .ppt-chart svg { display: block; width: 100%; height: 100%; font-family: inherit; }
-  .ppt-card-empty { margin: 0; font-size: 13px; font-weight: 400; opacity: .6; }
-  @container plugin-stage (min-width: 761px) {
-    .ppt-split { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
-    .ppt-preview { grid-column: 1 / -1; }
-  }
-  /* With room for all three, a long deck scrolls inside its own two columns, so the slide being written never leaves. */
-  @container plugin-stage (min-width: 1040px) {
-    .ppt-split { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) minmax(0, 1.25fr); gap: 32px; }
-    .ppt-slides, .ppt-slide-editor, .ppt-preview { position: sticky; inset-block-start: 0; }
-    [data-ppt-slide-list] { max-block-size: calc(100vh - 180px); overflow: auto; }
-    .ppt-preview { grid-column: auto; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; max-block-size: calc(100vh - 80px); padding: 4px; overflow: auto; overscroll-behavior: contain; }
-  }
-  @media (prefers-reduced-motion: no-preference) { .ppt-preview { scroll-behavior: smooth; } }
-
   .ppt-present {
     --ppt-overlay: light-dark(var(--ink), var(--popover));
-    position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; outline: none; cursor: pointer; }
-  /* The track is the screen, not the slide, so a slide wider than the screen is still in its middle before it is scaled. */
+    position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; outline: none; cursor: pointer;
+  }
   .ppt-present-frame { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; height: 100%; overflow: hidden; }
-  /* A slide is drawn on a fixed 16:9 canvas with the type scale and scaled whole to the screen, like a picture. */
-  .ppt-present-slide { box-sizing: border-box; flex: none; width: 960px; height: 540px; padding: 48px 64px; border-left: 10px solid var(--ppt-accent, var(--accent));
-    transform: scale(var(--present-scale, 1)); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif; overflow: hidden; }
-  :lang(ja) .ppt-present-slide { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif; }
-  .ppt-present-slide h2 { margin: 0 0 24px; font-size: 30px; font-weight: 700; line-height: 1.2; }
-  .ppt-present-slide ul { margin: 0; padding-left: 1.2em; font-size: 20px; line-height: 1.6; }
-  .ppt-present-slide p { margin: 0; font-size: 20px; }
+  .ppt-present-slide { width: 960px; height: 540px; transform: scale(var(--present-scale, 1)); }
   .ppt-present-notes { position: fixed; right: 16px; bottom: 56px; width: min(420px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; padding: 12px 14px;
     background: color-mix(in srgb, var(--ppt-overlay) 92%, transparent); color: light-dark(var(--page), var(--ink)); border-radius: 10px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; cursor: default; }
-  .ppt-present-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ppt-overlay) 80%, transparent);
-    color: light-dark(var(--line-strong), var(--ink-soft)); font-size: 12px; white-space: nowrap; pointer-events: none; }
+  .ppt-present-bar {
+    position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 6px; border-radius: var(--r-control);
+    display: flex; gap: 6px; align-items: center; background: color-mix(in srgb, var(--ppt-overlay) 86%, transparent);
+    color: light-dark(var(--page), var(--ink)); font-size: 12px; white-space: nowrap; cursor: default;
+    .mw-btn { color: inherit; }
+  }
+  .ppt-draft {
+    margin: 0; padding-inline-start: 24px; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere;
+    > li { padding: 12px 0 12px 4px; white-space: pre-wrap; }
+    > li + li { border-top: 1px solid var(--line); }
+    li::marker, small { color: var(--muted); }
+    strong, small { display: block; }
+    small { font-size: 12px; margin-top: 6px; }
+    ul { padding-inline-start: 18px; margin: 4px 0 0; }
+  }
 
   dialog.mw-dialog.creative-confirm { width: min(360px, calc(100vw - 32px)); }
   .creative-confirm-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 16px; }

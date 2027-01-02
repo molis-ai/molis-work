@@ -27,7 +27,8 @@ export const refusal = (reply: unknown): "not_found" | "forbidden" | "rate_limit
   const kinds = problems(reply).map(problem => said(problem, "type"));
   return kinds.includes("RATE_LIMITED") ? "rate_limited" : kinds.includes("NOT_FOUND") ? "not_found" : kinds.some(kind => kind === "FORBIDDEN" || kind === "INSUFFICIENT_SCOPES") ? "forbidden" : "upstream";
 };
-const unreadable = (reply: unknown, field: string) => problems(reply).some(problem => { const path = problem.path; return Array.isArray(path) && path.includes(field); });
+/** GitHub answered beside that field, and kept it from the account. */
+export const unreadable = (reply: unknown, field: string) => problems(reply).some(problem => { const path = problem.path; return Array.isArray(path) && path.includes(field); });
 
 const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale", "error"]);
 const PASSED = new Set(["success", "neutral"]);

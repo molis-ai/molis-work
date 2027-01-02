@@ -76,7 +76,7 @@ export const githubIntegrationManifest = {
     capabilities: [{ label: { key: "github.repository.library" }, fulfillment: "live" }],
   }],
   integrations: [
-    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" }, messages: [{ kind: "github_notification", scopes: ["notifications"] }] },
+    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" }, messages: [{ kind: "github_notification" }] },
     { integration_id: "github-things", kind: "source", service_id: "github", only_messages: true, messages: THINGS, read_methods: ["GET", "HEAD", "POST"], read_posts: thingReads },
     { integration_id: "research-library", kind: "source", service_id: "github-repositories", setup: {
       fields: [
@@ -111,7 +111,7 @@ export function createGithubIntegrationPlugin(input: {
             return input.providerFor(binding);
           },
           presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
-        }), "github-things": pollingSource({ manifest, now: input.now, createProvider(binding) { context.requireGrant("network:github.com"); return createGithubThings(binding.config); } }) },
+        }), "github-things": pollingSource({ manifest, now: input.now, createProvider(binding) { context.requireGrant("network:github.com"); context.requireGrant("secret:github"); return createGithubThings(binding.config); } }) },
       };
     },
   });

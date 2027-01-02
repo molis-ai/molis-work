@@ -33,6 +33,16 @@ test("S-97 120-4 the conversation goes on once the checks of a pull request all 
   c.github.checks = { oid: "a1", counts: [{ state: "SUCCESS", count: 3 }, { state: "IN_PROGRESS", count: 1 }] };
   await c.say("CI 过了就帮我写发布说明。");
   await c.stands(1, "waiting");
+  // The person keeps the plugin from its accounts, or from GitHub, in this project: nothing is asked, though it may in their own space. The wait stands.
+  const { service: permissions } = c.f.host.permissions!, sent = c.github.asked.length, person = { principal: { kind: "human", entry: "workbench" }, project_id: c.project.project_id } as never;
+  for (const name of ["connections:use", "network:github.com"]) {
+    const says = async (answer: "deny" | null) => { await permissions.setAnswer(person, { scope: { kind: "partition", partitionId: c.project.project_id }, subjectKey: `plugin:${GITHUB}`, capability: `service:${name}`, answer }); };
+    await says("deny");
+    await c.hear();
+    assert.equal(c.github.asked.length, sent, name);
+    await says(null);
+  }
+  assert.equal((await c.waits()).length, 1);
   // All passed, and a new commit is pushed before anybody took that up: it counts anew.
   c.github.checks = { oid: "a1", counts: [{ state: "SUCCESS", count: 4 }] };
   await c.hear();
@@ -47,6 +57,10 @@ test("S-97 120-4 the conversation goes on once the checks of a pull request all 
   c.github.checks = { oid: "b2", counts: [{ state: "SUCCESS", count: 4 }] };
   await c.hear();
   assert.equal(plugins.platform(GITHUB, c.project.project_id), undefined, "hearing of it starts nothing in the project");
+  await c.quiet();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await c.read()).rounds.length, 1, "more checks may be yet to begin: it counts once it still is so the next time");
+  await c.hear();
   await c.quiet();
   await c.stands(2, "completed");
   assert.match(resumed, new RegExp(`${account}:corner/shop#12[\\s\\S]*passed`, "u"));
@@ -75,19 +89,23 @@ test("S-97 120-4 a mention on GitHub is found among what else comes, also withou
 
 test("S-97 120-4 what is not public is asked for with the permission it takes, several accounts are the person's to choose from, and a lost one is told once", { timeout: 240_000 }, async t => {
   const said: string[] = [], hears = (input: object = {}) => watch({ waits_for: "PR 合并", kind: "github_pull", id: "corner/shop#12", states: ["merged"], ...input });
-  const c = await world(t, [hears(), text => { said.push(text); return "要先补权限。"; }, hears(), text => { said.push(text); return "用哪个账号？"; }, () => hears({ account: own }), waits("PR 合并"), "等它合并。", "合并了。"]), own = c.sign();
+  const c = await world(t, [hears({ id: "https://github.com/corner/shop/pull/12" }), text => { said.push(text); return "名字不对。"; }, hears(), text => { said.push(text); return "要先补权限。"; }, hears(), text => { said.push(text); return "用哪个账号？"; }, () => hears({ account: own }), waits("PR 合并"), "等它合并。", "合并了。"]), own = c.sign();
   withConnectorProtocols(c.f.home, store => store.save({ connectionId: own, protocol: "token", serviceId: "github", grantedScopes: ["notifications", "read:user"] }));
+  // What is no name there is not what the account lacks a permission for.
+  await c.say("这个链接合并了告诉我。");
+  await c.stands(1, "completed");
+  assert.match(said[0]!, /assistant\.not_found/u);
   c.github.hidden = true;
   await c.say("PR 合并了就告诉我。");
-  await c.stands(1, "completed");
-  assert.match(said[0]!, /service\.scope_required/u);
+  await c.stands(2, "completed");
+  assert.match(said[1]!, /service\.scope_required/u);
   c.github.hidden = false;
   c.sign("Other");
   await c.say("再试一次。");
-  await c.stands(2, "completed");
-  assert.match(said[1]!, /service\.account_choice/u);
+  await c.stands(3, "completed");
+  assert.match(said[2]!, /service\.account_choice/u);
   await c.say("用 Work。");
-  await c.stands(3, "waiting");
+  await c.stands(4, "waiting");
   c.github.status = 401;
   await c.hear(); await c.hear();
   const notices = () => toldNow(c.store.notices).flatMap(({ text }) => "key" in text ? [text.key] : []);
@@ -96,7 +114,8 @@ test("S-97 120-4 what is not public is asked for with the permission it takes, s
   Object.assign(c.github.pull, { state: "MERGED", updatedAt: "2027-01-04T01:00:00Z" });
   await c.hear();
   assert.deepEqual(notices().filter(key => key.endsWith("cut-off")), []);
+  await c.hear();
   await c.quiet();
-  await until("the next round", async () => (await c.read()).rounds.length === 4, () => c.github.asked);
-  await c.stands(4, "completed");
+  await until("the next round", async () => (await c.read()).rounds.length === 5, () => c.github.asked);
+  await c.stands(5, "completed");
 });

@@ -671,6 +671,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (states && !states.every(one => of.states?.includes(one))) throw stateNone(name ?? kind, of.states ?? []);
     // The service before the thing itself: what comes between the two is heard of next time.
     const heard = await hearOf(ports.services!, work, of, { integration_id, connection_id, ...(target ? { target: name! } : {}), cursor: null, first: true, since: began }, change_id, now, AbortSignal.any([stopped.signal, ...(signal ? [signal] : [])])), { failed } = heard;
+    // Its plugin did not ask for it: that is no name of such a thing.
+    if (failed === "configuration" && subject) throw noneHere();
     // Nobody is left to wait for what is not heard of.
     if (failed) throw failed === "needs_auth" ? serviceErrors.reauth_required("The account has to be connected again", { key: SERVICE_REFUSAL_KEYS.reauth_required }) : failed === "rate_limited" ? serviceErrors.rate_limited("The service takes no more requests now", { key: SERVICE_REFUSAL_KEYS.rate_limited }) : serviceErrors.upstream("The service cannot be asked now", { key: SERVICE_REFUSAL_KEYS.upstream });
     const there = subject && may(subject) ? await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid) : undefined, found = there === "gone" ? undefined : there;

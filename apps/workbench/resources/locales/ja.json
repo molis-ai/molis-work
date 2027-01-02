@@ -3949,6 +3949,7 @@
     "workbench.names.kept": "覚えました",
     "workbench.names.named": "これからは{name}です",
     "workbench.names.unnamed": "名前を外しました",
+    "workbench.names.too-long": "名前は 1 行、40 文字までです。",
     "workbench.proactive.title": "先回りの手伝い",
     "workbench.proactive.about": "{assistant}が 1 日に 1〜2 回、その日に開いたプロジェクトを確認し、お伝えしたいことがあれば入力欄の左にある提案アイコンにまとめます。",
     "workbench.proactive.reading": "読み込み中…",

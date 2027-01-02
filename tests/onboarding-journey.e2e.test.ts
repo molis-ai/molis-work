@@ -479,6 +479,45 @@ async function installScene({ web }: JourneyPage, scene: { uuid: string; name: s
 }
 const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
 
+test("117-6 in Settings and in the meeting nothing the person wrote is lost: a sentence not sent, a name too long, an introduction passed over", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, command, sessionId } = page;
+  const type = (words: string) => command("Input.insertText", { text: words }, sessionId), act = (name: string) => `document.querySelector('.meet')?.dataset.act === '${name}'`;
+  const identity = `fetch("/api/assistant/preferences").then(one => one.json()).then(({ values }) => values.find(one => one.key === ${JSON.stringify(ASSISTANT_IDENTITY_SETTING)}))`;
+  const kept = async () => (await evaluate(`${identity}.then(one => one.value)`)) as AssistantIdentity, LONG = "一个特别特别长的名字".repeat(5), SAID = "我养了一只猫，叫筹筹", INTRO = "我在做社区放映会，这周六有一场。";
+  await go("/settings/names"); await waitFor("!!document.querySelector('[data-names=name]')");
+
+  await click("[data-names=name]"); await type(LONG); await press("Enter");
+  await waitFor("document.querySelector('[data-names=name]').ariaInvalid === 'true'");
+  await click("[data-names-add] input"); await type(SAID);
+  await click('[data-look="color:blue"]'); await waitFor("document.querySelector('[data-look=\"color:blue\"]').getAttribute('aria-checked') === 'true'");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('input.names-field')].map(one => one.value)"), [LONG, "", SAID], "pressing a colour draws the page anew, and what is written stays");
+  assert.equal((await kept()).name, "", "a name too long is not kept, and not cut either");
+  await click("[data-names-add] input"); await press("Enter");
+  await waitFor(`document.querySelector('.names-you').textContent.includes('${SAID}') && document.querySelector('[data-names-add] input').value === ''`);
+
+  // It has a look and no day they met: the meeting goes on from the manner.
+  await click("[data-names-meet]"); await waitFor(act("voice"));
+  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await type(LONG); await press("Enter");
+  await waitFor("document.querySelector('.meet-refused').hidden === false");
+  assert.deepEqual(await evaluate("[document.querySelector('.meet').dataset.act, document.querySelector('#meet-call').value]"), ["you", LONG]);
+  await evaluate("document.querySelector('#meet-call').select()"); await type("林禾"); await waitFor("document.querySelector('.meet-refused').hidden");
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
+  assert.deepEqual(await evaluate("(({ borderTopWidth, paddingTop, fontSize }) => [borderTopWidth, paddingTop, parseFloat(fontSize) > 20])(getComputedStyle(document.querySelector('#meet-about')))"), ["0px", "0px", true], "over Settings too it is written on the plain ground");
+  await type(INTRO); await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')");
+  await waitFor(`document.querySelector('.names-you').textContent.includes('${INTRO}')`);
+  const { call, met_on } = await kept();
+  assert.equal(call, "林禾"); assert.ok(met_on);
+
+  // Gone through again, the day is still the one they first met.
+  await evaluate(`${identity}.then(one => molisWorkRequest("/api/assistant/preferences", { body: { key: one.key, layer: "personal", expected_revision: one.revision, change: { set: { ...one.value, met_on: "2020-03-04" } }, request_id: crypto.randomUUID() } }))`);
+  await click("[data-names-meet]"); await waitFor(act("name"));
+  for (const next of ["form", "voice", "you", "about", "end"]) { await press("Enter"); await waitFor(act(next)); }
+  assert.match(await evaluate("document.querySelector('.meet-credits > div:last-child span').textContent") as string, /2020.*3.*4/u);
+});
+
 test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;

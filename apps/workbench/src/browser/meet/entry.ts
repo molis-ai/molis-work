@@ -1,6 +1,6 @@
-import { ASSISTANT_MANNERS, ASSISTANT_NAME_CHARS, faceOfName, type AssistantColor, type AssistantIdentity, type AssistantManner, type AssistantPicture, type AssistantShape } from "@molis-ai/molis-work-contracts/services/assistant-identity";
+import { ASSISTANT_MANNERS, faceOfName, isAssistantName, type AssistantColor, type AssistantIdentity, type AssistantManner, type AssistantPicture, type AssistantShape } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml as esc, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, format, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantFace } from "../../assistant-face.js";
 import { MANNER_WORD, renderLookPicker } from "../../settings-names.js";
 import { MEET_STYLES } from "../../styles/meet.js";
@@ -47,10 +47,10 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   let me: AssistantIdentity = kept, intro = "", noted: readonly Noted[] | null = null, dropped = new Set<number>(), asked: AbortController | undefined;
   // Met before, it begins again; closed on the way, it goes on from the first act without an answer.
   let saved = kept, drawn = Boolean(kept.met_on), pictures = 0, picturing = 0, moving = false, ending = false;
-  let act: Act = options.atEnd && (kept.name || kept.call) ? "end" : !kept.face || kept.met_on ? "name" : kept.call ? "about" : "voice", refused: unknown, closed = false, typing = 0;
+  let act: Act = options.atEnd && (kept.name || kept.call) ? "end" : !kept.face || kept.met_on ? "name" : kept.call ? "about" : "voice", refused: unknown, closed = false, typing = 0, suggested = "";
   const timers = new Set<number>();
   const later = (run: () => void, after: number) => { const id = window.setTimeout(() => { timers.delete(id); if (!closed) run(); }, still() ? 0 : after); timers.add(id); };
-  const hush = () => { timers.forEach(clearTimeout); timers.clear(); clearInterval(typing); };
+  const hush = () => { timers.forEach(clearTimeout); timers.clear(); clearInterval(typing); suggested = ""; };
 
   const stage = document.createElement("div"); stage.className = "meet"; stage.setAttribute("role", "dialog"); stage.setAttribute("aria-modal", "true"); stage.setAttribute("aria-label", say("workbench.meet.title"));
   const style = document.createElement("style"); style.textContent = MEET_STYLES;
@@ -87,7 +87,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   const keep = (part: Partial<AssistantIdentity>) => { me = { ...me, ...part }; toKeep(async () => { saved = await client.save(part); }); };
 
   /* ── What stands in each act ── */
-  const giant = (id: string, value: string, label: string) => `<div class="meet-giant" data-giant><span class="meet-letters" aria-hidden="true"></span><input id="${id}" data-mw-plain-input autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="${ASSISTANT_NAME_CHARS}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
+  const giant = (id: string, value: string, label: string) => `<div class="meet-giant" data-giant><span class="meet-letters" aria-hidden="true"></span><input id="${id}" data-mw-plain-input autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
   const under = (inside: string) => `<div class="meet-under">${inside}</div>`;
   const rows = (): readonly Noted[] => noted ?? [{ text: intro, said: intro }];
   const SLOT: Record<Act, () => string> = {
@@ -98,9 +98,13 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     about: () => `<textarea class="meet-about" id="meet-about" data-mw-plain-input data-fit rows="1" aria-label="${t("workbench.meet.about-label")}" placeholder="${t("workbench.meet.about-hint")}">${esc(intro)}</textarea>`,
     keep: () => `<div class="meet-noted">${rows().map((one, index) => `<button type="button" data-meet="drop:${index}" aria-pressed="${!dropped.has(index)}" style="--at:${index}">${esc(one.text)}</button>`).join("")}</div>${
       under(`<span>${asked ? t("workbench.meet.taking-apart") : noted ? t("workbench.meet.drop-hint") : t("workbench.meet.as-written")}</span>`)}`,
-    end: () => `<div class="meet-credits">${([me.name && [say("workbench.meet.i-am"), me.name], me.call && [say("workbench.meet.you-are"), me.call],
-      [say("workbench.meet.met-on"), new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "long", day: "numeric" }).format(new Date())]].filter(Boolean) as [string, string][])
-      .map(([small, large], index) => `<div style="--at:${index}"><small>${esc(small)}</small><span>${esc(large)}</span></div>`).join("")}</div>`,
+    end: () => {
+      // The day they first met, also when it is gone through again.
+      const now = today(), met = me.met_on ?? now;
+      return `<div class="meet-credits">${([me.name && [t("workbench.meet.i-am"), esc(me.name)], me.call && [t("workbench.meet.you-are"), esc(me.call)],
+        [t("workbench.meet.met-on"), format.date(met, met.slice(0, 4) === now.slice(0, 4) ? "month-day" : "date")]].filter(Boolean) as [string, string][])
+        .map(([small, large], index) => `<div style="--at:${index}"><small>${small}</small><span>${large}</span></div>`).join("")}</div>`;
+    },
   };
   const field = (selector: string) => slot.querySelector<HTMLInputElement & HTMLTextAreaElement>(selector)?.value.trim() ?? "";
   const GO: Record<Act, () => string> = {
@@ -160,7 +164,11 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   function takeApart() {
     noted = null; dropped = new Set(); asked?.abort();
     const mine = asked = new AbortController(), of = intro;
-    void molisWorkRequest<{ items: Noted[] | null }>("/api/assistant/introduction", { body: { text: of }, signal: mine.signal }).then(({ items }) => { if (asked === mine) noted = items?.length ? items : null; }, () => { /* It stands as written. */ })
+    void molisWorkRequest<{ items: Noted[] | null }>("/api/assistant/introduction", { body: { text: of }, signal: mine.signal }).then(({ items }) => {
+      if (asked !== mine || !items?.length) return;
+      // What they took away while it stood whole is taken away in parts too.
+      noted = items; dropped = new Set(dropped.has(0) ? items.keys() : []);
+    }, () => { /* It stands as written. */ })
       .finally(() => { if (asked !== mine) return; asked = undefined; if (act === "keep" && !closed) put(); });
   }
   const keepIntroduction = () => {
@@ -176,8 +184,16 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     if (moving) return; moving = true;
     try { await onward(); } finally { moving = false; }
   }
+  /** A name that cannot be kept is told of as it is written, and holds the meeting there; what they wrote stays. */
+  const nameFits = () => {
+    const fits = isAssistantName(field("#meet-name, #meet-call")), place = part("refused");
+    if (!fits) { place.hidden = false; place.textContent = say("workbench.names.too-long"); } else if (!refused) place.hidden = true;
+    return fits;
+  };
   async function onward() {
+    if (suggested) suggest(suggested);
     if (refused && !(refused instanceof NotKept)) { await keepAll(); if (refused) return; }
+    if ((act === "name" || act === "you") && !nameFits()) return;
     if (act === "name") {
       const name = field("#meet-name");
       // Its look comes from its first name. One they chose, or have known it by, stays with it under another.
@@ -214,24 +230,30 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     return face;
   }
   let lastBox = figure.element.getBoundingClientRect();
-  /** Passed over: what was settled so far stays, and the day is kept, so it is not begun again by itself. */
-  const skip = () => { const told = Boolean(refused); hush(); if (act === "keep") keepIntroduction(); void leave(told); };
+  /** Passed over: what was settled so far stays, what they wrote of themselves too, and the day is kept, so it is not begun again by itself. */
+  const skip = () => {
+    // What they wrote is tried once before it can be passed over with the rest.
+    const said = act === "about" ? field("#meet-about") : intro, told = Boolean(refused) && !said;
+    if (said !== intro) { intro = said; noted = null; dropped = new Set(); }
+    hush(); keepIntroduction(); void leave(told);
+  };
 
   function noticeTaken() { const note = slot.querySelector<HTMLElement>(".meet-taken"), name = field("#meet-name").toLocaleLowerCase(); if (note) note.hidden = !name || !options.taken?.some(one => one.toLocaleLowerCase() === name); }
-  /** It types one itself; pressed again, another. */
-  function suggest() {
-    const input = slot.querySelector<HTMLInputElement>("#meet-name")!, names = SUGGESTED.map(key => say(key)), name = names[(names.indexOf(input.value) + 1) % names.length]!;
+  /** It types one itself; pressed again, another. `whole`: the one it is typing, there at once because they have gone on. */
+  function suggest(whole?: string) {
+    const input = slot.querySelector<HTMLInputElement>("#meet-name")!, names = SUGGESTED.map(key => say(key)), name = whole ?? names[(names.indexOf(suggested || input.value) + 1) % names.length]!;
     const set = (value: string) => { input.value = value; input.setSelectionRange(value.length, value.length); typed(input); };
-    clearInterval(typing); input.focus({ preventScroll: true });
-    if (still()) return set(name);
-    let shown = 0; set("");
-    typing = window.setInterval(() => { shown++; set([...name].slice(0, shown).join("")); if (shown >= [...name].length) clearInterval(typing); }, 130);
+    clearInterval(typing); suggested = ""; input.focus({ preventScroll: true });
+    if (whole || still()) return set(name);
+    let shown = 0; set(""); suggested = name;
+    typing = window.setInterval(() => { shown++; set([...name].slice(0, shown).join("")); if (shown >= [...name].length) { clearInterval(typing); suggested = ""; } }, 130);
   }
   /** Typing ends whatever it was still saying. */
   function typed(input: HTMLInputElement | HTMLTextAreaElement) {
     if (timers.size) { hush(); stage.classList.remove("is-quiet"); if (act === "name" && !says.textContent) sayLine(says, LINES.name().at(-1)!); }
     const wide = input.closest<HTMLElement>("[data-giant]"); if (wide) mirrorGiant(wide, false);
     if (act === "name") noticeTaken();
+    if (act === "name" || act === "you") nameFits();
     if (act === "about" && /[。.!?！？，,]$/u.test(input.value)) figure.nod();
     label(); glance();
   }
@@ -267,7 +289,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     else if (what === "drop") { const index = Number(value); if (dropped.has(index)) dropped.delete(index); else dropped.add(index); button.setAttribute("aria-pressed", String(!dropped.has(index))); }
     else choose(what, value);
   });
-  stage.addEventListener("input", event => { if (event.target instanceof HTMLInputElement && event.target.type !== "file" || event.target instanceof HTMLTextAreaElement) typed(event.target); });
+  stage.addEventListener("input", event => { if (event.target instanceof HTMLInputElement && event.target.type !== "file" || event.target instanceof HTMLTextAreaElement) { clearInterval(typing); suggested = ""; typed(event.target); } });
   stage.addEventListener("change", event => { const file = event.target instanceof HTMLInputElement && event.target.type === "file" ? event.target.files?.[0] : undefined; if (file) void takePicture(file); });
   stage.addEventListener("compositionend", event => ime.ended(event.timeStamp));
   stage.addEventListener("pointermove", event => { if (!still() && ["form", "voice", "keep", "end"].includes(act)) figure.lookAt(event.clientX, event.clientY); });

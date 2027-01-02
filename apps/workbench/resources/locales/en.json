@@ -4299,6 +4299,7 @@
     "workbench.names.kept": "Saved",
     "workbench.names.named": "It’s {name} from now on",
     "workbench.names.unnamed": "The name is gone",
+    "workbench.names.too-long": "A name is one line of up to 40 characters.",
     "workbench.proactive.title": "Proactive help",
     "workbench.proactive.about": "Once or twice a day, {assistant} reviews the projects you opened that day and places anything worth flagging in the suggestions icon to the left of the input.",
     "workbench.proactive.reading": "Loading…",

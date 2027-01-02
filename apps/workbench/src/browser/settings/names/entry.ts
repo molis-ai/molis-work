@@ -1,6 +1,6 @@
 import type { AssistantColor, AssistantIdentity, AssistantManner, AssistantShape } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import type { MemoryBoard, MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
-import { faceOfName } from "@molis-ai/molis-work-contracts/services/assistant-identity";
+import { faceOfName, isAssistantName } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderNamesBody } from "../../../settings-names.js";
 import { NAMES_SETTINGS_STYLES } from "../../../styles/names.js";
@@ -24,12 +24,13 @@ export function mount(root: HTMLElement): void {
     if (!identity) return;
     const held = body.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const at = held && ["data-names", "data-look", "data-manner", "data-look-file", "name"].map(name => held.hasAttribute(name) ? `[${name}="${CSS.escape(held.getAttribute(name)!)}"]` : "").find(Boolean);
-    const typed = held instanceof HTMLInputElement && held.type === "text" ? held.value : undefined;
+    // Written and not kept yet: the field they are in, a sentence they have not sent, a name too long to keep while the kept one is still the same.
+    const written = [...body.querySelectorAll<HTMLInputElement>("input.names-field")].filter(one => one === held || one.name === "said" || one.ariaInvalid === "true" && one.defaultValue === identity![one.dataset.names as "name" | "call"])
+      .map(({ dataset, value, ariaInvalid }) => ({ at: dataset.names ? `[data-names="${dataset.names}"]` : '[name="said"]', value, ariaInvalid }));
     // The field the person is in goes with the rest; that is not them leaving it.
     drawing = true; body.innerHTML = renderNamesBody(identity, about, memory); drawing = false;
-    const again = at ? body.querySelector<HTMLElement>(at) : null;
-    if (again instanceof HTMLInputElement && typed !== undefined) again.value = typed;
-    again?.focus({ preventScroll: true });
+    for (const { at: field, ...was } of written) Object.assign(body.querySelector<HTMLInputElement>(field)!, was);
+    if (at) body.querySelector<HTMLElement>(at)?.focus({ preventScroll: true });
   };
   const readAbout = async () => {
     const board = await molisWorkRequest<MemoryBoard>("/api/memory/board").catch(() => null);
@@ -50,10 +51,13 @@ export function mount(root: HTMLElement): void {
       if (said) window.molisToast?.(said, { undo: () => save(back) });
     }, failed);
   };
-  const face = () => identity!.face ?? faceOfName(identity!.name);
+  /** Before its first look is kept, the one the name in the field gives it: that name may be on its way. */
+  const face = () => identity!.face ?? faceOfName(body.querySelector<HTMLInputElement>('[data-names="name"]')!.value.trim());
 
   const settle = (field: HTMLInputElement) => {
-    const which = field.dataset.names as "name" | "call", value = field.value.trim();
+    const which = field.dataset.names as "name" | "call", value = field.value.trim(), fits = isAssistantName(value);
+    field.ariaInvalid = fits ? null : "true";
+    if (!fits) return void window.molisToast?.(t.text("workbench.names.too-long"), true);
     if (!identity || value === identity[which]) { field.value = identity?.[which] ?? ""; return; }
     if (which === "call") return save({ call: value }, t.text("workbench.names.kept"));
     // Its look comes from its first name; a later one leaves it as it is.
@@ -86,7 +90,9 @@ export function mount(root: HTMLElement): void {
     event.preventDefault();
     const said = String(new FormData(form).get("said") ?? "").trim();
     if (said) void keepAbout(said).then(async undo => {
-      form.reset(); await readAbout(); draw();
+      // The page may have been drawn anew since, and they may be writing the next one.
+      const field = body.querySelector<HTMLInputElement>('[name="said"]'); if (field?.value.trim() === said) field.value = "";
+      await readAbout(); draw();
       window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(readAbout).then(draw, failed) });
     }).catch(failed);
   });

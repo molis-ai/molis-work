@@ -3939,6 +3939,7 @@
     "workbench.names.kept": "记住了",
     "workbench.names.named": "以后就叫{name}",
     "workbench.names.unnamed": "名字去掉了",
+    "workbench.names.too-long": "名字最长 40 个字，写在一行里。",
     "workbench.proactive.title": "主动帮手",
     "workbench.proactive.about": "{assistant}每天会定期查看你当天打开过的项目；发现值得提醒的事项时，会收纳到输入框左侧的建议图标中。",
     "workbench.proactive.reading": "正在加载…",

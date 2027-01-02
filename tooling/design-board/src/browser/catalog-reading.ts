@@ -24,7 +24,7 @@ export function wireCatalogReading(): void {
   const section = document.querySelector<HTMLElement>("#conversation-reading [data-reading-specimens]");
   if (!section) return;
   const changes = section.querySelector<HTMLTemplateElement>("template[data-reading-changes]")!.innerHTML;
-  bindReadingChanges(section, { read: async () => changes, words: { loading: "…", failed: String, empty: "" } });
+  bindReadingChanges(section, { read: async () => changes, words: { loading: "…", empty: "" } });
   for (const turn of section.querySelectorAll<HTMLElement>("[data-reading-turn]")) {
     const after = turn.querySelector<HTMLElement>("[data-reading-after]")!, next = [...turn.querySelectorAll<HTMLTemplateElement>("template[data-reading-next]")].map(node => node.innerHTML);
     // The first drawing came with the page; painting the same markup tells the part what the next one differs from.

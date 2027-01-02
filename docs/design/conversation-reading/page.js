@@ -228,7 +228,7 @@ function draw({ keep = true, bottom = false } = {}) {
   menu();
 }
 const latest = () => { const t = $("[data-thread]"), b = $(".cr-latest"); if (t && b) b.hidden = t.scrollHeight - t.scrollTop - t.clientHeight < 240; };
-const previews = sourcePreviews(app, { loading: "…", get open() { return L("打开原件", "Open the original", "原本を開く"); }, get close() { return L("关上", "Close", "閉じる"); }, failed: () => "" });
+const previews = sourcePreviews(app, { loading: "…", get open() { return L("打开原件", "Open the original", "原本を開く"); }, get close() { return L("关上", "Close", "閉じる"); } });
 function peekable(b, id, at) {
   const s = SOURCES[id]; if (!s && id !== "remind" && id !== "commit") return;
   previews.bind(b, { title: s ? s.name : OUT({ src: id }).name, available: () => true, read: async () => ({ location: [s?.ver ? when(s.ver) : "", at ?? s?.at ?? s?.app ?? ""].filter(Boolean).join(" · "), excerpt: s ? excerpt(id, at) : OUT({ src: id }).sub, open: () => open(id, b) }) });

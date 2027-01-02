@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -11,7 +11,8 @@ import { handOut, step, world } from "./fixtures/dispatch-world.ts";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { finding, handIn, lookedOver, type Next, type Sent } from "./fixtures/second-look-round.ts";
 
-const { createNodeHost } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk/node"));
+const sdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { createNodeHost } = await import(sdk.resolve("@prologue/sdk/node")), { redactText } = await import(sdk.resolve("@prologue/sdk"));
 
 // 115-8: once a piece of work is about to reach the person, another AI looks over what it changed. What it finds goes back to the AI that did the work
 // once, and what that changes is looked at once more.
@@ -345,6 +346,25 @@ test("what shows a finding is kept with it: what the command printed, or the lin
   assert.equal(look.looks[0]!.found, 2);
 });
 
+test("what a command printed is kept from where no key is cut, for \"fix this\" takes it into what other devices read (C-02)", LIMIT, async t => {
+  const lines = Array.from({ length: 30 }, (_, at) => createHash("sha512").update(`made-up ${at}`).digest("base64").slice(0, 64)), edge = (word: string) => ["-----", word, " RSA PRIVATE ", "KEY", "-----"].join("");
+  const talk = await lookedOver(t, { files: { "log.txt": [edge("BEGIN"), ...lines, edge("END"), "expected 2", "got 1"].join("\n") }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
+    looks: [run("cat log.txt"), handIn([finding({ command: "cat log.txt" })]), say(".")] });
+  const ref = await talk.ask("Say two."), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
+  assert.match(output!, /expected 2\ngot 1$/);
+  assert.deepEqual(lines.filter(line => output!.includes(line)), []);
+});
+
+test("where the lines of it are too long to be kept whole, no key is cut either (C-02)", LIMIT, async t => {
+  // Most of every row is the password: the cut, at 4,000 characters from the end, falls inside one.
+  const secret = "Ab3".repeat(90), log = Array.from({ length: 30 }, (_, at) => `row ${at + 10} ${["https://me", `${secret}@h.test/`].join(":")}`).join("\n");
+  const talk = await lookedOver(t, { files: { "log.txt": log }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
+    looks: [run("cat log.txt"), handIn([finding({ command: "cat log.txt" })]), say(".")] });
+  const ref = await talk.ask("Say two."), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
+  assert.match(output!, /row 39/);
+  assert.doesNotMatch(redactText(output!), /Ab3/);
+});
+
 /** More than the steps of a round keep of a command, and more than the runtime itself gives a model; what matters stands at the end. */
 const LONG = [300, 6_000].map(rows => [...Array.from({ length: rows }, (_, at) => `row ${at} says nothing that anybody would have to look at twice`), "expected 2", "got 1"].join("\n"));
 for (const [at, log] of LONG.entries()) for (const asked of [false, true]) test(`of a command that printed ${at ? "very much" : "much"}, what goes with a finding is its end${asked ? ", also where a review was asked for" : ""}`, LIMIT, async t => {
@@ -635,6 +655,12 @@ test("another conversation's record that cannot be read keeps none from being er
   await sessionLifecycle!.erase(talk.session);
   assert.equal(await sessionLifecycle!.readOwner!(talk.session), undefined);
   assert.equal(await sessionLifecycle!.readOwner!({ runtime_id: "prologue", session_id: look.session_id! }), undefined);
+});
+
+test("a command the record has only the end mark of is not taken for the one the look names", () => {
+  const named = (target: string) => lookProblem({ findings: [{ ...finding(), command: "npm test" } as never], covered: "", unverified: [] }, [], [{ call_id: "c", name: "run-command", activity_kind: "command", target, state: "completed", command_end: 1 }]);
+  assert.equal(named("npm …"), named("npm test"));
+  assert.notEqual(named("…"), named("npm test"));
 });
 
 test("a finding may point at a changed line or one beside it, as the file is now", () => {

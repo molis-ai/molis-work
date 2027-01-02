@@ -75,7 +75,7 @@ for (const end of ["coding", "assistant"] as const) for (const measured of [fals
     assert.deepEqual(await look(), { height: 20, scrolls: false });
     // Sent, the same field is there for the next step, empty and on one line.
     await page.evaluate(`globalThis.sent = []; globalThis.kept = ${field}; kept.focus();
-      globalThis.hand = boards.boardHand(place, { at: "+" }, { change: async change => { sent.push(change.title); return { told: true }; }, goOn() {}, redraw() {}, explain: String });
+      globalThis.hand = boards.boardHand(place, { at: "+" }, { change: async change => { sent.push(change.title); return { told: true }; }, goOn() {}, redraw() {} });
       place.addEventListener("submit", event => hand.submit(event))`);
     await type("第一行\n第二行\n第三行");
     assert.ok((await look()).height > 20);

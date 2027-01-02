@@ -308,7 +308,6 @@
         "other": "{names} and others, {n} files in all"
       }
     },
-    "workbench.assistant-reading.changes-failed": "Couldn’t load changes. Select “See changes” to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
     "workbench.assistant-reading.held-by": "Blocked by “{name}”: {said}",
     "workbench.assistant-reading.held-by-bare": "Blocked by “{name}”",
@@ -394,7 +393,6 @@
     "workbench.assistant-source.read-this-message": "Read “{title}” and tell me whether your previous answer should change.",
     "workbench.assistant-source.jump": "{name}, go to citation ({count} in this reply)",
     "workbench.assistant-source.preview": "Preview {name}",
-    "workbench.assistant-source.failed": "Couldn’t read the source. Reopen to retry.",
     "workbench.handoff.changed": "This conversation changed. Choose what to carry over again.",
     "workbench.handoff.busy": "Finish the work in progress before starting a handoff.",
     "workbench.handoff.closed": "Continued in a new conversation. You can still read the original.",

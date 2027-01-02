@@ -123,8 +123,8 @@ test("CUI-28 what changed opens under its row, stays through a repaint, and a re
   await page.evaluate(`reading.failNext(); document.querySelector('${button}').focus()`);
   await key(page, "Enter", "Enter", 13);
   await page.wait("document.querySelector('.mw-made__changes').dataset.failed !== undefined");
-  assert.deepEqual(await state(), { expanded: "false", label: "查看改动", hidden: false, words: "没读到，再点一次", focus: true });
-  assert.equal(await page.evaluate("document.querySelector('.mw-made__changes [role=status]').textContent"), "没读到，再点一次", "said to someone who does not see it");
+  assert.deepEqual(await state(), { expanded: "false", label: "查看改动", hidden: false, words: "没读到 重试 诊断号", focus: true });
+  assert.equal(await page.evaluate("document.querySelector('.mw-made__changes [role=status]').textContent"), "没读到 重试 诊断号", "said to someone who does not see it, with the ID and the way to read it again");
   await key(page, "Enter", "Enter", 13);
   await page.wait("document.querySelector('.mw-made__changes p')");
   const opened = await state();
@@ -136,6 +136,13 @@ test("CUI-28 what changed opens under its row, stays through a repaint, and a re
   assert.deepEqual(await page.evaluate("[document.querySelectorAll('.mw-made__item').length, reading1.isConnected, String(getSelection())]"), [2, true, "assistant-made: ten to nine"]);
   await page.click(button); await page.click(button);
   assert.deepEqual(await page.evaluate("reading.reads"), ["assistant-made", "assistant-made"], "read again only because the first read failed");
+  // The button beside the failure reads it again as well, and leaves the keyboard on the row.
+  const other = await open("assistant", [drawn("zh", all.made)]);
+  await other.evaluate("reading.failNext()");
+  await other.click(button); await other.wait("document.querySelector('.mw-made__changes [data-molis-failure-step]')");
+  await other.click(".mw-made__changes [data-molis-failure-step]");
+  await other.wait("document.querySelector('.mw-made__changes p')");
+  assert.deepEqual(await other.evaluate(`[document.querySelector('${button}').getAttribute('aria-expanded'), document.activeElement === document.querySelector('${button}')]`), ["true", true]);
 });
 
 test("CUI-26 CUI-28 what goes, comes or changes places above leaves the button in hand and the change being read where they are", { timeout: 60_000, skip }, async () => {
@@ -198,6 +205,15 @@ test("CUI-28 the second mark of one source is the one the reader comes back to, 
   await page.click("#second"); await page.wait("document.querySelector('.mw-source-preview > button:last-child')?.textContent === '打开原件'");
   await page.click(".mw-source-preview > button:last-child");
   await page.evaluate("thread.scrollTo(0, 0); reading.comeBack()");
+  assert.deepEqual(await back(), [true, true, true]);
+  // One that could not be read says why in the card, with its ID, and is read again there.
+  await page.evaluate("reading.failNext()");
+  await page.click("#second"); await page.wait("document.querySelector('.mw-source-preview [data-molis-failure-step]')");
+  assert.equal(await page.evaluate("document.querySelector('.mw-source-preview [data-molis-call-id]').dataset.molisCallId"), "reading-12345678");
+  await page.click(".mw-source-preview [data-molis-failure-step]");
+  await page.wait("document.querySelector('.mw-source-preview p').textContent === '还差 6 份'");
+  assert.deepEqual(await page.evaluate("[document.querySelector('.mw-source-preview').contains(document.activeElement), document.querySelector('.mw-source-preview p').hasAttribute('data-problem')]"), [true, false]);
+  await key(page, "Escape", "Escape", 27);
   assert.deepEqual(await back(), [true, true, true]);
 });
 

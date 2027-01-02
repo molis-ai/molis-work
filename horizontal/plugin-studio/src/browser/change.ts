@@ -119,7 +119,7 @@ export function updateView(update: ChangeFacts["update"], state: ChangeState, we
     + buttons(resumes && !wentBack ? press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", size: "md", loading: busy === "go-on" }) : "", press("swap", t(wentBack ? "plugin-builder.page.back.again" : worry ? "plugin-builder.page.update.review" : "plugin-builder.page.update.use-new"), { variant: "primary", size: "md", loading: busy === "swap" }), foundIn(update?.told) !== null && !resumes ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", size: "md", loading: busy === "mend" }) : "", not);
 }
 
-/** What they have is in place and does not start. Nothing of theirs is lost, and where there is a version to go back to, that is the next thing to do. */
+/** What they have is in place and does not start. Where there is a version to go back to, that is the next thing to do. */
 export function stoppedView(after: StudioEarlier | undefined, { busy }: Pick<ChangeState, "busy">): string {
   const earlier = after?.earlier, back = earlier?.previous !== undefined && !earlier.went_back;
   // Until it is read whether there is one, nothing is said of it.

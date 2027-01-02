@@ -30,11 +30,16 @@ export interface HearsFrom {
   readonly first?: true;
   /** From when that is; afterwards, when it last heard of all there was. */
   readonly since: string;
-  /** Where the one thing stands that is asked about, as the service said it last (`gone`: it is not there), and when it was asked as it first said so. */
-  readonly stands?: { readonly state: string; readonly at: string };
+  /**
+   * Where the one thing stands that is asked about, as the service said it last (`gone`: it is not there), and when it was asked as it first said so. `anew`: it said so of
+   * another version since (the checks of another commit), and that counted from then; not each time, or it would never count of one that changes all the time.
+   */
+  readonly stands?: { readonly state: string; readonly at: string; readonly revision?: string; readonly anew?: true };
   /** The person was told that they have to see to the account: nothing is heard with it (`account`), or one that was heard of is not shown to it (`thing`). */
   readonly cut_off?: "account" | "thing";
 }
+/** Where a service says for the first time that one thing stands may be over the next moment (the checks that are there so far have passed, and more are yet to begin): it counts once it still says so the next time. */
+export const unsettled = (from: HearsFrom | undefined): boolean => !!from?.stands && from.since <= from.stands.at;
 /** What of outside services can be waited for (S-97). Nothing is asked of a service while nobody waits. */
 export interface ServiceMessages {
   kinds(): readonly ServiceKind[];
@@ -62,7 +67,8 @@ export async function hearOf(services: ServiceMessages, work: StoredWork, of: Se
     for (const { message, occurred_at, raw_event_id } of result.events) {
       if (message?.kind !== of.kind || target !== undefined && message.id !== target) continue;
       const state = target === undefined ? undefined : message.what === "gone" ? "gone" : message.state;
-      if (state !== undefined && state !== stands?.state) stands = { state, at: began };
+      const so = stands?.state === state ? stands : undefined, { revision } = message;
+      if (state !== undefined && (!so || so.revision !== revision && !so.anew)) stands = { state, at: began, ...(revision === undefined ? {} : { revision }), ...(so ? { anew: true } : {}) };
       // Without a version of its own, each time it is told of is one: told twice it is the same.
       if (!first || occurred_at !== null && Date.parse(occurred_at) >= Date.parse(since)) messages.set(message.id, { ...message, ...(messages.get(message.id)?.what === "made" && !message.what ? { what: "made" } : {}), revision: message.revision ?? raw_event_id });
     }

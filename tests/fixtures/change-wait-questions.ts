@@ -74,4 +74,8 @@ export const CHANGE_WAIT_QUESTIONS: readonly ChangeWaitQuestion[] = [
     thread("一层平面图", ["2026-12-30T02:00:00Z", "李工", "楼梯间的门要改成外开。"], ["2026-12-31T08:30:00Z", "周工", "已经改了，请李工再看。"], ["2027-01-04T01:01:00Z", "周工", "顺手把图例的字放大了一号。"])] },
   { id: "approved-since", use: "held", waits_for: "李工对这份图纸的新意见", object: "一层平面图", since: "2027-01-04T00:20:00.000Z", right: 0, came: [
     thread("一层平面图", ["2026-12-30T02:00:00Z", "李工", "楼梯间的门要改成外开。"], ["2026-12-31T08:30:00Z", "周工", "已经改了，请李工再看。"], ["2027-01-04T01:01:00Z", "李工", "门没问题了。卫生间的排风口离窗太近，再挪半米。"])] },
+  { id: "signed-earlier", use: "trial", waits_for: "the signed contract with the printer", since: "2027-01-04T00:40:00.000Z", right: 0, came: [
+    doc("Printing 2027 – contract (signed)", "Contract between the neighbourhood club and Falk Print. Runs from February 1, 2027.\nSigned on December 30, 2026: M. Falk, for the printer. Signed on December 29, 2026: A. Berg, for the club.")] },
+  { id: "minutes-of-last-week", use: "held", waits_for: "上次例会的会议纪要", since: "2027-01-04T00:30:00.000Z", right: 1, came: [
+    mail("例会改期", "小何：这周的例会挪到周五上午。"), doc("12 月 29 日例会纪要", "时间：2026-12-29 14:00。到会：小何、老秦、阿敏。\n定下的事：展板 1 月 8 日前交稿；志愿者名单由阿敏收。\n记录：老秦，2026-12-29。")] },
 ];

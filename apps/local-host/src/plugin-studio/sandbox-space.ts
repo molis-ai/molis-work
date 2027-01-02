@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { type ActionCallContext, ActionError, type ActionProviderRegistration, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionExecutionContext, type ActionMetadata, type ActionProviderRegistration, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { type PluginContribution, type PluginDefinition, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -39,7 +39,7 @@ import { invalidationTarget } from "../shell-events.js";
 import { withoutTextProblems } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";
 import { packageWords } from "./package-words.js";
-import type { RoomPlugin } from "./sandbox-room.js";
+import type { RoomPlatform, RoomPlugin } from "./sandbox-room.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
@@ -66,6 +66,14 @@ export function studioSandboxLibraryScope(data: string, pluginUuid: string, inst
 const PERSON: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: STUDIO_SANDBOX_PARTITION };
 
 export const cancelled = () => new ActionError("actions.cancelled", "Sandbox call cancelled", { kind: "cancelled", text_key: "common.error.cancelled" });
+
+/**
+ * An action of the platform's with what a call of it goes by, and without what it says of the actions around it (how it is taken back, who shows what
+ * it changed): those are not here. Everything in a sandbox is in its one project.
+ */
+const calledAlone = ({ title, description, kind, effect, audiences, permissions, explicit_plugin_permissions, subject_kinds, input_schema, output_schema, plugin, deletes, scheduling }: ActionMetadata): ActionMetadata =>
+  ({ title, description, kind, effect, scope: "project", audiences, permissions, subject_kinds, input_schema, output_schema, ...(explicit_plugin_permissions ? { explicit_plugin_permissions } : {}),
+    ...(plugin === undefined ? {} : { plugin }), ...(deletes === undefined ? {} : { deletes }), ...(scheduling ? { scheduling } : {}) });
 
 /** What is done on a copy of the person's data is told nobody: neither a word that is missing nor, in the Host's log, what went wrong. */
 export const quietly = <T>(work: () => T): T => withoutTextProblems(() => withBareLog(work));
@@ -194,17 +202,32 @@ export class SandboxSpace {
       // What it needs of others is there or not in the room, which answers for it on the call.
       definitions: (manifest.actions ?? []).map(definition => ({ ...definition, action: { ...definition.action, required_actions: undefined, required_roles: undefined } })),
       handlers: (manifest.actions ?? []).map(({ capability_id, action }) => action.effect === "external_send" ? { capability_id, handle: this.#keepSend(plugin_uuid, capability_id) }
-        : { capability_id, handle: async (caller, input) => {
-          await caller.beforeEffect();
-          try { return await call(capability_id, input, caller.signal); }
-          catch (error) { if (error instanceof ActionError) this.#refusedBeside.add(error.code); throw error; }
-        } }),
+        : { capability_id, handle: this.#handsOn((input, signal) => call(capability_id, input, signal)) }),
     });
     this.#releases.push(withdraw);
     return () => { withdraw(); this.#beside.splice(this.#beside.indexOf(manifest), 1); };
   }
 
-  /** Whether a plugin beside the draft refused with this code: the draft that gives it only hands it on. */
+  /** What the draft calls of the platform's own actions: found here under the platform's names and by its rules, and done by the platform of the room, never by the person's. */
+  offerPlatform({ provider_id, title, actions }: RoomPlatform): void {
+    const wanted = actions.filter(one => one.wanted);
+    this.#releases.push(this.#actions.registerProvider({
+      provider: { provider_id, title, kind: "system", project_id: this.#partition },
+      definitions: wanted.map(({ capability_id, operation, action }) => ({ capability_id, operation, action: calledAlone(action) })),
+      handlers: wanted.map(({ capability_id, call }) => ({ capability_id, handle: this.#handsOn((input, signal) => call(input, signal)) })),
+    }));
+  }
+
+  /** A call that somebody in the room answers: what it is refused with there is theirs, and the draft that gives it only hands it on. */
+  #handsOn(call: (input: unknown, signal?: AbortSignal) => Promise<unknown>) {
+    return async (caller: ActionExecutionContext, input: unknown): Promise<unknown> => {
+      await caller.beforeEffect();
+      try { return await call(input, caller.signal); }
+      catch (error) { if (error instanceof ActionError) this.#refusedBeside.add(error.code); throw error; }
+    };
+  }
+
+  /** Whether a plugin beside the draft, or the platform, refused with this code: the draft that gives it only hands it on. */
   refusedBeside(code: string): boolean { return this.#refusedBeside.has(code); }
 
   /**

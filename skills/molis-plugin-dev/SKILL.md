@@ -27,6 +27,23 @@ For a right panel tool, [declare a side view](elements.md#side-views), [handle v
 | Reference plugin families | [examples.md](examples.md) |
 | External services, OAuth, Feed privacy, remote MCP hints | [integrations.md](integrations.md) |
 
+## Before you write any code
+
+Settle how each thing the person will look for comes about: where they do it, which action does it, where the result is kept, what has to be there first, and how you will see that it holds. Look up each action of the platform or of another plugin in the Action directory. What cannot be done that way is done another way now, and what you cannot try yourself is the person's to try: tell them before you begin.
+
+| What it needs | Take | Seen in Plugin Studio's sandbox |
+| --- | --- | --- |
+| Entries that stay and that the Assistant can use | Tables of your own (`databases.partition`), a command that writes and a query that reads | Yes, reopening included |
+| A choice on a page that is there next time, such as a category, a filter or a unit | The same: a command that saves it and a query that reads it. Browser storage keeps it in one window of one computer, where neither the Assistant nor a check finds it. | Yes, reopening included |
+| Words typed and not yet submitted | `host.drafts` | Until the page is opened again |
+| A day to remind of | `services.due` and `services.notifications` | What would be said, and for when. The time never comes. |
+| What another plugin keeps or does | Its action, named in `requires`, with `optional` where yours does without it | Yes, next to yours on an empty database. Any plugin of this computer can be there. |
+| Something of the platform's own | Its `system.*` action, named in `requires` | Work items (`system.mainline`) and documents (`system.artifacts`), yes. The rest is the person's to try. |
+| To go to an entry of another plugin | A link to `objectLink(host.projectId(), { kind, id })`, from `@molis-ai/molis-work-contracts/platform/actions` | Which entry would open, by its name |
+| An account, the network, a message that goes out | `connections`, `materials:fetch`, an `external_send` action | No. What would be sent is kept and shown. The rest is the person's to try. |
+
+Where yours does without another plugin, see both: with it and without.
+
 ## Contract
 
 The CLI and Host validate the Manifest, package structure, permissions and action schemas. You must also preserve the person’s input, check authority before each effect and handle failures, including when the Host cannot observe what your code does.

@@ -660,7 +660,7 @@ test("a draft keeps private values and ranks its own texts in the sandbox as it 
 });
 
 test("114-2 QA a plugin that does not start a second time has failed, and QA is told where; a sandbox that went meanwhile says nothing of it", { timeout: 60_000 }, async t => {
-  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved" }, { statement: "Books are listed", expected: "All of them", via: "action" }]);
+  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved", where: "Its page", keeps: "plugin" }, { statement: "Books are listed", expected: "All of them", via: "action", where: "Its page", keeps: "plugin" }]);
   await h.build("await keep('Its own first book');");
   assert.equal((await h.call<StudioSandboxReport>("sandbox.test")).ok, true, "once it starts");
   const [stays, listed] = await h.record([0, [adds({ title: "Emma" }), reopen, counts(2)]], [1, [counts(2)]]);
@@ -680,7 +680,7 @@ test("114-2 QA a plugin that does not start a second time has failed, and QA is 
 
 test("114-2 QA a finding that is written wrong is answered with what is wrong and not recorded, and the others of the call are", { timeout: 60_000 }, async t => {
   const routes = ["action", "saved", "table", "page", "page_saved", "layout", "person", "refused", "action"] as const;
-  const h = await checksBooks(t, routes.map((via, at) => ({ statement: `Need ${at}`, expected: "So it is", via })), { answers: "already" });
+  const h = await checksBooks(t, routes.map((via, at) => ({ statement: `Need ${at}`, expected: "So it is", via, where: "Its page", keeps: "plugin" as const })), { answers: "already" });
   const click = { kind: "click", node: "node_add", shows: "Book saved" };
   const wrong: readonly (readonly [number, object[]])[] = [
     [0, [adds({ title: "Emma" })]], [1, [adds({ title: "Emma" }), counts(1)]], [2, [{ kind: "tables" }, reopen, counts(1)]], [3, [{ ...click, hides: "Gone" }]], [4, [click, reopen, counts(1)]], [5, [{ kind: "layout" }]], [6, [counts(0)]], [7, [adds({ title: "" }, { refused: "actions.input_invalid" }), counts(0)]]];
@@ -691,6 +691,9 @@ test("114-2 QA a finding that is written wrong is answered with what is wrong an
   assert.deepEqual(await h.titles(), [], "nothing of them was carried out");
   // A drag says what it goes over, or what it takes hold of and how far.
   for (const drag of [{ node: "node_add" }, { text: " " }, { node: "node_add", text: "Emma", by: { right: 5 } }]) assert.match((await h.record([3, [{ kind: "drag", ...drag, shows: "Book saved" }]]))[0]!.problem!, /^Give drag /u);
+  // Filling a field is such a step where the page makes something of it, and no page shows anything by saying back what QA typed.
+  for (const type of [{ text: "Emma" }, { node: "node_title" }, { node: "node_title", text: " " }]) assert.match((await h.record([3, [{ kind: "type", ...type, shows: "Book saved" }]]))[0]!.problem!, /^Give type /u);
+  for (const shows of ["Emma", "emma", "E m m a", "mm"]) assert.match((await h.record([3, [{ kind: "type", node: "node_title", text: "Emma", shows }]]))[0]!.problem!, /is what you type yourself/u, shows);
   // Written right, but true before the control was used.
   assert.deepEqual((await h.record([3, [click]])).map(({ result, recorded }) => [result, recorded]), [[null, false]]);
 });
@@ -706,12 +709,12 @@ test("114-2 QA the examples QA is given work as they are written", { timeout: 60
   const prompt = readFileSync(new URL("../horizontal/plugin-studio/prompts/plugin-studio-qa.md", import.meta.url), "utf8");
   const examples = [...prompt.matchAll(/`(\{"kind".*?\})`/gu)].map(([, example]) => JSON.parse(example!) as { kind: string; refused?: string; checks?: unknown });
   const of = (kind: string, more: (example: typeof examples[number]) => boolean = () => true) => examples.find(example => example.kind === kind && more(example))!;
-  const h = await checksBooks(t, [{ statement: "Lists", expected: "One book", via: "action" }, { statement: "Press", expected: "It says so", via: "page" }, { statement: "Keeps", expected: "One more", via: "saved" }, { statement: "Refuses", expected: "It is not taken", via: "refused" }]);
+  const h = await checksBooks(t, [{ statement: "Lists", expected: "One book", via: "action", where: "Its page", keeps: "plugin" }, { statement: "Press", expected: "It says so", via: "page", where: "Its page", keeps: "plugin" }, { statement: "Keeps", expected: "One more", via: "saved", where: "Its page", keeps: "plugin" }, { statement: "Refuses", expected: "It is not taken", via: "refused", where: "Its page", keeps: "plugin" }]);
   await h.put("Middlemarch");
   for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record(example.refused ? [3, [example, of("reopen"), counts(1)]] : [0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
   assert.ok(of("invoke", ({ refused }) => refused !== undefined) && of("invoke", ({ checks }) => checks !== undefined) && of("tables") && of("layout"));
   assert.equal((await h.record([2, [adds({ title: "Emma" }), of("reopen"), counts(2)]]))[0]!.result, "passed");
-  const used = examples.filter(({ kind }) => ["click", "drag", "scroll"].includes(kind));
-  assert.deepEqual([...new Set(used.map(({ kind }) => kind))].sort(), ["click", "drag", "scroll"]);
+  const used = examples.filter(({ kind }) => ["click", "drag", "scroll", "type"].includes(kind));
+  assert.deepEqual([...new Set(used.map(({ kind }) => kind))].sort(), ["click", "drag", "scroll", "type"]);
   for (const example of used) assert.equal((await h.record([1, [example]]))[0]!.result, "passed");
 });

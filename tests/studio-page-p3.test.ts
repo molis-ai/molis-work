@@ -304,8 +304,8 @@ test("#3 clicking multiple 'needs your confirmation' items rapidly sends each it
   h.qa = {
     version: "1", look: null, drawn: [],
     requirements: [
-      { requirement_id: "r1", via: "person", statement: "First check", expected: "Check A", result: "unverifiable" },
-      { requirement_id: "r2", via: "person", statement: "Second check", expected: "Check B", result: "unverifiable" },
+      { requirement_id: "r1", via: "person", where: "Its page", keeps: "plugin", statement: "First check", expected: "Check A", result: "unverifiable" },
+      { requirement_id: "r2", via: "person", where: "Its page", keeps: "plugin", statement: "Second check", expected: "Check B", result: "unverifiable" },
     ],
   };
   const gates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();

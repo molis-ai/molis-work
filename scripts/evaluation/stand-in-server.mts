@@ -40,6 +40,8 @@ export interface IsolatedModelProviderInput {
   readonly apiKey: string;
   /** The model's own output limit, as the settings page saves it. Left out, the platform assumes a small one, which a model that thinks can use up. */
   readonly maxOutputTokens?: number;
+  /** The settings page's "on, as deep as the model finds fit". Left out, the model is told not to think where it can be told. */
+  readonly thinking?: boolean;
 }
 
 export async function configureIsolatedModelProvider(input: IsolatedModelProviderInput): Promise<void> {
@@ -67,6 +69,7 @@ export async function configureIsolatedModelProvider(input: IsolatedModelProvide
         api_format: input.apiFormat,
         credential_ref: connection.credential_ref,
         enabled: true,
+        ...(input.thinking ? { thinking: "adaptive" as const } : {}),
         models: [{ ...known, model_id: input.modelId, enabled: true, ...(input.maxOutputTokens ? { max_output_tokens: input.maxOutputTokens } : {}) }],
       });
     }),

@@ -15,7 +15,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, isPluginRaised, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isDifference, isNote, mayNotStart, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSpace, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, isNote, mayNotStart, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSpace, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
@@ -33,7 +33,7 @@ import { isMainStage, stageReadInput, stageRequest } from "../plugin-stage-data-
 import { onSpacesChanged } from "../team-project-scope.js";
 import { reachesComputer, rehearseOn, startOn, type StartOnCopy, wantedMore } from "./rehearsal.js";
 import { keptCopy, type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
-import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
+import { type InstalledPackageRef, kindsOf, type RoomPlatform, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { spaceName } from "../personal-space.js";
 import { mayOpen, nameOf, type OpenSpace, openSpaces, SpaceCopy } from "./space-copy.js";
@@ -99,6 +99,8 @@ export interface StudioSandboxPageCall {
   readonly page?: string;
 }
 
+export interface StudioSandboxOpened { readonly opens: boolean; readonly text: string }
+
 export interface StudioSandboxPreviewHandle {
   readPreviewFile(file: SandboxPageFile, buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null;
   readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null;
@@ -112,6 +114,8 @@ export interface StudioSandboxPreviewHandle {
   ): Promise<StudioSandboxCall | null>;
   /** The draft's `stage_data` read, as `GET /api/stage/<plugin_uuid>` answers it for an installed page; `address` is that address. */
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null>;
+  /** What opens when the draft's page goes to another plugin, or to one entry of it. The preview has no other page: it says what the workbench will open there, looked up in the plugin that stands beside the draft, or that there is no such entry. */
+  openPreview(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, to: { /** The plugin, or the kind of the object. */ readonly surface: string; readonly id?: string }, signal?: AbortSignal): Promise<StudioSandboxOpened | null>;
   /** What the last try of the draft's build in the installed one's place told, as the person may read it; null when there is none. */
   /** The spaces a version would be tried for now: another answer, and the last try tells of others than it should. */
   triedFor(pluginUuid: string): string;
@@ -151,6 +155,8 @@ interface Running {
   plugin?: SandboxPlugin;
   /** The plugins it works with, each in this sandbox's own project of the room; and how that project is left. */
   beside: readonly RoomPlugin[];
+  /** What the draft calls of the platform's own actions, done by the platform of that room, and the reads that go with them. */
+  platform: readonly RoomPlatform[];
   leaveRoom?: () => void | Promise<void>;
   readonly followers: Set<(frame: ShellEventFrame) => void>;
   readonly ended: AbortController;
@@ -402,19 +408,21 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   const owner = asked === draft.context.provider_id ? draft.definition : undefined, manifest = owner?.manifest ?? running.beside.find(plugin => plugin.manifest.plugin_uuid === asked && plugin.problem === undefined)?.manifest;
   const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition, by: Pick<StudioSandboxProblem, "refused_by" | "fields"> = {}): StudioSandboxCall => ({ ok: false, error: { ...problemOf(code, key, locale, error, owner, owner && running.code), ...by }, invalidated: [], ...keptOf() });
   const keptOf = () => { const kept = space.kept(locale); return kept.length ? { kept } : {}; };
-  if (!manifest) return refused("actions.forbidden", "common.error.forbidden");
-  if (!manifest.actions?.some(({ capability_id }) => capability_id === call.capability_id)) return refused("action-missing", "common.error.not-found");
+  // What the platform of the room does: for the draft's page what the draft calls of it, for whoever tests the draft what there is to see of that too.
+  const platform = manifest ? undefined : running.platform.find(({ provider_id }) => provider_id === asked), done = platform?.actions.find(({ capability_id, wanted }) => capability_id === call.capability_id && (wanted || from === "tester"));
+  if (!manifest && !platform) return refused("actions.forbidden", "common.error.forbidden");
+  if (!done && !manifest?.actions?.some(({ capability_id }) => capability_id === call.capability_id)) return refused("action-missing", "common.error.not-found");
   // The input is held to the action's own contract as an installed call's is (kernel `assertActionInput`): what it refuses after installing it refuses here.
   let input: unknown;
-  try { input = assertActionInput(declaredInput(manifest, call.capability_id), call.input); }
+  try { input = assertActionInput(done ? done.action.input_schema ?? {} : declaredInput(manifest!, call.capability_id), call.input); }
   catch (error) { return refused(error instanceof ActionError ? error.code : "action-failed", "common.error.invalid", error, owner, byDeclaration(error)); }
   const stale = space.invalidated(draft), before = stale.length;
   const observed = from === "page" && owner ? running.observed : undefined;
   running.page = call.page;
   try {
-    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, until) : space.call(manifest, { capability_id: call.capability_id, input }, locale, until), until);
+    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, until) : done ? done.call(input, until) : space.call(manifest!, { capability_id: call.capability_id, input }, locale, until), until);
     if (running.active && observed && running.observed === observed) observed(call.capability_id);
-    const settled = settledInvalidation(manifest, call.capability_id, input, output);
+    const settled = manifest && settledInvalidation(manifest, call.capability_id, input, output);
     if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
     return { ok: true, output, invalidated: stale.slice(before), ...keptOf() };
   } catch (error) {
@@ -744,7 +752,7 @@ class StudioSandbox implements StudioSandboxPort {
     catch (error) { discardSandboxDirs(own); return this.#spaceFailed(draft, error, "stage"); }
     const copy = new SpaceCopy(person, space, own.data), letGo = this.#holdCopies(), control = new AbortController(), { signal } = control;
     const running: Running = { key: SPACE, copy: true, buildUuid: build_uuid, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest: stagedBuildDigest(draft.build), version, title: manifest.name || plugin_uuid, ...own, ...staged,
-      beside: [], followers: new Set(), ended: new AbortController(), active: true,
+      beside: [], platform: [], followers: new Set(), ended: new AbortController(), active: true,
       leaveRoom: async () => { await copy.close(); await letGo().catch(() => hostLog.warn("plugin-studio", "sandbox_copies_end_failed")); },
       space: new SandboxSpace({ data: copy.home, buildUuid: build_uuid, home: person, copyOf: { partition_id: space.partition_id, install_id: plugin.install_id }, changed: (pluginUuid, target) => announceChange(held.running, pluginUuid, target) }) };
     const held: SpaceHeld = { buildUuid: build_uuid, space, copy, control, running, offered: [], work: Promise.resolve() };
@@ -877,6 +885,16 @@ class StudioSandbox implements StudioSandboxPort {
 
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null> {
     return this.#onPreviewed(buildUuid, instanceId, key, running => readRunningStage(running, locale, address, signal), signal);
+  }
+
+  openPreview(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, { surface, id }: { readonly surface: string; readonly id?: string }, signal?: AbortSignal): Promise<StudioSandboxOpened | null> {
+    return this.#onPreviewed(buildUuid, instanceId, key, async running => {
+      const there = running.beside.find(({ manifest, problem }) => problem === undefined && (manifest.plugin_uuid === surface || kindsOf(manifest).includes(surface)));
+      if (!there) return { opens: false, text: readWorkbenchText("workbench.plugin-studio.preview.unavailable", locale) };
+      const plugin = nameOf(this.#home, there.manifest, locale), entry = id === undefined ? undefined : await there.entry(id, signal);
+      return entry === null ? { opens: false, text: readWorkbenchText("workbench.plugin-studio.preview.opens-nothing", locale, textArgs({ plugin })) }
+        : { opens: true, text: entry ? readWorkbenchText("workbench.plugin-studio.preview.opens-entry", locale, textArgs({ plugin, title: entry.title })) : readWorkbenchText("workbench.plugin-studio.preview.opens-plugin", locale, textArgs({ plugin })) };
+    }, signal);
   }
 
   async #onPreviewed<T>(buildUuid: string, instanceId: string | null, key: string | null, work: (running: Running) => Promise<T>, signal?: AbortSignal): Promise<T | null> {
@@ -1090,7 +1108,7 @@ class StudioSandbox implements StudioSandboxPort {
     const { manifest, version } = parsed;
     const current: Running = {
       key, buildUuid: draft.build_uuid, instanceId: randomUUID(), buildDigest, version, files: staged.files, title: manifest.name || draft.plugin_uuid, code, data,
-      definition: staged.definition, beside: [], followers: new Set(), ended: new AbortController(), active: true,
+      definition: staged.definition, beside: [], platform: [], followers: new Set(), ended: new AbortController(), active: true,
       space: new SandboxSpace({ data, buildUuid: draft.build_uuid, home: pluginHomeFor(this.#home), changed: (pluginUuid, target) => announceChange(current, pluginUuid, target) }),
     };
     this.#running.set(key, current);
@@ -1110,15 +1128,17 @@ class StudioSandbox implements StudioSandboxPort {
       }
       // The person's own tables are in it before anyone looks at it.
       const placed = await draft.tables?.place((capability_id, input) => invokeRunningSandbox(current, draft.locale, { capability_id, input }, "tester", signal), signal) ?? [];
-      const { contribution } = current.plugin!, offered = new Set(current.beside.flatMap(({ manifest: { actions }, problem }) => problem === undefined ? (actions ?? []).map(({ capability_id }) => capability_id) : []));
+      const { contribution } = current.plugin!, offered = new Set([...current.beside.flatMap(({ manifest: { actions }, problem }) => problem === undefined ? (actions ?? []).map(({ capability_id }) => capability_id) : []), ...current.platform.flatMap(({ actions }) => actions.filter(({ wanted }) => wanted).map(({ capability_id }) => capability_id))]);
+      const beside: StudioSandboxPeer[] = [...current.beside.map(({ manifest: { plugin_uuid, name, actions }, problem }) => problem === undefined
+        ? { plugin_uuid, name, ok: true, actions: (actions ?? []).map(({ capability_id }) => capability_id) }
+        : { plugin_uuid, name, ok: false, actions: [], problem: problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, problem) }),
+        ...current.platform.map(({ provider_id, title, actions }) => ({ plugin_uuid: provider_id, name: title, ok: true, actions: actions.map(({ capability_id }) => capability_id) }))];
       const absent = [...needed].filter(id => !offered.has(id));
       return {
         ok: true, version, problems: [],
         actions: (contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
         views: (contribution.views ?? []).map(view => view.descriptor.contribution_id),
-        ...(current.beside.length ? { beside: current.beside.map(({ manifest: { plugin_uuid, name, actions }, problem }) => problem === undefined
-          ? { plugin_uuid, name, ok: true, actions: (actions ?? []).map(({ capability_id }) => capability_id) }
-          : { plugin_uuid, name, ok: false, actions: [], problem: problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, problem) }) } : {}), ...(absent.length ? { absent } : {}), ...(placed.length ? { placed } : {}),
+        ...(beside.length ? { beside } : {}), ...(absent.length ? { absent } : {}), ...(placed.length ? { placed } : {}),
       };
     } catch (error) {
       try { return failed(problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale, error, staged.definition, code)); }
@@ -1126,15 +1146,18 @@ class StudioSandbox implements StudioSandboxPort {
     }
   }
 
-  /** The plugins the draft works with, in the room. One that does not start there is said to be missing; the draft starts without it, as it would without it installed. */
+  /** The plugins the draft works with, in the room, and what it calls of the platform. A plugin that does not start there is said to be missing; the draft starts without it, as it would without it installed. */
   async #bringBeside(current: Running, needed: ReadonlySet<string>, draft: SandboxDraftRef, signal?: AbortSignal): Promise<void> {
     if (!needed.size) return;
-    const packages = installedPackages(this.#home, needed).filter(({ manifest }) => manifest.plugin_uuid !== draft.plugin_uuid);
-    if (!packages.length) return;
-    const { plugins, close } = await this.#room.project(packages, signal);
+    const packages = installedPackages(this.#home, needed).filter(({ manifest }) => manifest.plugin_uuid !== draft.plugin_uuid && !draft.without?.includes(manifest.plugin_uuid));
+    const { plugins, platform, close } = await this.#room.project(packages, signal, needed);
     current.leaveRoom = close;
     current.beside = plugins;
-    if (current.active) for (const plugin of plugins) if (plugin.problem === undefined) current.space.offer(plugin);
+    current.platform = platform;
+    if (current.active) {
+      for (const plugin of plugins) if (plugin.problem === undefined) current.space.offer(plugin);
+      for (const part of platform) current.space.offerPlatform(part);
+    }
     if (!current.active) close();
   }
 }

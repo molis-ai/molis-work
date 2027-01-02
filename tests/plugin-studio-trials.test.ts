@@ -79,7 +79,7 @@ test("#35 pluginStudioTrials connects work-done -> real copy rehearsal -> real t
   await h.built("Trial Notes", v2.code, v2.manifest(), {}, draft);
   const v2Pkg = await h.drafts.package(build_uuid);
   const qa = new StudioQa(h.f.home);
-  const [req] = qa.save(build_uuid, [{ via: "action", statement: "Lists notes", expected: "Returns kept notes" }]);
+  const [req] = qa.save(build_uuid, [{ via: "action", where: "Its page", keeps: "plugin", statement: "Lists notes", expected: "Returns kept notes" }]);
   qa.record(build_uuid, v2Pkg.version!, "qa", [{ requirement_id: req!.requirement_id, result: "passed", evidence: "verified" }]);
 
   const sandbox = pluginStudioSandboxFor(h.f.home);

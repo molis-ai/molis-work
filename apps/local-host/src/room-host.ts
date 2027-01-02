@@ -1,25 +1,9 @@
-import { type ActionCallContext, type ActionReference, actionReachesNetwork, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { externalEffectOf } from "@molis-ai/molis-work-service-evaluation";
+import type { ActionCallContext, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkLocalHostOptions } from "./project-host-options.js";
-import { leavesRoom } from "./room-reach.js";
+import { roomExternalReachOf } from "./room-reach.js";
 
 export const capabilityKey = (providerId: string, capabilityId: string): string => `${providerId}:${capabilityId}`;
-
-/**
- * Determines whether an action can reach outside the room (`S-evaluation-isolation`, `S-studio-sandbox-contained`):
- * blocks all external reachability even when `effect === "read"` (what the platform itself counts as reaching the network,
- * `actionReachesNetwork`, or a permission that does or that runs another program), plus anything `externalEffectOf` blocks.
- */
-function roomExternalReachOf(view: ActionView | undefined): string | null {
-  const effectBlock = externalEffectOf(view);
-  if (effectBlock) return effectBlock;
-  if (!view) return "isolated_replay_blocks_undeclared_action";
-  if (view.action.external === true) return "evaluation_room_blocks_external_declared_action";
-  if (view.provider.kind === "mcp") return "evaluation_room_blocks_mcp_action";
-  if (actionReachesNetwork(view) || view.action.permissions.some(leavesRoom)) return "evaluation_room_blocks_external_permissioned_action";
-  return null;
-}
 
 /**
  * A Host in an empty Home of its own, for work that must not touch the person's: a question of the evaluation, and what stands beside a

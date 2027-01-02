@@ -76,8 +76,8 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_requirements (
-    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL, via TEXT NOT NULL, capability_id TEXT,
-    PRIMARY KEY (build_uuid, requirement_id)
+    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL, via TEXT NOT NULL,
+    way TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (build_uuid, requirement_id)
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_qa_records (
     record_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL,
@@ -90,6 +90,7 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_plans (build_uuid TEXT PRIMARY KEY, plan TEXT NOT NULL, ids TEXT NOT NULL, chosen TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_looks (build_uuid TEXT PRIMARY KEY, asked TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_parts (build_uuid TEXT PRIMARY KEY, parts TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_asked_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL, built INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_imports (build_uuid TEXT PRIMARY KEY, imports TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_builds (
@@ -505,7 +506,7 @@ export class StudioDrafts {
     await call?.beforeEffect?.();
     const result = withStudioDatabase(this.home, db => {
       checkCall(call);
-      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_tries", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds", "plugin_studio_removals"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
+      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_tries", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_parts", "plugin_studio_builds", "plugin_studio_removals"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {

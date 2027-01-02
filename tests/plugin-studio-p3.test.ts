@@ -47,7 +47,7 @@ async function makeStudio(t: TestContext, options: {
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
   await call("session.send", { build_uuid, text: "Build it" });
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
-  const [req] = qa.save(build_uuid, [{ via: "saved", statement: "Adds a row", expected: "Row saved" }]);
+  const [req] = qa.save(build_uuid, [{ via: "saved", where: "Its page", keeps: "plugin", statement: "Adds a row", expected: "Row saved" }]);
   return { home, drafts, qa, build_uuid, requirement_id: req!.requirement_id, version: () => drafts.version(build_uuid)!, finish: () => finished(), call };
 }
 

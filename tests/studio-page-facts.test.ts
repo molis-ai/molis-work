@@ -21,7 +21,7 @@ const facts = (more: object = {}): StudioFacts => ({
   draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null, resting: false, stopped: false,
   plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, look: null, drawn: [], requirements: [] }, builds: [], uses: null, ...more,
 }) as unknown as StudioFacts;
-const requirement = (more: object = {}) => ({ requirement_id: "q1", via: "action" as const, statement: "a", expected: "b", result: null, ...more });
+const requirement = (more: object = {}) => ({ requirement_id: "q1", via: "action" as const, where: "Its page", keeps: "plugin" as const, statement: "a", expected: "b", result: null, ...more });
 const waiting = (state = "waiting") => ({ session_id: "s", wait: { wait_id: "w", run_id: "r", state } });
 
 test("the screen follows from the records, whatever led to them", () => {

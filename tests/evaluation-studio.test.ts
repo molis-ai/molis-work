@@ -54,7 +54,7 @@ const requirements = [{ statement: "记得下一笔", expected: "清单里多一
 const run = [{ kind: "invoke", capability_id: "expenses.add", input: { name: "午餐", day: "11/11", amount: 86 }, checks: [{ path: ["added"], equals: "午餐" }] }];
 /** The team as it would work: the list, the plugin's files, a build, and QA with these findings. */
 const team = (draft: () => { build_uuid: string; folder: string; plugin_uuid: string }, second: "passed" | "unverifiable"): Script => ({
-  lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft().build_uuid, requirements: requirements.map(one => ({ via: "action", ...one })), title: "报销小本" }),
+  lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft().build_uuid, requirements: requirements.map(one => ({ via: "action", where: "Its page", keeps: "plugin", ...one })), title: "报销小本" }),
     async () => { const { folder, plugin_uuid, build_uuid } = draft(); await writeExpenses(folder, plugin_uuid); return act("plugin_builder.build", { build_uuid }); },
     () => openStep("check"), () => handTo("qa", "Verify r1 and r2"), () => "QA is on it."],
   qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft().build_uuid }), body => act("plugin_builder.qa.record", { build_uuid: draft().build_uuid, version: versionIn(body), findings: [
@@ -112,6 +112,7 @@ test("114-3b what the Studio asks in plain words before it begins is answered on
   const again = await room(t, () => ({ lead: [() => "你平时记哪些？", () => "要提醒吗？"] }));
   const { answer: open } = await again.answer({ make, turns: ["记一笔。"] });
   assert.deepEqual([open.made?.ended, open.made?.answered.length, open.made?.last_said], ["unfinished", 1, "要提醒吗？"]);
+  assert.deepEqual(open.made?.stood, { phase: "completed", waits: [] }, "taken for over, it says what it still waited for");
 });
 
 test("114-3b stopping a question that is being made ends its team with it", { timeout: 120_000 }, async t => {

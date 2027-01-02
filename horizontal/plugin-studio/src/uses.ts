@@ -21,6 +21,8 @@ export interface StudioCapability {
   readonly input_schema: unknown;
   /** Offered by a plugin this computer has and the personal space has not. */
   readonly elsewhere?: true;
+  /** A sandbox cannot do it: it reaches an account, the network, this computer or more than one space, or is not the person's to call. Only they can try what takes it. */
+  readonly untried?: true;
 }
 
 /** Somewhere in the workbench that has a use for an installed plugin; for the assistant, workflows and other plugins, what they can have it do, by the names the person sees. */
@@ -39,8 +41,8 @@ export interface StudioMade { readonly pages: readonly string[]; readonly does: 
 /** What the Studio asks of the Host about the rest of Molis Work: it reads, and nothing here calls anything. */
 export interface StudioCatalogPort {
   actions(call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioCapability[]>;
-  /** These, where a plugin this computer has offers them without being in the personal space. */
-  elsewhere(capabilityIds: readonly string[], call: { readonly locale: string | null }): readonly StudioCapability[];
+  /** These, where a plugin this computer has offers them without being in the personal space; with `null` all that a plugin could call there. */
+  elsewhere(capabilityIds: readonly string[] | null, call: { readonly locale: string | null }): readonly StudioCapability[];
   /** A service of the platform's a plugin can declare, and whether the person is asked for it when they install; none for a name the platform does not have. */
   permission(permission: string): { readonly asked: boolean } | undefined;
   /** Where the installed plugin can be used, by what its actions declare. */

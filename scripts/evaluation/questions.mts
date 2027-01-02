@@ -95,7 +95,8 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
     withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
     const answering = standIn ? "eval-stand-in" : "eval-live";
     await configureIsolatedModelProvider({ home, withCatalog, providerId: answering, displayName: standIn ? "Local Stand-in" : "Evaluation model",
-      baseUrl: standIn?.baseUrl ?? model.baseUrl, apiFormat: model.apiFormat, modelId: model.modelId, apiKey: standIn ? STAND_IN_DUMMY_TOKEN : model.apiKey ?? "" });
+      baseUrl: standIn?.baseUrl ?? model.baseUrl, apiFormat: model.apiFormat, modelId: model.modelId, apiKey: standIn ? STAND_IN_DUMMY_TOKEN : model.apiKey ?? "",
+      ...(model.thinking ? { thinking: true } : {}) });
     if (judge) await configureIsolatedModelProvider({ home, withCatalog, providerId: "eval-judge", displayName: "Judge model", baseUrl: judge.baseUrl, apiFormat: judge.apiFormat,
       modelId: judge.modelId, apiKey: judge.apiKey });
     const client = host.homeActionClient();

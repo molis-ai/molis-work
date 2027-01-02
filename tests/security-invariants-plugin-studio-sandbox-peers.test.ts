@@ -3,11 +3,16 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { type ActionDefinition, ActionError, actionReachesAudience, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioCapability, type StudioQaState, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
+import { PREINSTALLED_LIST } from "../apps/local-host/dist/preinstalled-packages.js";
+import { kindsOf } from "../apps/local-host/dist/plugin-studio/sandbox-room.js";
+import { studioSandboxPreviewHandle } from "../apps/local-host/dist/plugin-studio/sandbox.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
+import { person } from "./fixtures/home-sandbox.js";
 import { studioHome } from "./fixtures/studio-home.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 
@@ -161,6 +166,81 @@ export default { start() { return { actions: [{ capability_id: "filer.move", han
   }
   const lingguang = report.beside.find(({ actions }) => actions.includes("lingguang.source.read"))!;
   assert.equal((await h.run(user, "lingguang.source.read", { url }, lingguang.plugin_uuid)).error?.code, "plugin_builder.sandbox_not_sent");
+});
+
+const LEDGER = `export default { start({ services }: any) { const ask = (capability_id: string, input: any) => services.actions.dependencies.invoke({ capability_id }, input); return { actions: [
+  { capability_id: "ledger.plan", handle: (_caller: any, input: any) => ask("mainline.items.create", input) },
+  { capability_id: "ledger.chase", handle: (_caller: any, input: any) => ask("todo.items.create", input) },
+  { capability_id: "ledger.other", handle: (_caller: any, input: any) => ask(input.of, {}) },
+] }; } };\n`;
+// The network; the person's alone; and what a Host reads of the computer it runs on, whatever Home it has, though no permission says so.
+const REACHES_OUT = ["connectors.web_search.query", "plugins.install.confirm", "characters.roles.list", "characters.imports.discover", "sessions.list", "materials.read", "skills.catalog.list"];
+const ledgerManifest = {
+  permissions: ["actions:invoke", "actions:delegate"].map(permission => ({ permission, reason: "to work with others" })),
+  requires: ["mainline.items.create", "todo.items.create", ...REACHES_OUT].map(capability_id => ({ capability_id, optional: true, reason: "to work with" })),
+  actions: ["ledger.plan", "ledger.chase", "ledger.other"].map(id => declaredAction(id, { permissions: ["actions:invoke"], scheduling: "concurrent" })),
+};
+
+test("S-studio-sandbox-contained: what a draft calls of the platform is done by the platform of the room, on what is in the room, and nothing that reaches out of it is", { timeout: 180_000 }, async t => {
+  const h = await studioHome(t), draft = await h.built("Ledger", LEDGER, ledgerManifest), personal = await h.f.personal();
+  const report = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid: draft.build_uuid }), platform = report.beside?.find(({ plugin_uuid }) => plugin_uuid === "system.mainline");
+  assert.ok(platform?.ok && platform.actions.includes("mainline.items.create"), JSON.stringify(report));
+  assert.deepEqual(report.absent?.toSorted(), REACHES_OUT.toSorted(), "what reaches out of the room or is the person's alone is not there");
+
+  const made = await h.run(draft, "ledger.plan", { name: "Call the landlord" });
+  assert.equal(made.ok, true, JSON.stringify(made.error));
+  // Whoever tests the draft sees what came of it; the draft itself is given what it declares and no more.
+  const seen = await h.run(draft, "mainline.read", {}, "system.mainline");
+  assert.match(JSON.stringify(seen.output ?? seen.error), /Call the landlord/u);
+  for (const of of ["mainline.read", ...REACHES_OUT]) assert.equal((await h.run(draft, "ledger.other", { of })).ok, false, of);
+  assert.equal((await h.run(draft, "mainline.items.rename", {}, "system.mainline")).error?.code, "action-missing", "a command it does not call is nobody's to run here");
+  // Whoever tests it gets at no other part of the platform either, and of this one at no read that a plugin is not offered.
+  for (const [id, part] of [["characters.imports.discover", "system.characters"], ["sessions.list", "system.sessions"], ["materials.read", "system.materials"]] as const) assert.equal((await h.run(draft, id, {}, part)).error?.code, "actions.forbidden", id);
+  const reads = new Set(platform.actions);
+  for (const { capability_id, operation, action } of Object.values(mainlineActions as Record<string, ActionDefinition>)) if (operation === "query" && !actionReachesAudience(action, "plugin")) assert.equal(reads.has(capability_id), false, capability_id);
+  // The person's own space is as it was.
+  const theirs = await h.f.host.actionClient(personal.reference).invoke({ ...person(personal.project_id), permissions: ["mainline:read"] }, { capability_id: "mainline.read", provider_id: "system.mainline" }, {});
+  assert.doesNotMatch(JSON.stringify(theirs), /landlord/u);
+  await h.studio("sandbox.reset", { build_uuid: draft.build_uuid });
+  assert.doesNotMatch(JSON.stringify((await h.run(draft, "mainline.read", {}, "system.mainline")).output), /landlord/u, "a reset empties that too");
+});
+
+test("a draft is tried without a plugin it can do without, and its page is told which entry of another plugin would open", { timeout: 180_000 }, async t => {
+  const h = await studioHome(t), draft = await h.built("Ledger", LEDGER, ledgerManifest), { build_uuid } = draft;
+  const first = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }), todo = first.beside!.find(({ actions }) => actions.includes("todo.items.create"))!;
+  const { item } = (await h.run(draft, "ledger.chase", { title: "Chase the racket" })).output as { item: { id: string } };
+  const preview = await h.studio<StudioSandboxPreview>("sandbox.preview", { build_uuid }), handle = studioSandboxPreviewHandle(h.f.home)!, at = new URL(preview.preview_url!, "http://studio").searchParams;
+  const opens = (surface: string, id?: string, locale = "en") => handle.openPreview(build_uuid, at.get("i"), at.get("k"), locale, { surface, ...(id ? { id } : {}) });
+  // By the plugin and the entry, or by the kind of the object, as a link of the workbench's names it.
+  for (const surface of [todo.plugin_uuid, "todo_item"]) assert.deepEqual(await opens(surface, item.id), { opens: true, text: "Once installed, this opens “Chase the racket” in Todo." }, surface);
+  assert.deepEqual(await opens(todo.plugin_uuid, item.id, "zh"), { opens: true, text: "装好后会打开「待办」里的「Chase the racket」。" });
+  assert.deepEqual(await opens(todo.plugin_uuid), { opens: true, text: "Once installed, this opens Todo." });
+  assert.equal((await opens(todo.plugin_uuid, "00000000-0000-4000-8000-000000000001"))?.opens, false, "there is no such entry");
+  assert.equal((await opens("system.settings"))?.opens, false, "the preview has no other page of the workbench's");
+  assert.equal(await handle.openPreview(build_uuid, at.get("i"), "0".repeat(64), "en", { surface: todo.plugin_uuid }), null, "only the page that was given the address asks");
+
+  // A plugin that declares nothing for the workbench to draw still says which objects it reads for whoever refers to one.
+  const reads = PREINSTALLED_LIST.filter(({ manifest }) => manifest.actions?.some(({ action }) => isSubjectReader(action!)));
+  assert.ok(reads.some(({ manifest }) => !manifest.presentation?.objects?.length), "there are such plugins");
+  assert.deepEqual(reads.filter(({ manifest }) => !kindsOf(manifest).length).map(({ manifest }) => manifest.name), []);
+
+  const without = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid, without: [todo.plugin_uuid] });
+  assert.deepEqual([without.ok, without.beside?.some(({ plugin_uuid }) => plugin_uuid === todo.plugin_uuid), without.absent?.includes("todo.items.create")], [true, false, true]);
+  assert.equal((await h.run(draft, "ledger.chase", { title: "Nobody takes it" })).ok, false);
+  const again = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid });
+  assert.ok(again.beside?.some(({ plugin_uuid }) => plugin_uuid === todo.plugin_uuid), "and it is back the next time");
+});
+
+test("the team is shown what the plugins of this computer offer though the person's space has not taken them up, and what the sandbox cannot try", { timeout: 180_000 }, async t => {
+  const h = await studioHome(t), draft = await h.built("Ledger", LEDGER, ledgerManifest), { build_uuid } = draft;
+  h.speaksFor(build_uuid);
+  const find = async (...capability_ids: string[]) => (await h.studio<{ actions: StudioCapability[] }>("capabilities.find", { build_uuid, capability_ids }, true)).actions;
+  const [todo] = await find("todo.items.create");
+  assert.ok(todo, "the to-do plugin comes with the app");
+  assert.equal(todo.untried, undefined);
+  const marks = (all: readonly StudioCapability[]) => Object.fromEntries(all.map(({ capability_id, untried }) => [capability_id, untried === true]));
+  // The network, what reads this computer and what looks into the other spaces: none can be tried, and the list is told so before it is saved.
+  assert.deepEqual(marks(await find("mainline.items.create", "connectors.web_search.query", "sessions.list", "mainline.elsewhere.project")), { "mainline.items.create": false, "connectors.web_search.query": true, "sessions.list": true, "mainline.elsewhere.project": true });
 });
 
 test("S-studio-sandbox-contained: the sandbox asks the person's model with the draft's own words, and what would go out or tell them something is only kept", { timeout: 180_000 }, async t => {
@@ -639,7 +719,7 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
     actions: [declaredAction("weekly.follow", { permissions: ["actions:invoke"], scheduling: "concurrent" })],
   };
   const draft = await h.built("Weekly", draftCode(true), manifest), { build_uuid } = draft;
-  const [need, unknown] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }, { statement: "Nobody unknown is followed up", expected: "It is refused", via: "refused" }]);
+  const [need, unknown] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", where: "Its page", keeps: "plugin", capability_id: "weekly.follow" }, { statement: "Nobody unknown is followed up", expected: "It is refused", via: "refused", where: "Its page", keeps: "plugin" }]);
   h.speaksFor(build_uuid, true);
   const check = async () => {
     const { version, beside } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
@@ -686,7 +766,7 @@ test("114-2 QA repeats a real import, restarts on the same database and reads ev
   h.speaksFor(build_uuid);
   await h.studio("tables.place", { build_uuid, file: "trips.csv", ...TAKES }, true);
   const qa = new StudioQa(h.f.home);
-  const [need] = qa.save(build_uuid, [{ statement: "An import can be repeated", expected: "Nine amounts totaling 2956 survive reopening", via: "table" }]);
+  const [need] = qa.save(build_uuid, [{ statement: "An import can be repeated", expected: "Nine amounts totaling 2956 survive reopening", via: "table", where: "Its page", keeps: "plugin" }]);
   h.speaksFor(build_uuid, true);
   const check = async () => {
     const { version, placed } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);

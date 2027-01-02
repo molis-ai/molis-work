@@ -410,7 +410,7 @@ test("S-studio-sandbox-contained: session.continue resuming an autonomous turn n
   const autonomousReached = Promise.withResolvers<void>(), holdAutonomous = Promise.withResolvers<void>(), qaDone = Promise.withResolvers<void>();
   let resumedToolResult = "", freshSaved = false;
   t.after(() => { qaDone.resolve(); holdAutonomous.resolve(); });
-  const saveReq = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement, expected: "Verified" }] });
+  const saveReq = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", where: "Its page", keeps: "plugin", statement, expected: "Verified" }] });
   const leadTurns: Array<Parameters<typeof studioWorld>[1][string] extends Array<infer T> | undefined ? T : never> = [
     () => saveReq("It counts"),
     () => openStep("check"),
@@ -456,7 +456,7 @@ test("S-studio-sandbox-contained: session.continue resuming an autonomous turn n
 });
 
 test("S-studio-sandbox-contained: bad input counts as refused only by the plugin's own code or by what its action declares, and never by the platform", { timeout: 120_000 }, async t => {
-  const h = await checksBooks(t, [{ statement: "What is wrong is refused", expected: "It is not taken", via: "refused" }, { statement: "A book can be added", expected: "It is taken", via: "action", capability_id: "books.add" }]);
+  const h = await checksBooks(t, [{ statement: "What is wrong is refused", expected: "It is not taken", via: "refused", where: "Its page", keeps: "plugin" }, { statement: "A book can be added", expected: "It is taken", via: "action", where: "Its page", keeps: "plugin", capability_id: "books.add" }]);
   await h.put("Middlemarch");
   for (const [refused, input, result, fields] of [
     ["books.taken", { title: "Middlemarch" }, "passed"],
@@ -490,8 +490,8 @@ test("S-studio-sandbox-contained: bad input counts as refused only by the plugin
 
 test("S-studio-sandbox-contained: a write proves itself by what was not there before it, and a refused one by what is still the same", { timeout: 120_000 }, async t => {
   const lost = { title: "Emma", how: "says-so-and-keeps-nothing" };
-  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved" }, { statement: "Add keeps the book", expected: "It is there after reopening", via: "page_saved", capability_id: "books.add" },
-    { statement: "A book that is there already is refused", expected: "Nothing more is kept", via: "refused" }, { statement: "A careless book stays", expected: "It is there after reopening", via: "saved", capability_id: "books.careless" }, { statement: "A careless book is refused", expected: "Nothing is kept", via: "refused", capability_id: "books.careless" }, { statement: "An added book stays", expected: "It is there after reopening", via: "saved", capability_id: "books.add" }],
+  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved", where: "Its page", keeps: "plugin" }, { statement: "Add keeps the book", expected: "It is there after reopening", via: "page_saved", where: "Its page", keeps: "plugin", capability_id: "books.add" },
+    { statement: "A book that is there already is refused", expected: "Nothing more is kept", via: "refused", where: "Its page", keeps: "plugin" }, { statement: "A careless book stays", expected: "It is there after reopening", via: "saved", where: "Its page", keeps: "plugin", capability_id: "books.careless" }, { statement: "A careless book is refused", expected: "Nothing is kept", via: "refused", where: "Its page", keeps: "plugin", capability_id: "books.careless" }, { statement: "An added book stays", expected: "It is there after reopening", via: "saved", where: "Its page", keeps: "plugin", capability_id: "books.add" }],
     { calls: { capability_id: "books.add", input: lost } });
   const [stays] = await h.record([0, [adds({ title: "Middlemarch" }), reopen, finds([["books"], [{ title: "Middlemarch" }]])]]);
   assert.equal(stays!.result, "passed", stays!.problem);

@@ -15,6 +15,7 @@ import { PluginPackageStore } from "../plugin-package-store.js";
 import { packageWords } from "./package-words.js";
 import { keptCopy } from "./sandbox-copy.js";
 import { DECLARED_SERVICES, HELD_SERVICES, hostServiceEffect } from "../plugin-callers.js";
+import { untriedInRoom } from "../room-reach.js";
 
 interface Offered { readonly capability_id: string; readonly action: ActionView["action"]; readonly title: string }
 /** What it makes comes first, then the rest it does, then what it can be asked; what only answers the platform or takes something back is no use of its own. */
@@ -69,21 +70,22 @@ export function pluginStudioCatalog(ports: {
         const recovery = view.availability.available ? undefined : platformErrorRecovery(view.availability.code);
         return {
           capability_id: view.capability_id, provider_id: view.provider.provider_id, provider: words!.providers.get(view) ?? view.provider.title, title: words!.titles.get(view) ?? view.action.title,
-          description: view.action.description ?? "", effect: view.action.effect, available: view.availability.available, input_schema: view.action.input_schema,
+          description: view.action.description ?? "", effect: view.action.effect, available: view.availability.available, input_schema: view.action.input_schema, ...(untriedInRoom(view) ? { untried: true as const } : {}),
           ...(recovery && Object.hasOwn(ACTION_RECOVERY_SETTINGS, recovery) ? { settings: ACTION_RECOVERY_SETTINGS[recovery as keyof typeof ACTION_RECOVERY_SETTINGS] } : {}),
         };
       });
     },
     elsewhere(capabilityIds, { locale }) {
-      const wanted = new Set(capabilityIds);
-      return !wanted.size ? [] : [...homeInstallationDirectory(ports.home).values()].flatMap((entry): StudioCapability[] => {
+      const wanted = capabilityIds && new Set(capabilityIds);
+      return wanted?.size === 0 ? [] : [...homeInstallationDirectory(ports.home).values()].flatMap((entry): StudioCapability[] => {
         const { manifest, record } = entry;
         if (!manifest || !record || !isAvailableInstallState(record)) return [];
-        const mine = (manifest.actions ?? []).filter(({ capability_id }) => wanted.has(capability_id));
+        const mine = (manifest.actions ?? []).filter(({ capability_id, action }) => wanted ? wanted.has(capability_id) : actionReachesAudience(action, "plugin"));
         if (!mine.length) return [];
         const words = packageWords(manifest, declarationText(entry, ports.home), locale), provider = words(manifest.name, manifest.name_text);
-        return mine.map(({ capability_id, action }) => ({ capability_id, provider_id: manifest.plugin_uuid, provider, title: words(action?.title ?? capability_id, action?.title_text),
-          description: action?.description ?? "", effect: action?.effect ?? "read", available: false, input_schema: action?.input_schema, elsewhere: true }));
+        return mine.map(({ capability_id, operation, action }) => ({ capability_id, provider_id: manifest.plugin_uuid, provider, title: words(action?.title ?? capability_id, action?.title_text),
+          description: action?.description ?? "", effect: action?.effect ?? "read", available: false, input_schema: action?.input_schema, elsewhere: true,
+          ...(untriedInRoom({ capability_id, operation, action, provider: { provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" }, availability: { available: true } }) ? { untried: true as const } : {}) }));
       });
     },
     async offers(pluginUuid, call) {

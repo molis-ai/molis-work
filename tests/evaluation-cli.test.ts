@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { EvaluationHomeRefused, judgeAnswer, judgedIn, refuseProductHome, standInRequest } from "@molis-ai/molis-work-service-evaluation/harness";
+import { EvaluationHomeRefused, judgeAnswer, judgedIn, refuseProductHome, standInRequest, startStandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -272,6 +272,26 @@ test("--questions with sample IDs does those questions and no others", { timeout
   assert.equal(run.code, 0, run.stderr || run.stdout);
   const done = JSON.parse(readFileSync(json, "utf8")) as { questions: { sample_id: string; run_ids: string[] }[] };
   assert.deepEqual(done.questions.map(question => [question.sample_id, question.run_ids.length]).sort(), [["bank.board.small-talk", 1], ["bank.proof.goal", 1]]);
+});
+
+test("114-3: --thinking on has the model think before it answers, and left out it is not asked to", { timeout: 120_000 }, async (t) => {
+  const efforts: string[] = [];
+  const model = await startStandInModelServer(request => {
+    const asked = judgedIn(request);
+    efforts.push(`${asked ? "judge" : "round"} ${String(request.body.reasoning_effort ?? "unasked")}`);
+    return asked ? judgeAnswer(asked, () => true) : { text: "Done." };
+  });
+  t.after(() => model.close());
+  const asked = async (...more: string[]) => {
+    efforts.length = 0;
+    const run = await runEvalCli(["--mode", "live", "--require-live", "--base-url", model.baseUrl, "--questions", "bank.proof.goal", ...more], { MOLIS_EVAL_API_KEY: `probe-${randomUUID()}` });
+    assert.doesNotMatch(run.stderr, /REFUSED|--thinking/u);
+    assert.ok(efforts.length, run.stderr || run.stdout);
+    return [...new Set(efforts)].sort();
+  };
+  assert.deepEqual(await asked("--thinking", "on"), ["judge unasked", "round medium"]);
+  assert.deepEqual(await asked(), ["judge unasked", "round unasked"]);
+  for (const args of [["--thinking", "on"], ["--questions", "matters", "--thinking", "deep"]]) assert.match((await runEvalCli(args)).stderr, /--thinking/u);
 });
 
 test("116-4: --memory off does the same questions with the memories closed, reports them as what they are, and has the two looks apart", { timeout: 300_000 }, async (t) => {

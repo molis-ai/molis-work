@@ -1,6 +1,6 @@
 {
-  "revision": "2859bbe4eb97e4515d95ffb2057aec4f5c7c39ae",
-  "generatedAt": "2027-01-02T16:57:07Z",
+  "revision": "79a78bc0a785eea4f587dfc3c9e5dcc1b16d4990",
+  "generatedAt": "2027-01-02T17:05:34Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9237,7 +9237,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2859bbe4eb97e4515d95ffb2057aec4f5c7c39ae/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/79a78bc0a785eea4f587dfc3c9e5dcc1b16d4990/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10195,6 +10195,10 @@
     {
       "number": 5187,
       "title": "插件面板新建没有回音时，提示不再多出「Error:」"
+    },
+    {
+      "number": 5190,
+      "title": "全仓文案架构单一方案收口、三语审校修复、治理门禁升级与视觉溢出修复"
     }
   ]
 }

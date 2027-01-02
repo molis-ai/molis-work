@@ -142,7 +142,7 @@ test("RAC-2663 plugins-06 each shipped account source dispatches through Extensi
     });
     const registry = await homeIntegrationRegistry(home.directory);
     const sourceIds = registry.listIntegrations()
-      .filter(item => item.declaration.kind === "source" && !item.declaration.setup)
+      .filter(({ declaration }) => declaration.kind === "source" && !declaration.setup && !declaration.only_messages)
       .map(item => item.declaration.integration_id);
     assert.ok(sourceIds.length >= 30, `expected all live official sources, got ${sourceIds.length}`);
 

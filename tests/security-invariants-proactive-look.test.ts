@@ -273,9 +273,9 @@ test("117-5 a successful empty report, a missing report and an interrupted look 
       () => ({ gate: b.gate, looks: b.looks, enabled: () => true }),
       () => ({
         standingIn: async projectId => { assert.equal(projectId, PROJECT); return []; },
-        withdraw: async () => assert.fail("reading a look must not stop a wait"),
+        stop: async () => assert.fail("reading a look must not stop a wait"), again: async () => assert.fail("nor lay one down again"), work: () => null,
       }),
-      id => b.store.changeWaits.get(id),
+      () => ({ get: id => b.store.changeWaits.get(id), shown: () => undefined }),
     ).handlers[0]!;
     const last = async () => (await handler.handle(b.caller, {}) as { items: { last: { state: string } }[] }).items[0]!.last.state;
     if (submit) await b.handIn();

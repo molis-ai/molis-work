@@ -1,11 +1,11 @@
 {
   "revision": "6766ec4508a719aeb7a5f49d1f417d00cfb6e762",
-  "generatedAt": "2027-01-02T14:23:30Z",
+  "generatedAt": "2027-01-02T14:29:14Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 3,
-    "next": 4,
-    "ready": 3,
+    "active": 4,
+    "next": 5,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "114-4",
+      "117-8",
       "118-6",
       "120-4"
     ],
@@ -20,12 +21,12 @@
       "73-B",
       "114-5",
       "114-6",
+      "117-9",
       "118-7"
     ],
     "ready": [
       "57",
-      "115-8",
-      "117-8"
+      "115-8"
     ],
     "design": [],
     "check": [],
@@ -7209,15 +7210,19 @@
       "batch": "117",
       "title": "安静准备，避免无谓通知",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "5178"
+      ],
+      "openPrs": [
+        "5178"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#5178 lane/117-8-prepared-drafts",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9048,7 +9053,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-8",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

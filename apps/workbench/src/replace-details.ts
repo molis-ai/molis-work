@@ -95,6 +95,9 @@ export function replaceNote({ effects, tried, goes_back }: ReplaceFacts): string
   return (tried ? tried.way_back : effects?.kept) ? say("workbench.plugin-update.way-back") : "";
 }
 
+/** What of it is agreed to once for every space: their AI's allowance, which shows nobody what is in a space (S-closed-permissions). */
+export const agreedEverywhere = ({ effects }: ReplaceFacts): string => effects?.more.ai ? say("workbench.plugin-update.ai-everywhere") : "";
+
 /** Who is in the middle of something with it, each once. */
 export function inUseWords(by: readonly PluginInUseBy[]): string {
   const WHO = {

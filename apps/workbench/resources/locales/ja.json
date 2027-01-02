@@ -17281,6 +17281,7 @@
     "workbench.plugin-update.back-numbered": "戻したあとに追加した項目は、もう一度切り替えても引き継げません",
     "workbench.plugin-update.back-untried": "前のバージョンに戻すことは、コピーで事前に確認していません",
     "workbench.plugin-update.new-permissions": "今回追加される権限。ボタンを押すと同意になります",
+    "workbench.plugin-update.ai-everywhere": "AI の利用は、一度同意するとすべてのスペースで有効になります。",
     "workbench.plugin-update.other-permissions-same": "ほかの {count} 件の権限はいまと同じ",
     "workbench.plugin-update.permissions-same": "{count} 件の権限はいまと同じ",
     "workbench.plugin-update.nothing-more": "追加の権限はありません",

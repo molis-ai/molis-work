@@ -19099,6 +19099,7 @@
     "workbench.plugin-update.back-numbered": "Items you add after going back won’t come along if you switch again",
     "workbench.plugin-update.back-untried": "Going back was not tried on a copy first",
     "workbench.plugin-update.new-permissions": "New permissions. Pressing the button agrees to them",
+    "workbench.plugin-update.ai-everywhere": "Agreeing to AI use covers every space.",
     "workbench.plugin-update.other-permissions-same": {
       "plural_arg": "count",
       "forms": {

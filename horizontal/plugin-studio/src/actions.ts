@@ -16,15 +16,15 @@ import { createActionDefinition, defineAction, withResultItems, type ActionShape
 import { activeUiLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from "./build.js";
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
-import { madeInStudio, StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
+import { madeInStudio, packageDigest, StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, lostOf, outgoing, placeOneMore, placeSheet, type Reached, reached, type StudioImport, type StudioImported, type StudioImportLoss, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
-import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, type StudioRehearsalView, worthAnotherTry, worthSaying } from "./rehearsal.js";
+import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, stopsReplacement, type StudioRehearsal, type StudioRehearsalView, worthAnotherTry, worthSaying } from "./rehearsal.js";
 import { StudioRemovals } from "./removals.js";
 import { missesPart, partKey, partsGone, STUDIO_PART_KINDS, type StudioPart, type StudioRemoved, type StudioTimes, type StudioUsedAt, type StudioUsedBy, toAnswer, usesPart } from "./removed.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
-import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEarlierKept } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./attachments.js";
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
@@ -274,7 +274,7 @@ const part = { kind: { enum: [...STUDIO_PART_KINDS] }, id: idString, of: idStrin
 const partList = { type: "array", minItems: 1, items: { type: "object", properties: part, required: ["kind", "id"] } } as const;
 const removedList = { type: "array", items: { type: "object", properties: { ...part, name: { type: "string" }, state: { enum: ["open", "asked", "agreed", "kept"] }, gone: { const: true } }, required: ["kind", "id", "name", "state"] } } as const;
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } },
-  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, removed: removedList, requirements: { type: "array", items: {
+  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, stops: { type: "string" }, removed: removedList, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, stuck: { type: "integer" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
@@ -338,9 +338,9 @@ export const pluginStudioActions = {
   list: withResultItems(define<{ drafts: (StudioDraft & { readonly kept?: true })[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
     "List the person's plugin drafts with the most recently changed first. kept is true when the draft's plugin is installed as a permanent plugin.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: listedDraft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
-  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; stopped?: true; version: string | null; renewal: StudioRenewal | null; found: string | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
-    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. stopped: what is installed is switched on and does not start. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. found: what is wrong with the latest build in the place of one that is kept for good, where that was tried on a copy, or that it did not start there and nobody knows why (start-untold in `replaces` of plugin_builder.sandbox.test); otherwise null. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
-    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, stopped: { const: true }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, found: { type: ["string", "null"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "found", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
+  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; stopped?: true; back?: true; version: string | null; renewal: StudioRenewal | null; found: string | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
+    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. back: the latest build is the version they went back from. stopped: what is installed is switched on and does not start. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. found: what is wrong with the latest build in the place of one that is kept for good, where that was tried on a copy, or that it did not start there and nobody knows why (start-untold in `replaces` of plugin_builder.sandbox.test); otherwise null. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
+    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, stopped: { const: true }, back: { const: true }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, found: { type: ["string", "null"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "found", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
   delete: define<{ removed: boolean }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.drafts.delete", "destructive", "Delete a plugin draft",
     "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
@@ -456,7 +456,7 @@ export const pluginStudioActions = {
     "Get the draft of a plugin the person made here and has installed. Where that draft was deleted, begin one for the same plugin, with the package it runs from laid beside the new source to be read.",
     { type: "object", properties: { plugin_uuid: idString }, required: ["plugin_uuid"] }, { type: "object", properties: { draft }, required: ["draft"] }),
   removalsAsk: define<{ removed: readonly StudioRemoved[] }>(TEAM, STUDIO_WRITE)("plugin_builder.removals.ask", "local_write", "Ask the person whether something may go",
-    "Ask the person whether something the installed version has may go in this draft: an action, a page, a kind of object, a block of the home page, a toolbar button, or a field an action takes (input) or answers (output). Name each by its kind and its own declared id, a field as `name`, or within another as `list.name`, and with the action in `of`. What they wanted to keep is asked about again only once they have said that they changed their mind. Ask as soon as you know it will go, once for all of it, also when they said themselves that they do not want it any more: the page shows them who uses it and how often. Then go on with what does not depend on the answer, or end your turn. Only they answer, and until they have, the work is not done. What they want to keep (`kept`) stays in the plugin.",
+    "Ask the person whether something the installed version has may go in this draft: an action, a page, a kind of object, a block of the home page, a toolbar button, a role (by its `role_id`), a Skill (by its `skill_id`), or a field an action takes (input) or answers (output). Name each by its kind and its own declared id, a field as `name`, or within another as `list.name`, and with the action in `of`. What they wanted to keep is asked about again only once they have said that they changed their mind. Ask as soon as you know it will go, once for all of it, also when they said themselves that they do not want it any more: the page shows them who uses it and how often. Then go on with what does not depend on the answer, or end your turn. Only they answer, and until they have, the work is not done. What they want to keep (`kept`) stays in the plugin.",
     { type: "object", properties: { build_uuid: idString, parts: partList }, required: ["build_uuid", "parts"] }, { type: "object", properties: { removed: removedList }, required: ["removed"] }),
   removalsGet: define<StudioRemovalsAsked>(PERSON_ONLY, STUDIO_READ, ON_THEIR_COPY)("plugin_builder.removals.get", "query", "See who uses what may go",
     "Read what the person was asked about removing from their plugin, with who uses it in their spaces and how often it was used. Only their own page may ask for it.", buildUuid,
@@ -543,11 +543,13 @@ export interface PluginStudioPorts {
 const PERSON_SANDBOX = "person";
 
 /** What each round of a draft opens with, as things are now. */
-const roundMaterials = (item: StudioDraft, state: StudioQaState, plan: StudioPlanState, rewritten: boolean) => [
+const roundMaterials = (item: StudioDraft, state: StudioQaState, plan: StudioPlanState, rewritten: boolean, tables: PluginDatabaseDeclaration | undefined) => [
   { id: "draft", title: "This draft", text: `build_uuid: ${item.build_uuid}\nplugin_uuid: ${item.plugin_uuid}\ntitle: ${item.title}\nlatest working build: ${state.version ?? "none"}` },
   ...(state.requirements.length ? [{ id: "requirements", title: "The requirement list, with what QA recorded on the latest build", text: JSON.stringify(state.requirements) }] : []),
   ...(state.look !== null ? [{ id: "look", title: "The look the person asked for", text: state.look }] : state.drawn.length ? [{ id: "drawn", title: "What the pages draw themselves though nobody asked, with the part to take instead", text: state.drawn.join("\n") }] : []),
   ...(state.moved ? [{ id: "moved", title: "What the latest build gets wrong with the tables the installed version keeps the person's data in", text: state.moved.map(({ text }) => text).join("\n") }] : []),
+  ...(state.stops !== undefined ? [{ id: "stops", title: "What keeps the latest build from taking the installed version's place, tried on copies of what the person keeps (`replaces` of plugin_builder.sandbox.test has all of it)", text: state.stops }] : []),
+  ...(tables ? [{ id: "installed-tables", title: "The tables the installed version keeps the person's data in, as its manifest.json declares them (`databases.partition`): what a change starts from", text: JSON.stringify(tables) }] : []),
   ...(state.removed ? [{ id: "removed", title: "What the installed version has and this draft takes away, with what the person said of it (`open`: ask with plugin_builder.removals.ask or bring it back; `kept`: they want it back)", text: JSON.stringify(state.removed) }] : []),
   ...(rewritten ? [{ id: "reference", title: "The source of the installed version is gone", text: "`reference/` has the package the installed plugin runs from: read-only, bundled, and no part of this draft. Write the plugin anew so that it does all of that, with the same actions, pages, tables and ids, before you change anything. Tell the person that details may differ." }] : []),
   ...(plan.plan ? [{ id: "plan", title: "Your plan, with what the person picked of it", text: JSON.stringify(plan) }] : []),
@@ -744,7 +746,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   };
   const stateOf = (buildId: string, purpose: "work" | "use" = "work", locale: string | null = null): StudioQaState => {
     const { version, drawn, previous } = drafts.output(buildId, purpose), moved = movedIn(buildId, purpose), removed = removedFrom(buildId, purpose, locale);
-    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason }) => ({ code, text: reason })) } : {}), ...(removed.length ? { removed } : {}) };
+    const { build_uuid, plugin_uuid } = drafts.get(buildId), there = ports.catalog?.()?.installed(plugin_uuid), last = replacing.get(build_uuid);
+    // What the last try of these very two versions was stopped by: another try is made when either is another one.
+    const tried = there && last?.versions === standing(build_uuid, there) && last.tried.spaces.some(({ held_back, findings }) => !held_back && findings.some(stopsReplacement)) ? last.tried : undefined;
+    const state = { ...qa.state(buildId, version, drawn), ...(tried ? { stops: tried.problems.find(({ held_back }) => !held_back)?.text ?? "" } : {}), ...(moved.length ? { moved: moved.map(({ code, reason }) => ({ code, text: reason })) } : {}), ...(removed.length ? { removed } : {}) };
     return previous ? { ...state, previous: true } : state;
   };
   /** The record as the person reads it: each action QA called by its own name in their language, another plugin's too. */
@@ -942,7 +947,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       // One on trial is tried once more as the work ends, and `renewal` says what came of that. What only could not be told is nothing to mend, but for whether it starts.
       const last = current || installed.trial || renewal ? undefined : replacing.get(build_uuid), wrong = last?.versions === standing(build_uuid, installed)
         && last.tried.spaces.some(({ held_back, findings }) => !held_back && worthSaying(findings));
-      return { draft: found, installed: { trial: installed.trial, content: installed.content, current, ...(installed.stopped ? { stopped: true as const } : {}), version: matches ? built.version : null,
+      return { draft: found, installed: { trial: installed.trial, content: installed.content, current, ...(installed.stopped ? { stopped: true as const } : {}), ...(built && installed.left === packageDigest(built.bundle) ? { back: true as const } : {}), version: matches ? built.version : null,
         renewal, found: wrong ? last.tried.problems.find(({ held_back }) => !held_back)?.text ?? null : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
         // An earlier version takes it once the latest is in its place.
         tables_untaken: current ? [...new Set(left.flatMap(one => takenBy(takes, one) ? [] : [one.file]))] : [] } };
@@ -1108,7 +1113,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sessionMaterials, () => {
       const speaker = agent().speaker();
       if (!speaker) throw studioErrors.draft_missing("The session belongs to no draft", { key: "workbench.plugin-studio.error.draft-missing" });
-      return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid), plans.state(speaker.build_uuid), drafts.rewritten(speaker.build_uuid)) };
+      return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid), plans.state(speaker.build_uuid), drafts.rewritten(speaker.build_uuid),
+        ports.catalog?.()?.installed(drafts.get(speaker.build_uuid).plugin_uuid)?.manifest.databases?.partition) };
     }),
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), theirs = turnOfFirstList(build_uuid) ?? turnOfLead(build_uuid);

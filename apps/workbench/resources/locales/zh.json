@@ -17356,6 +17356,7 @@
     "workbench.plugin-update.back-numbered": "换回以后新添的，再换上时带不过来",
     "workbench.plugin-update.back-untried": "没有先在副本上试过换回",
     "workbench.plugin-update.new-permissions": "这次多要的权限，按下就是同意",
+    "workbench.plugin-update.ai-everywhere": "用 AI 的额度同意一次，它在每个空间都能用。",
     "workbench.plugin-update.other-permissions-same": "另外 {count} 项权限和现在一样",
     "workbench.plugin-update.permissions-same": "{count} 项权限和现在一样",
     "workbench.plugin-update.nothing-more": "不多要权限",

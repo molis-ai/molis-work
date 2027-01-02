@@ -8,6 +8,7 @@ import { PLUGIN_STUDIO_HOME_TABLES, partKey, partsGone, partsOf, recordStudioIns
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { withStudioDatabase } from "../horizontal/plugin-studio/dist/drafts.js";
+import { missesPart, usesPart } from "../horizontal/plugin-studio/dist/removed.js";
 import { StudioRemovals } from "../horizontal/plugin-studio/dist/removals.js";
 
 // Batch 114-4: what a version has no more of the installed one, what the person said of it, and what they asked for since.
@@ -22,6 +23,15 @@ test("114-4 a field is missed wherever it stands in an answer, by the name of wh
   assert.deepEqual(gone({ fields: entry({ id: {} }) }, { fields: {} }), [["output", "entry", "Read entries"], ["output", "all", "Read entries"]]);
   // A page that goes by the same id as an action takes none of its fields along.
   assert.deepEqual(gone({ fields: { a: {}, b: {} }, page: true }, { fields: { a: {} } }), [["output", "b", "Read entries"], ["page", "entries", undefined]]);
+});
+
+test("114-4 a role and a Skill that a version has no more are missed like an action, by their own names", () => {
+  const plugin = (roles: readonly string[], skills: readonly string[]) => ({ plugin_uuid: "x", name: "n", agent: { roles: roles.map(name => ({ role_id: name.toLowerCase(), name })) }, methods: skills.map(name => ({ skill_id: name.toLowerCase(), name })) }) as never;
+  const before = partsOf(plugin(["Writer", "Checker"], ["Minutes"]), original => original), missed = partsGone(before, plugin(["Writer"], []));
+  assert.deepEqual(missed.map(({ kind, id, name }) => [kind, id, name]), [["role", "checker", "Checker"], ["skill", "minutes", "Minutes"]]);
+  const at = (kind: string, id: string) => ({ title: "Weekly", enabled: true, uses: [{ kind, id }] });
+  assert.deepEqual(missed.map(part => [usesPart(at(part.kind, part.id), part), usesPart(at(part.kind, "writer"), part)]), [[true, false], [true, false]]);
+  assert.deepEqual([missesPart(at("role", "checker"), plugin(["Writer"], [])), missesPart(at("role", "writer"), plugin(["Writer"], []))], [true, false]);
 });
 
 function home(t: TestContext) {
@@ -42,11 +52,14 @@ test("114-4 what they wanted to keep is asked about again only in a turn of thei
 
 test("114-4 what they asked for since the version they use is whole after they went back to it", async t => {
   const h = home(t), { build_uuid, plugin_uuid } = await h.drafts.create("Money");
-  const build = (version: string, words: string) => withStudioDatabase(h.home, ({ writer }) => writer.prepare("INSERT INTO plugin_studio_builds (build_uuid, version, words, own, views, actions, created_at) VALUES (?, ?, ?, 1, '[]', '[]', ?)").run(build_uuid, version, words, new Date().toISOString()));
-  build("1", "Keep what I spend"); recordStudioInstall(h.home, plugin_uuid, "first");
-  build("2", "Add a currency"); recordStudioInstall(h.home, plugin_uuid, "second");
+  const build = (version: string, words: string, digest: string) => withStudioDatabase(h.home, ({ writer }) => writer.prepare("INSERT INTO plugin_studio_builds (build_uuid, version, words, own, views, actions, package_digest, created_at) VALUES (?, ?, ?, 1, '[]', '[]', ?, ?)").run(build_uuid, version, words, digest, new Date().toISOString()));
+  build("1", "Keep what I spend", "first"); recordStudioInstall(h.home, plugin_uuid, "first");
+  build("2", "Add a currency", "second"); recordStudioInstall(h.home, plugin_uuid, "second");
   recordStudioInstall(h.home, plugin_uuid, "first");
   assert.deepEqual(h.drafts.saidSince(build_uuid, "first"), ["Add a currency"]);
-  build("3", "And tags");
+  build("3", "And tags", "third");
   assert.deepEqual(h.drafts.saidSince(build_uuid, "first"), ["And tags", "Add a currency"]);
+  // The team built once more while the sheet of the third was open.
+  build("4", "And a chart", "fourth"); recordStudioInstall(h.home, plugin_uuid, "third");
+  assert.deepEqual(h.drafts.saidSince(build_uuid, "third"), ["And a chart"]);
 });

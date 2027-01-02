@@ -99,7 +99,7 @@ export const pluginInstallActions = {
         removed: { type: "array", items: { type: "object", required: ["kind", "name"], properties: { kind: text, name: text, of: text } } },
         affected: { type: "array", items: { type: "object", required: ["title", "how"], properties: { title: text, detail: text, href: text, space: text, how: { enum: ["gone", "changed"] } } } },
         spaces: { type: "array", items: text }, not_open: { type: "array", items: text }, unknown: { type: "array", items: text }, numbered: { const: true }, again: { const: true }, kept: { const: true },
-        more: { type: "object", required: ["reads", "goes_by", "artifact_reads", "jobs"], properties: { files: { const: true }, network: { const: true }, reads: places, goes_by: places, artifact_reads: places, jobs: { type: "array", items: text } } } } },
+        more: { type: "object", required: ["reads", "goes_by", "artifact_reads", "jobs"], properties: { files: { const: true }, network: { const: true }, ai: { const: true }, reads: places, goes_by: places, artifact_reads: places, jobs: { type: "array", items: text } } } } },
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         dependencies: { type: "array", items: { type: "object", required: ["reason", "optional", "status"], properties: {

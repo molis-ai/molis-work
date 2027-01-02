@@ -58,6 +58,8 @@ export interface StudioQaState {
   readonly drawn: readonly string[];
   /** What this version gets wrong with the tables the installed one keeps the person's data in, where there is any (`moved.ts`). The work is not done while there is. */
   readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string }[];
+  /** What kept this version from taking the installed one's place when it was last tried there on copies (`rehearsal.ts`), in words. The work is not done while it would. */
+  readonly stops?: string;
   /** What this version has no more of the installed one, and what the person was asked about that (`removed.ts`). The work is not done while they have not agreed. */
   readonly removed?: readonly StudioRemoved[];
   readonly requirements: readonly StudioRequirementState[];

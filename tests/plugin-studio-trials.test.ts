@@ -71,6 +71,7 @@ test("#35 pluginStudioTrials connects work-done -> real copy rehearsal -> real t
   await sheet({ operation: "confirm", preview_id });
   const beforeRecord = store.record(plugin_uuid)!;
   assert.ok(beforeRecord.trial, "v1 installed as trial");
+  assert.deepEqual((await h.drafts.installedFrom(plugin_uuid, beforeRecord.package_digest!))?.payload, (await h.drafts.package(build_uuid)).bundle.payload, "which build it is, is known by what is in it");
   await h.installed(plugin_uuid, "notes.add", { text: "Keep this note" });
   assert.deepEqual(await h.installed(plugin_uuid, "notes.list", {}), { notes: [{ id: 1, text: "Keep this note" }] });
 

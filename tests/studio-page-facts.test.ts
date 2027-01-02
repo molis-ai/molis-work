@@ -290,6 +290,9 @@ test("a version for what they keep is said to be tried only while it is, is offe
   assert.ok(!untold.includes(trying) && acts(untold).includes("swap") && untold.includes("[plugin-builder.page.update.review]"), "the sheet tries it then");
   const space = (findings: object[], more: object = {}) => ({ partition_id: "own", name: "Mine", held_back: false, findings, ...more }), told = (...spaces: object[]) => ({ spaces }) as never;
   assert.deepEqual([foundIn(null), foundIn(told(space([{ code: "entries-changed", text: "otherwise" }, { code: "rows-left", text: "left behind" }]))), foundIn(told(space([{ code: "rows-left", text: "not there" }], { held_back: true })))], [null, "left behind", null]);
+  // Back on the one before: only the version they left is put in again, and not what the team is making since.
+  const went = { earlier: { previous: { replaced_at: "2026-12-28" }, went_back: true, spaces: [], held: [], clears: false }, follow: [] }, newest = (more: object) => headView({ ...given, installed: { ...given.installed!, ...more } }, { ...shown, stage: "kept", change: { ...change, after: went } as never });
+  assert.deepEqual([newest({ back: true }), newest({})].map(html => html.includes("[plugin-builder.page.back.title]")), [true, false]);
   // In place, and it does not start: that is no news of a version that went in, and the way back comes first.
   const still = { ...given, installed: { ...given.installed!, current: true, stopped: true as const } }, stays = (earlier: object | null) => headView(still, { ...shown, stage: "kept", change: { ...change, after: { earlier, follow: [] } } as never });
   const offered = stays({ previous: { replaced_at: "2026-12-28" }, spaces: [], held: [], clears: false }), alone = stays(null);

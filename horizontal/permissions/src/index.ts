@@ -8,7 +8,7 @@ export {
 export {
   canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed, type PermissionHost, type PersonalSpaceAssetMode,
 } from "./permission-evaluate.js";
-export { spaceSubjectKey, THIS_COMPUTER_SERVICES } from "./permission-rules.js";
+export { spaceSubjectKey, THEIR_OWN_SERVICES, THIS_COMPUTER_SERVICES } from "./permission-rules.js";
 export {
   createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES,
   type CopyGrantsOptions, type LocalPermissionService, type PermissionChange, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp,

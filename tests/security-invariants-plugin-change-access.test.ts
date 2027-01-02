@@ -5,6 +5,8 @@ import test from "node:test";
 import { type ActionCallContext, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginEarlierKept, PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { forgetStudioInstalls } from "@molis-ai/molis-work-plugin-studio";
+import { servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
+import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { pluginCallUnderWay } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { changing, SECOND, type Sheet, SHORT } from "./fixtures/studio-change.js";
@@ -30,6 +32,23 @@ test("S-studio-sandbox-contained a project they were taken out of after the vers
   const team = JSON.stringify(await h.studio("sandbox.test", { build_uuid: h.draft.build_uuid }, true));
   assert.match(team, /"place":1/u);
   assert.doesNotMatch(team, /"place":2/u);
+});
+
+test("S-closed-permissions a version that reads more of what is the person's own is agreed to space by space, and the use of their AI once for all of them, as its sheet says", slow, async t => {
+  const h = await changing(t), other = await h.f.project("Other", [h.id]), theirs = ["materials:original", "sessions:history", "workspace:read"], uses = [...theirs, "model:invoke"], service = h.f.host.permissions!.service;
+  await h.build({ permissions: uses });
+  const shown = await (await h.page())({ operation: "preview", bundle: await h.bundle() });
+  assert.deepEqual([shown.status, shown.body.effects?.more.ai], [200, true], JSON.stringify(shown.body));
+  await h.install(await h.bundle());
+  const held = (project: string) => uses.filter(permission => servicePermission(() => service, project)({ plugin_id: h.id, grants: uses }, permission)), named = async () => [(await h.row()).unagreed_permissions, (await h.row(`/projects/${other.project_id}`)).unagreed_permissions?.toSorted()];
+  // The plugin runs in the other space too, and is asked for there.
+  await h.installed(h.id, "money.list", {}, other);
+  assert.deepEqual([await named(), held(PERSONAL_SPACE_PROJECT_ID), held(other.project_id)], [[undefined, theirs], uses, ["model:invoke"]]);
+  for (const project of [PERSONAL_SPACE_PROJECT_ID, other.project_id]) assert.deepEqual(theirs.filter(permission => declaredAndHeld(service, h.id, project, [permission])), project === other.project_id ? [] : theirs);
+  // The next one asks for nothing more, and says nothing of it.
+  await h.build({ permissions: uses, size: 3 });
+  const next = (await (await h.page())({ operation: "preview", bundle: await h.bundle() })).body;
+  assert.equal(next.effects!.more.ai, undefined);
 });
 
 test("S-closed-permissions S-plugin-earlier-version going back, or on, says what nobody in this space has agreed to, though the version that is there asks for it too", slow, async t => {

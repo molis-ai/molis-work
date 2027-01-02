@@ -5,7 +5,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 // What a version has no more of the installed one, told by what both declare (batch 114-4). The team says what it would leave out and the person alone
 // agrees to it (S-studio-sandbox-contained): until they have, the work is not done. It is no permission, and holds up no install of theirs.
 
-export const STUDIO_PART_KINDS = ["action", "page", "object", "block", "button", "input", "output"] as const;
+export const STUDIO_PART_KINDS = ["action", "page", "object", "block", "button", "role", "skill", "input", "output"] as const;
 /** One thing a plugin has, by its own declared name. `of`: the action a field is taken or answered by. */
 export interface StudioPart { readonly kind: (typeof STUDIO_PART_KINDS)[number]; readonly id: string; readonly of?: string }
 /** With what it goes by to the person. `of_name`: the same of what it belongs to. */
@@ -38,6 +38,8 @@ export function partsOf(manifest: PluginManifest, say: (original: string, ref?: 
     ...views.flatMap(view => (view.toolbar_actions ?? []).map((button): StudioNamedPart => ({ kind: "button", id: button.id, of: view.view_id, of_name: say(view.title, view.title_text), name: typeof button.label_text === "string" ? button.label_text : say(button.id, button.label_text) }))),
     ...objects.map((object): StudioNamedPart => { const named = (manifest.actions ?? []).flatMap(({ action }) => action.search_source?.kinds ?? []).find(({ kind }) => kind === object.kind); return { kind: "object", id: object.kind, name: named ? say(named.title, named.title_text) : object.kind }; }),
     ...blocks.map((block): StudioNamedPart => ({ kind: "block", id: block.id, name: say(block.id, block.title) })),
+    ...(manifest.agent?.roles ?? []).map((role): StudioNamedPart => ({ kind: "role", id: role.role_id, name: role.name })),
+    ...(manifest.methods ?? []).map((skill): StudioNamedPart => ({ kind: "skill", id: skill.skill_id, name: skill.name })),
   ];
 }
 
@@ -64,7 +66,7 @@ export interface StudioUsedBy { readonly places: readonly StudioUsedAt[]; readon
 export interface StudioTimes { readonly person: number; readonly assistant: number; readonly others: number }
 
 /** What the owners of saved references call the same things (`ActionUsagePart`). A field goes with its action. */
-const USED_AS: Readonly<Record<StudioPart["kind"], readonly [kind: string, by: "id" | "of"] | null>> = { action: ["action", "id"], page: ["view", "id"], object: ["object", "id"], block: ["block", "id"], button: null, input: ["action", "of"], output: ["action", "of"] };
+const USED_AS: Readonly<Record<StudioPart["kind"], readonly [kind: string, by: "id" | "of"] | null>> = { action: ["action", "id"], page: ["view", "id"], object: ["object", "id"], block: ["block", "id"], button: null, role: ["role", "id"], skill: ["skill", "id"], input: ["action", "of"], output: ["action", "of"] };
 export const usesPart = ({ uses }: StudioUsedAt, part: StudioPart): boolean => { const as = USED_AS[part.kind]; return !!as && !!uses?.some(({ kind, id }) => kind === as[0] && id === part[as[1]]); };
 /** Actions both versions have that whoever calls them has to look at again: the next one wants something more to be told, or does something else. */
 export function actionsChanged(installed: PluginManifest, next: PluginManifest): ReadonlySet<string> {
@@ -77,5 +79,5 @@ export function actionsChanged(installed: PluginManifest, next: PluginManifest):
 /** What a place needs of the plugin is not in the version that is installed. */
 export const missesPart = ({ uses }: StudioUsedAt, manifest: PluginManifest): boolean => {
   const has = new Set(partsOf(manifest, original => original).map(({ kind, id }) => `${USED_AS[kind]?.[0]} ${id}`));
-  return !!uses?.some(({ kind, id }) => ["action", "view", "object", "block"].includes(kind) && !has.has(`${kind} ${id}`));
+  return !!uses?.some(({ kind, id }) => ["action", "view", "object", "block", "role", "skill"].includes(kind) && !has.has(`${kind} ${id}`));
 };

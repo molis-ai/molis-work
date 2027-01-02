@@ -4,7 +4,7 @@ import { cp, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promi
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codePackageFiles, parseJson, parsePluginManifest, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, compareCodeUnits, parseJson, parsePluginManifest, parsePluginPackageManifest, isRecord, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -93,7 +93,7 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS plugin_studio_asked_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL, built INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_imports (build_uuid TEXT PRIMARY KEY, imports TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_builds (
-    kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, own INTEGER NOT NULL, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
+    kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, own INTEGER NOT NULL, views TEXT NOT NULL, actions TEXT NOT NULL, package_digest TEXT, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_builds_of ON plugin_studio_builds (build_uuid, kept_id);
   CREATE TABLE IF NOT EXISTS plugin_studio_installs (
@@ -153,6 +153,9 @@ const beforeWrite = async (call?: WriteCall) => {
   checkCall(call);
 };
 
+/** The name the platform gives a package by all that is in it. */
+export const packageDigest = ({ payload }: PluginPackageBundle): string => sha256CanonicalJson(payload);
+
 /** The draft that makes this plugin, where there is one. */
 export const studioDraftOf = (home: string, pluginUuid: string): string | null => (withStudioDatabase(home, db =>
   db.reader.prepare("SELECT build_uuid FROM plugin_studio_drafts WHERE plugin_uuid = ?").get(pluginUuid)) as { build_uuid: string } | undefined)?.build_uuid ?? null;
@@ -164,7 +167,7 @@ export const madeInStudio = (home: string, pluginUuid: string): boolean => withS
 /** A draft's package was installed, for the first time or once more: which build it came from is known for as long as the plugin or its data is there, also once the draft is deleted. */
 export function recordStudioInstall(home: string, pluginUuid: string, packageDigest: string, at = new Date()): void {
   withStudioDatabase(home, ({ writer }) => writer.prepare(`INSERT INTO plugin_studio_installs (plugin_uuid, package_digest, build_uuid, version, at)
-    SELECT ?1, ?2, build_uuid, (SELECT version FROM plugin_studio_builds WHERE build_uuid = plugin_studio_drafts.build_uuid ORDER BY kept_id DESC LIMIT 1), ?3 FROM plugin_studio_drafts WHERE plugin_uuid = ?1
+    SELECT ?1, ?2, build_uuid, (SELECT version FROM plugin_studio_builds WHERE build_uuid = plugin_studio_drafts.build_uuid AND package_digest = ?2 ORDER BY kept_id DESC LIMIT 1), ?3 FROM plugin_studio_drafts WHERE plugin_uuid = ?1
     ON CONFLICT(plugin_uuid, package_digest) DO UPDATE SET at = excluded.at, version = CASE WHEN build_uuid = excluded.build_uuid THEN version ELSE excluded.version END, build_uuid = excluded.build_uuid`).run(pluginUuid, packageDigest, at.toISOString()));
 }
 /** The plugin went with its data: nothing is left of it that the person could go on with. */
@@ -294,8 +297,10 @@ export class StudioDrafts {
    * Manifest and an entry; `build_ok` says so, and the install sheet, not the Studio, decides what installing it means.
    */
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean; version: string | null }> {
-    const draft = this.get(buildUuid);
-    return this.packed(this.output(draft.build_uuid, "use").build, draft);
+    const draft = this.get(buildUuid), made = await this.packed(this.output(draft.build_uuid, "use").build, draft), { version } = made;
+    // The team may have built again by the time the person agrees to this one (`recordStudioInstall`).
+    if (version !== null) withStudioDatabase(this.home, ({ writer }) => writer.prepare("UPDATE plugin_studio_builds SET package_digest = ?1 WHERE build_uuid = ?2 AND version = ?3 AND package_digest IS NOT ?1").run(packageDigest(made.bundle), draft.build_uuid, version));
+    return made;
   }
 
   /**
@@ -341,7 +346,8 @@ export class StudioDrafts {
       files.push({ path, content_base64: bytes.toString("base64") });
     }
     assertSameBuild();
-    return { bundle: { payload: { manifest, files } }, build_ok: report.ok, version: report.ok ? report.version : null };
+    // In the order it is read in, as its name is made of all of it (`packageDigest`).
+    return { bundle: { payload: { manifest, files: files.sort((a, b) => compareCodeUnits(a.path, b.path)) } }, build_ok: report.ok, version: report.ok ? report.version : null };
   }
 
   /**

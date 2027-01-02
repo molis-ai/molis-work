@@ -275,7 +275,7 @@ test("S-plugin-earlier-version the version gone back to changes and deletes as i
   await h.installed(h.id, "trips.delete", { id: "t1" });
   await h.installed(h.id, "trips.put", { id: "t2" });
   assert.deepEqual([h.rows("trips"), h.rows("entries"), h.rows("entries_2")], [["t2", "t3"], ALL.slice(2), ALL.slice(2)]);
-  await assert.rejects(h.installed(h.id, "trips.peek", { id: "t3" }));
+  await assert.rejects(h.installed(h.id, "trips.peek", { id: "t3" }), (error: unknown) => error instanceof ActionError);
   assert.deepEqual([h.rows("trips"), h.rows("entries_2")], [["t2", "t3"], ALL.slice(2)]);
 });
 

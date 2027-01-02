@@ -1,6 +1,6 @@
 import type { PluginInUseBy, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PERMISSION_WORDS, permissionWords } from "../permission-words.js";
-import { inUseWords, type ReplaceFacts, replaceLines, replaceLinesHtml, replaceNote, talkOf } from "../replace-details.js";
+import { agreedEverywhere, inUseWords, type ReplaceFacts, replaceLines, replaceLinesHtml, replaceNote, talkOf } from "../replace-details.js";
 import { installOnceFree } from "./install-once-free.js";
 import { openTalk, talksHere } from "./open-talk.js";
 import { actionButton, element as el } from "./settings/elements.js";
@@ -45,6 +45,8 @@ export async function askGoBack({ route, plugin_id, target, refused, done, leave
   const fresh = names(true), same = names(false);
   const list = (items: readonly HTMLElement[]) => { const rows = el("ul", "go-back__permissions"); rows.append(...items); return rows; };
   if (fresh.length) box.append(el("p", "", read("workbench.plugin-update.new-permissions")), list(fresh));
+  const everywhere = agreedEverywhere(shown);
+  if (everywhere) box.append(el("p", "settings-muted", everywhere));
   const fold = el("details");
   fold.append(el("summary", "", same.length ? read(fresh.length ? "workbench.plugin-update.other-permissions-same" : "workbench.plugin-update.permissions-same", { count: same.length }) : read("workbench.plugin-update.nothing-more")), ...(same.length ? [list(same)] : []));
   const note = el("p", "settings-muted", replaceNote(shown));

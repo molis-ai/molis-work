@@ -369,7 +369,7 @@ test("S-plugin-earlier-version the press that clears the old copy does clear it,
       await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${project}/settings/plugins?plugin=${id}` }, browser.sessionId));
       const row = `document.querySelector('[data-project-plugin="${id}"]')?.closest("details")`, clear = `${row}?.querySelector("[data-plugin-before] .mw-btn--ghost")`;
       await browser.waitFor(row);
-      await browser.evaluate(`void (${row}.open = true)`);
+      await browser.evaluate(`void Object.assign(${row}, { open: true })`);
       await browser.waitFor(clear);
       await browser.evaluate(`${clear}.click()`);
       await browser.evaluate(`${row}.querySelector("[data-clear-before]").click()`);

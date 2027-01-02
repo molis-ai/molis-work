@@ -133,6 +133,9 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   if (one.answer !== null || service.gate.lapsed(one)) return { state: "gone" };
   const supported = await service.looks.holds(one, personReads(ports, project, control));
   control.assertCurrent();
+  // Read once more as the Assistant may read it now: what the person keeps from AI meanwhile does not reach a model by way of a draft.
+  const draft = supported ? await service.looks.carried(one) : undefined;
+  control.assertCurrent();
   // A second window can have started or dismissed it while the sources were being read.
   const concurrent = service.looks.previousStart(one);
   if (concurrent) return finish(concurrent);
@@ -143,11 +146,8 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   const { words, inferred, first_step, sources, occasions, unfinished } = one.body, request_id = suggestionRequest(id);
   // It reminds of a conversation the person has already: they go back to that one, and no second is opened.
   if (unfinished) return finish({ state: "started", work_id: unfinished.work_id });
-  // Read once more as the Assistant may read it now: what the person keeps from AI meanwhile does not reach a model by way of a draft.
-  const draft = await service.looks.carried(one);
-  control.assertCurrent();
   const prepared_draft = draft && { material_id: "prepared-draft", kind: "text" as const, explicit: false, title: draft.title, text: draft.text, drawn_from: draft.subjects };
-  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title, space }) => ({ kind: subject.kind, id: subject.id, title, ...(space ? { space } : {}) })), ...(draft ? { draft: { title: draft.title, missing: draft.missing, changed_since: draft.changed } } : {}) };
+  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title, space }) => ({ kind: subject.kind, id: subject.id, title, ...(space ? { space } : {}) })), ...(draft ? { draft: { title: draft.title, next_step: draft.next_step, missing: draft.missing, changed_since: draft.changed } } : {}) };
   try {
     const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, ...(prepared_draft ? { prepared_draft } : {}), project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
     return finish({ state: "started", work_id: work.work_id });

@@ -385,7 +385,14 @@ test("117-8 what a look writes ahead stands in its suggestion, and goes into the
   assert.deepEqual(view.rounds[0]!.materials.map(({ title }) => title), ["周三例会议程"], "the conversation shows that the draft came along");
   const told = asked.slice(before).find(body => body.includes("changed_since"))!;
   assert.ok(told.includes("18 人分三组") && told.includes("志愿者名单") && told.includes("11 月预算"), "the model gets the draft, what it was written from that changed, and what is missing");
+  assert.ok(told.includes("把议程放进周三的例会"), "and what its card told the person comes next");
   const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM assistant_drafts").get(), Object.assign(Object.create(null), { n: 0 }), "and the list keeps no copy");
   db.close();
+  // In the conversation it goes the way of any material: once what it was written from is gone, no later round has its words.
+  await client.invoke(person, { capability_id: "pages.delete" } as never, { id: people } as never);
+  const since = asked.length;
+  await ask("/send", { work_id: started.work_id, text: "接着说说", request_id: crypto.randomUUID() });
+  const later = await until(async () => { const body = asked.slice(since).find(text => text.includes("接着说说")); return body; }, "the next round");
+  assert.ok(!later.includes("18 人分三组"), "a draft does not outlive its source there");
 });

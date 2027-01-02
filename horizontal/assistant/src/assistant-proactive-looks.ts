@@ -42,7 +42,7 @@ export interface KeptDraft {
   readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly digest: string | null; readonly space?: string }[];
 }
 /** What goes along into the conversation the person starts: the draft, the objects of this space it was written from, and the names of what says something else since. */
-export interface CarriedDraft extends Pick<KeptDraft, "title" | "text" | "missing" | "next_step"> { readonly subjects: readonly ActionSubject[]; readonly changed: readonly string[] }
+export interface CarriedDraft extends Pick<KeptDraft, "title" | "text" | "missing" | "next_step"> { /** What it was written from; `space`: a row of that project's overview. */ readonly subjects: readonly (ActionSubject & { readonly space?: string })[]; readonly changed: readonly string[] }
 type Unfinished = Extract<CameOf, "waiting" | "open">;
 /** What it rests on, to know it again however it is worded. */
 const passageKey = ({ subject, passage, space }: KeptSuggestion["sources"][number]) => JSON.stringify([subject.kind, subject.id, passage.digest, ...(space ? [space] : [])]);
@@ -228,12 +228,14 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   const asking = createKeyedQueue();
   const outcome = (state: AssistantWorkState | undefined): LookOutcome =>
     state === "completed" ? "done" : state === "failed" || state === "stopped" ? state : "unknown";
+  /** What it said waited for what it was writing ahead: once it is over, the page may say it. */
+  const ended = (lookId: string, project: string, how: LookOutcome) => { gate.end(lookId, how); if (gate.suggestions(project).some(one => one.look_id === lookId)) attentionChanged(project); };
   /** One whose end nobody heard of, as when its state could not be read just then, does not hold up the next for good. */
   const closeEnded = async () => {
-    for (const { look_id, work_id } of gate.underWay()) {
+    for (const { look_id, work_id, project_id } of gate.underWay()) {
       if (!work_id) continue;
       const work = whenThere(() => store.get(actorId, work_id)), state = work?.look && await ports.state(work);
-      if (!state || !assistantStateUnknown(state) && !assistantRoundOpen(state)) gate.end(look_id, outcome(state));
+      if (!state || !assistantStateUnknown(state) && !assistantRoundOpen(state)) ended(look_id, project_id, outcome(state));
     }
   };
 
@@ -312,7 +314,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     const kept = gate.draft<KeptDraft>(suggestionId);
     if (!kept || !reads) return undefined;
     const read = readerOf(project, reads), now = await Promise.all(kept.body.sources.map(async source => ({ source, found: await read(source) })));
-    if (now.some(({ found }) => found === "gone")) { gate.dropDraft(suggestionId); return "gone"; }
+    if (now.some(({ found }) => found === "gone")) { gate.dropDraft(suggestionId, kept.written_at); return "gone"; }
     if (now.some(({ found }) => found === undefined)) return undefined;
     return { written_at: kept.written_at, body: kept.body, changed: now.flatMap(({ source, found }) => found && found !== "gone" && found.digest !== source.digest ? [found.title || source.title] : []) };
   };
@@ -330,6 +332,13 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
 
   /** What the Assistant may read there now, going by the conversation of its last look: there is none before the first one. */
   const readsThere = async (projectId: string) => { const [work] = lately(projectId), reads = work && await ports.reads(work); return work && reads ? { work, reads } : undefined; };
+  /** The same for what was written ahead there, which stands also where the person went on in that conversation and made it theirs. One they deleted or moved leaves nobody to read as until the next look. */
+  const readsDrafts = async (projectId: string): Promise<LookReads | undefined> => {
+    const there = await readsThere(projectId);
+    if (there) return there.reads;
+    const id = gate.lastWork(projectId), work = id === null ? null : whenThere(() => store.get(actorId, id));
+    return work && workPartition(work) === projectId ? await ports.reads(work) : undefined;
+  };
   /** What changed since in the overviews the Assistant may read from the personal space. No project is opened for it. */
   const overviews = async (since: string): Promise<LookChanges["elsewhere"]> => {
     const there = await readsThere(PERSONAL_SPACE_PROJECT_ID);
@@ -500,9 +509,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       // Asked until the model has it, and again as it hands in: what the person switches off meanwhile does not begin after all.
       const stands = () => { if (stopped(project_id) || !gate.underWay().some(one => one.look_id === look.look_id)) throw assistantErrors.action_revoked("Proactive help was switched off", { key: "common.error.forbidden" }); };
       try {
-        const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false), stand = new Set(gate.suggestions(project_id).map(one => one.suggestion_id)), there = await readsThere(project_id);
-        /** What was written ahead for one that still stands, and no longer goes by what its sources say. */
-        const outdated = async (id: string): Promise<boolean> => { const draft = stand.has(id) ? await draftOf(id, project_id, there?.reads) : undefined; return draft === "gone" || !!draft?.changed.length; };
+        const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false), stand = new Set(gate.suggestions(project_id).map(one => one.suggestion_id)), drafts = await readsDrafts(project_id);
+        /** What was written ahead for one that still stands, and no longer goes by what its sources say. Where one of them is gone, or kept from AI, the draft went for good: that is no reason to write another. */
+        const outdated = async (id: string): Promise<boolean> => { const draft = stand.has(id) ? await draftOf(id, project_id, drafts) : undefined; return draft !== undefined && draft !== "gone" && draft.changed.length > 0; };
         // One whose source is gone or says something else took its words along: they are not told to a later round either.
         const changes = answer.changes ?? await changesIn(project, previous && previous > from ? previous : from);
         const event: LookEvent = { source: "look", looked_before: previous, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })),
@@ -537,17 +546,17 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     async read(project, reads) {
       const kept = await standing(project);
       if (!kept.length) return [];
-      const discover = readers(reads), { project_id } = project, there = kept.some(({ one }) => gate.draft(one.suggestion_id)) ? await readsThere(project_id) : undefined;
+      const discover = readers(reads), { project_id } = project, drafts = kept.some(({ one }) => gate.draft(one.suggestion_id)) ? await readsDrafts(project_id) : undefined;
       return (await Promise.all(kept.map(async ({ one, name }) => (await Promise.all((await shown(one, reads, discover)).map(async (said): Promise<ProactiveSuggestion> => {
-        const draft = said.resume ? undefined : await draftOf(one.suggestion_id, project_id, there?.reads);
+        const draft = said.resume ? undefined : await draftOf(one.suggestion_id, project_id, drafts);
         return { ...said, kind: { ...said.kind, name }, ...(draft && draft !== "gone" ? { draft: draftShown(draft) } : {}) };
       })))))).flat();
     },
     async carried(one) {
-      const draft = await draftOf(one.suggestion_id, one.project_id, (await readsThere(one.project_id))?.reads);
+      const draft = await draftOf(one.suggestion_id, one.project_id, await readsDrafts(one.project_id));
       if (!draft || draft === "gone") return undefined;
       const { body: { title, text, missing, next_step, sources }, changed } = draft;
-      return { title, text, missing, next_step, changed, subjects: sources.flatMap(({ subject, space }) => space === undefined ? [subject] : []) };
+      return { title, text, missing, next_step, changed, subjects: sources.map(({ subject, space }) => ({ ...subject, ...(space === undefined ? {} : { space }) })) };
     },
     previousStart,
     async toSpeak(project, ids, reads) {
@@ -566,9 +575,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     over(work, state) {
       if (!work.look) return;
       const { look_id } = work.look, project = workPartition(work);
-      gate.end(look_id, outcome(state));
-      // What it said waited for what it was writing ahead: the page may say it now.
-      if (gate.suggestions(project).some(one => one.look_id === look_id)) attentionChanged(project);
+      ended(look_id, project, outcome(state));
       // One after another: a Host that starts hears of every kept look at once.
       const next = () => keepLatest(project);
       ports.apart(() => tidying = tidying.then(next, next));

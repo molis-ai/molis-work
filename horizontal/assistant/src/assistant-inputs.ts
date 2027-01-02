@@ -66,7 +66,7 @@ export interface LookEvent { source: "look"; readonly looked_before: string | nu
   readonly elsewhere?: readonly { readonly space: string; readonly kind: string; readonly title: string; readonly at: string }[];
   /** `came_of`: how the conversation stands that the person started from it; only one that is not finished has an `id` to remind them by. */
   readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "later" | "withdrawn" | "lapsed" | "none"; readonly id?: string; readonly came_of?: CameOf; readonly since?: string;
-    /** It still stands, and what was written ahead for it rests on something that changed or went since: a new draft goes in under this id. */ readonly rewrite?: string }[] }
+    /** It still stands, and what was written ahead for it rests on something that says something else since: a new draft goes in under this id. */ readonly rewrite?: string }[] }
 /** What became of a suggestion the person started: read from its conversation each time, never kept beside it. */
 export type CameOf = "finished" | "under_way" | "waiting" | "open" | "gone";
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
@@ -80,8 +80,8 @@ export interface SuggestionEvent { source: "suggestion"; readonly words: string;
   /** `space`: a row of that project's overview. */
   readonly sources: readonly { readonly kind: string; readonly id: string; readonly title: string; readonly space?: string }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
-  /** What it wrote ahead comes along as a material of this title. `changed_since`: what it was written from that says something else now. */
-  readonly draft?: { readonly title: string; readonly missing: readonly string[]; readonly changed_since: readonly string[] } }
+  /** What it wrote ahead comes along as a material of this title. `next_step`: what its card said comes after the check, in the place of `first_step`. `changed_since`: what it was written from that says something else now. */
+  readonly draft?: { readonly title: string; readonly next_step: string; readonly missing: readonly string[]; readonly changed_since: readonly string[] } }
 
 export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
   const event = intent?.event;

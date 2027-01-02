@@ -12,6 +12,8 @@ import { assistantRunningRegistration } from "../horizontal/assistant/dist/assis
 import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
 import { createProactiveLooks, type KeptSuggestion, type LookReads, type ProactiveLooksPorts } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
 import { suggestionListAction, suggestionListRegistration, type SuggestionListed } from "../horizontal/assistant/dist/assistant-suggestion-actions.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
+import { afterItsRound } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { toldNow } from "./fixtures/told-now.js";
 
@@ -587,6 +589,26 @@ test("S-task-report-read-only 117-8 what the person deletes or keeps from AI tak
   assert.deepEqual([await drafted(b), await b.looks.carried(one)], [[["提醒里还写着南门", undefined]], undefined], "what cannot be read just now holds it back");
   b.world.busy.clear();
   assert.deepEqual(await drafted(b), [["提醒里还写着南门", []]], "and it is there again after");
+  // The person goes on in the conversation of that look: it is theirs from there, and what was written ahead stands as it did.
+  const [look] = b.store.list("person").filter(work => work.look);
+  b.store.update("person", look!.work_id, null, { look: undefined });
+  assert.deepEqual([await drafted(b), (await b.looks.carried(one))?.title], [[["提醒里还写着南门", []]], "提醒要改的一处"]);
+  b.world.kept.add("n3");
+  assert.equal(await b.looks.carried(one), undefined, "and is held to the same");
+});
+
+test("S-task-report-read-only 117-8 in the conversation a draft stays as long as its sources do, and one from another space's overview or from no object has nobody to ask again and is lent to one round", async () => {
+  const after = (drawn_from: object[]) => afterItsRound({ material_id: "prepared-draft", kind: "text", explicit: false, title: "草稿", text: "x", drawn_from } as never, () => ({}));
+  const own = { kind: "note", id: "n1" }, row = { kind: "task", id: "t1", space: "p-b" };
+  assert.deepEqual(after([own]), { quotes: [{ subject: own, pin: { mode: "current", read_revision: "size:0" } }], told_once: true });
+  for (const from of [[row], [own, row], []]) assert.deepEqual(after(from), { this_round_only: true });
+  const b = bench(), personal = molisWorkHostProjectReference({ databasePath: "/tmp/me.db", projectId: PERSONAL_SPACE_PROJECT_ID });
+  b.world.overviews = [{ partition_id: "p-b", install_id: "i", plugin_id: "todo", kind: "task", row_id: "t1", fields: { title: "布置放映场地", status: "open", updated_at: "2026-12-30T00:30:00.000Z" } }];
+  assert.ok("look" in await b.looks.arrive(personal, b.caller, () => undefined));
+  await b.handIn({ sources: [{ kind: "task", id: "t1", quote: "布置放映场地" }] });
+  const [one] = b.gate.suggestions<KeptSuggestion>(PERSONAL_SPACE_PROJECT_ID);
+  await b.write({ suggestion_id: one!.suggestion_id });
+  assert.deepEqual((await b.looks.carried(one!))!.subjects, [row], "the row goes along with the space it stands in");
 });
 
 test("117-8 a suggestion speaks up once what is written ahead for it is there, and the page hears of each step", async () => {
@@ -598,7 +620,9 @@ test("117-8 a suggestion speaks up once what is written ahead for it is there, a
   assert.deepEqual([(await b.looks.read(project, b.reads))[0]!.unspoken, await b.looks.toSpeak(project, [suggestion_id], b.reads)], [false, []], "it waits while its look goes on");
   await b.write();
   assert.ok((await stands()).draft);
-  await b.over(work);
+  const heard: (string | null)[] = [], stop = onAttentionChangeOf(id => heard.push(id));
+  try { await b.over(work); await new Promise(resolve => setImmediate(resolve)); } finally { stop(); }
+  assert.ok(heard.includes(PROJECT), "the page is told that it may say it now");
   assert.equal((await stands()).writing, undefined);
   assert.deepEqual([(await b.looks.read(project, b.reads))[0]!.unspoken, await b.looks.toSpeak(project, [suggestion_id], b.reads)], [true, [suggestion_id]]);
 });
@@ -615,4 +639,16 @@ test("117-8 the next look is told which draft no longer goes by its sources and 
   await b.handIn();
   assert.deepEqual(await b.write({ suggestion_id, title: "照新名单", sources: [{ kind: "note", id: "n3" }] }), { draft: "kept" });
   assert.deepEqual([b.gate.said(), (await b.looks.read(project, b.reads)).map(({ draft }) => [draft?.title, draft?.changed])], [1, [["照新名单", []]]], "it counts as no new suggestion");
+  // What the person deleted takes the draft along for good, whether or not the page had read it before.
+  b.things.delete("n3");
+  assert.deepEqual([await next(7), b.gate.draft(suggestion_id)], [[undefined], undefined], "nothing asks for another");
+});
+
+test("117-8 a look whose end nobody heard of is closed by the next one that asks, and the page hears that its suggestion may be said", async () => {
+  const b = bench(); await b.arrive(); await b.handIn(SOUTH);
+  const [{ suggestion_id } = { suggestion_id: "" }] = b.gate.suggestions(PROJECT), heard: (string | null)[] = [], stop = onAttentionChangeOf(id => heard.push(id));
+  b.world.state = "completed";
+  try { await b.looks.arrive(project, b.caller, () => undefined); await new Promise(resolve => setImmediate(resolve)); } finally { stop(); }
+  assert.ok(heard.includes(PROJECT));
+  assert.deepEqual(await b.looks.toSpeak(project, [suggestion_id], b.reads), [suggestion_id]);
 });

@@ -34,6 +34,14 @@ function addStyles(): void {
   style.dataset.suggestionStyles = ""; style.textContent = SUGGESTION_STYLES; document.head.append(style);
 }
 
+/** A correction shows the old wording struck through above the new. Who copies it wants the new one. Undefined: nothing is struck through, and the draft goes as it was written. */
+const withoutOld = (shown: HTMLElement | null): string | undefined => {
+  if (!shown?.querySelector("del")) return undefined;
+  const left = shown.cloneNode(true) as HTMLElement;
+  for (const old of left.querySelectorAll("del")) old.remove();
+  return [...left.children].map(part => part.textContent.trim()).filter(Boolean).join("\n\n") || undefined;
+};
+
 /** How long a draft takes to fold open or to arrive (`--dur-move`), and a little over. */
 const FOLDS_MS = 400;
 /**
@@ -80,7 +88,7 @@ export function createSuggestionProgram(ports: SuggestionPorts): SuggestionProgr
       slot.addEventListener("click", event => {
         const button = (event.target as Element).closest<HTMLButtonElement>("button[data-suggestion]"), what = button?.dataset.suggestion, draft = draftOf();
         if (!button || !what || slot.getAttribute("aria-busy") === "true") return;
-        if (what === "copy") { if (draft) void window.molisCopy?.(button, draft.text); return; }
+        if (what === "copy") { if (draft) void window.molisCopy?.(button, withoutOld(slot.querySelector("[data-suggestion-draft-text]")) ?? draft.text); return; }
         if (what === "draft") {
           reading = !reading;
           slot.querySelector("[data-suggestion-draft]")?.toggleAttribute("data-open", reading); button.ariaExpanded = String(reading);

@@ -109,6 +109,10 @@ export class ProactiveGate {
   lastRun(project: string): string | null {
     return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND work_id IS NOT NULL").get(this.actorId, project)!.at as string | null;
   }
+  /** The conversation of the last look that reached a round there, whoever goes on in it by now. */
+  lastWork(project: string): string | null {
+    return (this.db.prepare("SELECT work_id FROM assistant_looks WHERE actor_id=? AND project_id=? AND work_id IS NOT NULL ORDER BY started_at DESC LIMIT 1").get(this.actorId, project)?.work_id ?? null) as string | null;
+  }
   said(day = this.today()): number {
     return Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_suggestions WHERE actor_id=? AND day=?").get(this.actorId, day)!.n);
   }
@@ -256,7 +260,8 @@ export class ProactiveGate {
     const row = this.db.prepare("SELECT suggestion_id, written_at, body FROM assistant_drafts WHERE actor_id=? AND suggestion_id=?").get(this.actorId, suggestionId);
     return row && { suggestion_id: String(row.suggestion_id), written_at: String(row.written_at), body: JSON.parse(String(row.body)) as Body };
   }
-  dropDraft(suggestionId: string): void { this.db.prepare("DELETE FROM assistant_drafts WHERE actor_id=? AND suggestion_id=?").run(this.actorId, suggestionId); }
+  /** `written_at`: only that one, where it was read a while ago and a new one may stand in its place by now. */
+  dropDraft(suggestionId: string, written_at: string | null = null): void { this.db.prepare("DELETE FROM assistant_drafts WHERE actor_id=? AND suggestion_id=? AND (? IS NULL OR written_at=?)").run(this.actorId, suggestionId, written_at, written_at); }
   /**
    * Erases the drafts of those that stand nowhere any more, in every project. One the person dismissed keeps its draft until the next look begins or the
    * Host starts, so that their undo brings it back whole; `answered`: false leaves those be.
@@ -291,10 +296,10 @@ export class ProactiveGate {
       return true;
     });
   }
-  /** The person has the list open and these stand in it. */
+  /** The person has the list open and these stand in it: they need no announcing after that, nor once what was being written ahead is there. */
   seen(project: string, ids: readonly string[]): void {
-    const mark = this.db.prepare("UPDATE assistant_suggestions SET seen_at=? WHERE actor_id=? AND project_id=? AND suggestion_id=? AND seen_at IS NULL");
-    for (const id of ids) mark.run(this.now().toISOString(), this.actorId, project, id);
+    const mark = this.db.prepare("UPDATE assistant_suggestions SET seen_at=?, spoken_at=COALESCE(spoken_at, ?) WHERE actor_id=? AND project_id=? AND suggestion_id=? AND seen_at IS NULL"), now = this.now().toISOString();
+    for (const id of ids) mark.run(now, now, this.actorId, project, id);
   }
   /** False when it was answered before. What was started has its draft in its conversation, and what is withdrawn takes it along. */
   answer(id: string, answer: SuggestionAnswer): boolean {

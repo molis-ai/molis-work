@@ -355,4 +355,16 @@ test("117-8 what stood in the open list was seen once, in its own project", asyn
   gate.seen("p1", [one!.suggestion_id]); const [at] = seen(); assert.ok(at);
   later(1); gate.seen("p1", [one!.suggestion_id, two!.suggestion_id]);
   assert.deepEqual([seen()[0], seen()[1] !== at], [at, true], "the first time is the one that is kept");
+  assert.equal(gate.speak(one!.suggestion_id), false, "what the person saw in the list needs no announcing");
+  gate.putOff(one!.suggestion_id); later(24); gate.seen("p1", [one!.suggestion_id]);
+  assert.equal(gate.speak(one!.suggestion_id), true, "put off, it may speak up once more when it is back");
+});
+
+test("117-8 a draft is dropped only as it was read: the one that took its place meanwhile stays", async () => {
+  const { gate, look, clock } = gateAt(), { look_id } = await look(), id = gate.keep(look_id, ["a"], on)[0]!.suggestion_id;
+  gate.keepDraft(look_id, id, "first", on);
+  const { written_at } = gate.draft(id)!;
+  clock.now = new Date(clock.now.getTime() + 1000); gate.keepDraft(look_id, id, "second", on);
+  gate.dropDraft(id, written_at); assert.equal(gate.draft(id)!.body, "second");
+  gate.dropDraft(id); assert.equal(gate.draft(id), undefined);
 });

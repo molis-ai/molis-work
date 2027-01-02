@@ -360,7 +360,18 @@ test("117-8 a draft arrives under the open suggestion without moving its buttons
   await evaluate(`document.querySelector('${circle}').click()`); await waitFor("document.querySelector('[data-work-pop]').hidden"); await click(circle);
   await waitFor(`document.querySelectorAll('${GROUP} .work-stack-head').length === 2`); await openCard(0);
   await waitFor(`${card(0)}.innerText.includes('写好以后，「志愿者名单」又改过')`);
-  await waitFor("true"); assert.ok(gate.suggestions(projectId).every(one => one.seen_at), "both stood in the open list");
+  for (const until = Date.now() + 10_000; !gate.suggestions(projectId).every(one => one.seen_at);) { assert.ok(Date.now() < until, "both stood in the open list"); await new Promise(resolve => setTimeout(resolve, 50)); }
+  // A correction shows the old wording struck through above the new, and only the new one is copied.
+  await write(agenda!, "提醒要改的一处", "~~17:30 在南门集合。~~\n\n17:30 在东门集合。", [], [people]);
+  await waitFor(`${card(0)}.innerText.includes('提醒要改的一处')`);
+  await evaluate(`(() => { const head = ${card(0)}.querySelector('[data-suggestion=draft]'); if (head.ariaExpanded !== 'true') head.click(); })()`);
+  await waitFor(`${card(0)}.querySelector('[data-suggestion-draft-text] del')?.textContent.includes('南门')`);
+  await evaluate(`(() => { window.reallyCopy = window.molisCopy; window.molisCopy = (button, text) => { window.copied = text; return Promise.resolve(true); }; })()`);
+  await click(`${GROUP} .work-stack-card[data-open] [data-suggestion=copy]`);
+  assert.equal(await evaluate("window.copied"), "17:30 在东门集合。");
+  await evaluate("window.molisCopy = window.reallyCopy");
+  await write(agenda!, "周三例会议程", "1. 入口改到东门\n2. 夜场快报满", ["11 月预算，项目里没找到"], [people]);
+  await client.invoke(me, pagesActions.update, { id: people.id, markdown: "一共 20 人。" });
 
   for (const [language, width, theme] of [["en", 390, "dark"], ["ja", 390, "light"], ["en", 1280, "light"], ["ja", 1280, "dark"], ["zh", 390, "light"]] as const) {
     await visit(language, width, theme);

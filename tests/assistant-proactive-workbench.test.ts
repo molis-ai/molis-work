@@ -157,6 +157,23 @@ test("117-7 while the project stands open what changes is asked about once in a 
   assert.deepEqual(asked.map(([, opened]) => opened), [true]);
 });
 
+test("117-7 what changes while the Host is being asked, or in a project joined to the personal space, is asked about after", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-30T01:00:00Z") });
+  const document = Object.assign(new EventTarget(), { hidden: false }), asked: string[] = [], waiting: ((answer: object) => void)[] = [];
+  const request = async (path: string) => { if (!path.endsWith("/arrive")) return { known: "a", suggestions: [] }; asked.push(new Date().toISOString().slice(11, 16)); return await new Promise<object>(answer => waiting.push(answer)); };
+  const { createSuggestions } = assistantModule("../suggestions/loader", { document, Date, setTimeout, clearTimeout, molisWorkRequest: request });
+  let elsewhere = () => {};
+  createSuggestions({ route: (path: string) => path, heardElsewhere: (run: () => void) => { elsewhere = run; } });
+  const pass = async (minutes: number) => { for (let at = 0; at < minutes; at++) { t.mock.timers.tick(60_000); await flushed(); } }, answer = async () => { waiting.shift()!({ look: false, hold: "not_worth" }); await flushed(); await flushed(); };
+  elsewhere(); t.mock.timers.tick(1600); await flushed();
+  document.dispatchEvent(new Event("molis-work:attention")); await answer(); await pass(6);
+  assert.deepEqual(asked.splice(0), ["01:00", "01:05"], "it came after the Host had read what changed");
+  await answer(); await pass(20);
+  assert.deepEqual(asked.splice(0), [], "and is asked about once");
+  elsewhere(); await pass(1);
+  assert.deepEqual(asked, ["01:27"]);
+});
+
 test("117-7 one put off, and one that reminds of something started, say so on the card in each language", () => {
   const kind = { name: "等待事项", skill: { source: { kind: "plugin" as const, plugin_id: "pack" }, skill_id: "follow-up", install_id: "i" } };
   const base = { suggestion_id: "one", project_id: "project", said_at: "2026-12-30T01:00:00.000Z", kind, words: "场地两天没回", first_step: "核对", occasions: [], sources: [], unspoken: false };

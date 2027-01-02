@@ -78,7 +78,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { arriveAtProject, changedSince, changeProactive, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
+import { arriveAtProject, changedSince, changeProactive, ownChangesSince, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
 import { assistantAcquaintance } from "./assistant-acquaintance.js";
 import { assistantNamesRegistration } from "@molis-ai/molis-work-service-assistant";
 import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
@@ -243,6 +243,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
       changes: async (project, since) => changedSince(ports.homeDirectory, project.project_id, since),
+      ownChanges: (project_id, since) => ownChangesSince(ports.homeDirectory, project_id, since),
       byHand: async (project, since) => repeatedByHand(ports.localHost.observation?.layer, await personContext(project), since) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
@@ -381,7 +382,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
-    suggestedActions = suggestionListRegistration(() => service),
+    suggestedActions = suggestionListRegistration(() => ({ gate: service.gate, looks: service.looks, remembering: work => service.memory.rememberingState(work), asking: session => store.ofSession(WEB_ACTOR, session), work: id => whenThere(() => store.get(WEB_ACTOR, id)) ?? undefined, forgottenFrom: (sessions, asking) => memoryHostFor(ports.localHost)?.service.forgottenFrom(WEB_ACTOR, sessions, asking) ?? false })),
     runningActions = assistantRunningRegistration(() => service.followUps, () => ({ gate: service.gate, looks: service.looks, enabled: () => store.preferences.proactive(WEB_ACTOR).enabled }), () => service.continuations, id => store.changeWaits.get(id));
   // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
   // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
@@ -633,6 +634,10 @@ export const assistantPanelActions = {
     return of(entry).service.handoff.start(input.work_id, (await pagePartition(entry)).project_id,
       pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffChoice>(input.body), assistantPermissionCaller(caller));
   }),
+  settleLook: panel("works.look_settle", "local_write", "Leave a review finding as it is, or take it up again", ofWork, async (entry, input) => {
+    if (entry.page) throw assistantErrors.scope("Only the person settles a finding", { key: "common.error.forbidden" });
+    return of(entry).service.settleLook(input.work_id, pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantPartLookWord>(input.body));
+  }),
   handoffCheck: panel("works.handoff_check", "local_write", "Check the outcome of a handoff", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can check a handoff", { key: "common.error.forbidden" });
     return of(entry).service.handoff.check(input.work_id, (await pagePartition(entry)).project_id, input.body.index, assistantPermissionCaller(caller));
@@ -749,7 +754,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts.length === 3 && parts[2] === "steps") return run(a.steps.definition, { work_id, change: body.change as InferActionInput<typeof AGENT_BOARD_CHANGE_SCHEMA> });
   if (parts.length === 3) {
     const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "ask-each-step": a.askEachStep, "done-when": a.doneWhen, remembering: a.remembering, terminal: a.terminal,
-      results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "question-draft": a.questionDraft }, parts[2]);
+      results: a.results, handoff: a.handoff, "look-settle": a.settleLook, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
   if (parts[2] === "subtasks" && parts.length >= 4) {

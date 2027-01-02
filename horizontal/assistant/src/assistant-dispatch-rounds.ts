@@ -18,6 +18,7 @@ import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAss
 import { assertSendCurrent, assertStoredCharacter, conversationOf, givenWith, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { byPerson, limited, limitOf, mayUsePanel } from "./assistant-given.js";
+import { isLeftOut } from "./assistant-proactive.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -213,7 +214,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
   const limit = limitOf(work, intent, writtenBy, () => work.delegated_by && link.delegations.parentOf(work));
   if (limit !== work.limited_to) work = store.update(actorId, work.work_id, null, { limited_to: limit }, false);
-  const roundAuthority = async () => { const now_so = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }), authority = limited(now_so, limit); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : authority; };
+  const roundAuthority = async () => { const now_so = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }), authority = limited(now_so, limit); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, ...(intent?.event?.source === "look" ? { inside: true, left_out: (id: string) => isLeftOut(store.preferences, actorId, id) } : {}) }) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -408,7 +409,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...prepared.receipts,
     text, ...(intent?.hand_to ? { hand_to: intent.hand_to } : {}), materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(waiting.length ? { goes_on_from: { rounds: waiting, ...(intent?.byHost ? {} : { said: true as const }) } } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   // Told only once the round is the work's: until then what came back is still to be handed over.
-  try { if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, { delivered: prepared.handedBack.delivered, unread: prepared.handedBack.unread }); }
+  try { if (prepared.handedBack && work.session_id) await adapter.collaboration?.boards?.handouts.tell(work.session_id, { delivered: prepared.handedBack.delivered, unread: prepared.handedBack.unread, run_id: handle.ref.run_id, ...(prepared.handedBack.read ? { read: prepared.handedBack.read } : {}) }); }
   finally { clearPending(); link.continuations.watch(work, handle.ref); }
   return deps.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, intent?.event?.source === "report");
 }

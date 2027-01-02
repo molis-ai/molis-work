@@ -38,6 +38,7 @@ import { createLayout, createStrip } from "./strip.js";
 import { createSubtaskEntry, type AssistantTaskPage } from "./subtask-entry.js";
 import { createTerminalPane } from "./terminal.js";
 import { createThreadReply } from "./thread-reply.js";
+import { createPartLooks } from "./part-looks.js";
 import { createTurnActs } from "./turn-acts.js";
 import type { Api, Display, Editor, Host, Problem, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
 import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
@@ -305,7 +306,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   /** Only a panel over the page needs to make way for what is opened. */
   const makeWay = () => { if (!panel.hasAttribute("data-paired")) setPanel(false); };
   const nightly = nightLine({ drawn: () => renderer.render(), signal: lifetime.signal });
-  const conversation = createConversation({ nightly, terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
+  const looks = createPartLooks({ session, api, thread, isLive: assistantRoundOpen, refresh, showWorkError, say: (text, extra) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(text, extra); } });
+  const conversation = createConversation({ nightly, looks, terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
     objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() }, inPartition, fold: () => makeWay(),

@@ -11,6 +11,7 @@ import {
   type AgentRoleDeclaration,
   CONVERSATION_FULL_AT,
   CONVERSATION_HOST_TOOLS,
+  SUBMIT_RESULT_TOOL,
   fitsRole,
   takesCharacters,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -36,6 +37,7 @@ import {
   type AgentStartInput,
   agentRoundOver,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine, memoryUsedIn } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { sameActionReference, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
@@ -102,8 +104,9 @@ const STUCK_AFTER = 3;
 export function withDefaults(manifest: AgentManifest): AgentDeclaration {
   const said = manifest.conversation ?? {};
   return { ...manifest,
-    // A role that says nothing of its tools holds the conversation's own; `[]` says it holds none.
-    roles: manifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only", host_tools: role.host_tools ?? [...CONVERSATION_HOST_TOOLS] })),
+    // A role that says nothing of its tools holds the conversation's own; `[]` says it holds none. One that reviews hands in what it found as every review does.
+    roles: manifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only", host_tools: [...new Set([...role.host_tools ?? CONVERSATION_HOST_TOOLS, ...(role.reviews ? [SUBMIT_RESULT_TOOL] : [])])],
+      ...(role.reviews ? { result_schema: AGENT_REVIEW_RESULT_SCHEMA } : {}) })),
     conversation: {
       role_id: said.role_id ?? manifest.roles[0]?.role_id,
       own_role_only: said.own_role_only ?? [],

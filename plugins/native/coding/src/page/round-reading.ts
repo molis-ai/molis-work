@@ -1,11 +1,10 @@
 import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentCheckRun, type AgentRunView, type AgentToolActivity, agentHostNoticeText, commandEnd, didNotPass, leftRunning, namesItsObject, roundChecks, type CommandCheck, type HelperCommand, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readTurn, renderTurn, type ReadingCheck, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { briefCommand, checkReasonText, dateArg, escapeHtml, renderButton, renderMenuItem, renderTurnEnd, renderEndList, t as uiText, type MwButtonOptions, type MwMadeRow, type MwEndFact, type MwEndRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { briefCommand, checkReasonText, dateArg, escapeHtml, findingNamed, findingsSaid, lookLeft, lookVersion, renderButton, renderMenuItem, renderTurnEnd, renderEndList, t as uiText, type MwButtonOptions, type MwMadeRow, type MwEndFact, type MwEndRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { childStepLabel, codingText, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
 import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, helperFiles, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
-import { findingNamed, findingsSaid, leftBy } from "../round-look.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
 import { lookFact, lookItems, lookSteps, refutedFact, unlookedFact, type LookContext } from "./round-look-parts.js";
 import type { codingTimelineWords } from "./timeline-words.js";
@@ -390,9 +389,10 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const look = context.look ?? run.second_look, at: LookContext = { run_id: run.ref.run_id, acts: context.newest && !context.passive, open: (context.newest || context.lookCame !== undefined) && !context.passive, busy: look?.state === "looking" || look?.deeper?.state === "looking", goesOn: context.newest ? context.goesOn : context.lookCame?.goesOn === true, live: !context.passive, wanted: context.looksWanted, picking: context.picking,
       failure: (category => category && explainFailure({ phase: "failed", stop_category: category })?.title)(look?.deeper?.state === "not-done" ? look.deeper.stop_category : look?.stop_category) };
     const found = look && at.open ? lookItems(look, at) : [];
+    const seen = look && lookVersion(look);
     const fix = at.open && at.goesOn && !at.busy && !way?.actions && roundFixWords(context.newest ? checks : undefined, look) !== undefined;
     return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts, ...(look ? [lookFact(look, at), ...[refutedFact(look, at)].flatMap(one => one ?? [])] : at.acts && at.wanted !== undefined && run.phase === "completed" && checks.edited.length ? [unlookedFact(at)] : [])], left: [...left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }), ...found],
-      ...(fix ? { act: { label: uiText.text(found.length > 1 ? "coding.look.fix-all" : "coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}) });
+      ...(fix ? { act: { label: uiText.text(found.length > 1 ? "coding.look.fix-all" : "coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}), ...(seen ? { note: seen } : {}) });
   };
 
   /** How many memories the round was given. Which ones is the platform's to show, in the place behind the line once that is opened. */
@@ -439,7 +439,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
 
 /** What the AI is told for all that is left of a round to be put right: what its checks came to, and what another AI found. `only`: that one finding. `checks`: none of a round that is not the newest, whose files later ones have changed. */
 export function roundFixWords(checks: ReturnType<typeof roundChecks> | undefined, look: AgentRunView["second_look"], only?: string): string | undefined {
-  const findings = leftBy(look).filter(one => only === undefined || one.id === only), told = fixWords(only === undefined ? checks : undefined, findings.map(findingNamed));
+  const findings = lookLeft(look).filter(one => only === undefined || one.id === only), told = fixWords(only === undefined ? checks : undefined, findings.map(findingNamed));
   return told && [told, ...(findings.length ? [findingsSaid(findings)] : [])].join("\n\n");
 }
 

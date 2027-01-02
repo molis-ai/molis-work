@@ -146,7 +146,9 @@ export class DispatchReturns {
     told.returned.push(...await (await boardsOf(this.scene)).boards.asking(parent.board));
     const latest = await this.latest(parent), back = await this.back(parent, true, latest), tools = await this.outside(parent, true, latest);
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
-    told.delivered.push(...this.readItself(parent, latest));
+    const itself = this.readItself(parent, latest);
+    told.delivered.push(...itself);
+    if (itself.length) told.read = { run_id: latest!.ref.run_id, delivered: itself };
     const helpers = await this.scene.helpers?.questions(parent) ?? [];
     // A correction can arrive with the result or on its own, even in the same millisecond as an earlier turn.
     const { boards } = await boardsOf(this.scene), handing = new Set(back.map(({ part }) => part.id));
@@ -180,14 +182,17 @@ export class DispatchReturns {
       }
       if (state === "not-started" || state === "follow-up-not-started") return { ending: receiptOf(step), read: true, result: { title: part.title, state, reason: handout.unstarted?.failure?.code } };
       const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {}, writes = await writesOf(this.scene, part, { ...delivery, withResult: true });
-      return { ending: receiptOf(step), read: reply !== undefined, result: { title: part.title, state: reply ? state : "needs-check", ...(personsOwn(step) ? { asked_by: "person" } : { acceptance: handout.acceptance }), delegate_reply: reply?.text, ...(writes.length ? { writes } : {}), ...facts.for_result } };
+      // Nothing is listed under an answer for a result that could not be read.
+      const review = reply && facts.review;
+      return { ending: receiptOf(step), read: reply !== undefined, result: { title: part.title, state: reply ? state : "needs-check", ...(personsOwn(step) ? { asked_by: "person" } : { acceptance: handout.acceptance }), delegate_reply: reply?.text, ...(writes.length ? { writes } : {}), ...facts.for_result, ...(review ? { review } : {}) }, ...(review ? { instruction_prompt_id: facts.review_prompt_id } : {}) };
     }));
     const elsewhere = await Promise.all(tools.map(async item => ({ ending: item.step.node_id, ...await this.scene.outside!.result(parent.space, item) })));
     for (const item of [...back, ...tools]) { item.check(); checks.push(item.check); }
     // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
     for (const item of [...returned, ...elsewhere]) if ("ending" in item && item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
     for (const { pending } of [...helpers, ...back.flatMap(item => item.question ?? [])]) told.delivered.push(questionReceipt(pending));
-    return [planTextMaterial({ told_once: true, material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results: [...[...returned, ...elsewhere, ...helpers].map(item => item.result), ...said] }) })];
+    const instruction_prompt_id = returned.flatMap(item => "instruction_prompt_id" in item && item.instruction_prompt_id || [])[0];
+    return [planTextMaterial({ told_once: true, material_id: "handed-back", title: "Delegation results", ...(instruction_prompt_id ? { instruction_prompt_id } : {}), text: JSON.stringify({ source: "delegate", results: [...[...returned, ...elsewhere, ...helpers].map(item => item.result), ...said] }) })];
   }
 
   /** A missing fact is still the same question. Its card shows with the conversation that handed the part out only after that one had a turn to answer. */

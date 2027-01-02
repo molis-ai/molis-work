@@ -2,7 +2,7 @@ import { type ActionCallContext, ActionError, type ActionExecutionContext, LOCAL
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveArrival, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { type AssistantSendCaller, assistantErrors, CHANGE_WAITS_DUE_OWNER, type ChangedSince, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText, suggestionRequest } from "@molis-ai/molis-work-service-assistant";
+import { type AssistantSendCaller, assistantErrors, CHANGE_WAITS_DUE_OWNER, type ChangedSince, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText, suggestionRequest, whenThere } from "@molis-ai/molis-work-service-assistant";
 import { localDate, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
@@ -128,7 +128,14 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
     if (result.state === "unconfirmed" || result.state === "started" && one.answer === null && service.gate.answer(id, "started")) attentionChanged(project.project_id);
     return result;
   };
-  const previous = service.looks.previousStart(one);
+  // A reminder leads back to the conversation it reminds of, from every window it is pressed in.
+  const before = (): ProactiveStart | undefined => {
+    const { unfinished } = one.body;
+    if (!unfinished) return service.looks.previousStart(one);
+    if (service.gate.suggestion(project.project_id, id)?.answer !== "started") return undefined;
+    return whenThere(() => store.get(LOCAL_PERSON_ACTOR_ID, unfinished.work_id)) ? { state: "started", work_id: unfinished.work_id } : { state: "gone" };
+  };
+  const previous = before();
   if (previous) return finish(previous);
   if (one.answer !== null || service.gate.lapsed(one)) return { state: "gone" };
   const supported = await service.looks.holds(one, personReads(ports, project, control));
@@ -137,7 +144,7 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   const draft = supported ? await service.looks.carried(one) : undefined;
   control.assertCurrent();
   // A second window can have started or dismissed it while the sources were being read.
-  const concurrent = service.looks.previousStart(one);
+  const concurrent = before();
   if (concurrent) return finish(concurrent);
   if (!supported || service.gate.suggestion(project.project_id, id)?.answer !== null || service.gate.lapsed(one)) {
     attentionChanged(project.project_id);
@@ -180,6 +187,8 @@ export function changedSince(home: string, project: string, since: string): Chan
   const found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7));
   return found && { changed: found.changes, first_at: found.first_at, last_at: found.last_at };
 }
+/** What changed in another project since by the Assistant alone: an overview does not say whose a change is. */
+export const ownChangesSince = (home: string, project: string, since: string) => platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).ownSince(project, within(since, 7));
 
 export function repeatedByHand(layer: HostObservation["layer"] | undefined, person: ActionCallContext, since: string) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

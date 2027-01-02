@@ -47,7 +47,7 @@ test("IM-03 a search hit at the very end offers the way back to unread messages,
 });
 
 test("IM-08 a message found pages back is read on from there, then leads back to the results and to where the person was, draft and all", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const lines = numbered("line", 110);
   for (const at of [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27]) lines[at] += " needle";
   const ids = kim.say(lines);
@@ -339,7 +339,7 @@ test("IM-08 a read that failed is asked for once and can be tried again, and a l
 });
 
 test("IM-08 IM-12 a search answered after the room was refreshed is shown, and one for a project just left is not", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   kim.say(["needle one"]);
   // This time the page keeps listening for changes, as it does for a person.
   await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
@@ -374,7 +374,7 @@ test("IM-08 IM-12 a search answered after the room was refreshed is shown, and o
 });
 
 test("IM-08 an original that is gone says so and still leads back, and Escape goes back one step at a time", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const ids = kim.say(numbered("line", 90));
   await page.viewport(1440, 900);
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${ids.at(-1)}'}}).then(() => openDiscussion())`);
@@ -484,7 +484,7 @@ test("IM-03 only messages the person could see count as read, from the first unr
 });
 
 test("IM-02 IM-03 what is lit leads to what is new: the discussion's button, and its line in the phone's menu", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), tool = "[data-side-tool=discussion]";
+  const page = await discussion(t), kim = await colleague(page), tool = "[data-side-tool=discussion]";
   await page.viewport(1440, 900);
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile too?',body:'mine'}}).then(r => r.thread.id)");
   kim.say(["in the topic"], topic);
@@ -939,7 +939,7 @@ test("IM-08 words looked for before the room is open are looked for once it is, 
 });
 
 test("IM-08 a message that could not be read is still where the person is taken, unless they read on by themselves: then only asking again takes them", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), retry = "[data-discussion-status] button";
+  const page = await discussion(t), kim = await colleague(page), retry = "[data-discussion-status] button";
   const ids = kim.say(numbered("line", 110)), far = ids[4]!;
   await page.viewport(1440, 900);
   const quoting = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${far}'}}).then(r => r.message.id)`);

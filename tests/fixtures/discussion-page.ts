@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext } from "node:test";
-import type { ChromeContext, ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import type { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { sharedGoalChrome } from "./goal-browser.js";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
 import { randomUUID } from "node:crypto";
@@ -12,7 +12,7 @@ import { serveHomeRuntime } from "./home-runtime.js";
 export type Page = Awaited<ReturnType<ChromeHarness["page"]>>;
 
 // Keep the dedicated browser's 20-second command limit. Each case owns a context, including its second window.
-const chrome = sharedGoalChrome({ commandTimeoutMs: 20_000 });
+const chrome = sharedGoalChrome({ executable: requiredHeadlessTestBrowser, commandTimeoutMs: 20_000 });
 export const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>(), browsers = new WeakMap<Page, Pick<ChromeHarness, "page" | "event">>();
 
 /** In the page, `openDiscussion()` shows the discussion on the right when it is not there, and reads it again. */
@@ -31,9 +31,6 @@ export async function withOpener(page: Page) {
 
 /** Opens a new project's discussion on the right as Lee. `named: false` stops where the name is asked for. */
 export async function discussion(t: TestContext, goal?: string, plugins: readonly string[] = [], { named = true } = {}) {
-  // Hooks run in the order they are registered, and one that fails stops the rest: the context closes before the Home it writes in.
-  let context: ChromeContext | undefined;
-  t.after(() => context?.close());
   const f = await serveHomeRuntime(t);
   const { project_id } = await f.project("Discussion", [...(goal ? ["goals"] : []), ...plugins].map(builtinPluginUuid));
   if (goal) {
@@ -42,10 +39,10 @@ export async function discussion(t: TestContext, goal?: string, plugins: readonl
     });
     assert.equal(response.status, 201);
   }
-  requiredHeadlessTestBrowser();
   const browser = await chrome.harness();
   assert.ok(browser);
-  context = await browser.context();
+  const context = await browser.context();
+  f.closeBeforeServer("discussion context", () => context.close());
   const page = await context.page();
   homes.set(page, f);
   browsers.set(page, { page: context.page.bind(context), event: browser.event.bind(browser) });
@@ -133,9 +130,9 @@ export async function reload(page: Page) {
 }
 
 /** A second member. This machine's room admits one person, so their words go straight into its store. */
-export async function colleague(t: TestContext, page: Page) {
-  const db = openTestSqlite(join(homes.get(page)!.home, "server", "server.sqlite"));
-  t.after(() => db.close());
+export async function colleague(page: Page) {
+  const f = homes.get(page)!, db = openTestSqlite(join(f.home, "server", "server.sqlite"));
+  f.closeBeforeServer("discussion database", () => db.close());
   const room = (await page.evaluate<string>("roomPath")).split("/").at(-1)!;
   db.prepare("INSERT INTO mw_members(id,display_name) VALUES('kim','Kim')").run();
   const say = (bodies: string[], thread: string | null = null, at = new Date()) => bodies.map(body => {
@@ -149,7 +146,7 @@ export async function colleague(t: TestContext, page: Page) {
 }
 
 export async function wideDiscussionWithKim(t: TestContext) {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   await page.viewport(1440, 900);
   return { page, kim };
 }

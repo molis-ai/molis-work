@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import type { TestContext } from "node:test";
+import type { CleanupScope } from "./ordered-cleanup.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -56,7 +56,7 @@ export interface IssueModelBehavior {
  * with the JSON Issue asks for; Assistant rounds are scripted one tool call per turn. Issue, the Assistant, vision intake,
  * the action directory and undo stay real. `requests` are the Assistant's rounds, `namings` the text of each naming call.
  */
-export async function issueModel(t: TestContext, home: string, behavior: IssueModelBehavior = {}, withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
+export async function issueModel(t: CleanupScope, home: string, behavior: IssueModelBehavior = {}, withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   const requests: unknown[] = [], namings: string[] = [];
   let turn = 0, limited = 0;

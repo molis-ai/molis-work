@@ -7,7 +7,7 @@ import { act, assistantInput, backTo, browsers, colleague, connect, decided, dis
 import { untilPasses } from "./fixtures/until-passes.js";
 
 test("IM-13 switching languages keeps the same discussion, words and unsent draft at three widths and both themes", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const draft = "还没发出\nまだ送っていません", words = "移动端是否一起发？ / Mobile too? / モバイルも？";
   const [id] = kim.say([words]);
   await page.command("Page.enable");
@@ -120,7 +120,7 @@ test("CUI-11: switching to a file does not acknowledge messages the person could
 });
 
 test("IM-04 each conversation keeps its words, caret and quoted message through a restart, and reads the quote again with today's access", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   kim.say(["first question", "second question"]);
   const words = "一行中文\n  日本語の行\n\nthird  line ";
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Topic',body:'topic opener'}}).then(r => r.thread.id)");
@@ -677,7 +677,7 @@ test("IM-01 until a discussion has been read it says that it is being read, and 
 });
 
 test("IM-13 with a phone turned sideways the words of a conclusion stay in view, and what finishes it is at most a scroll away", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const { asked, agreed, topic } = await decided(page, kim);
   await onPhone(page);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
@@ -795,7 +795,7 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
 });
 
 test("IM-01 a message says the day it was written unless that is today, and does so once the day is over", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
+  const page = await discussion(t), kim = await colleague(page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
   const [old] = kim.say(["three days ago"], null, before), [today, again] = kim.say(["just now", "more from Kim"], null, now);
   await page.evaluate("openDiscussion()");
   const shown = (id: string) => `document.querySelector('${side} > [data-message="${id}"] .mw-disc-msg-time')?.textContent`;

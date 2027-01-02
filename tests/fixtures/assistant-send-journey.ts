@@ -24,10 +24,9 @@ export async function sendBrowser(t: TestContext, modelAvailable = true, project
   if (shared) assert.ok(modelAvailable && !Object.keys(behavior).length, "a case with a model script of its own needs a Home of its own");
   // Creating demo goals starts another Host. Only projects with Goals use those examples.
   const browser = await openGoalBrowser(t, "user", projectPlugins.includes("goals") ? undefined : seedBoard, undefined, undefined, undefined, {
-    prepareHome: async homeDirectory => {
+    prepareHome: async (homeDirectory, scope) => {
       if (!modelAvailable) return;
-      // The shared model ends with the file, not with the case that started it.
-      model = await issueModel(shared ? { after: (done: () => unknown) => { shared.home.also.push(done); } } as unknown as TestContext : t, homeDirectory, Object.assign(behavior, { replyText }));
+      model = await issueModel(scope, homeDirectory, Object.assign(behavior, { replyText }));
       if (shared) shared.model = model;
     },
     // Results here are Pages documents; since batch 107 a project shows Pages only when it turned it on (and Todo, since batch 108).

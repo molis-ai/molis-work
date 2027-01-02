@@ -12,6 +12,7 @@
   - Manifest 不设顶层 `kind`。按需声明 `connection_services`、`integrations`、`actions`、`ui.views` 和 `settings_entries`。按实际能力核对 `permissions`，声明本身不授予权限。同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
   - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
   - Manifest 顶层与安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键及退役字段硬拒均由 `parsePluginManifest` 与 `G2` 门禁持续阻断（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦门禁是否被放宽及动态装配路径是否绕过 `parsePluginManifest`。
+- **操作默认向助理开放（[决定 155](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-155)）**：页面上本人能做的，助理也该做得到。看到 `audiences: ["user"]`，要说得出为什么不能让 AI 做；页面自己算、背后没有操作的，助理就用不了。要本人拍板的操作仍归本人；开放后先不先问，由 `effect` 和本人的权限设置决定，不为此另加限制。
 - **服务归平台、账号归用户、插件只声明（决定 95）**：
   - 插件只声明自带外部服务与所需账号能力，绝不把账号生命周期绑定到单一插件；卸载插件不删用户账号，卸载带来服务的插件时只要还有账号在用就保留服务；外装连接器声明的 OAuth / 远端 MCP 授权在安装确认时钉死方法、公网 HTTPS 源站与回调路径（升级变更须重问），凭据永留宿主密钥库。
   - **服务与账号**：按 `S-101`、`S-104` 核对服务登记、账号使用授权与地址确认。声明方分区休眠不撤销其他使用方的授权，卸载或换主须使在途授权失效。
@@ -26,7 +27,7 @@
 ## 2. 分档 `ExtensionHost`、宿主联网转发口、独立分库、懒加载 `srcdoc` 与跨空间资产引用
 
 - **扩展进程分档隔离与联网转发口（`C-04` / `C-10` / 决定 88 `A9` / 决定 94）**：
-  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**（创作台在副本上试换时另多一个，只跑副本）、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。
+  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**（创作台在副本上试换时另多一个，只跑副本）、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。同档插件共用进程未完全隔离（[S-extension-host-isolation](../../../docs/system/security-invariants/S-extension-host-isolation.md) 已知缺口 ④），外装包的安装确认页、安装单与命令行须如实明示。
 - **独立分区 WAL 库**：
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。
@@ -66,6 +67,6 @@
 - **新三大支柱边界（决定 70 / 71）**：
   1. **创作小队（[`team.ts`](../../../horizontal/plugin-studio/src/team.ts)）**：创作助理带五个成员，用平台公共派活，不另造派发、等待或续跑。核对三件事：成员提示词只写「是谁、负责什么」，写法靠装配的开发技能；做没做完只看 QA 在最新构建上的记录，不从回复文字判断，也不拦安装；没人发话时草稿不自己跑，删草稿先收权限再停人。复用 Prologue 循环直接编写标准 `PluginDefinition`（TS/HTML/CSS），**作为平台独立能力运行，绝不依赖项目安装 `Coding` 插件**；草稿与产出插件产权归个人层。
   2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[小队提示词](../../../horizontal/plugin-studio/prompts/plugin-studio-base.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。本人没提样子时，页面只用组件板（Skill `plugin-parts`）：构建逐处指出自画的，没换完不算做好；仍可构建、试用和安装，写成硬拦就是缺陷。成员按 `team.ts` 装配的开发技能干活，作者技能改名或拆分时同步改那里，别把技能正文再抄进提示词。
-  3. **隔离测试沙箱（`Isolated Test Sandbox`）**：成员的对话各用各的沙箱，那一步结束就清；输入按已装插件同一个检查函数校验；QA 的浏览器只能打开沙箱预览（[S-studio-qa-browser](../../../docs/system/security-invariants/S-studio-qa-browser.md)）。并发沙箱预览拥有独立临时分库、`ExtensionHost` 与实时 `srcdoc` 预览地址；同一草稿反复试装、从已装插件修改，都是同一个插件；换上之前在旧数据副本上实跑过，没抄过来、起不来、重启后条数会变的不能换，其余差异交本人决定；确认保留了 `as-*` 7 组创作台进度动效关键帧。
+  3. **隔离测试沙箱（`Isolated Test Sandbox`）**：成员的对话各用各的沙箱，那一步结束就清；输入按已装插件同一个检查函数校验；QA 的浏览器只能打开沙箱预览（[S-studio-qa-browser](../../../docs/system/security-invariants/S-studio-qa-browser.md)）。沙箱使用独立临时分库与实时 `srcdoc` 预览（除副本试换外与无 `local_access` 已装插件共用 `ExtensionHost`，边界见 [S-studio-sandbox-contained](../../../docs/system/security-invariants/S-studio-sandbox-contained.md) 与 [S-extension-host-isolation](../../../docs/system/security-invariants/S-extension-host-isolation.md) 已知缺口 ④）；同一草稿反复试装、从已装插件修改，都是同一个插件；换上之前在旧数据副本上实跑过，没抄过来、起不来、重启后条数会变的不能换，其余差异交本人决定；确认保留了 `as-*` 7 组创作台进度动效关键帧。
   4. **试用就是已装插件（[S-plugin-trial](../../../docs/system/security-invariants/S-plugin-trial.md)）**：走同一张安装确认、同一套授权和同一个库，差别只有一个标记。核对：自动换上每次都现问本人那条长期同意，多要一项就停下等确认，起不来换回原来那份且数据还在；转正式只去标记。页面上的「到哪一步」由记录算出，不另存步骤；「用到什么」从构建好的包读，不采信助理的说法；本人交来的表由代码按行搬，模型不抄数。
   5. **做出来的是什么要看得见**：没有自己页面的工具保留标准页（SDK `toolPage`），按 Manifest 声明画，词都来自声明的 `title_text`，把编号或英文原文给人看就是缺陷；「做出来的是」和它与方案的出入由包和记录算出，不靠比对文字，也不采信助理的说法。

@@ -39,7 +39,7 @@ export function letterCardFoot(t: Say, view: LetterCardView): string {
   const said = view.note || t(stage === "asking" ? "workbench.letter-card.finding-mailbox" : stage === "none" ? "workbench.letter-card.no-mailbox" : sending ? "workbench.letter-card.sending" : "workbench.letter-card.cannot-recall");
   const steps = stage === "none" ? services.map((service, index) => button(`connect:${service.service_id}`, t("workbench.letter-card.connect-service", { name: service.title }), index === 0)).join("")
     : (repair ? button(`connect:${repair}`, t("workbench.letter-card.reconnect-service", { name: services.find(service => service.service_id === repair)?.title ?? repair }), true) : "")
-      + button("send", stage === "failed" || stage === "unsure" ? t("workbench.letter-card.send-again") : view.recipients.length > 1 ? t("workbench.letter-card.send-many", { count: view.recipients.length }) : t("workbench.letter-card.send"), stage !== "unsure" && !repair, stage === "asking" || sending);
+      + button("send", stage === "failed" && !accounts.length ? t("common.control.retry") : stage === "failed" || stage === "unsure" ? t("workbench.letter-card.send-again") : view.recipients.length > 1 ? t("workbench.letter-card.send-many", { count: view.recipients.length }) : t("workbench.letter-card.send"), stage !== "unsure" && !repair, stage === "asking" || sending);
   return `${from}<p class="letter-area__note${stage === "failed" || stage === "unsure" ? " is-error" : ""}" role="status" data-letter-note>${escape(said)}</p>
     <div class="letter-area__acts">${steps}${button("copy", t("workbench.letter-card.copy"), false, sending)}</div>`;
 }

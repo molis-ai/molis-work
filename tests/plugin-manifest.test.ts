@@ -1,9 +1,14 @@
 import { declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { assertManifest, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { loadDevelopmentPlugin } from "@molis-ai/molis-work-plugin-runtime";
+import { assertManifest, defineAction, defineGoalCheckAction, definePlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
@@ -327,4 +332,78 @@ test("a judgment use's default rule cannot share its instruction identity with a
   const withPrompt = (id: string) => ({ ...input, prompts: declarationsOf([instructionPrompt(id, "")]) });
   assert.doesNotThrow(() => parsePluginManifest(withPrompt("judgment.unrelated")));
   assert.throws(() => parsePluginManifest(withPrompt("judgment.example-next")), { code: "plugin.declaration_invalid" });
+});
+
+test("decision 155: an action that does not say who may call it is the person's and their Assistant's; a person's own decision stays theirs", () => {
+  const action = (more: object = {}) => ({ title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, ...more });
+  const add = { capability_id: "coding.add", operation: "command", action: action() }, written = { ...currentManifest(), actions: [add,
+    { capability_id: "coding.pending", operation: "query", action: action({ kind: "query", effect: "read", input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA }) },
+    { capability_id: "coding.approve", operation: "command", action: action({ requires_trusted_decision: true, trusted_decision_request: { capability_id: "coding.pending" } }) },
+    { capability_id: "coding.own", operation: "command", action: action({ audiences: ["user"] }) }] }, before = structuredClone(written);
+  assert.deepEqual(parsePluginManifest(written).actions!.map(one => one.action.audiences), [["user", "agent"], ["user", "agent"], ["user"], ["user"]]);
+  assert.deepEqual(written, before, "what the author wrote is left as it is");
+  assert.deepEqual(defineAction(add as never, () => ({})).definition.action.audiences, ["user", "agent"]);
+  assert.throws(() => parsePluginManifest({ ...written, actions: [{ ...add, action: action({ audiences: [] }) }] }), { code: "plugin.declaration_invalid" }, "nobody at all is a mistake, not a choice");
+});
+
+test("decision 155: a plugin whose code brings in the Manifest as it was written loads from its directory, and runs on the one that says who may call", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-open-actions-"));
+  try {
+    const action = { title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } };
+    const { plugin_uuid, name, publisher, entrypoints, capabilities, artifacts } = currentManifest();
+    const written = { plugin_uuid, name, publisher, entrypoints, permissions: [], capabilities, artifacts, ui: { contributions: [] }, actions: [{ capability_id: "coding.add", operation: "command", action }] };
+    const entry = (manifest: object) => writeFileSync(join(directory, "entry.mjs"), `export default { manifest: ${JSON.stringify(manifest)}, start: () => ({}) };`);
+    writeFileSync(join(directory, "manifest.json"), JSON.stringify(written)); entry(written);
+    assert.deepEqual((await loadDevelopmentPlugin(directory)).manifest.actions![0]!.action.audiences, ["user", "agent"]);
+    const made = definePlugin({ manifest: written as never, start: () => ({}) as never });
+    assert.deepEqual([made.manifest.actions![0]!.action.audiences, Object.isFrozen(made)], [["user", "agent"], true]);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("S-push-standing to_repository.folder is restricted to external local_write nothing_to_undo commands on manifests declaring git VCS and workspace-writing review kinds", () => {
+  const pushAction = (overrides: Record<string, unknown> = {}) => ({
+    capability_id: "sample.push",
+    operation: "command",
+    action: {
+      title: "Push",
+      description: "Prepare push",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["user", "agent"],
+      permissions: ["vcs:run"],
+      subject_kinds: ["workspace"],
+      nothing_to_undo: true,
+      external: true,
+      to_repository: { folder: "workspace_id" },
+      input_schema: { type: "object", properties: { workspace_id: { type: "string" } }, required: ["workspace_id"] },
+      ...overrides,
+    },
+  });
+  const gitReviewManifest = (overrides: Record<string, unknown> = {}) => ({
+    ...currentManifest(),
+    permissions: [
+      { permission: "artifact:write", reason: "保存" },
+      { permission: "artifact:read", reason: "读取" },
+      { permission: "agent:run", reason: "执行" },
+      { permission: "vcs:run", reason: "运行 git" },
+      { permission: "review:sample-push", reason: "推送审批" },
+    ],
+    vcs: { programs: ["git"] },
+    reviews: { kinds: [{ kind: "sample-push", document: "operation", title_text: { key: "sample.push.title" }, writes_workspace: true }] },
+    actions: [pushAction()],
+    ...overrides,
+  });
+
+  assert.doesNotThrow(() => parsePluginManifest(gitReviewManifest()), "vetted git+reviews plugin with external nothing_to_undo command is accepted");
+
+  // External plugin without vcs or reviews.kinds (or with read-only review kind) is rejected.
+  assert.throws(() => parsePluginManifest({ ...currentManifest(), actions: [pushAction({ permissions: [] })] }), declarationRefusal(/to_repository\.folder requires declaring vcs\.programs/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ vcs: undefined, actions: [pushAction({ permissions: [] })] })), declarationRefusal(/to_repository\.folder requires declaring vcs\.programs/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ reviews: { kinds: [{ kind: "sample-push", document: "operation", title_text: { key: "sample.push.title" }, writes_workspace: false }] } })), declarationRefusal(/to_repository\.folder requires declaring vcs\.programs/));
+
+  // Action missing nothing_to_undo, missing external, or using external_send is rejected at action declaration check.
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ actions: [pushAction({ nothing_to_undo: undefined })] })), declarationRefusal(/to_repository must name text fields/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ actions: [pushAction({ external: undefined })] })), declarationRefusal(/to_repository must name text fields/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ actions: [pushAction({ effect: "external_send", nothing_to_undo: undefined })] })), declarationRefusal(/to_repository must name text fields/));
 });

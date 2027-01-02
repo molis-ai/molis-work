@@ -229,7 +229,7 @@ fn grant_host_capabilities(app: &tauri::AppHandle) {
     }
     for capability in host_port::capabilities(port) {
         if let Err(error) = app.add_capability(capability) {
-            eprintln!("Molis Work 页面授权未装上：{error}");
+            eprintln!("Molis Work page capability not installed: {error}");
             return;
         }
     }
@@ -349,10 +349,102 @@ fn show_native_quit_alert(_locale: &NativeLanguage) -> bool {
     true
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn unresponsive_quit_copy(
+    locale: &NativeLanguage,
+    owns_host: bool,
+) -> (&'static str, &'static str, &'static str, &'static str) {
+    let lang = native_language::BuiltinLocale::from_tag(&locale.language.tag);
+    let body = if owns_host {
+        words::APP_QUIT_UNRESPONSIVE_ACTIVE_BODY
+    } else {
+        words::APP_QUIT_UNRESPONSIVE_BODY
+    };
+    (
+        native_language::text_for(lang, words::APP_QUIT_UNRESPONSIVE_TITLE),
+        native_language::text_for(lang, body),
+        native_language::text_for(lang, words::APP_QUIT_UNRESPONSIVE_WAIT),
+        native_language::text_for(lang, words::APP_QUIT_UNRESPONSIVE_QUIT),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn show_unresponsive_quit_alert(locale: &NativeLanguage, owns_host: bool) -> bool {
+    use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle, NSApplication};
+    use objc2_foundation::{MainThreadMarker, NSString};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return true;
+    };
+    let (title, body, wait_label, quit_label) = unresponsive_quit_copy(locale, owns_host);
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(body));
+    // First button is the safe default (Return key = Keep waiting); second button confirms Quit anyway.
+    let _wait = alert.addButtonWithTitle(&NSString::from_str(wait_label));
+    let quit_button = alert.addButtonWithTitle(&NSString::from_str(quit_label));
+    quit_button.setHasDestructiveAction(true);
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    alert.runModal() == NSAlertSecondButtonReturn
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_unresponsive_quit_alert(_locale: &NativeLanguage, _owns_host: bool) -> bool {
+    true
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SaveOutcome {
     Cancelled,
     Saved,
     Confirmed,
+    Unresponsive,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum QuitPollStep {
+    Done(SaveOutcome),
+    Waiting,
+    Asking,
+}
+
+fn classify_quit_poll(response: Option<&str>) -> QuitPollStep {
+    match response {
+        Some(r#""ready""#) => QuitPollStep::Done(SaveOutcome::Saved),
+        Some(r#""confirmed""#) => QuitPollStep::Done(SaveOutcome::Confirmed),
+        Some(r#""stay""#) => QuitPollStep::Done(SaveOutcome::Cancelled),
+        Some(r#""waiting""#) => QuitPollStep::Waiting,
+        Some(r#""ask""#) => QuitPollStep::Asking,
+        Some(_) | None => QuitPollStep::Done(SaveOutcome::Unresponsive),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum QuitPrompt {
+    None,
+    ActiveWork,
+    Unresponsive { owns_host: bool },
+}
+
+fn quit_prompt_for(
+    outcome: SaveOutcome,
+    owns_host: bool,
+    active_work_asks: impl FnOnce() -> bool,
+) -> Option<QuitPrompt> {
+    match outcome {
+        SaveOutcome::Cancelled => None,
+        SaveOutcome::Confirmed => Some(QuitPrompt::None),
+        SaveOutcome::Saved => {
+            if owns_host && active_work_asks() {
+                Some(QuitPrompt::ActiveWork)
+            } else {
+                Some(QuitPrompt::None)
+            }
+        }
+        SaveOutcome::Unresponsive => Some(QuitPrompt::Unresponsive { owns_host }),
+    }
 }
 
 /// Only the main Workbench can have pending saves. Ask it once, then sample its
@@ -362,7 +454,7 @@ fn saves_before_quit(app: &tauri::AppHandle, owns_host: bool) -> SaveOutcome {
         return SaveOutcome::Saved;
     };
     let Ok(url) = main.url() else {
-        return SaveOutcome::Cancelled;
+        return SaveOutcome::Unresponsive;
     };
     if !ipc_caller_allowed(main.label(), Some(&url)) {
         return SaveOutcome::Saved; // The shell's own startup or disconnected screen.
@@ -384,23 +476,20 @@ fn saves_before_quit(app: &tauri::AppHandle, owns_host: bool) -> SaveOutcome {
             })
             .is_err()
         {
-            return SaveOutcome::Cancelled;
+            return SaveOutcome::Unresponsive;
         }
-        // A stalled or destroyed webview is not consent to discard work.
-        let Ok(value) = rx.recv_timeout(Duration::from_secs(10)) else {
-            return SaveOutcome::Cancelled;
-        };
-        match value.as_str() {
-            r#""ready""# => return SaveOutcome::Saved,
-            r#""confirmed""# => return SaveOutcome::Confirmed,
-            r#""waiting""# => asking = false,
-            r#""ask""# => {
+        // A stalled or destroyed webview is not consent to discard work; prompt natively so
+        // the person can choose to keep waiting or quit anyway without deadlocking quit.
+        let value = rx.recv_timeout(Duration::from_secs(10)).ok();
+        match classify_quit_poll(value.as_deref()) {
+            QuitPollStep::Done(outcome) => return outcome,
+            QuitPollStep::Waiting => asking = false,
+            QuitPollStep::Asking => {
                 if !asking {
                     show_main_window(app);
                     asking = true;
                 }
             }
-            _ => return SaveOutcome::Cancelled,
         }
         thread::sleep(Duration::from_millis(if action == "start" {
             40
@@ -440,25 +529,33 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
         .name("molis-work-quit-check".into())
         .spawn(move || {
             let outcome = saves_before_quit(&handle, owns_host);
-            if matches!(outcome, SaveOutcome::Cancelled) {
-                show_main_window(&handle);
-                cancel_quit(&handle);
-                return;
-            }
             // An explicit quit after a slow save already included the consequences for running work.
-            let asks = owns_host && matches!(outcome, SaveOutcome::Saved) && {
+            let Some(prompt) = quit_prompt_for(outcome, owns_host, || {
                 let probed = web_identity::answer_with_timeout(Duration::from_millis(400));
                 let child_alive =
                     owned_web_service_alive(handle.state::<WebServiceState>().inner());
                 quit_asks_first(probed.as_ref().map_err(|_| ()), child_alive)
+            }) else {
+                show_main_window(&handle);
+                cancel_quit(&handle);
+                return;
             };
             let main_handle = handle.clone();
             let dispatched = handle.run_on_main_thread(move || {
                 let runtime = main_handle.state::<runtime::RuntimeState>();
-                let confirmed = !asks || {
-                    let tray_state = main_handle.state::<TrayState>();
-                    let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
-                    show_native_quit_alert(&locale)
+                let confirmed = match prompt {
+                    QuitPrompt::None => true,
+                    QuitPrompt::ActiveWork => {
+                        let tray_state = main_handle.state::<TrayState>();
+                        let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
+                        show_native_quit_alert(&locale)
+                    }
+                    QuitPrompt::Unresponsive { owns_host } => {
+                        show_main_window(&main_handle);
+                        let tray_state = main_handle.state::<TrayState>();
+                        let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
+                        show_unresponsive_quit_alert(&locale, owns_host)
+                    }
                 };
                 if confirmed {
                     runtime.quit_confirmed.store(true, Ordering::Release);
@@ -550,7 +647,7 @@ fn try_open_logs(app: tauri::AppHandle) {
     });
 }
 
-fn log_failure_text(reason: host_log::RevealError) -> (&'static str, &'static str) {
+fn log_failure_text(reason: &host_log::RevealError) -> (&'static str, &'static str) {
     use host_log::RevealError::*;
     let title = match reason {
         Directory | Opener => words::FILES_OPEN_LOGS_FAILED,
@@ -564,32 +661,71 @@ fn log_failure_text(reason: host_log::RevealError) -> (&'static str, &'static st
     (text(title), text(detail))
 }
 
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct LogFailureButtons {
+    /// First button added to `NSAlert` (AppKit default / Return key).
+    default_button: native_language::Word,
+    /// Second button added to `NSAlert`.
+    secondary_button: native_language::Word,
+    /// Whether the first (default) button retries; false when Cancel is default and Retry is second.
+    retry_is_default: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn log_failure_buttons(reason: &host_log::RevealError) -> LogFailureButtons {
+    match reason {
+        host_log::RevealError::Directory | host_log::RevealError::Opener => LogFailureButtons {
+            default_button: words::FILES_LOGS_RETRY,
+            secondary_button: words::FILES_LOGS_CANCEL,
+            retry_is_default: true,
+        },
+        // When the opener timed out, Finder may already have opened the folder. Keep Cancel as the
+        // safe default (Return key) so pressing Return never triggers a duplicate reveal.
+        host_log::RevealError::Unconfirmed => LogFailureButtons {
+            default_button: words::FILES_LOGS_CANCEL,
+            secondary_button: words::FILES_LOGS_RETRY,
+            retry_is_default: false,
+        },
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn retry_log_folder(_app: &tauri::AppHandle, reason: host_log::RevealError) -> bool {
-    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};
+    use objc2_app_kit::{
+        NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSApplication,
+    };
     use objc2_foundation::{MainThreadMarker, NSString};
 
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let (title, detail) = log_failure_text(reason);
+    let (title, detail) = log_failure_text(&reason);
+    let buttons = log_failure_buttons(&reason);
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(detail));
-    alert.addButtonWithTitle(&NSString::from_str(text(words::FILES_LOGS_RETRY)));
-    let cancel = alert.addButtonWithTitle(&NSString::from_str(text(words::FILES_LOGS_CANCEL)));
-    cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    let _first = alert.addButtonWithTitle(&NSString::from_str(text(buttons.default_button)));
+    let second = alert.addButtonWithTitle(&NSString::from_str(text(buttons.secondary_button)));
+    if buttons.retry_is_default {
+        second.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    }
     #[allow(deprecated)]
     NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-    alert.runModal() == NSAlertFirstButtonReturn
+    let retry_return = if buttons.retry_is_default {
+        NSAlertFirstButtonReturn
+    } else {
+        NSAlertSecondButtonReturn
+    };
+    alert.runModal() == retry_return
 }
 
 #[cfg(not(target_os = "macos"))]
 fn retry_log_folder(app: &tauri::AppHandle, reason: host_log::RevealError) -> bool {
     show_main_window(app);
     if let Some(main) = app.get_webview_window("main") {
-        let (title, detail) = log_failure_text(reason);
+        let (title, detail) = log_failure_text(&reason);
         let message = serde_json::json!(format!("{title}\n{detail}"));
         let _ = main.eval(format!("window.alert({message})"));
     }
@@ -1861,7 +1997,7 @@ fn main() {
       }
       #[cfg(target_os = "macos")]
       if let Err(error) = drop_wheel_macos::install(app.handle()) {
-        eprintln!("Molis Work 轮盘未装上：{error}");
+        eprintln!("Molis Work drop wheel not installed: {error}");
       }
       #[cfg(target_os = "macos")]
       clipboard_watch_macos::install(app.handle().clone());
@@ -1869,7 +2005,7 @@ fn main() {
       system_notices_watch_macos::install(app.handle());
       #[cfg(target_os = "macos")]
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
-        eprintln!("Molis Work 热键未装上：{error}");
+        eprintln!("Molis Work global shortcuts not installed: {error}");
       }
       Ok(())
     })
@@ -2603,5 +2739,123 @@ mod tests {
         assert!(cleared.contains(r#""failure":null"#));
 
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn p2_8_unconfirmed_log_reveal_makes_cancel_the_default_button() {
+        use crate::host_log::RevealError;
+        use crate::native_language::words;
+
+        for reason in [RevealError::Directory, RevealError::Opener] {
+            let buttons = super::log_failure_buttons(&reason);
+            assert_eq!(buttons.default_button, words::FILES_LOGS_RETRY);
+            assert_eq!(buttons.secondary_button, words::FILES_LOGS_CANCEL);
+            assert!(buttons.retry_is_default);
+        }
+
+        let unconfirmed = super::log_failure_buttons(&RevealError::Unconfirmed);
+        assert_eq!(unconfirmed.default_button, words::FILES_LOGS_CANCEL);
+        assert_eq!(unconfirmed.secondary_button, words::FILES_LOGS_RETRY);
+        assert!(!unconfirmed.retry_is_default);
+    }
+
+    #[test]
+    fn p1_21_unresponsive_quit_outcome_splits_from_cancel_and_routes_to_native_escape_hatch() {
+        use super::{classify_quit_poll, quit_prompt_for, QuitPollStep, QuitPrompt, SaveOutcome};
+
+        assert_eq!(
+            classify_quit_poll(Some(r#""ready""#)),
+            QuitPollStep::Done(SaveOutcome::Saved)
+        );
+        assert_eq!(
+            classify_quit_poll(Some(r#""confirmed""#)),
+            QuitPollStep::Done(SaveOutcome::Confirmed)
+        );
+        assert_eq!(
+            classify_quit_poll(Some(r#""stay""#)),
+            QuitPollStep::Done(SaveOutcome::Cancelled)
+        );
+        assert_eq!(
+            classify_quit_poll(Some(r#""waiting""#)),
+            QuitPollStep::Waiting
+        );
+        assert_eq!(classify_quit_poll(Some(r#""ask""#)), QuitPollStep::Asking);
+        // Timeouts, eval errors, or unexpected/broken JS values must surface as Unresponsive
+        // instead of Cancelled so quit never permanently deadlocks.
+        assert_eq!(
+            classify_quit_poll(None),
+            QuitPollStep::Done(SaveOutcome::Unresponsive)
+        );
+        assert_eq!(
+            classify_quit_poll(Some("false")),
+            QuitPollStep::Done(SaveOutcome::Unresponsive)
+        );
+        assert_eq!(
+            classify_quit_poll(Some("undefined")),
+            QuitPollStep::Done(SaveOutcome::Unresponsive)
+        );
+
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Cancelled, true, || {
+                panic!("cancelled save must not probe active work")
+            }),
+            None
+        );
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Confirmed, true, || {
+                panic!("confirmed in-page quit must not prompt twice")
+            }),
+            Some(QuitPrompt::None)
+        );
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Saved, false, || {
+                panic!("external host does not need active-work confirmation")
+            }),
+            Some(QuitPrompt::None)
+        );
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Saved, true, || false),
+            Some(QuitPrompt::None)
+        );
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Saved, true, || true),
+            Some(QuitPrompt::ActiveWork)
+        );
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Unresponsive, true, || {
+                panic!("unresponsive quit uses its own native dialog without extra probe")
+            }),
+            Some(QuitPrompt::Unresponsive { owns_host: true })
+        );
+        assert_eq!(
+            quit_prompt_for(SaveOutcome::Unresponsive, false, || {
+                panic!("unresponsive quit uses its own native dialog without extra probe")
+            }),
+            Some(QuitPrompt::Unresponsive { owns_host: false })
+        );
+    }
+
+    #[test]
+    fn p1_21_unresponsive_quit_dialog_copy_is_localized_in_en_zh_ja() {
+        for (tag, expected_wait, expected_quit) in [
+            ("en", "Keep waiting", "Quit anyway"),
+            ("zh", "继续等待", "仍然退出"),
+            ("ja", "待ち続ける", "このまま終了"),
+        ] {
+            let lang = builtin_language(tag).unwrap();
+            let (title, body, wait, quit) = super::unresponsive_quit_copy(&lang, false);
+            let (active_title, active_body, active_wait, active_quit) =
+                super::unresponsive_quit_copy(&lang, true);
+            assert!(!title.is_empty() && title == active_title, "{tag}");
+            assert!(!body.is_empty() && !active_body.is_empty(), "{tag}");
+            assert_ne!(
+                body, active_body,
+                "{tag}: owned-host prompt must also explain stopped terminals/tasks"
+            );
+            assert_eq!(wait, expected_wait, "{tag}");
+            assert_eq!(active_wait, expected_wait, "{tag}");
+            assert_eq!(quit, expected_quit, "{tag}");
+            assert_eq!(active_quit, expected_quit, "{tag}");
+        }
     }
 }

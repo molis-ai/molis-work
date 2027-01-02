@@ -2,6 +2,8 @@ import {
   ActionError,
   bindActionHandler,
   assertCallerCurrent,
+  isActionId,
+  isActionProviderId,
   type ActionCallContext,
   type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -246,16 +248,52 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
   return problems;
 }
 
+const MAX_AVAILABILITY_ASKS = 32;
+const MAX_CAPABILITY_ID_LENGTH = 256;
+
+export function validAvailabilityAsks(key: string, asks: unknown): asks is readonly { readonly capability_id: string; readonly provider_id?: string }[] {
+  if (!Array.isArray(asks) || asks.length > MAX_AVAILABILITY_ASKS) return false;
+  const seen = new Set<string>();
+  for (const ref of asks) {
+    if (!isRecord(ref) || !isActionId(ref.capability_id) || ref.capability_id.length > MAX_CAPABILITY_ID_LENGTH || ref.capability_id === key
+      || (ref.provider_id !== undefined && !isActionProviderId(ref.provider_id))) return false;
+    const dedup = `${ref.capability_id}\0${ref.provider_id ?? ""}`;
+    if (seen.has(dedup)) return false;
+    seen.add(dedup);
+  }
+  return true;
+}
+
+function hasAvailabilityCycle(asksByAction: ReadonlyMap<string, readonly string[]>): boolean {
+  const state = new Map<string, 1 | 2>();
+  const visit = (id: string): boolean => {
+    const current = state.get(id);
+    if (current === 1) return true;
+    if (current === 2) return false;
+    state.set(id, 1);
+    for (const next of asksByAction.get(id) ?? []) if (asksByAction.has(next) && visit(next)) return true;
+    state.set(id, 2);
+    return false;
+  };
+  return [...asksByAction.keys()].some(visit);
+}
+
 function assertActions(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
   const expectedActions = new Map((manifest.actions ?? []).map(d => [d.capability_id, d.action]));
   const actions = new Set<string>();
+  const asksByAction = new Map<string, readonly string[]>();
   for (const h of contribution.actions ?? []) {
     const key = `${h.capability_id}`;
     if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`Undeclared, duplicate or missing action handler ${key}`);
     if ("owner_only" in h && !expectedActions.get(key)?.owner_only) problems.push(`Action ${key} must declare owner_only`);
+    if (h.availability_asks !== undefined) {
+      if (!validAvailabilityAsks(key, h.availability_asks)) problems.push(`Action ${key} availability_asks is invalid`);
+      else asksByAction.set(key, h.availability_asks.map(ref => ref.capability_id));
+    }
     actions.add(key);
   }
+  if (hasAvailabilityCycle(asksByAction)) problems.push("Action availability_asks contains a cycle");
   for (const key of expectedActions.keys()) if (!actions.has(key)) problems.push(`Missing action ${key}`);
   return problems;
 }

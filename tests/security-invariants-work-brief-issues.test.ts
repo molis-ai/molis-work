@@ -9,7 +9,7 @@ import { ALL_PLUGINS_SUBJECT_KEY, capability, WORK_RECORDS_READ_PERMISSION } fro
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
-import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
+import { attentionEntries, overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { AssistantStore, LOCAL_OWNER_PERMISSIONS, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { DatabaseSync } from "node:sqlite";
 import { scheduledRoundReport, startAuthority, stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
@@ -20,7 +20,7 @@ import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
-import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE_SQL, overviewReadAction, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_TABLE_SQL, OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE_SQL, overviewReadAction, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
@@ -229,7 +229,7 @@ test("C-11 each kind the person can leave alone is refused to every action that 
     // All of Coding's is of its conversations. A title is the conversation's too.
     "sessions:history": [...coding, ...named(agentReads(Object.values(sessionsActions) as ActionDefinition[]), "sessions.list", "sessions.project_subject.read", "sessions.history.read")],
     "workspace:read": [...named(coding, "coding.changesets.read", "coding.excerpts.read"), ...named(of(GIT_PLUGIN_ID), "git.state", "git.results", "git.operations", "git.summary"), ...named(of(DIFF_PLUGIN_ID), "diff.state")],
-    "feed:read": [...of(FEED_PLUGIN_ID), ...named(of(INBOX_PLUGIN_ID), "inbox.subject.read", "inbox.search.entries", "inbox.events"), ...named(mail, "gmail.message.search", "gmail.thread.read", "outlook.message.search", "outlook.thread.read")],
+    "feed:read": [...of(FEED_PLUGIN_ID), ...named(of(INBOX_PLUGIN_ID), "inbox.list", "inbox.subject.read", "inbox.search.entries", "inbox.events"), ...named(mail, "gmail.message.search", "gmail.thread.read", "outlook.message.search", "outlook.thread.read")],
     "connections:use": mail,
     "work-records:read": [],
   };
@@ -239,6 +239,7 @@ test("C-11 each kind the person can leave alone is refused to every action that 
     assert.ok(!readsWithout({}, action));
   }
   assert.ok(readsWithout({ reads_without: ["feed:read"] }, { permissions: [], tells_of: (gmailIntegrationManifest as PluginManifest).connection_services![0]!.tells_of }), "and so says the service of its accounts");
+  assert.ok(readsWithout({ reads_without: ["feed:read"] }, { permissions: [], tells_of: shippedOwnerManifest(FEED_PLUGIN_ID)!.attention?.tells_of }), "and so says Feed's attention declaration");
   // The library and the list of what goes on in every project have no permission of their own for these: they go by what the plugin says there.
   const made = (plugin: string) => shippedOwnerManifest(plugin)!, preview = (plugin: string) => made(plugin).artifacts.produces.map(type => made(plugin).actions!.find(one => one.capability_id === type.preview!.capability_id)!);
   for (const [permission, actions] of [["sessions:history", [...preview(CODING_PLUGIN_ID), ...made(CODING_PLUGIN_ID).actions!.filter(({ action }) => action.output_type === "molis.background-tasks.collection.v1")]], ["workspace:read", preview(CODING_PLUGIN_ID)], ["feed:read", preview(FEED_PLUGIN_ID)]] as const) {
@@ -278,13 +279,67 @@ test("C-11 what was left alone is not read on another road either: not from the 
   await call(round(), "inbox.subject.read", { subject_id: subject.id });
   const { records } = await client.invoke(me, observationActions.recordsQuery, { newest_first: true }) as { records: readonly { record_id: string; subjects?: unknown }[] }, read = records.filter(record => JSON.stringify(record.subjects).includes("inbox.subject.read"));
   assert.ok(read.length, "that it was read stands on record");
-  const roads: [string, object][] = [["inbox.subject.read", { subject_id: subject.id }], ["search.query", { query: TITLE }], ["knowledge.search", { query: TITLE }], ["assistant.background.read", {}],
+  const roads: [string, object][] = [["inbox.list", {}], ["inbox.subject.read", { subject_id: subject.id }], ["search.query", { query: TITLE }], ["knowledge.search", { query: TITLE }], ["assistant.background.read", {}],
     ["observation.evidence.list", { record_ids: read.map(record => record.record_id) }]];
   let last = {};
-  const told = async (caller: ActionCallContext) => last = Object.fromEntries(await Promise.all(roads.map(async ([road, input]) => [road, /ZEBRA/u.test(JSON.stringify(await call(caller, road, input).catch(error => String(error.code)))) ])));
+  const told = async (caller: ActionCallContext) => last = Object.fromEntries(await Promise.all(roads.map(async ([road, input]) => [road, (road === "inbox.list" ? new RegExp(subject.id.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u") : /ZEBRA/u).test(JSON.stringify(await call(caller, road, input).catch(error => String(error.code)))) ])));
   // Until the index has it, so that nothing is taken for left out that only was not there yet.
   await until("each road to have it", async () => Object.values(await told(round())).every(Boolean)).catch(error => { throw new Error(JSON.stringify(last), { cause: error }); });
   assert.deepEqual(await told(round(["feed:read"])), Object.fromEntries(roads.map(([road]) => [road, false])));
+});
+
+test("P2-5① overview.read({ kinds: ['notification'] }) filters owners whose attention.tells_of matches reads_without while keeping other owners visible", { timeout: 120_000 }, async t => {
+  const NOTICE_PLUGIN = "7d2f8b3e-5c4a-4d9f-8a11-3b4c5d6e7f80";
+  const raiseNotice: ActionDefinition = { capability_id: "notice.raise", operation: "command", action: {
+    title: "Raise", description: "Raise a non-private attention entry.", kind: "operation", effect: "local_write", scope: "project",
+    scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "attention:write"], subject_kinds: [],
+    input_schema: { type: "object" }, output_schema: { type: "object" },
+  } };
+  const noticeAttention = { subjects: [{ type: "notice_item", object_kind: "notice_item", reasons: [{ id: "needs_look", attention: "needs_decision" as const }] }], waiting: ["notice_item"] };
+  const noticePlugin: PluginDefinition = {
+    manifest: {
+      plugin_uuid: NOTICE_PLUGIN, name: "Notice", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [raiseNotice],
+      permissions: [{ permission: "storage:private", reason: "Store notices" }, { permission: "attention:write", reason: "Raise notices" }],
+      attention: noticeAttention,
+      databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: ATTENTION_TABLE_SQL } },
+    },
+    start: async context => ({
+      actions: [bindActionHandler(raiseNotice, async () => {
+        await context.services!.database!.transaction(tx => { attentionEntries(tx, noticeAttention).create({ subject_type: "notice_item", subject_id: "n-1", reason: "needs_look" }); });
+        return {};
+      })],
+    }),
+  };
+
+  const f = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { project: [noticePlugin] } });
+  const space = await f.personal([WORK_BRIEF_PLUGIN_ID]);
+  const project = await f.project("Screening", [FEED_PLUGIN_ID, INBOX_PLUGIN_ID]);
+  await f.web.post("/api/settings/personal/cross-space", { join: project.project_id });
+  const perms = [...new Set([FEED_PLUGIN_ID, INBOX_PLUGIN_ID].flatMap(id => shippedOwnerManifest(id)!.permissions.map(one => one.permission))), "storage:private", "attention:write"];
+  const me = person([...LOCAL_OWNER_PERMISSIONS, ...perms], project.project_id);
+  const client = f.host.actionClient(project.reference);
+  const views = await f.host.inspectActions(me, project.reference);
+  const call = (capability_id: string, input: object) => client.invoke(me, { capability_id, provider_id: views.find(view => view.capability_id === capability_id)!.provider.provider_id } as never, input as never);
+  await call("inbox.capture", { title: "Secret mail", body: "Body", request_id: "cap-overview-1" });
+  await call("notice.raise", {});
+
+  const round = (reads_without?: readonly string[]): ActionCallContext => ({
+    ...person([...LOCAL_OWNER_PERMISSIONS], space.project_id), audit_actor_id: "assistant:one", audience: "agent",
+    principal: { kind: "assistant" }, answers_plugins: [WORK_BRIEF_PLUGIN_ID], skill_round: { consumer: "assistant", named: [] },
+    ...(reads_without ? { reads_without } : {}),
+  });
+  const sources = async (reads_without?: readonly string[]) => {
+    const res = await f.host.actionClient(space.reference).invoke(round(reads_without), { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["notification"] }) as { items: Array<{ fields: Record<string, unknown> }> };
+    return [...new Set(res.items.map(row => String(row.fields.source ?? "")))].sort();
+  };
+  await until("both Feed and Notice notifications in overview", async () => {
+    const found = await sources();
+    return found.includes(FEED_PLUGIN_ID) && found.includes(NOTICE_PLUGIN) ? found : false;
+  });
+  assert.deepEqual(await sources(["feed:read"]), [NOTICE_PLUGIN], "Feed attention notifications must be filtered out under reads_without: [feed:read] while non-Feed owners stay visible");
+  const withOther = await sources(["sessions:history"]);
+  assert.ok(withOther.includes(FEED_PLUGIN_ID) && withOther.includes(NOTICE_PLUGIN), "unrelated reads_without leaves both visible");
 });
 
 /** One whose two results stand in the library: of a conversation, and of nothing of the person's own. It has something going on as well, named after that conversation. */

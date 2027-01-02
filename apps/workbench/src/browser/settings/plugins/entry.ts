@@ -53,6 +53,9 @@ const serviceStatusOf = (plugin: Plugin) =>
       ? "disabled"
       : null;
 
+/** In a project, a plugin the person is only trying in their own space: it is off there, and back by itself once they keep it. */
+const waitsForKeep = (ctx: PluginTrustCtx, plugin: Plugin) => plugin.trial !== undefined && ctx.root.dataset.project !== PERSONAL_SPACE_PROJECT_ID;
+
 interface PluginTrustCtx {
   root: HTMLElement;
   focusedInstall: string | null;
@@ -235,7 +238,7 @@ function buildPluginControls(ctx: PluginTrustCtx, plugin: Plugin) {
     addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), box, undefined, async () => {
       try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await refresh(); } catch (failure) { fail(failure); }
     });
-  } else if (plugin.state === "disabled") {
+  } else if (plugin.state === "disabled" && !waitsForKeep(ctx, plugin)) {
     addPluginControlStep(ctx, plugin, refresh, readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", enablePayload, readText("workbench.settings-plugins.enabled"), box, undefined, async () => {
       try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await refresh(); } catch (failure) { fail(failure); }
     });
@@ -279,7 +282,8 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   };
   const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
   const compact = isServiceOnly(plugin), status = el("span", compact ? "settings-muted" : ""), state = serviceStatusOf(plugin);
-  status.append(pluginWord(el("span"), PLUGIN_STATE[plugin.state] ? PLUGIN_STATE[plugin.state] : state ? SERVICE_STATE[state] : "common.text.unavailable"));
+  const waits = act !== homeApi && waitsForKeep(ctx, plugin) ? "workbench.plugin-trial.off-here" : undefined;
+  status.append(pluginWord(el("span"), waits ?? PLUGIN_STATE[plugin.state] ?? (state ? SERVICE_STATE[state] : "common.text.unavailable")));
   if (compact) {
     copy.classList.add("plugin-trust-service");
     const mark = el("span", "settings-connector-mark");
@@ -294,7 +298,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   }
   copy.append(el("strong", "", plugin.name));
   if (!compact) copy.append(status);
-  else if (state) copy.append(pluginWord(el("span"), SERVICE_STATE[state]));
+  else if (state) copy.append(pluginWord(el("span"), waits ?? SERVICE_STATE[state]));
   if (!act) copy.dataset.projectPlugin = plugin.plugin_id;
   copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
   summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));

@@ -11,6 +11,7 @@ import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
@@ -73,7 +74,10 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await until("the rhythm to be on", async () => (await view()).rhythms[0]!.enabled);
 
     // Said in the issue too, and it leads to where that is chosen.
-    assert.match(await read(".wi-gap"), /Not read for this one: feeds and mail/iu);
+    const briefEn = pageTextForPacks("en", [shippedPagePack("work-brief", "en")]);
+    const feedName = briefEn("work-brief.read.feed");
+    const withheld = briefEn("work-brief.issues.withheld", { names: feedName });
+    assert.ok((await read(".wi-gap")).includes(withheld), await read(".wi-gap"));
     await frame.click(".wi-gap [data-wb-act=choose-reads]");
     await frame.waitFor("document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']:focus\")");
     const mail = "document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']\")";
@@ -82,7 +86,8 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await off();
     // Taken back in the workbench's own note, the switch stands as it is: it never says that something is left alone which is read.
     const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
-    await page.wait(`${toast}?.innerText.includes('will be read') && ${toast}.querySelector('[data-toast-action]')`);
+    const readOnToast = briefEn("work-brief.issues.toast-read-on", { name: feedName });
+    await page.wait(`${toast}?.innerText.includes(${JSON.stringify(readOnToast)}) && ${toast}.querySelector('[data-toast-action]')`);
     await page.click("[data-toast-action]"); await off("feed:read"); await frame.waitFor(`${mail}.checked === false && !${mail}.disabled`);
     await frame.click(".wi-fold[data-open] [data-wi-read='feed:read']"); await off(); await frame.waitFor(`${mail}.checked && !${mail}.disabled`);
     // Nor when it could not be kept.
@@ -129,7 +134,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     // One that did not reach the Host stays as typed, and goes through the next time.
     await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "The venue opens at 18:15." });
     await offline(true); await key("Enter", "Enter", "\r");
-    await frame.waitFor("document.querySelector('.wi-claim .wi-edited')?.innerText === 'Not saved'");
+    await frame.waitFor(`document.querySelector('.wi-claim .wi-edited')?.innerText === ${JSON.stringify(briefEn("work-brief.issues.unsaved"))}`);
     await offline(false);
     assert.equal(await read(words), "The venue opens at 18:15.");
     await frame.click(words);

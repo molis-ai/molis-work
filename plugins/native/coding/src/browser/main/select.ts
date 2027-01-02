@@ -1,12 +1,13 @@
 import { CHECK_PAGE_SKILL, CODING_PLUGIN_ID } from "../../contract.js";
 import { waitsForCommit } from "../../round-checks.js";
+import { setAside } from "../../round-reminded.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, el, planKey } from "../dom.js";
 import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent } from "./read.js";
+import { stopLive, readCurrent, renderPriority } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -86,6 +87,7 @@ export async function load(page: Page, id: string) {
   q("[data-coding-outcomes]").hidden = true;
   leaveSession(page);
   s.current = id;
+  renderPriority(page, "", false);
   draft.release();
   s.generation++;
   s.loading = false;
@@ -243,6 +245,13 @@ function graphStand(page: Page, run: RunView, all: readonly RunView[]): GraphSta
 
 /** The node of each entry of a round, in the order they are shown. */
 function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]): HTMLElement[] {
+  // While it went on they stood in the conversation; once it is over they are read among its steps (`setAside`).
+  const aside = new Set(setAside(run).flatMap(({ notice, reply }) => [notice.turn_id, ...(reply ? [reply.turn_id] : [])]));
+  for (const node of [...block.children] as HTMLElement[]) if (aside.has(node.dataset.turn ?? node.dataset.codingMsgMore ?? "")) {
+    // The keyboard was in it: it stays in the conversation.
+    if (node.contains(document.activeElement)) page.turns.focus({ preventScroll: true });
+    node.remove();
+  }
   return roundEntries(run).flatMap(entry => {
     if (entry.kind === "turn") {
       const node = turnNode(page, block, entry.value, run, all), more = [...block.children].find((other): other is HTMLElement => other instanceof HTMLElement && other.dataset.codingMsgMore === entry.value.turn_id);

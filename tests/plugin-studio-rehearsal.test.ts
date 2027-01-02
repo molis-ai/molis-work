@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
-import type { StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
+import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { every, found, library, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
+import { every, found, library, money, type Money, moves, ONCE, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
+
+/** Put there by the version at every start, whatever the person took out. */
+const again = `await db.transaction((tx: any) => { for (const id of ${JSON.stringify(SPENT.map(([id]) => id))}) tx.run("INSERT OR IGNORE INTO entries_2 (id, title, amount) VALUES (?, 'Again', 1)", [id]); });`;
 
 test("what a version does wrong to what is there is told by its kind and its place", { timeout: 300_000 }, async t => {
   const h = await using(t), wrong = async (change: Money) => found(await h.next(change)), read = "money.list";
@@ -36,10 +41,12 @@ test("the platform counts for itself which rows came along, step by step, whatev
   assert.deepEqual(await wrong({ start: moves(undefined, `await db.transaction((tx: any) => tx.run("DELETE FROM entries_2 WHERE id = 'r1'"));`) }), [{ ...left, count: 1, at: [1] }], "it is said to be there and is not");
   assert.deepEqual(await wrong({ start: "" }), [{ ...left, count: 5, at: [1, 2, 3, 4, 5] }], "a step that is only declared");
   assert.deepEqual(await wrong({ start: "", partition: { moved: [{ ...ONCE, from: "ENTRIES" }] } }), [{ ...left, table: "ENTRIES", count: 5, at: [1, 2, 3, 4, 5] }], "for SQLite that is the same table");
-  assert.partialDeepStrictEqual(await h.next({ ...v2, partition: { moved: [{ ...ONCE, to: "Entries_2" }] }, start: moves().replace('"to":"entries_2"', '"to":"Entries_2"') }), { ok: true, alike: true });
+  assert.partialDeepStrictEqual(await h.next({ ...v2, partition: { moved: [{ ...ONCE, from: "ENTRIES", to: "Entries_2" }] }, start: moves() }), { ok: true, alike: true });
   // By a declared step too, what comes twice is known: it copies what has a record already.
-  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, every) })), [{ code: "row-came-back", table: "entries_2" }]);
-  assert.partialDeepStrictEqual(found(await h.next({ ...v2, start: moves(undefined, `await db.transaction((tx: any) => tx.run("UPDATE entries SET amount = 0 WHERE id = 'r2'"));`) })), [{ code: "old-table-written", table: "entries", count: 2 }, { code: "no-way-back", capability_id: "money.list" }]);
+  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, again) })), [{ code: "row-came-back", table: "entries_2" }]);
+  // Beside the copying it gets to nothing of the old table, so it cannot do that from there.
+  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, every) })), [{ code: "start-failed", kind: "forbidden" }]);
+  assert.partialDeepStrictEqual(found(await h.next({ ...v2, start: moves().replace("=> { tx.run(", `=> { tx.run("UPDATE entries SET amount = 0 WHERE id = 'r2'"); tx.run(`) })), [{ code: "old-table-written", table: "entries", count: 2 }, { code: "no-way-back", capability_id: "money.list" }]);
   assert.deepEqual(found(await h.next({ ...v2, schema: V2.replace("currency TEXT", "currency TEXT, CHECK (id LIKE 'r%')"), start: moves() })), [{ code: "row-refused", table: "entries_2" }]);
 
   // The second version in use, and a row of the first that has not come along yet, as in a space nobody opened since. The third has to know both steps.
@@ -79,6 +86,24 @@ test("a space that never ran the second version takes the third all the same, an
   assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, found(tried)], [true, true, 2, []]);
 });
 
+test("what a version would meet in a project once the plugin is kept is told while the person only tries it, and holds up nothing", { timeout: 300_000 }, async t => {
+  const h = await using(t), id = h.draft.plugin_uuid, trip = await h.f.project("River night", [id]);
+  await h.installed(id, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
+  // Taken off with its data kept and made again, it is on trial: the version the person tries would not start on what the project has either.
+  const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!, sinks = { start: `if (db.get("SELECT 1 FROM entries WHERE title = 'Boat'")) throw new Error("No boats");` };
+  assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: id, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);
+  await h.built("Money", money(sinks).code, money(sinks).manifest, {}, h.draft);
+  await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
+  const more = { ...sinks, beside: ", onDue: () => ({})" }, tried = await h.next(more), there = tried.spaces.find(({ held_back }) => held_back)!;
+  assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, tried.problems.map(({ code, held_back }) => [code, held_back])], [true, true, 2, [["start-failed", true]]]);
+  assert.deepEqual([tried.spaces.find(({ held_back }) => !held_back)!.findings, there.findings.map(({ code }) => code)], [[], ["installed-does-not-start", "start-failed"]]);
+  const view = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}/told`, { method: "POST", body: {} })).json() as StudioRehearsalView;
+  assert.equal(view.spaces.find(({ held_back }) => held_back)!.name, "River night", "to the person, by its name");
+  // What is wrong where it runs comes first, and that alone keeps it out.
+  const worse = await h.next({ ...more, shown: "id, title, amount * 2 AS amount, note" });
+  assert.deepEqual([worse.ok, worse.alike, worse.problems.map(({ held_back }) => held_back)], [true, false, [undefined, true]]);
+});
+
 test("what a sound version does at a start of its own is not held against it", { timeout: 300_000 }, async t => {
   const h = await using(t), sound = async (name: string, change: Money) => { const tried = await h.next(change); assert.deepEqual([tried.ok, tried.alike, found(tried)], [true, true, []], name); };
   const at = (sql: string) => `await db.transaction((tx: any) => { ${sql} });`, more = (table: string) => `${V1}; CREATE TABLE IF NOT EXISTS ${table}`;
@@ -101,7 +126,7 @@ test("what taking an entry out cannot tell for sure is named and stops nothing",
   // It comes over two steps, the first once and the second again at every start: what is taken out of the last table is in the one before it.
   const twice = `${moves()} ${at(`tx.run("INSERT OR IGNORE INTO entries_3 (id, title, amount, note) SELECT id, title, amount, note FROM entries_2");`)}`;
   assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE] }, start: twice }), [true, false, [{ code: "entry-came-back", table: "entries_3" }]]);
-  assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE, TWICE] }, start: `${third.start} ${twice}` }), [false, false, [{ code: "row-came-back", table: "entries_3" }]]);
+  assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE, TWICE] }, start: `${third.start} ${twice}` }), [false, false, [{ code: "start-failed", kind: "forbidden" }]]);
   // One under the other in the same table, three deep, goes with all that is under it.
   assert.deepEqual(await seen({ schema: `${V1}; CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT, up TEXT REFERENCES entries_2(id))`, table: "entries_2", partition: { moved: [ONCE] },
     start: `${moves()} ${at(`tx.run("UPDATE entries_2 SET up = 'r1' WHERE id = 'r2' AND up IS NULL"); tx.run("UPDATE entries_2 SET up = 'r2' WHERE id = 'r3' AND up IS NULL");`)}` }), [true, true, []]);
@@ -109,7 +134,7 @@ test("what taking an entry out cannot tell for sure is named and stops nothing",
   const beside = "payers (id TEXT PRIMARY KEY, paid_by TEXT NOT NULL)";
   assert.deepEqual(await seen({ schema: `${V1}; CREATE TABLE IF NOT EXISTS ${beside}`, table: "entries JOIN payers USING (id)", start: at(`tx.run("INSERT OR IGNORE INTO payers (id, paid_by) SELECT id, 'me' FROM entries");`) }), [true, false, [{ code: "entry-came-back", table: "payers" }]]);
   // Nothing tells the platform that a line needs its entry, and the version cannot start without it.
-  assert.deepEqual(await seen({ schema: `${V2}; ${lines("")}`, table: "entries_2", partition: { moved: [ONCE] }, start: `${moves()} ${fill}
+  assert.deepEqual(await seen({ schema: `${V2}; ${lines("")}`, table: "entries_2", partition: { moved: [ONCE] }, start: `${moves()} ${fill.replace("FROM entries", "FROM entries_2")}
     const by = new Map(db.all("SELECT id FROM entries_2").map((row: any) => [row.id, [] as any[]])); for (const line of db.all("SELECT * FROM lines_2")) by.get(line.entry)!.push(line);` }), [true, false, [{ code: "deletion-untold" }]]);
 });
 
@@ -117,7 +142,7 @@ test("a column that an old table never gets is named, and what else is found is 
   const notes = (more = "") => `CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body TEXT${more})`, h = await using(t, { schema: `${V1}; ${notes()}` }), db = openSqliteConnection(library(h.f.home, h.draft.plugin_uuid));
   db.exec("INSERT INTO notes (id, body) VALUES ('n1', 'one'), ('n2', 'two')");
   db.close();
-  const tried = await h.next({ schema: `${V2}; ${notes(", entry TEXT REFERENCES entries_2(id)")}`, table: "entries_2", partition: { moved: [ONCE] }, start: moves(undefined, every) });
+  const tried = await h.next({ schema: `${V2}; ${notes(", entry TEXT REFERENCES entries_2(id)")}`, table: "entries_2", partition: { moved: [ONCE] }, start: moves(undefined, again) });
   assert.deepEqual([tried.ok, found(tried)], [false, [{ code: "columns-undone", table: "notes", fields: ["entry"] }, { code: "row-came-back", table: "entries_2" }]]);
 });
 
@@ -132,6 +157,46 @@ test("a list that grows at each start and names no entry cannot be compared, and
     actions: ["money.feed", "money.one"].map(id => declaredAction(id, { query: true, permissions: ["money:read"] })), more: `{ capability_id: "money.feed", handle() { return { feed: db.all("SELECT title FROM entries")${told} }; } }, { capability_id: "money.one", handle(_caller: any, { id }: any) { return { title: id.trim() }; } },` });
   const h = await using(t, feed("")), codes = async (told: string) => { const { ok, alike, problems, spaces } = await h.next(feed(told)); return [ok, alike, problems.length, spaces[0]!.findings.map(({ code, capability_id }) => [code, capability_id])]; };
   assert.deepEqual(await codes(".slice(0, 0)"), [true, false, 1, [["read-unanswered", "money.one"], ["read-not-compared", "money.feed"]]]);
+});
+
+test("what a read wants of another plugin, of a service or of this computer is not on a copy, so nothing is taken to be as it was by what it says there", { timeout: 300_000 }, async t => {
+  const SIGN_IN = `{ capability_id: "signin.list" }`, declares = (id: string, permissions: readonly string[] = [], action: object = {}) => { const one = declaredAction(id, { query: true, permissions: ["money:read", ...permissions], scheduling: "concurrent" }); return { ...one, action: { ...one.action, ...action } }; };
+  const peer = { required_actions: [{ capability_id: "signin.list" }] }, reads = (times: number, { total = "1", own = "1" } = {}): Money => ({
+    permissions: ["actions:invoke", "materials:read", "materials:fetch", "model:invoke"], declared: { requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }] },
+    actions: [...["split", "shared", "ready", "everyone", "plugins", "quiet", "which", "one", "total", "own"].map(id => declares(`money.${id}`)), declares("money.papers", ["materials:read"]), declares("money.needs", [], peer), declares("money.behind", [], { required_actions: [{ capability_id: "money.needs" }] }),
+      declares("money.advice", ["model:invoke"]), declares("money.rate", ["materials:fetch"])],
+    more: Object.entries({
+      split: `const { people } = await services.actions.dependencies.invoke(${SIGN_IN}, {}); return { part: ${times} * people.length };`,
+      shared: `const people = await services.actions.dependencies.invoke(${SIGN_IN}, {}).then((one: any) => one.people, () => []); return { parts: people.map((name: string) => ({ name, part: ${times} })) };`,
+      ready: `return { ready: ${times} * Number(services.actions.availability(${SIGN_IN}).available) };`, everyone: `return { all: (await services.actions.dependencies.discover()).filter((one: any) => one.capability_id.startsWith("signin.")).length * ${times} };`,
+      plugins: `return { all: ${times} * (await services.installations.list()).length };`, quiet: `return { all: services.installations ? (await services.installations.list()).length : 0, total: ${times} };`, which: `return { all: ${times} * Number("installations" in services) };`,
+      papers: `return { readable: services.materials ? ${times} : 0 };`, needs: `return { times: ${times} };`, behind: `return { times: ${times} };`, advice: `return { times: ${times} };`, rate: `return { times: ${times} };`,
+      one: `return { title: (input as any).id.trim() };`, total: `return { total: ${total} };`,
+      own: `const mine = ${JSON.stringify({ capability_id: "money.list" })}; return { all: (await services.actions.discover()).length, there: !!await services.actions.discoverOne(mine), ready: services.actions.availability(mine).available, more: ${own} };`,
+    }).map(([id, body]) => `{ capability_id: "money.${id}", async handle(_caller: any, input: unknown) { ${body} } },`).join("\n") });
+  const h = await using(t, reads(1)), { ok, alike, problems, spaces: [space] } = await h.next(reads(100, { own: "1 + 0" })), told = (of: readonly { readonly code: string; readonly capability_id?: string }[]) => of.map(({ code, capability_id }) => [code, capability_id!.slice("money.".length)]);
+  assert.deepEqual([ok, alike, problems.map(({ code }) => code)], [true, false, ["read-not-compared"]]);
+  // What they say without is the same in both, or is a figure nobody could set right. Only `one` is the plugin's own doing, as it is in the person's own space; and what it asks of itself is all there.
+  assert.deepEqual(told(space!.findings).toSorted(), [...["advice", "behind", "everyone", "needs", "papers", "plugins", "quiet", "rate", "ready", "shared", "split", "which"].map(id => ["read-not-compared", id]), ["read-unanswered", "one"]]);
+  // A version that comes to want such a thing is not told that it broke the read.
+  const wants = found(await h.next(reads(1, { total: `(await services.actions.dependencies.invoke(${SIGN_IN}, {})).people.length` })));
+  assert.deepEqual(told(wants.filter(({ capability_id }) => capability_id === "money.total")), [["read-not-compared", "total"]]);
+});
+
+test("what a plugin looked for as it started, or reads of this computer with its own code, may be in all it says", { timeout: 300_000 }, async t => {
+  const starts = (start: string, more = ""): Money => ({ permissions: ["actions:invoke", "model:invoke"], start, shown: `id, title, amount, note${more}` }), codes = async (change: Money) => { const { alike, spaces } = await h.next(change); return [alike, spaces.flatMap(({ findings }) => findings.map(({ code, capability_id }) => [code, capability_id]))]; };
+  const h = await using(t, starts("")), untold = [false, [["read-not-compared", "money.list"]]];
+  assert.deepEqual(await codes(starts(`const { database, model } = services; void [database, model];`, ", 1 AS more")), [true, []], "an action that asks the model says so itself");
+  assert.deepEqual(await codes(starts(`const { database, installations } = services; void [database, installations];`, ", 2 AS more")), untold);
+  assert.deepEqual(await codes(starts(`const all = { ...services }; void all;`, ", 3 AS more")), untold);
+  assert.deepEqual(await codes(starts(`void services.actions.availability({ capability_id: "signin.list" });`, ", 4 AS more")), untold);
+
+  // It answers on a copy as it does where the disk is empty, and nobody sees that it wanted one. What is found to be other than it was is told all the same.
+  const disk = (times: number): Money => ({ declared: { local_access: { files: true, reason_text: { literal: "Counts the papers on the disk" } } }, actions: [declaredAction("money.disk", { query: true, permissions: ["money:read"] })], shown: `id, title, amount * ${times} AS amount, note`,
+    more: `{ capability_id: "money.disk", async handle() { const { readdirSync } = await import("node:fs"); try { return { papers: ${times} * readdirSync("/").length }; } catch { return { papers: 0 }; } } },` });
+  const other = await using(t, disk(1));
+  assert.ok((await other.installed(other.draft.plugin_uuid, "money.disk") as { papers: number }).papers > 0, "in the person's own space it answers");
+  assert.deepEqual(found(await other.next(disk(100))).map(({ code, capability_id }) => [code, capability_id]), [["entries-changed", "money.list"], ["read-not-compared", "money.list"], ["read-not-compared", "money.disk"]]);
 });
 
 test("a list whose entries nothing tells apart is compared as well, and a read that is gone is named", { timeout: 180_000 }, async t => {

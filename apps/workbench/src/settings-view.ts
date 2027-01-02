@@ -135,7 +135,7 @@ type SettingsFrame = {
 
 export type SettingsNotice = { plugin_id: string; label: string } & (
   | { state: "enable"; project_id: string; revision: string }
-  | { state: "blocked" | "failed" | "disabled"; code?: string | null }
+  | { state: "blocked" | "failed" | "disabled" | "trial"; code?: string | null }
 );
 
 export interface JudgmentSettingsView {

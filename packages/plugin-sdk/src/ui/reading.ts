@@ -112,6 +112,81 @@ export function renderMadeList(options: { readonly rows: readonly MwMadeRow[]; r
   return options.rows.length ? `<ul class="${cx("mw-made", options.className)}" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs ?? {})}>${options.rows.map(madeRow).join("")}</ul>` : "";
 }
 
+/** What opens in place under the words that are pressed: `html` is trusted markup, and without any the page reads it (`bindReadingChanges`). `along`: it opens together with what it stands in. */
+export interface MwEndBehind { readonly id: string; readonly html?: string; readonly along?: true }
+
+/** One thing of how a turn came out, in a few words of its one line. `behind` opens under the line, one at a time; `open` goes to the thing itself. */
+export interface MwEndFact {
+  readonly name: string;
+  readonly value?: string;
+  readonly counts?: { readonly added: number; readonly removed: number };
+  readonly behind?: MwEndBehind;
+  readonly open?: Attrs;
+  readonly attrs?: Attrs;
+}
+
+/** What is left of a turn: what it is, and under it where that was seen. */
+export interface MwEndItem {
+  readonly name: string;
+  readonly meta?: string;
+  /** It went wrong: the one mark with a colour. */
+  readonly failed?: boolean;
+  readonly behind?: MwEndBehind;
+  readonly actions?: readonly MwButtonOptions[];
+  readonly attrs?: Attrs;
+}
+
+/** One file or command in a list: its name, whose it is, and at the end of the row what it came to. */
+export interface MwEndRow {
+  readonly name: string;
+  readonly note?: string;
+  readonly value?: string;
+  readonly counts?: { readonly added: number; readonly removed: number };
+  readonly failed?: boolean;
+  /** The name is code: a command line. */
+  readonly code?: boolean;
+  readonly behind?: MwEndBehind;
+  readonly open?: Attrs;
+  readonly attrs?: Attrs;
+}
+
+const BRIEF = 72;
+/** A command as a sentence or a few words name it: on one line and no longer than can be taken in. Its steps, its record and what the model is told have it whole. */
+export function briefCommand(command: string): string {
+  const line = command.replace(/\s+/gu, " ").trim(), letters = [...line];
+  return letters.length > BRIEF ? `${letters.slice(0, BRIEF).join("").trimEnd()}…` : line;
+}
+
+const plainCounts = ({ added, removed }: { readonly added: number; readonly removed: number }) => [...(added ? [`+${added}`] : []), ...(removed ? [`−${removed}`] : [])].join(" ");
+const toBehind = ({ id, along }: MwEndBehind): Attrs => ({ "data-made-changes": id, "aria-expanded": "false", "aria-controls": id, ...(along ? { "data-opens-along": "" } : {}) });
+const behindHtml = (behind: MwEndBehind | undefined) => behind ? `<div class="mw-did__behind" id="${escapeHtml(behind.id)}" hidden>${behind.html ?? ""}</div>` : "";
+/** Words that open something are a button; words with nothing behind them are words. */
+const pressed = (className: string, html: string, { behind, open }: { readonly behind?: MwEndBehind | undefined; readonly open?: Attrs | undefined }, more: Attrs = {}) => behind || open
+  ? `<button type="button" class="${className}"${renderAttrs({ ...(behind ? toBehind(behind) : {}), ...open, ...more })}>${html}</button>` : `<span class="${className}"${renderAttrs(more)}>${html}</span>`;
+
+/** Files or commands, one a row with what each came to in a column of its own; what is behind a row opens under it. The rules are `DONE_LIST_STYLES`. */
+export function renderEndList(rows: readonly MwEndRow[]): string {
+  return `<ul class="mw-did">${rows.map(row => {
+    const value = [row.counts ? plainCounts(row.counts) : "", row.value ?? ""].filter(Boolean).join(" ");
+    return `<li${renderAttrs(row.attrs ?? {})}>${pressed("mw-did__row", `<span class="mw-did__what"${row.code ? " data-code" : ""}><b translate="no">${escapeHtml(row.name)}</b>${row.note ? `<small>${escapeHtml(row.note)}</small>` : ""}</span>`
+      + `<span class="mw-did__value"${row.failed ? " data-failed" : ""}>${escapeHtml(value)}</span>`, row)}${behindHtml(row.behind)}</li>`;
+  }).join("")}</ul>`;
+}
+
+/**
+ * How a turn came out, under its answer (115-7): what is left comes first, each in two lines, with one way to have it put right; everything else is
+ * one quiet line of words, and the word the person wants to look into opens what is behind it. Nothing to say draws nothing.
+ */
+export function renderTurnEnd(options: { readonly label: string; readonly facts: readonly MwEndFact[]; readonly left?: readonly MwEndItem[]; readonly act?: MwButtonOptions }): string {
+  const { facts, left = [], act } = options;
+  if (!facts.length && !left.length) return "";
+  const items = left.map(item => `<li class="mw-turn-end__item"${item.failed ? " data-failed" : ""}${renderAttrs(item.attrs ?? {})}>${pressed("mw-turn-end__name", `<b>${escapeHtml(item.name)}</b>${item.meta ? `<small>${escapeHtml(item.meta)}</small>` : ""}`, item)}`
+    + `${behindHtml(item.behind)}${item.actions?.length ? `<div class="mw-turn-end__acts">${item.actions.map(action => renderButton({ variant: "secondary", size: "sm", ...action })).join("")}</div>` : ""}</li>`).join("");
+  const line = facts.map(fact => pressed("mw-turn-end__fact", `<span>${escapeHtml(fact.name)}</span>${fact.counts ? `<span translate="no">${plainCounts(fact.counts)}</span>` : ""}${fact.value ? `<span>${escapeHtml(fact.value)}</span>` : ""}`, fact, { ...fact.attrs, ...(fact.behind ? { "data-one-at-a-time": "" } : {}) })).join("");
+  return `<section class="mw-turn-end" aria-label="${escapeHtml(options.label)}">${items ? `<ul class="mw-turn-end__left">${items}</ul>` : ""}${act ? `<div class="mw-turn-end__act">${renderButton({ variant: "secondary", size: "sm", ...act })}</div>` : ""}`
+    + `${line ? `<div class="mw-turn-end__line">${line}</div>${facts.map(fact => behindHtml(fact.behind)).join("")}` : ""}</section>`;
+}
+
 /** `open`: not known, the person may check. `checking`: being asked. `settled`: the answer came, and it has to say which. */
 export type MwUnsettledOptions = ({ readonly state: "open" | "checking" } | { readonly state: "settled"; readonly happened: boolean }) & {
   readonly text: string;

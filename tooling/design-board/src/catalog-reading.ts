@@ -1,4 +1,4 @@
-import { escapeHtml, READING_INDEX_STYLES, renderButton, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderOutcomes, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, READING_INDEX_STYLES, renderButton, renderEndList, renderMadeList, renderMaterialList, renderProcessLine, renderProcessTail, renderOutcomes, renderTurnEnd, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readTurn, renderTurn, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { CONVERSATION_READING_STYLES } from "@molis-ai/molis-work-design-system";
 import { sampleDiff } from "./catalog-display.js";
@@ -87,6 +87,12 @@ export function conversationReadingSection(say: CatalogSay): string {
     renderUnsettled({ state: "settled", happened: true, text: say("workbench.catalog-reading.mail-sent") }),
     renderUnsettled({ state: "settled", happened: false, text: say("workbench.catalog-reading.push-missed"), action: { label: say("workbench.catalog-reading.push-again") } }),
   ].join("");
+  const counts = { added: 12, removed: 4 }, files = renderEndList([{ name: "draft-store.ts", counts: { added: 9, removed: 4 }, behind: { id: "reading-specimen-file", html: sampleDiff(say, "unified") } }, { name: "composer.ts", counts: { added: 3, removed: 0 } }]);
+  const turnEnd = [
+    renderTurnEnd({ label: say("workbench.catalog-reading.made"), facts: [{ name: say("workbench.catalog-reading.files", { n: 2 }), counts, behind: { id: "reading-specimen-files", html: files } }, { name: say("workbench.catalog-reading.unit-tests"), value: say("workbench.catalog-reading.unit-passed", { n: 6 }) }] }),
+    renderTurnEnd({ label: say("workbench.catalog-reading.made"), left: [{ name: say("workbench.catalog-reading.browser-check"), meta: say("workbench.catalog-reading.step-check-failed"), failed: true, behind: { id: "reading-specimen-left", html: renderProcessTail(["Error: listen EADDRINUSE: address already in use :::4173"]) } }],
+      act: { label: say("workbench.catalog-reading.other-port") }, facts: [{ name: say("workbench.catalog-reading.files", { n: 2 }), counts }, { name: say("workbench.catalog-reading.unit-tests"), value: say("workbench.catalog-reading.unit-passed", { n: 6 }) }] }),
+  ].join("");
   const outcomes = renderOutcomes({ title: say("workbench.catalog-reading.cut-off"), items: [
     { outcome: "unknown", text: say("workbench.catalog-reading.mail") }, { outcome: "completed", text: say("workbench.catalog-reading.doc") },
     { outcome: "failed", text: say("workbench.catalog-reading.list") }, { outcome: "not-dispatched", text: say("workbench.catalog-reading.guide") }],
@@ -107,6 +113,7 @@ export function conversationReadingSection(say: CatalogSay): string {
     <template data-reading-changes>${sampleDiff(say, "unified")}</template>
     ${mark("process-line", specimen(escapeHtml(say("workbench.catalog-reading.specimen-process")), process))}
     ${mark("made-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-made")), made))}
+    ${mark("turn-end", specimen(escapeHtml(say("workbench.catalog-reading.specimen-turn-end")), turnEnd))}
     ${mark("unsettled", specimen(escapeHtml(say("workbench.catalog-reading.specimen-unsettled")), unsettled))}
     ${mark("outcomes", specimen(escapeHtml(say("workbench.catalog-reading.specimen-outcomes")), outcomes))}
     ${mark("material-list", specimen(escapeHtml(say("workbench.catalog-reading.specimen-materials")), materials))}

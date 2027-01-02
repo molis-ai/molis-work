@@ -6,8 +6,8 @@
 
 使用 macOS 桌面版、独立 Home 和本机测试账号。项目、报价和消息均为示例，没有访问日常 Home、系统剪贴板或真实服务账号。首轮定向回归基于 `ef5a46632d`。首次设置和跨插件实操使用 `85df903a41`。最终应用按 `0cd337c03d` 在独立工作树重新构建并签名。启动时核对包内提交号，锁屏后只读检查隔离项目，确认原消息、已读状态、未完成的待办和唯一来源仍在。未重跑最后一版的桌面点击流程。
 
-- **个人空间**。曾在首次设置选择「写代码」后关窗。原来重启后点继续会[回到语言页](qa5-resume-old.png)。现在从[个人空间](qa5-resume-card.png)点「继续设置」，[直接恢复到确认页](qa5-resume-fixed.png)，保留项目名、默认文件夹和首条消息。未提交模型请求。
-- **跨插件操作**。从[冬季采购首页](qa5-project-home.png)打开[订阅原文](qa5-feed.png)，核对「已加入收件箱」。回首页打开[同一条收件记录](qa5-inbox.png)，点击「转为待办」后从回执打开[待办详情](qa5-todo.png)。标题与消息一致，只有一条来源。点来源回到原收件箱标签。打开 Coding，确认未选模型时能看见提示和输入区。
+- **个人空间**。曾在首次设置选择「写代码」后关窗。原来重启后点继续会[回到语言页](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-resume-old.png)。现在从[个人空间](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-resume-card.png)点「继续设置」，[直接恢复到确认页](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-resume-fixed.png)，保留项目名、默认文件夹和首条消息。未提交模型请求。
+- **跨插件操作**。从[冬季采购首页](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-project-home.png)打开[订阅原文](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-feed.png)，核对「已加入收件箱」。回首页打开[同一条收件记录](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-inbox.png)，点击「转为待办」后从回执打开[待办详情](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/qa5-todo.png)。标题与消息一致，只有一条来源。点来源回到原收件箱标签。打开 Coding，确认未选模型时能看见提示和输入区。
 - **待复核**。首次打开示例项目出现一次「暂时无法读取账号状态」，点「重试」后恢复。仅观察到这次本地现象，无法认定与正式环境的 403 同源。
 - **正式环境**。此前查询登录方式返回 `403 POLICY_MISMATCH`，尚未核实具体配置。按要求只准备本地检查、受条件限制的补登记和复验脚本。模拟响应和内存数据库分别测试 4 与 18 个场景。未登录 Cloudflare，未读写生产库，未部署。
 

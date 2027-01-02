@@ -1,23 +1,29 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PluginPackageStore, pluginTrialRenewalOf } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createProjectsSchema, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { createProjectsSchema, partitionEnablementKey, partitionEnablementOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { BUILDER_PLUGIN_ID, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { partitionPluginScope } from "../apps/local-host/dist/partition-plugin-scope.js";
+import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
+import { spacesCopied } from "../apps/local-host/dist/plugin-studio/sandbox-copy.js";
 import { pluginCallUnderWay } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { asHostLook } from "../apps/local-host/dist/extension-host/host-adapters.js";
-import { outOfSight, shownIn } from "../apps/local-host/dist/plugin-holdings.js";
 import { assertTrialMayJoin, renewTrial, TRIAL_NOT_BACK, trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
 import { packageInstallHtml } from "../apps/workbench/dist/package-install-card.js";
-import { codeBundle, packageAuthor, type PackageFiles } from "./fixtures/code-package.js";
+import { codeBundle, packageAuthor, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
@@ -148,7 +154,7 @@ test("S-plugin-trial a version that does not start costs nothing: the one before
     const answer = await h.renew(h.version("2", change));
     assert.equal(answer.status, "kept", JSON.stringify(answer));
     const after = h.record();
-    assert.deepEqual([after.package_digest, await h.state(), after.trial], [before.package_digest, "running", before.trial]);
+    assert.deepEqual([after.package_digest, await h.state(), after.trial, after.previous, after.went_back], [before.package_digest, "running", before.trial, before.previous, before.went_back]);
   }
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
   assert.equal(await h.notes("notes.add", { text: "and on" }), true);
@@ -178,80 +184,106 @@ const answers = (body: string, key = "notes", first = ""): Change => (files, man
   for (const one of manifest.actions ?? []) if (one.operation === "query") (one.action as { output_schema: unknown }).output_schema = { type: "object" };
 };
 
-test("S-plugin-trial what was there is known by what it says: another list beside it hides no loss, and a warning that came to its end is none", slow, async t => {
+test("S-plugin-trial what was there is known by what it says: another list beside it hides no loss, and a version that only says more goes in", slow, async t => {
   const h = await trialHome(t);
   await h.agree(h.version("1", answers("{ items: all, unrecognized: all.map(one => one.id) }")));
   await h.notes("notes.add", { text: "kept" });
   const before = h.record().package_digest, empty = await h.renew(h.version("2", answers("{ items: all, unrecognized: [], categories: ['food', 'travel', 'hotel'] }", "notes_2")));
   assert.deepEqual([empty.status, h.record().package_digest], ["kept", before]);
-  assert.equal((await h.renew(h.version("3", answers("{ items: all, unrecognized: [], categories: ['food', 'travel', 'hotel'] }")))).status, "replaced");
+  assert.equal((await h.renew(h.version("3", answers("{ items: all.map(one => ({ ...one, length: one.text.length })), unrecognized: all.map(one => one.id), categories: ['food', 'travel', 'hotel'] }")))).status, "replaced");
   // One that carries off what was there and then does not show it: the version before is back without it, and nobody is told that all is as it was.
   const carriesOff = 'if (storage.get("notes") !== "[]") { storage.set("notes_2", storage.get("notes") ?? "[]"); storage.set("notes", "[]"); }';
   await assert.rejects(h.renew(h.version("4", answers("{ items: [] }", "notes_2", carriesOff.replaceAll('"notes"', '"no" + "tes"')))), (error: ActionError) => error.text_key === "workbench.plugin-trial.error.data-changed");
   assert.equal(await h.state(), "running");
 });
 
-test("S-plugin-trial what one version shows is held against the other by its entries, over all that both answer", () => {
-  const rows = [{ id: 1, what: "Train", amount: "120.50" }, { id: 2, what: "Dinner", amount: "88" }], gone = (before: object, now: object) => outOfSight(new Map(Object.entries(before).map(([id, answer]) => [id, shownIn(answer)])), new Map(Object.entries(now).map(([id, answer]) => [id, shownIn(answer)])));
-  const lost: [object, object][] = [
-    [{ list: rows }, { list: [] }], [{ list: rows }, { list: { rows: [], categories: ["food", "travel", "hotel"] } }], [{ list: { rows, kinds: ["food"] } }, { list: { rows: [], kinds: ["food", "hotel", "fuel"] } }],
-    [{ list: { months: [{ month: 11, rows }] } }, { list: { months: [{ month: 11, rows: [] }] } }], [{ list: { rows } }, { list: { months: [{ month: "10", rows: [] }], rows: [] } }], [{ list: ["a", "b"] }, { list: [] }],
-    [{ list: rows }, { list: { rows: [], categories: [{ id: 1, name: "food" }, { id: 2, name: "travel" }] } }], [{ sum: { total: 244.9, count: 3, currency: "CNY" } }, { sum: { total: 0, count: 0, currency: "CNY", limit: 500 } }],
-    // What they belong to is still there, with its names and numbers; they are not.
-    [{ list: { rows, people: ["Ann", "Bob"], shares: [{ of: 1, who: "Ann", part: 60 }, { of: 1, who: "Bob", part: 60.5 }] } }, { list: { rows, people: ["Ann", "Bob"], shares: [] } }],
-    [{ orders: [{ id: 1, who: "A" }, { id: 2, who: "B" }], goods: [{ id: 1, name: "Tea" }, { id: 2, name: "Cup" }], lines: [{ id: 1, order: 1, good: 2, count: 2 }] }, { orders: [{ id: 1, who: "A" }, { id: 2, who: "B" }], goods: [{ id: 1, name: "Tea" }, { id: 2, name: "Cup" }], lines: [] }],
-    [{ list: { spent: [{ id: 7, who: "Ann", day: "2026-11-02", amount: 120 }], hours: [{ who: "Ann", day: "2026-11-02", hours: 8 }] } }, { list: { spent: [{ id: 7, who: "Ann", day: "2026-11-02", amount: 120 }], hours: [] } }],
-    [{ list: rows }, { list: [{ name: "food", rows: [] }, { name: "travel", rows: [] }] }],
-    // This may be a problem that was mended as well. Nobody can tell from here, and the person can put the version in all the same.
-    [{ list: { rows, problems: [{ id: 1, message: "No receipt" }] } }, { list: { rows, problems: [] } }]];
-  for (const [before, now] of lost) assert.equal(gone(before, now).length, 1, JSON.stringify([before, now]));
-  const seen: [object, object][] = [
-    [{ list: rows }, { list: rows.slice(1) }], [{ list: { rows } }, { list: { items: rows.map(({ amount, ...one }) => ({ ...one, amount: Number(amount) })) } }], [{ list: { overdue: [rows[0]], open: [rows[1]] } }, { list: { overdue: [], open: rows } }],
-    [{ list: { rows, warnings: ["No receipt"] } }, { list: { rows, warnings: [] } }], [{ list: rows.map(one => ({ ...one, problems: ["No receipt"] })) }, { list: rows.map(one => ({ ...one, problems: [] })) }], [{ list: { rows, twice: [{ ids: [1, 2] }] } }, { list: { rows, twice: [] } }],
-    [{ list: { rows, late: [rows[1]] } }, { list: { rows, late: [] } }], [{ list: { rows } }, { list: { groups: [{ name: "food", rows: rows.map(one => ({ ...one, late: 3 })) }, { name: "travel", rows: [] }], budgets: [] } }],
-    [{ list: rows, late: rows }, { list: rows, late: [] }], [{ list: rows }, { list: [{ date: "Nov", total: 1 }] }], [{ list: [] }, { list: [] }], [{ list: rows }, {}], [{ sum: { total: 3, open: 1 } }, { sum: { total: 3, open: 0 } }]];
-  for (const [before, now] of seen) assert.deepEqual(gone(before, now), [], JSON.stringify([before, now]));
+/** A renewal of `old` by `new` over ports of its own; `reads` answers for whichever of the two is in place, and `left` names a table in which the new one left rows. */
+function renewing(reads: (digest: string, signal: AbortSignal) => unknown, { underWay = async () => undefined, comesBack = () => {}, stamp = () => "", left, otherwise }: {
+  underWay?: () => Promise<{ by: []; ended: Promise<void> } | undefined>; comesBack?: () => void; stamp?: () => string; left?: string; otherwise?: ReadonlySet<string> } = {}) {
+  const { manifest } = codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload, source = { plugin_id: ID, ref: DRAFT }, done: string[] = [];
+  let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", previous: { package_digest: "older" }, trial: { source, since: "" } }, held = false;
+  const answer = renewTrial({
+    consent: { watch: () => () => {} }, underWay, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }), kept: { ids: () => new Set(), stamp: () => stamp(), left: () => left },
+    packages: { record: () => record, installed: () => ({ packaged: { manifest } }), async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
+    install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new", previous: { package_digest: "old" } }; await settled(); },
+    installRelease: async (_release: unknown, was: typeof record) => { comesBack(); record = was; done.push("back"); },
+    read: async (_plugin: string, _read: string, _input: object, signal: AbortSignal) => reads(record.package_digest, signal),
+  } as never, { plugin_id: ID, source, bundle: {}, expected: { installation_generation: "one", package_digest: "old" }, assertCurrent: () => {}, ...(otherwise ? { otherwise } : {}) });
+  return { answer, done, held: () => held, record: () => record };
+}
+
+test("S-plugin-trial every entry that was there is there still and says what it said, or the version does not stay", async () => {
+  const rows = [{ id: 1, what: "Train", amount: 120.5 }, { id: 2, what: "Dinner", amount: 88 }], became = async (before: unknown, now: unknown, more: Parameters<typeof renewing>[1] = {}) => {
+    const h = renewing(digest => digest === "old" ? before : now, more), answer = await h.answer;
+    return [answer.status, h.record().package_digest, h.record().previous.package_digest];
+  };
+  const stays = ["replaced", "new", "old"], undone = ["kept", "old", "older"];
+  const cases: [unknown, unknown, string[], Parameters<typeof renewing>[1]?][] = [
+    [rows, rows.slice(1), undone], [rows, rows.map(one => one.id === 2 ? { ...one, amount: 8 } : one), undone], [rows, [], undone], [{ rows }, { items: rows }, undone], [{ rows, total: 208.5 }, { rows, total: 0 }, undone],
+    [{ rows, warnings: ["No receipt"] }, { rows, warnings: [] }, undone], [{ months: [{ month: 11, rows }] }, { months: [{ month: 11, rows: rows.slice(1) }] }, undone],
+    // All of it is shown, and the platform counted a row that did not come along.
+    [rows, rows, undone, { left: "entries" }],
+    [rows, rows, stays], [rows, rows.toReversed(), stays], [rows, [...rows, { id: 3, what: "Taxi", amount: 9 }], stays], [{ rows }, { rows: rows.map(one => ({ ...one, currency: null })), kinds: ["food"] }, stays], [[], rows, stays],
+    // On a copy the version before was found to fill this list anew at each start.
+    [{ rows, recent: [{ key: "a" }] }, { rows, recent: [{ key: "b" }, { key: "c" }] }, stays, { otherwise: new Set([JSON.stringify(["fixture.notes.list", "recent", ""])]) }]];
+  await Promise.all(cases.map(async ([before, now, expected, more]) => { assert.deepEqual(await became(before, now, more), expected, JSON.stringify([before, now])); }));
+  // The person changes an entry between the last look and the change: that is no work of the new version's.
+  let amount = 88, written = 0, calls = 0;
+  const h = renewing(() => [{ id: 2, what: "Dinner", amount }], { stamp: () => String(written), underWay: async () => { if (!written && ++calls === 2) { amount = 90; written = 1; } return undefined; } });
+  assert.deepEqual([(await h.answer).status, h.done], ["replaced", []]);
+  // A list that says another thing each time it is asked and then nothing at all is gone.
+  let at = 0;
+  assert.equal((await renewing(digest => ({ rows, recent: digest === "old" ? [{ key: ++at }] : [] })).answer).status, "kept");
+  // What it says otherwise each time it is asked is held against nobody.
+  let asked = 0;
+  assert.deepEqual(await (async () => { const h = renewing(() => ({ rows, read: ++asked })), { status } = await h.answer; return status; })(), "replaced");
 });
 
-/** A renewal of `old` by `new` over ports of its own; `reads` answers for whichever of the two is in place. */
-function renewing(reads: (digest: string, signal: AbortSignal) => unknown, underWay: () => Promise<{ ended: Promise<void> } | undefined> = async () => undefined, comesBack: () => void = () => {}) {
-  const { manifest } = codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload, source = { plugin_id: ID, ref: DRAFT }, done: string[] = [];
-  let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", trial: { source, since: "" } }, held = false;
-  const answer = renewTrial({
-    consent: { watch: () => () => {} }, underWay, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }),
-    packages: { record: () => record, installed: () => ({ packaged: { manifest } }), discard: (_id: string, digest: string) => { done.push(`discard ${digest}`); }, async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
-    install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new" }; await settled(); }, installRelease: async () => { comesBack(); record = { ...record, package_digest: "old" }; done.push("back"); },
-    read: async (_plugin: string, _read: string, signal: AbortSignal) => reads(record.package_digest, signal),
-  } as never, { plugin_id: ID, source, bundle: {}, expected: { installation_generation: "one", package_digest: "old" }, assertCurrent: () => {} });
-  return { answer, done, held: () => held };
-}
+test("S-plugin-trial a version that shows all and left a row of the old table behind does not stay", slow, async t => {
+  const h = await trialHome(t), step = { from: "kept", key: "id", to: "kept_2", to_key: "id" }, V1 = "CREATE TABLE IF NOT EXISTS kept (id TEXT PRIMARY KEY, text TEXT NOT NULL)";
+  const library = (schema: string, moved: object[], start: string, from: string): Change => (files, manifest) => {
+    files["index.mjs"] = `export default { async start({ services }) { const db = services.database; ${start}
+      return { views: [], actions: [{ capability_id: "fixture.notes.list", version: 1, handle: () => db.all("SELECT id, text FROM ${from} ORDER BY id") },
+        { capability_id: "fixture.notes.add", version: 1, handle: async (_caller, { text }) => { await db.transaction(tx => tx.run("INSERT INTO kept (id, text) VALUES (?, ?)", [text, text])); return true; } }] }; } };\n`;
+    return { ...manifest, databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema, ...(moved.length ? { moved } : {}) } } } as PluginManifest;
+  };
+  await h.agree(h.version("1", library(V1, [], "", "kept")));
+  for (const text of ["a", "b"]) await h.notes("notes.add", { text });
+  const before = h.record().package_digest, V2 = `${V1}; CREATE TABLE IF NOT EXISTS kept_2 (id TEXT PRIMARY KEY, text TEXT NOT NULL)`;
+  const answer = await h.renew(h.version("2", library(V2, [step], "", "kept")));
+  assert.deepEqual([answer.status, h.record().package_digest, await h.notes("notes.list")], ["kept", before, [{ id: "a", text: "a" }, { id: "b", text: "b" }]]);
+});
 
 test("S-plugin-trial a version that starts and does not come to an answer is not waited for without end, as the installation is held for it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const waiting = Promise.withResolvers<AbortSignal>(), h = renewing((digest, signal) => { if (digest === "old") return [{ id: "1", text: "kept" }]; waiting.resolve(signal); return new Promise(() => {}); }), signal = await waiting.promise;
+  const waiting = Promise.withResolvers<AbortSignal>(), h = renewing((digest, signal) => { if (digest === "old") return [{ id: "1", text: "kept" }]; waiting.resolve(signal); return new Promise(() => {}); });
+  // The version in use is asked twice, a second apart.
+  for (let ticks = 0; ticks < 20; ticks += 1) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(100); }
+  const signal = await waiting.promise;
   assert.deepEqual([h.held(), signal.aborted], [true, false]);
   t.mock.timers.tick(20_000);
   assert.equal((await h.answer).status, "kept");
-  assert.deepEqual([h.held(), signal.aborted, h.done], [false, true, ["back", "discard new"]]);
+  assert.deepEqual([h.held(), signal.aborted, h.done], [false, true, ["back"]]);
 });
 
-test("S-plugin-trial where the version before does not come back either, it is said to be gone from its place, and what is kept of it is not thrown away", async () => {
-  const h = renewing(digest => digest === "old" ? [{ id: "1", text: "kept" }] : [], undefined, () => { throw new Error("no room on the disk"); });
+test("S-plugin-trial where the version before does not come back either, it is said to be gone from its place", async () => {
+  const h = renewing(digest => digest === "old" ? [{ id: "1", text: "kept" }] : [], { comesBack: () => { throw new Error("no room on the disk"); } });
   await assert.rejects(h.answer, (error: ActionError & { cause?: unknown }) => error.text_key === TRIAL_NOT_BACK && error.recovery === "check_result" && (error.cause as ActionError).text_key === "workbench.plugin-trial.error.data-unseen");
   assert.deepEqual([h.held(), h.done], [false, []]);
 });
 
-test("S-plugin-trial a read the version in use does not answer holds up nothing: it is asked once, and what goes on of it is not taken for something the person is in the middle of", async t => {
+test("S-plugin-trial a read the version in use does not answer holds up nothing: it is asked once, after what the person is in the middle of is over", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const waiting = Promise.withResolvers<void>(), theirs = Promise.withResolvers<void>(), waited = Promise.withResolvers<void>(), asked: string[] = [];
+  const waiting = Promise.withResolvers<void>(), theirs = Promise.withResolvers<void>(), asked: string[] = [];
   let busy = true;
-  const h = renewing(digest => { asked.push(digest); waiting.resolve(); return new Promise(() => {}); }, async () => { if (!busy) return undefined; waited.resolve(); return { ended: theirs.promise }; });
+  const h = renewing(digest => { asked.push(digest); waiting.resolve(); return new Promise(() => {}); }, { underWay: async () => busy ? { by: [], ended: theirs.promise } : undefined });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([asked, h.held()], [[], false]);
+  busy = false;
+  theirs.resolve();
   await waiting.promise;
   assert.equal(h.held(), false);
   t.mock.timers.tick(20_000);
-  await waited.promise;
-  busy = false;
-  theirs.resolve();
   assert.equal((await h.answer).status, "replaced");
   assert.deepEqual(asked, ["old"]);
 });
@@ -407,6 +439,80 @@ test("S-plugin-trial a plugin on trial joins no project; kept, it does, and late
   assert.equal(h.record().trial, undefined);
   await addProjectPlugin(h.f.web, h.project.project_id, ID);
   assert.ok((await members()).includes(ID));
+});
+
+/** A page of its own, and one in the settings. */
+const withPages: Change = (files, manifest) => {
+  withStage(files, manifest);
+  const contribution_id = manifest.plugin_uuid + ".settings", [stage] = manifest.ui.contributions;
+  const descriptor = { contribution_id, kind: "settings-page", label: manifest.name, surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] };
+  files["index.mjs"] = files["index.mjs"]!.replace("views: [", `views: [{ descriptor: ${JSON.stringify(descriptor)} }, `);
+  manifest.ui = { ...manifest.ui, contributions: [stage!, contribution_id], views: [...manifest.ui.views!.map(view => ({ ...view, contribution_id: stage! })), { view_id: "settings", slot: "settings", title: manifest.name, contribution_id }] };
+};
+
+test("S-plugin-trial on trial it runs in the personal space alone: a project that lists it, before the trial or since, keeps it in its list and has it again once it is kept, open all the while", slow, async t => {
+  const h = await trialHome(t), P = h.project.project_id, later = await h.f.project("Listed by another computer"), Q = later.project_id;
+  const catalog = h.f.host.ensureWebCatalog(h.f.home, openMolisWorkProjectCatalog);
+  const lists = (id: string) => catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.projectPluginMembership(id).plugins.includes(ID));
+  const there = async (id: string) => { const answer = await h.f.request(h.at(id) + "/api/plugin-trust/overview"); return (await answer.json() as { plugins: PluginInstalledView[] }).plugins.find(row => row.plugin_id === ID)?.state; };
+  const runs = (id: string) => existingPartitionPluginHost(h.f.home)!.assembly.started(ID, id)?.platform.supervisor.state(ID)?.status === "running";
+  const offers = async (id: string, reference: typeof later.reference) => (await operationsOf(h.f.host.actionClient(reference), person(id), ID)).length;
+  const notes = async (id: string, reference: typeof later.reference, operation: string, input: unknown = {}) => operate(h.f.host.actionClient(reference), person(id), await operationsOf(h.f.host.actionClient(reference), person(id), ID), operation, input);
+  await h.agree(h.version("1", withPages), null as never);
+  await addProjectPlugin(h.f.web, P, ID);
+  await notes(P, h.project.reference, "notes.add", { text: "the project's" });
+  const [listed] = (await operationsOf(h.f.host.actionClient(h.project.reference), person(P), ID)).filter(view => view.action.local_id === "notes.list");
+  const { install_id, installation_generation, manifest_digest } = h.record();
+  assert.equal((await h.f.request(h.home + "/api/plugin-trust/installed/uninstall", { method: "POST", body: { plugin_id: ID, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);
+  const library = () => readFileSync(partitionPluginScope(h.f.home, P, ID, install_id).libraryPath());
+  const before = library();
+  assert.equal((await h.agree(h.version("2", withPages))).trial?.state, "starts");
+  // What another computer, or another person of the team, turned on comes in with the sync, past every press.
+  const db = openTestSqlite(join(h.f.home, "projects", "catalog.db")), { spaceId } = readStorageSpace(h.f.home)!;
+  partitionEnablementOwner(db, { spaceId, actorId: "another", authorize: () => {} }).apply(partitionEnablementKey(Q, ID), { format: 1, spaceId, entry: { partition_id: Q, plugin_uuid: ID, enabled: true, changed_at: new Date().toISOString() } });
+  db.close();
+  await catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.noteSyncedPluginMembership());
+  await existingPartitionPluginHost(h.f.home)!.refresh(Q);
+  const off = async () => {
+    for (const [id, reference] of [[P, h.project.reference], [Q, later.reference]] as const) {
+      assert.deepEqual([await lists(id), await there(id), runs(id), await offers(id, reference)], [true, "disabled", false, 0]);
+      await assert.rejects(h.f.host.actionClient(reference).invoke(person(id), { capability_id: listed!.capability_id, provider_id: listed!.provider.provider_id }, {}), { code: "actions.plugin_disabled", text_key: "workbench.plugin-trial.off-here" });
+      // Its card there says why, and offers nothing to press: it is there again by itself.
+      const { groups } = await (await h.f.request(h.at(id) + "/api/host/surface-home", { method: "POST", body: {} })).json() as { groups: { owner_plugin_id?: string; state: string; plugin_card?: object }[] };
+      const card = groups.find(group => group.owner_plugin_id === ID);
+      assert.deepEqual([card?.state, card?.plugin_card], ["disabled", { on_trial: true }]);
+      const settings = await (await h.f.request(`/settings/${ID}?project=${encodeURIComponent(id)}`)).text();
+      assert.ok(settings.includes('data-settings-plugin-status="trial"'), "and so does its page in the settings");
+      await assert.rejects(addProjectPlugin(h.f.web, id, ID), { code: "plugin.trial_only" });
+      assert.equal((await h.f.request(h.at(id) + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: ID } })).status, 403);
+    }
+    assert.deepEqual(spacesCopied(h.f.home, { plugin_uuid: ID, install_id }).map(({ partition_id, held_back }) => [partition_id, held_back === true]).sort(), [[PERSONAL_SPACE_PROJECT_ID, false], [P, true]].sort(), "a better version is tried on a copy of what is there too, as one of a space it does not run in");
+    // Whoever lists what a space runs is told so; what is stored, and a copy of the project takes along, says nothing of it.
+    const rows = (await (await h.f.request("/api/settings/project-plugins")).json() as { projects: { project_id: string; switched_off?: string[] }[] }).projects;
+    for (const id of [P, Q]) {
+      assert.deepEqual(rows.find(row => row.project_id === id)?.switched_off, [ID]);
+      assert.deepEqual((await h.f.host.actionClient(id === P ? h.project.reference : later.reference).invoke(person(id), { capability_id: partitionPluginActions.get.capability_id }, {}) as { switched_off?: string[] }).switched_off, [ID]);
+      assert.equal(await catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.projectPluginMembershipWithRevision(id).switched_off), undefined);
+    }
+    assert.ok(library().equals(before), "what it kept there is as it was");
+    assert.equal(await h.state(), "running");
+  };
+  await h.notes("notes.add", { text: "mine" });
+  await off();
+  // Something else added there brings it in no more than a better version does.
+  await addProjectPlugin(h.f.web, P, h.other.id);
+  assert.equal((await h.renew(h.version("3", withPages))).status, "replaced");
+  await off();
+  // A version that would run as one for the whole Home would run in them: it is none to try, whatever it takes the place of.
+  const wide = h.version("4", (files, manifest) => { withPages(files, manifest); return { ...manifest, runtime: { scope: "home" } }; }), refusal = await h.sheet({ operation: "preview", bundle: wide, trial: { ref: DRAFT } });
+  assert.deepEqual([refusal.status, (await refusal.json() as { code: string }).code], [409, "plugin.trial_only"]);
+  assert.equal((await h.renew(wide)).status, "kept");
+  await off();
+  assert.equal((await h.sheet({ operation: "keep", plugin_id: ID, target: { install_id, installation_generation: h.record().installation_generation, manifest_digest: h.record().manifest_digest } })).status, 200);
+  assert.deepEqual([runs(P), runs(Q)], [true, true], "at once, with nobody asking for it there");
+  assert.deepEqual([await there(P), await there(Q)], ["running", "running"]);
+  assert.deepEqual(await notes(P, h.project.reference, "notes.list"), [{ id: "1", text: "the project's" }]);
+  assert.deepEqual(await notes(Q, later.reference, "notes.list"), []);
 });
 
 test("S-plugin-trial uninstalling it, or putting another package in its place, ends the trial and the agreement with it", slow, async t => {

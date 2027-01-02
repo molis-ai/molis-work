@@ -9,13 +9,17 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES, homePrompts, memorySources } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { STORE } from "./fixtures/memory-service-home.js";
+import { typedIn } from "@molis-ai/molis-work-service-memory";
+import { memoryLearningSources } from "../horizontal/assistant/dist/assistant-inputs.js";
 
 // specs/ai-interaction-experience AC-07 (§15.9, BL-156): a question the Assistant asked survives a restart. The round is parked
 // on it, the card takes the answer, and the next round carries it. A next round that cannot start leaves the answer queued
@@ -30,15 +34,16 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 }
 
 /** A work whose round asked, then a restart: the Host and its runtime are opened again on the same storage. */
-async function parkedWork(t: TestContext, name: string, onContinued?: () => Promise<void>, supplements: string[] = []) {
+async function parkedWork(t: TestContext, name: string, onContinued?: () => Promise<void | Response>, supplements: string[] = [], asks: object = ASKED) {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), `interaction-parked-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const bodies: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
-    if (bodies.length > 1) await onContinued?.();
-    return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的，按 45 分钟约。");
+    const instead = bodies.length > 1 ? await onContinued?.() : undefined;
+    if (instead) return instead;
+    return bodies.length === 1 ? reply({ name: "ask-user", input: asks }) : reply(undefined, "好的，按 45 分钟约。");
   });
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
@@ -63,7 +68,7 @@ async function parkedWork(t: TestContext, name: string, onContinued?: () => Prom
   await current.adapter.close(); current = await open();
   const answer = (value = 45) => service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, pending_revision: asked.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value }] },
     { project_ref: project });
-  return { home, bodies, service, workId, runId, pendingId, answer, current: () => current };
+  return { home, bodies, service, workId, runId, pendingId, answer, current: () => current, reopen: async () => { await current.adapter.close(); current = await open(); } };
 }
 
 /** The request of the round after the answer: the Host's words, and the answer from the session's queue. */
@@ -107,6 +112,56 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
     return round.text;
   })));
   assert.equal(new Set(titles).size, 3);
+});
+
+test("of an answer given after a restart only what the person wrote is theirs to learn from; what they picked is not", { timeout: 60_000 }, async t => {
+  const f = await parkedWork(t, "written", undefined, [], { why: "约复盘会", questions: [{ id: "how", type: "text", prompt: "怎么约？" }, { id: "where", prompt: "在哪开？", options: [{ label: "三楼小会议室" }, { label: "线上" }] }] });
+  const asked = (await f.service.read(f.workId)).rounds[0]!, wish = "复盘会以后都放在周五下午";
+  await f.service.outcomes.answer(f.workId, { run_id: f.runId, pending_id: f.pendingId, pending_revision: asked.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: wish }, { question: 1, indexes: [0] }] }, { project_ref: project });
+  const view = await until(async () => { const read = await f.service.read(f.workId); return read.work.state === "completed" && read.rounds.length === 2 ? read : undefined; }, "the next round's end");
+  const read = async () => f.current().adapter.read({ session_id: view.work.session_id!, run_id: view.rounds[1]!.run_id! }), run = await read();
+  const turn = run.turns.find(one => one.said);
+  assert.equal(turn?.text, `${wish}\n三楼小会议室`, "the page shows the whole answer");
+  assert.deepEqual(memoryLearningSources([run], run.ref.run_id).said, [wish]);
+  const before = typedIn("web-user", [run]);
+  assert.deepEqual(before.map(one => one.text), [wish]);
+  // Read from storage by a Host that has just opened it, it is the same message of the same moment.
+  await f.reopen();
+  assert.deepEqual(typedIn("web-user", [await read()]), before);
+});
+
+test("an answer whose round could not start is the same message in the round that takes it up again, and is read from that one", { timeout: 60_000 }, async t => {
+  let refuse = true;
+  const f = await parkedWork(t, "again", async () => refuse ? new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "no credit" } }), { status: 400 }) : undefined, [], { why: "约复盘会", questions: [{ id: "how", type: "text", prompt: "怎么约？" }] });
+  const asked = (await f.service.read(f.workId)).rounds[0]!, wish = "复盘会以后都放在周五下午", { adapter } = f.current();
+  await f.service.outcomes.answer(f.workId, { run_id: f.runId, pending_id: f.pendingId, pending_revision: asked.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: wish }] }, { project_ref: project });
+  const failed = await until(async () => { const round = (await f.service.read(f.workId)).rounds[1]; return round?.phase === "failed" ? round : undefined; }, "the round that could not start");
+  refuse = false;
+  await f.service.send({ work_id: f.workId, request_id: randomUUID(), text: "继续" }, { project_ref: project });
+  const view = await until(async () => { const read = await f.service.read(f.workId); return read.work.state === "completed" && read.rounds.length === 3 ? read : undefined; }, "the round that took it up again");
+  const session_id = view.work.session_id!, runs = await Promise.all([failed.run_id!, view.rounds[2]!.run_id!].map(run_id => adapter.read({ session_id, run_id })));
+  const ids = runs.map(run => run.turns.flatMap(turn => turn.said ?? []).map(one => one.input_id));
+  assert.deepEqual([ids[0]!.length, ids[1]], [1, ids[0]]);
+  // Forgotten once, it is out of sight wherever it stands.
+  const { passages } = await adapter.searchSession!((await adapter.readSession({ runtime_id: "prologue", session_id })).owner, { text: "周五下午", session_id });
+  assert.ok(passages.length && passages.every(one => one.inputs.some(input => input.kind === "answer" && input.input_id === ids[0]![0])), JSON.stringify(passages));
+  const source = typedIn(LOCAL_PERSON_ACTOR_ID, [runs[1]!]).find(one => one.text === wish)!, prefs = { enabled: true, form: true, learn_from_work: true };
+  const owner = { adapter, sourceAllowed: () => true, sessionAllowed: async () => true, assistantSourceWork: () => ({ project_id: project.project_id }),
+    policy: { alive: () => true, prefsIn: () => prefs, bindableSpaces: () => [project.project_id], projectExists: async () => true } as never }, port = memorySources(() => owner);
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "assistant" as const, current_scene: "assistant", purpose: "management" as const, source_use: "learning" as const, session_id };
+  t.mock.method(adapter, "readSessionStatus", async () => ({ owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, status: {} }));
+  t.mock.method(adapter.sessionLifecycle!, "read", async () => ({ owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, view: { state: "active" } }));
+  assert.deepEqual((await port.resolve(caller, { app_id: "io.molis.work", target: STORE, refs: [{ event_id: source.event_id, version: source.version }] })).map(one => one.text), [wish], "from the round that completed");
+});
+
+test("an answer still waiting when its conversation goes on in a fresh session is the person's there too", { timeout: 60_000 }, async t => {
+  const f = await parkedWork(t, "moved", undefined, [], { why: "约复盘会", questions: [{ id: "how", type: "text", prompt: "怎么约？" }] });
+  const view = await f.service.read(f.workId), { adapter } = f.current(), wish = "复盘会以后都放在周五下午", from = { runtime_id: "prologue", session_id: view.work.session_id! };
+  await adapter.control({ session_id: from.session_id, run_id: f.runId }, { kind: "answer", pending_id: f.pendingId, pending_revision: view.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: wish }] }, undefined, true);
+  const { owner } = await adapter.readSession(from), next = await adapter.sessionLifecycle!.handoff!(from, randomUUID(), "复盘会");
+  const { ref } = await adapter.start({ ...owner, session: (await adapter.readSession(next)).session, task: "继续", queued: "carry", role_id: "assistant", role: { role_id: "assistant", execution: "operate", prompts: [], host_tools: [] } });
+  const run = await until(async () => { const read = await adapter.read(ref); return read.phase === "completed" ? read : undefined; }, "the round of the fresh session");
+  assert.deepEqual(typedIn(owner.actor_id, [run]).map(one => one.text), [wish]);
 });
 
 test("ordinary parked answer carries the rest of the queue in the same request", { timeout: 60_000 }, async t => {

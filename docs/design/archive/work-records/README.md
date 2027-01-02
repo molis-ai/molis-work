@@ -1,18 +1,10 @@
-# 工作记录：可点的定样（路线书第 21 批）
+# 工作记录：定样（路线书第 21 批）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/work-records)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：用户已定（2026-11-04）：记了什么 A 分类清单、保留与清理 A 期限加手动清理、占用 A 数字加分类条、覆盖与缺口 B 先列缺口，都是推荐方案；决定记在[原需求 §9](../../../../specs/observation-collection/spec.md#9-决策记录)。同日按用户的定样规则（[开发流程 §5](../../../../specs/post-anticorruption-roadmap/reference/development-workflow.md)：界面与原型按组件板实件做）把四个方案用组件板实件重做，版式和取舍不变。产品代码已随第 29 批接入全局设置「个人 → 工作记录」（[#2084](https://github.com/molis-ai/molis-work/pull/2084)，`fbc95f41ce`）。
 
 这是参考原型，不是产品界面。需求来源是[观测和采集层](../../../../specs/observation-collection/spec.md)（§2.1、§2.5、§2.6，OCL-02、09、11、12），设计见 [design.md](../../../../specs/observation-collection/design.md) §6～8，排期见[第 21 批](../../../../specs/post-anticorruption-roadmap/reference/batches/21.md)。
-
-## 怎么打开
-
-在仓库根目录运行，然后打开 <http://127.0.0.1:4421>：
-
-```sh
-python3 -m http.server 4421 --bind 127.0.0.1 --directory docs/design/work-records
-```
-
-也可以直接用浏览器打开本目录的 `index.html`。底下一条斜纹是**原型控制**，不是产品的一部分：选「块」与「状态」，切中英文和浅深色；「标出组件」见下；「还原」清掉本页记住的选择（`localStorage` 键 `molis-proto.work-records.v3`）。只画用户定下的方案；没选的方案（B 用一件事举例、C 底栏常驻标记、B 时间轴、B 增长趋势、C 存储总览、A 覆盖表、C 时间线）在提交 `a63034326` 里。
 
 ## 放在哪里
 

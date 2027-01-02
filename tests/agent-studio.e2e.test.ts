@@ -686,7 +686,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   await browser.click(STOP);
   await browser.waitFor(`!document.querySelector(${JSON.stringify(STOP)})`, WAIT_MS);
   await frame.waitFor(`document.querySelector(${JSON.stringify(SWAP)})?.checkVisibility()`, WAIT_MS);
-  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop-waiting" } }]);
+  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop" } }]);
   assert.match(String(await frame.evaluate(`document.querySelector(${JSON.stringify(SWAP)}).closest(".as-look").innerText`)), /november\.csv/u);
   assert.deepEqual(of("plugin_builder.tables.move"), []);
   await frame.click(SWAP);
@@ -937,9 +937,9 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
   const { draft } = await actions.invoke(studio.create, { title: "Units" });
   const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
-  // Only what the tool does is added: the page is the one the draft started with.
+  // Only what the tool does is added: the page is the one the draft started with. None says who may call it, so all of them are on it (decision 155).
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
-  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
+  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project",
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
   const measurements = ["Name", "Symbol", "System", "Quantity", "Country", "Plural", "Meters per unit"];
   const columns = Object.fromEntries(measurements.map((title, i) => [`field${i}`, { title, type: "string" }]));
@@ -1234,10 +1234,10 @@ test("Studio preview says why a page could not open, in the person's language", 
     return evaluate<string>("document.querySelector('[data-studio-sandbox-error]').innerText");
   };
   const mounting = await shown("export default function mount() { throw new Error('No rows for the chart'); }", "zh");
-  assert.match(mounting, /这个页面没能在预览里打开/u);
+  assert.match(mounting, /无法在预览中打开此页面/u);
   assert.match(mounting, /No rows for the chart/u);
   // A module that fails while it loads never reaches its mount function; the reason is still its own.
   const loading = await shown("throw new Error('Top level failure');\nexport default function mount() {}", "en");
-  assert.match(loading, /couldn’t open in the preview/u);
+  assert.match(loading, /Could not open this page in the preview/u);
   assert.match(loading, /Top level failure/u);
 });

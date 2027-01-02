@@ -20,7 +20,7 @@
 | 个人助理 | “分出去的子任务”列表可以打开子工作，子工作沿现有输入路径继续交流 | 助理子工作与 SDK 子代理按同一用户体验呈现，父子导航、直接对话及回报语义一致；不能只覆盖某一种派发来源 |
 | Coding | 时间线内子任务卡片与结果面板；过程、审批、停止、评价、返工准备和成果整合 | 子代理专属对话与输入，结束后继续，以及从父任务进入、返回和读取更新的完整动线 |
 
-源码依据：Coding 子任务卡片（91-4 起由任务板与对话自己的子任务标签接手）、[结果面板](../../../plugins/native/coding/src/browser/subagents.ts)、[助理子任务入口](../../../apps/workbench/src/scripts/client/assistant-island.ts)、[助理发送路径](../../../apps/local-host/src/assistant/assistant-service.ts)、[Agent Host 子代理投影](../../../horizontal/agent-host/src/adapters/prologue-subagents.ts)。Prologue 当前[公开入口](https://github.com/molis-ai/prologue/blob/e51233699c1463e3c8f0a8b08658c5860c962769/packages/sdk/src/composition/core/runtime.ts#L344)只提供 list/get/cancel；[子代理需求](https://github.com/molis-ai/prologue/blob/e51233699c1463e3c8f0a8b08658c5860c962769/docs/product/requirements/engines/orchestration/subagent.md#L91)区分 App 查看与父代理发话。不能把模型转向工具直接当作用户对话入口。
+源码依据：Coding 子任务卡片（91-4 起由任务板与对话自己的子任务标签接手）、[结果面板](../../../plugins/native/coding/src/browser/subagents.ts)、[助理子任务入口](../../../apps/workbench/src/scripts/client/assistant-island.ts)、[助理发送路径](https://github.com/molis-ai/molis-work/blob/9559afc7c27dd44ef797e36b2abcfc984b0bc68f/apps/local-host/src/assistant/assistant-service.ts)、[Agent Host 子代理投影](../../../horizontal/agent-host/src/adapters/prologue-subagents.ts)。Prologue 当前[公开入口](https://github.com/molis-ai/prologue/blob/e51233699c1463e3c8f0a8b08658c5860c962769/packages/sdk/src/composition/core/runtime.ts#L344)只提供 list/get/cancel；[子代理需求](https://github.com/molis-ai/prologue/blob/e51233699c1463e3c8f0a8b08658c5860c962769/docs/product/requirements/engines/orchestration/subagent.md#L91)区分 App 查看与父代理发话。不能把模型转向工具直接当作用户对话入口。
 
 ## 2. 范围与保留项
 
@@ -228,7 +228,7 @@ Prologue 提供无 UI 的公共合同，不包含 Molis Work 文案、组件、W
 **当前接口核对（2026-11-16，源码检查，未作运行验收）：**
 
 - 子列表的 `task`、`result` 和 `activity` 不是消息历史：[子任务投影](../../../horizontal/agent-host/src/adapters/prologue-subagents.ts)按执行尝试读取 SDK 事件，但返回的视图把当前尝试的用户开场与助手文本分别合并；先前尝试只给预算摘要。完整对话必须保留原消息、回执及执行尝试的关联，不能拆分这些合并文本来伪造历史。
-- 不能把 `child_run` 一律交给普通 `agent.session.read` / `agent.run.read` / 输入接口。现 [watchChild](../../../horizontal/agent-host/src/adapters/prologue-run.ts)只为有宿主审查需要的子任务保存独立 Host 索引；主目录的只读子任务等情况直接返回。[通用 Session 恢复](../../../horizontal/agent-host/src/adapters/prologue-recovery.ts)要求原索引，[输入动作](../../../horizontal/agent-host/src/session-actions.ts)又先经 `requireRun` 核对归属。[会话协调](../../../horizontal/agent-host/src/adapters/prologue-node-parts.ts)另有从父索引证明无独立索引子任务归属的路径，但这不自动赋予普通历史/输入接口同样能力。
+- 不能把 `child_run` 一律交给普通 `agent.session.read` / `agent.run.read` / 输入接口。现 [watchChild](../../../horizontal/agent-host/src/adapters/prologue-run.ts)只为有宿主审查需要的子任务保存独立 Host 索引；主目录的只读子任务等情况直接返回。[通用 Session 恢复](../../../horizontal/agent-host/src/adapters/prologue-recovery.ts)要求原索引，[输入动作](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/agent-host/src/session-actions.ts)又先经 `requireRun` 核对归属。[会话协调](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/agent-host/src/adapters/prologue-node-parts.ts)另有从父索引证明无独立索引子任务归属的路径，但这不自动赋予普通历史/输入接口同样能力。
 - 已有输入动作通过 `trustedSupplementInput` 取得可信原件并返回原回执；[deliverSteer](../../../horizontal/agent-host/src/adapters/prologue-inputs.ts)在运行结束或 `after-run` 时只把输入排入原 Session，**不会启动下一次执行**。因此「已排队」与「继续已开始」必须分开；不能用成功回执证明 SAI-05 接续已完成。
 
 对 58 的影响：公共读写接缝必须能表达上述原生历史、回执、不可用原因和显式继续；合同核对时用无独立 Host 索引的只读子任务以及有索引的写入子任务分别验证。若公共 Host 投影不足，在本节确定最小通用补口后实现；不先补造索引或把私有 SDK 账本交给浏览器。对 59 的影响：消费者真实接入仍须证明两类子任务的历史、输入、已结束续跑和重启路径，不能以普通会话路径通过代替。43-1 的助理业务派发归属不变。以上是接入限制及验证范围，未冻结新的 Host 方法名。

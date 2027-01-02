@@ -450,7 +450,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
       const verified = fresh, batch = [...sources]; fresh = false; sources.clear();
       if (trigger !== "invalidated" && view?.action) {
         const topic = `view:${view.view_id}` as const;
-        const answer = await molisWorkRequest<PluginRefreshOutput>(route("/api/host/plugin-page-actions"), { scope, signal, headers, body: { reference: view.action, input: { trigger, topics: [topic] } } });
+        const answer = await molisWorkRequest<PluginRefreshOutput>(route("/api/host/plugin-page-actions"), { scope, signal, headers, readOnly: true, body: { reference: view.action, input: { trigger, topics: [topic] } } });
         if (!answer?.changed || answer.revision !== undefined && answer.revision === revision) return;
         revision = answer.revision;
         if (answer.invalidated_topics && !answer.invalidated_topics.some(item => item === "self" || item === topic)) return;

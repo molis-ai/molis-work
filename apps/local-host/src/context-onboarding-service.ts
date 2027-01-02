@@ -37,6 +37,8 @@ import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
+export type ArrangementMessage = { text: string; request_id: string; purpose?: boolean };
+
 export interface ContextOnboardingPorts {
   withCatalog: LocalWebCatalogRunner;
   /** The person's actions in the new project; with `original_file`, for one import that comes with a file the Host staged. */
@@ -259,7 +261,8 @@ export function selectContextSources(home: string, id: string, input: Record<str
   journey.previewed = input.previewed === true;
   // Which plugin drafts, when several declare it (contract-design §2.5); kept by its id and checked against the takers when the round runs.
   if (typeof input.drafts_taker === "string" && input.drafts_taker.length <= 200) journey.drafts_taker = input.drafts_taker;
-  journey.wish = typeof input.wish === "string" && input.wish.trim() ? input.wish : undefined;
+  const wish = typeof input.wish === "string" ? input.wish : "";
+  journey.wish = wish.trim() === (journey.arrangement?.wish ?? "") ? undefined : wish;
   journey.pick = scenePick(input.pick);
   if (journey.oauth_status === "pending" && !journey.sources.some(s => s.kind === "mail" && s.selected)) {
     journey.oauth_status = "cancelled";
@@ -312,7 +315,7 @@ export async function decideContextSecret(
  * The person's words in the round's conversation (118-2). Nothing is started for them before they speak: the first message makes the
  * conversation, in the project the round is for, or in the personal space while its project is not made yet.
  */
-export async function sayToArrangement(home: string, id: string, said: { text: string; request_id: string }, ports: ContextOnboardingPorts,
+export async function sayToArrangement(home: string, id: string, said: ArrangementMessage, ports: ContextOnboardingPorts,
   guard: { readonly beforeEffect: () => Promise<void>; readonly assertCurrent: () => void }): Promise<ContextJourney> {
   const text = said.text.trim(), journey = loadContextJourney(home, id);
   if (!text) throw contextOnboardingErrors.invalid("Empty message", { key: "common.error.invalid" });
@@ -329,6 +332,7 @@ export async function sayToArrangement(home: string, id: string, said: { text: s
     now.phase = "arranging"; now.failure = undefined; now.failure_kind = null;
     // The person says it in their own words now, so the scene they had picked is no longer what the round is about.
     delete now.pick;
+    if (said.purpose) now.wish = text;
     return store.save(now);
   });
   const { work_id } = await ports.converse(home, { arrangement: id, project_id: draftPartition(open), ...(open.arrangement!.work_id ? { work_id: open.arrangement!.work_id } : {}),
@@ -562,7 +566,9 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   assertCaller();
   if (arranged && (!landed || (journey.existing && landed.project_id !== journey.project_id))) throw contextOnboardingErrors.invalid("The adopted scene is not this round's", { key: "common.error.invalid" });
   const title = journey.adoption?.title ?? landed?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
-  const body = journey.adoption?.body ?? (input.blank === true || landed ? proposalOf(journey)?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
+  const body = input.blank === true ? ""
+    : landed ? proposalOf(journey)?.understanding ?? ""
+    : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "";
   if (!title) throw contextOnboardingErrors.invalid("Project name is required", { key: "common.error.invalid" });
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
   if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("Existing project requires the organized result", { key: "common.error.invalid" });
@@ -818,7 +824,7 @@ export const contextOnboardingActions = {
   (entry, input, caller) => { assertOnboardingCallerCurrent(caller); return structuredClone(startContextJourney(entry.home, input.journey, entry.ports)); }),
   say: contextOnboardingDoor.define({ capability_id: "onboarding.context.say", scope: actionScope, effect: "local_write", metered: true,
     title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
-    input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
+    input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 }, purpose: { type: "boolean" } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
   async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, callerGuard(caller))),
   codeFolder: contextOnboardingDoor.define({ capability_id: "onboarding.context.code_folder", scope: actionScope, effect: "local_write",
     title: "选放代码的文件夹", description: "首次引导：打开系统的文件夹窗口，把本人选的文件夹定为放代码的地方。",

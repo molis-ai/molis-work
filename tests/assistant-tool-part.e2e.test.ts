@@ -23,14 +23,14 @@ test("a part for Claude Code: the card says what goes there, what it asks stands
     await page.wait("document.readyState === 'complete' && !!document.querySelector('[data-assistant-island]')", { timeoutMs: 60_000 });
     await page.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(id)} } }))`);
     await seen(once);
-    assert.match(await text(card), /将「限流」交给 Claude Code 处理[\s\S]*你自己的账号和额度/u);
+    assert.match(await text(card), /将「限流」交给 Claude Code 处理[\s\S]*你自己的账号、额度与设置/u);
     await shot("hand-over");
     const first = await page.evaluate<string>(`document.querySelector(${JSON.stringify(card)}).dataset.review`);
     await page.click(once);
 
     await page.wait(`(id => id && id !== ${JSON.stringify(first)})(document.querySelector(${JSON.stringify(card)})?.dataset.review)`, { timeoutMs: 60_000 });
     await seen(part);
-    assert.match(await text(part), /Claude Code 在等你点头/u);
+    assert.match(await text(part), /Claude Code 等待你批准/u);
     assert.match(await text(card), /npm test/u);
     await shot("asks");
     await page.viewport(390, 844);
@@ -43,7 +43,7 @@ test("a part for Claude Code: the card says what goes there, what it asks stands
     await h.say("再补上测试", id);
     await seen(once);
     await page.click(once);
-    await page.wait(`document.querySelector("${part}")?.innerText.includes("正在做")`, { timeoutMs: 60_000 });
+    await page.wait(`document.querySelector("${part}")?.innerText.includes("正在处理")`, { timeoutMs: 60_000 });
     await shot("running");
     await page.click(`${part} [data-tool-open]`);
     await page.wait(`document.body.innerText.includes("补上测试") && !!document.querySelector("[data-surface='sessions'], [data-work-tab*='sessions']")`, { timeoutMs: 60_000 }).catch(() => undefined);

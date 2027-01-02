@@ -4,6 +4,7 @@ import { fileReviewKey, fileReviewOf, readRoundStand, withRound, roundTask, type
 import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeStats } from "./changeset.js";
 import { codingOutputs, codingReportSteps, codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
 import { codingDraft } from "./drafts.js";
+import { helpersIn } from "./round-checks.js";
 import { codingActions, type CodingBeforeWrite, bodyOf } from "./route-entry.js";
 import { runGoalContext } from "./goal-context.js";
 import { displayCatalog } from "./skills.js";
@@ -42,8 +43,9 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
       return { call_id: command.call_id, output };
     } catch (error) { rethrowIfCancelledOrDenied(error); return { call_id: command.call_id, output: null }; }
   }));
+  const children = run.frozen.host_tools.includes("dispatch-subagent") ? await codingActions(context, beforeWrite).invoke(agent.listSubagents, [session, ref]).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }) : [];
   // The round number keeps two fixed reports of one session apart wherever they are listed.
-  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run),
+  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, helpers: children ? helpersIn(run.frozen.directory?.canonical_path, children) : "unreadable", steps: codingReportSteps(context, record.session_id, run),
     ...(run.frozen.skills.length ? { skills: await displayCatalog(codingActions(context, beforeWrite)) } : {}), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   await beforeWrite(); beforeWrite.assert_current();

@@ -1,12 +1,12 @@
 import { type AgentRunView, agentRoundOver, stoppedByPerson } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
-import { format, listArg, renderCollapsible, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, format, listArg, renderCollapsible, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioDraft } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
-import { against, asked, connected, doesSomething, foundWrong, latestRound, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
+import { against, asked, connected, doesSomething, done, foundWrong, latestRound, leavesBehind, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -125,22 +125,27 @@ const issueNames: Readonly<Record<string, string>> = {
   clipped: "plugin-builder.page.proof.clipped", missing: "plugin-builder.page.proof.missing", blocked: "plugin-builder.page.proof.blocked",
   covered: "plugin-builder.page.proof.covered", contrast: "plugin-builder.page.proof.contrast", focus: "plugin-builder.page.proof.focus", overflow: "plugin-builder.page.proof.overflow",
 };
-function checks(one: StudioRequirementState): string {
+/** What an action goes by to the person; nobody is shown its id. */
+const actionName = ({ action }: { readonly action?: string }): string => action === undefined ? t("plugin-builder.page.proof.an-action") : t("common.punctuation.quoted", { value: action });
+function checks(one: StudioRequirementState, builds: StudioFacts["builds"]): string {
   const note = (text: string) => `<span class="as-why">${esc(text)}</span>`;
-  if (one.carried_from) return note(t("plugin-builder.page.proof.earlier", { version: one.carried_from }));
+  if (one.carried_from) {
+    const from = builds.find(({ version }) => version === one.carried_from);
+    return from ? note(t("plugin-builder.page.proof.earlier", { at: dateArg(from.created_at, "month-day-time") })) : "";
+  }
   if (!one.verification) return "";
   const steps = one.verification.steps.map(step => {
     const status = t(step.ok ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
     switch (step.kind) {
-      case "invoke": return note(step.completed && step.checks ? t("plugin-builder.page.proof.compared", { action: step.capability_id!, matched: step.matched!, total: step.checks })
-        : t("plugin-builder.page.proof.action", { action: step.capability_id!, status }))
+      case "invoke": return note(step.completed && step.checks ? t("plugin-builder.page.proof.compared", { action: actionName(step), matched: step.matched!, total: step.checks })
+        : t("plugin-builder.page.proof.action", { action: actionName(step), status }))
         + (step.counts ?? []).map(({ expected, actual }) => note(t("plugin-builder.page.proof.count", { expected, actual }))).join("");
       case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
       case "reopen": return note(t("plugin-builder.page.proof.reopen", { status }));
       case "click": case "press": {
         const visible = t((step.visible ?? step.ok) ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
         const control = note(t("plugin-builder.page.proof.control", { status: visible }));
-        return !step.capability_id ? control : control + note(t("plugin-builder.page.proof.action", { action: step.capability_id,
+        return !step.capability_id ? control : control + note(t("plugin-builder.page.proof.action", { action: actionName(step),
           status: t(step.completed ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed") }));
       }
       case "layout": {
@@ -156,9 +161,9 @@ function checks(one: StudioRequirementState): string {
   return steps.join("");
 }
 
-function requirementLine(one: StudioRequirementState, version: string | null): string {
+function requirementLine(one: StudioRequirementState, { qa: { version }, builds }: Pick<StudioFacts, "qa" | "builds">): string {
   const said = one.person?.version === version ? one.person : undefined;
-  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one)}`,
+  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one, builds)}`,
     esc(one.result === null || said ? "" : t(RESULT[one.result])));
 }
 
@@ -181,8 +186,8 @@ function madeView(facts: StudioFacts): string {
     + (facts.qa.look === null && facts.qa.drawn.length ? line("made:drawn", glyph("circle-alert"), esc(t("plugin-builder.page.look.left", { count: facts.qa.drawn.length })), "", false) : "") + names("later", "circle", "plugin-builder.page.made.later", later) + "</ul>");
 }
 /** What was agreed, against what QA saw of this build: how many hold in one line, and which when it is opened. */
-const agreedView = ({ qa }: StudioFacts): string => !qa.requirements.length ? "" : renderCollapsible({ className: "as-fold", attrs: { "data-reading-key": "agreed" },
-  summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, qa.version)).join("")}</ul>` });
+const agreedView = ({ qa, builds }: StudioFacts): string => !qa.requirements.length ? "" : renderCollapsible({ className: "as-fold", attrs: { "data-reading-key": "agreed" },
+  summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, { qa, builds })).join("")}</ul>` });
 
 /** What only the person can see: said once, with the two answers beside it. */
 function lookAtView({ installed, qa }: StudioFacts, { onTrial }: PanelState): string {
@@ -194,18 +199,28 @@ function lookAtView({ installed, qa }: StudioFacts, { onTrial }: PanelState): st
 }
 
 /** What they found wrong in what they are trying, until another version is there: its answer is to have it changed. */
-function fixView({ qa }: StudioFacts, { working, busy }: PanelState): string {
+function fixView({ qa, builds }: StudioFacts, { working, busy }: PanelState): string {
   const wrong = foundWrong(qa);
-  return !wrong.length || working || busy === "sheet" ? "" : `<div ${key("fix")}><ul class="as-lines">${wrong.map(one => requirementLine(one, qa.version)).join("")}</ul>${buttons(press("fix", t("plugin-builder.page.update.mend"), { variant: "primary", size: "md", loading: busy === "fix" }))}</div>`;
+  return !wrong.length || working || busy === "sheet" ? "" : `<div ${key("fix")}><ul class="as-lines">${wrong.map(one => requirementLine(one, { qa, builds })).join("")}</ul>${buttons(press("fix", t("plugin-builder.page.update.mend"), { variant: "primary", size: "md", loading: busy === "fix" }))}</div>`;
 }
 
-/** A better version is made and the one in use is not it: why, and the press that puts it in. */
-function waitingView({ installed }: StudioFacts, { working, busy }: PanelState): string {
-  if (!installed || installed.current || working || busy === "sheet") return "";
+/** The last one that worked is not in use, and nothing was tried with it: how far it is, each thing said once on the screen. */
+function newerWords(facts: StudioFacts, { stopped }: PanelState): string {
+  return t(done(facts) ? "plugin-builder.page.update.waits" : leavesBehind(facts.qa) ? "plugin-builder.page.update.misfits" : facts.qa.previous ? "plugin-builder.page.update.previous"
+    : stopped === null ? "plugin-builder.page.update.unfinished" : "plugin-builder.page.update.newer");
+}
+const goOn = (busy: string | null): string => press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" });
+/** Another version is there than the one in use: how it is with it, and the press that puts it in. */
+function waitingView(facts: StudioFacts, state: PanelState): string {
+  const { installed } = facts, { busy } = state;
+  // The round is over and what came of it is not read yet: how far it is, is not known for that moment.
+  if (!installed || installed.current || state.working || busy === "sheet" || state.live && agentRoundOver(state.live)) return "";
   const { renewal } = installed;
   if (renewal?.state === "renewing") return nowView(t("plugin-builder.page.update.renewing"));
-  const said = renewal?.state === "asks_more" ? t("plugin-builder.page.update.asks-more") : renewal?.state === "kept" ? t(renewal.lost ? "plugin-builder.page.update.lost" : "plugin-builder.page.update.kept", { reason: renewal.reason }) : t("plugin-builder.page.update.waits");
-  return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${renewal?.state === "kept" ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : ""}${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
+  // What stopped it has its own line with the way to go on; where nothing says so, that way is here.
+  const unfinished = !renewal && !done(facts), resumes = unfinished && state.stopped === null && !working(facts);
+  const said = renewal?.state === "asks_more" ? t("plugin-builder.page.update.asks-more") : renewal?.state === "kept" ? t(renewal.lost ? "plugin-builder.page.update.lost" : "plugin-builder.page.update.kept", { reason: renewal.reason }) : newerWords(facts, state);
+  return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${renewal?.state === "kept" ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : resumes ? goOn(busy) : ""}${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : unfinished ? "plugin-builder.page.update.try-first" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
 }
 
 /**
@@ -239,7 +254,7 @@ export const turnsView = (at: number, all: number): string => {
   return `${step(at - 1, "chevron-left", t("plugin-builder.page.turns.before"))}<span>${esc(t("plugin-builder.page.turns.of", { at: at + 1, all }))}</span>${step(at + 1, "chevron-right", t("plugin-builder.page.turns.after"))}`;
 };
 
-export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null }
+export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null }
 
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));
@@ -274,15 +289,15 @@ export function headView(facts: StudioFacts, state: PanelState): string {
   const previous = facts.qa.previous && !state.working ? `<p class="as-note" ${key("previous")}>${esc(t("plugin-builder.page.ready.previous"))}</p>` : "";
   return previous + standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts, state) : "") + (stage === "trial" || stage === "kept" ? fixView(facts, state) : "") + madeView(facts) + agreedView(facts) : "");
 }
-const wrongView = ({ qa }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, qa.version)).join("")}</ul>`; };
+const wrongView = ({ qa, builds }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, { qa, builds })).join("")}</ul>`; };
 function standing(facts: StudioFacts, state: PanelState): string {
   const { stage, busy } = state, { plan } = facts.plan, now = state.working ? nowView(state.now) : "", place = `<div data-sheet ${key("sheet")}></div>`;
   const halted = state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>`;
   // What they use runs on whatever became of a change to it: that is said above it, with the way to go on.
-  const change = halted && `<div class="as-look" ${key("stopped")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(state.stopped!)}</span><span class="as-buttons">${press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" })}</span></div>`;
+  const change = halted && `<div class="as-look" ${key("stopped")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(state.stopped!)}</span><span class="as-buttons">${goOn(busy)}</span></div>`;
   switch (stage) {
     case "talk": return "";
-    case "pick": return busy === "sheet" ? place : (plan && !state.drawing ? (doesSomething(facts) ? lead(t("plugin-builder.page.pick.built"), t("plugin-builder.page.pick.built.note")) : "") + waysView(plan, state, doesSomething(facts)) : "") + place + `<div data-pad ${key("pad")}></div>` + now;
+    case "pick": return busy === "sheet" ? place : change + (plan && !state.drawing ? (doesSomething(facts) ? lead(t("plugin-builder.page.pick.built"), t("plugin-builder.page.pick.built.note")) : "") + waysView(plan, state, doesSomething(facts)) : "") + place + `<div data-pad ${key("pad")}></div>` + now;
     case "make": return state.working ? nowView(state.now, t("plugin-builder.page.now.meanwhile")) : "";
     case "halted": return lead(t("plugin-builder.page.halted.title"), t("plugin-builder.page.halted.note")) + halted + place + (busy === "sheet" ? "" : buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "primary", size: "md", loading: busy === "go-on" }),
       facts.builds.length ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""));
@@ -294,7 +309,7 @@ function standing(facts: StudioFacts, state: PanelState): string {
       const check = pending.length ? `<div ${key("pending")}>${heading(t("plugin-builder.page.ready.check", { count: pending.length }))}<ul class="as-lines">${pending.map(one => `<li>${esc(one.expected)}</li>`).join("")}</ul></div>` : "";
       return lead(title, t("plugin-builder.page.ready.note")) + check
         + (unchecked ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unchecked }))}</p>` : "")
-        + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
+        + change + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
     }
     case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
     case "kept": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
@@ -306,7 +321,7 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
   const { stage, busy } = state, { plan } = facts.plan, details = detailsView(facts, stage);
   switch (stage) {
     case "talk": return (plan ? stepsView(plan) : "") + (state.working ? nowView(state.now) : "")
-      + (state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>${buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" }))}`) + details;
+      + (state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>${buttons(goOn(busy))}`) + details;
     case "pick": return !plan ? "" : stepsView(plan, true) + pagesView(plan, state.picking.later) + rulesView(plan, state.picking) + usesView(facts.uses, { asking: true })
       + (state.drawing ? "" : row("own", t("plugin-builder.page.own.title"), `<p class="as-own">${esc(t("plugin-builder.page.own.note"))}</p>${buttons(press("picture", t("plugin-builder.page.own.picture"), { variant: "secondary", icon: "image" }), press("draw", t("plugin-builder.page.own.draw"), { variant: "secondary", icon: "edit" }))}`)) + details;
     // Before there is a build, only a plan says what it will use: without one nothing is known yet, and nothing is said.

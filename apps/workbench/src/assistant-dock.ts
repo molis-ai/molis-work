@@ -96,7 +96,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
             <div class="info-pane" id="info-pane" data-info-pane role="tabpanel" aria-labelledby="info-tab-info">
             <div class="assistant-event-card" data-assistant-event-card hidden></div>
             <div class="work-card work-place-card" data-info-place></div>
-            <section class="assistant-library-card" data-info-library aria-labelledby="info-library-title" hidden><h4 id="info-library-title">${uiText("workbench.assistant-reading.library")}</h4><div class="assistant-library" data-info-library-list></div></section>
+            <section class="assistant-library-card" data-info-library aria-labelledby="info-library-title" hidden><details data-info-library-fold><summary class="assistant-library-head" aria-expanded="false" aria-controls="info-library-list"><span id="info-library-title">${uiText("workbench.assistant-reading.library")}</span><span class="mw-num" data-info-library-count></span>${icon("chevron-down")}</summary><div class="assistant-library" id="info-library-list" data-info-library-list></div></details></section>
             ${renderDoneWhenCard()}
             ${renderContextCard()}
             </div>

@@ -1,9 +1,10 @@
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
-import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionUndoResult, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Api, ReadText, Session, View } from "./types.js";
+import type { Journey } from "../onboarding/state.js";
 import { SCENE_WORD, unfinishedSceneStep } from "../scene-onboarding.js";
 import { skillStateText } from "../skill-client.js";
 import { setText, workApiPath } from "./stage.js";
@@ -14,7 +15,7 @@ interface Open { id: string; proposal: ArrangementProposal }
 interface Adoption {
   work_id: string; project: string; title: string; proposal: string; offers: number;
   state: "adopting" | "done" | "undoing" | "retry-undo" | "undone"; adoption_id?: string;
-  names: Map<string, string>; undoNotes?: string[];
+  names: Map<string, string>; notes?: string[];
 }
 interface Options { thread: HTMLElement; session: Session; readText: ReadText; signal: AbortSignal; api: Api; inPartition(id: string, path: string): string }
 
@@ -65,7 +66,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     const state = adopted?.state ?? "idle";
     let html = "";
     if (adopted?.adoption_id) {
-      const status = adopted.undoNotes?.map(esc).join("<br>") || esc(readText(state === "undone" ? "workbench.assistant-setup.undone" : "workbench.assistant-setup.done", { title: adopted.title }));
+      const status = adopted.notes?.map(esc).join("<br>") || esc(readText(state === "undone" ? "workbench.assistant-setup.undone" : "workbench.assistant-setup.done", { title: adopted.title }));
       html = `<p class="assistant-setup__done" role="status">${status}</p>`
         + (state === "undone" ? "" : renderButton({ variant: "ghost", label: readText(state === "retry-undo" ? "common.control.retry" : "common.control.undo"), loading: state === "undoing", attrs: { "data-setup-act": "undo" } }));
     } else if (open && !(aside && sameProposal(aside, open))) {
@@ -128,6 +129,15 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     if (!signal.aborted) window.dispatchEvent(new CustomEvent(ASSISTANT_WENT_ON_EVENT, { detail: { work_id } }));
   }
 
+  function stepNotes(receipt: Adoption, steps: (BlueprintApplyStep | UndoStep)[]) {
+    return steps.flatMap(step => {
+      const name = receipt.names.get(step.part_id);
+      const reason = step.state === "skipped" ? step.reason : step.state === "applied" ? step.current : step.state;
+      if (!name || !reason || reason === "restored" || reason === "detached") return [];
+      return [name + " · " + readText(SCENE_WORD[reason])];
+    });
+  }
+
   async function adopt() {
     const here = project(), work_id = session.curId, run = session.view?.rounds.at(-1)?.run_id;
     if (!here || !work_id || !run || !open || !preview || adopted) return;
@@ -137,12 +147,14 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; paint();
     try {
       const applied = await molisWorkRequest<BlueprintAdoptionApplyResult>(scenes(here) + "apply", { body: { preview_id: preview.preview_id, part_ids: [...names.keys()], request_id: taken.id + ":adopt" }, signal });
-      await molisWorkRequest("/api/onboarding/context/" + encodeURIComponent(taken.id) + "/adopt", { body: { adoption_id: applied.adoption_id }, signal });
+      const journey = await molisWorkRequest<Journey>("/api/onboarding/context/" + encodeURIComponent(taken.id) + "/adopt", { body: { adoption_id: applied.adoption_id }, signal });
       if (signal.aborted) return;
       receipt.adoption_id = applied.adoption_id; receipt.state = "done";
+      receipt.notes = stepNotes(receipt, applied.steps);
+      if (journey.phase !== "complete") receipt.notes.unshift(journey.error || readText("workbench.arrange.adopt.part-way"));
       if (adopted === receipt) { open = null; preview = null; paint(); }
       changed(receipt, "blueprints.adoption.apply");
-      if (resume) void goOn(receipt, run).catch(() => { /* The setup stands; they can say it themselves. */ });
+      if (resume && journey.phase === "complete") void goOn(receipt, run).catch(() => { /* The setup stands; they can say it themselves. */ });
     } catch (error) {
       if (receipts.get(work_id) !== receipt || signal.aborted) return;
       receipts.delete(work_id);
@@ -160,16 +172,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     try {
       const { undo } = await molisWorkRequest<BlueprintAdoptionUndoResult>(scenes(receipt.project) + "revert", { body: { adoption_id: receipt.adoption_id, request_id: receipt.adoption_id + ":revert" }, signal });
       if (signal.aborted) return;
-      receipt.undoNotes = undo.steps.flatMap(step => {
-        const name = receipt.names.get(step.part_id);
-        if (!name || step.state === "restored" || step.state === "detached") return [];
-        return [name + " · " + readText(SCENE_WORD[step.state === "skipped" ? step.reason : step.state])];
-      });
+      receipt.notes = stepNotes(receipt, undo.steps);
       receipt.state = undo.steps.some(unfinishedSceneStep) ? "retry-undo" : "undone";
       changed(receipt, "blueprints.adoption.revert");
     } catch (error) {
       receipt.state = "retry-undo";
-      receipt.undoNotes = [molisWorkRequest.text(error)];
+      receipt.notes = [molisWorkRequest.text(error)];
     }
     if (receipt === adopted) paint();
   }

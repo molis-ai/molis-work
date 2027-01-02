@@ -400,7 +400,7 @@
 
 用户看过第四版以后的三条意见：视觉和动效交互上东西太杂，容易看糊涂；流的状态和编排不对；整体性不够，事项和事件各是什么、是什么关系，没表达好。
 
-可点原型：[`docs/design/screen-polish/archive/line.html`](../../../docs/design/screen-polish/archive/line.html)（样稿第 25 屏）。用户看后的意见：这一版也乱。下面的写法留作记录，不是决定。
+可点原型：[`docs/design/screen-polish/archive/line.html`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/screen-polish/archive/line.html)（样稿第 25 屏）。用户看后的意见：这一版也乱。下面的写法留作记录，不是决定。
 
 第四版的毛病出在哪：
 
@@ -481,7 +481,7 @@
 
 用户看过第五版以后的意见：说的不只是点了事件以后的样子，还有平常打字。原来输入框里的东西（当前事项、插件对象、谁处理那些选项）会挤掉打字的地方，还有别的问题（没有列出，要问）。线和输入框要当成一个整体来设计，第五版也乱。
 
-前五版都是在同一副骨架上加东西。这一轮先不做细节，把结构不同的方向并排画出来给用户挑：[`docs/design/screen-polish/archive/dirs.html`](../../../docs/design/screen-polish/archive/dirs.html)（样稿第 26 屏）。全是静态画面，都还没经用户看过，下面是提给用户挑的写法，不是决定。
+前五版都是在同一副骨架上加东西。这一轮先不做细节，把结构不同的方向并排画出来给用户挑：[`docs/design/screen-polish/archive/dirs.html`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/screen-polish/archive/dirs.html)（样稿第 26 屏）。全是静态画面，都还没经用户看过，下面是提给用户挑的写法，不是决定。
 
 三个方向共同的四条：
 
@@ -533,7 +533,7 @@
 
 读过的原始方案：[主线](../../work-mainline/spec.md) §4.1、§4.3（切换器、切换时主区、标签、右侧、助理范围一起换，输入框上显示「在：发布 v2」）；[统一输入](../../unified-input-voice/spec.md) §3–§5、§10.2（一个输入框、发给、场景控件、下一轮带上、语音；占位提示不承担说明发送目标）；[情境动线](../../context-program/spec.md) §21.2（情境条、下一步、从这一页开始与「继续最近的工作」）；[输入回执](../../ai-input-receipts/spec.md) §4.1（送达方式、目标芯片）；[草稿与返回](../draft-and-return/spec.md)（回来以后「接着做」）；[事项线](../../work-line/spec.md)（「每步先问我」的「接着做下一步？」）。上一稿漏了语音、场景控件、下一步、接着做，还把发给谁写进了占位的话，和统一输入 §3 不合。
 
-样稿：[`docs/design/screen-polish/archive/focus.html`](../../../docs/design/screen-polish/archive/focus.html)（第 27 屏）。全是静态画面，还没经用户看过，下面是提给用户看的写法，不是决定。
+样稿：[`docs/design/screen-polish/archive/focus.html`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/screen-polish/archive/focus.html)（第 27 屏）。全是静态画面，还没经用户看过，下面是提给用户看的写法，不是决定。
 
 1. **焦点签：我在哪。** 输入框上沿左边的一枚签，写着「事项 › 事件」。它就是发给谁、这句话属于哪件事；没选事件时只有事项名，没选事项时是项目名。框里不再有「发给」的片。
 2. **输入框就是切换器。** 点焦点签或按快捷键，清单从输入框向上展开，和输入框一样宽，输入框这时是筛选框：先列这件事项里的事件（等你的在最前，然后在办的、接下来的，办完的折起），再列别的事项，底下是新建事项、不选事项、整理主线（照主线 §4.1）。上下选，回车切换，Esc 回到刚才打了一半的字。
@@ -560,7 +560,7 @@
 - 发给谁、正在看、任务反馈的智能卡片、选择项、接续，都要有固定的区域；输入框上方除了标签，不要再有横向的层。
 - 和助理对话的界面也可以重新设计。
 
-可点原型：[`docs/design/screen-polish/archive/bar.html`](../../../docs/design/screen-polish/archive/bar.html)（样稿第 28 屏）。还没经用户看过，下面是提给用户看的写法，不是决定。
+可点原型：[`docs/design/screen-polish/archive/bar.html`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/screen-polish/archive/bar.html)（样稿第 28 屏）。还没经用户看过，下面是提给用户看的写法，不是决定。
 
 骨架一句话：**上面一排是事项，左右两边是这件事项里的事件，中间是对话。**
 

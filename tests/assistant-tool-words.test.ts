@@ -294,7 +294,7 @@ const STEP_WORDS = [
   ["memory-list", ["查看记忆", "正在查看记忆", "已查看记忆"], ["look at memories", "Looking at memories", "Looked at memories"]],
   // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
   ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
-  ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your approval"]],
+  ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your review"]],
   ["file-read", ["读取文件", "正在读取文件", "已读取文件"], ["read", "Reading", "Read"]],
   ["file-list", ["查看文件夹", "正在查看文件夹", "已查看文件夹"], ["list", "Listing", "Listed"]],
   ["file-search", ["搜索文件", "正在搜索文件", "已搜索文件"], ["search files", "Searching files", "Searched files"]],
@@ -302,7 +302,7 @@ const STEP_WORDS = [
   ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
   ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check command output", "Checking command output", "Checked command output"]],
   ["compact", ["概括早期对话", "正在概括早期对话…", "已概括早期对话"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
-  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the sidebar browser", "Checking the sidebar browser", "Checked the sidebar browser"]],
+  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the side panel browser", "Checking the side panel browser", "Checked the side panel browser"]],
   ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
   ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["interact with the page", "Interacting with the page", "Interacted with the page"]],
   ["computer-list", ["检查可用桌面", "正在检查可用桌面", "已检查可用桌面"], ["check available desktops", "Checking available desktops", "Checked available desktops"]],
@@ -324,7 +324,7 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
     }
     // A step without a verb of its own reads as a generic step, never as its raw tool name (27 audit ③ A1).
     assert.equal(process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" }),
-      (locale === "zh" ? "执行步骤 原文 — 结果未确认" : "Take a step 原文 — Result unconfirmed"));
+      (locale === "zh" ? "执行步骤 原文 — 结果未确认" : "Take a step 原文 — Outcome unconfirmed"));
   });
 });
 
@@ -343,12 +343,12 @@ test("a round in a folder says which of the person's checks stopped a step and w
   const wrote = (call_id: string, state: "completed" | "failed") => ({ call_id, name: "write", activity_kind: agentToolActivityKind("write"), target: `${call_id}.yml`, state, summary: "", at: null, sequence: 1 }) as const;
   withPageText("zh", [], () => {
     const read = (steps: Parameters<typeof presentActivity>[0], checks: AgentRoundChecks) => { const { process, after } = readRound(presentActivity(steps, true, undefined, checks), { checks }); return (process + after).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); };
-    assert.match(read([wrote("a", "failed")], { runs: [guard("stopped-step", "a", { output: "走评审\n再写" })] }), /被「守卫」拦下：走评审/);
-    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」没跑成，先停在这一步：找不到要跑的程序/);
+    assert.match(read([wrote("a", "failed")], { runs: [guard("stopped-step", "a", { output: "走评审\n再写" })] }), /已被「守卫」阻止：走评审/);
+    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」未能运行，已暂停于此步骤：找不到需要运行的程序/);
     const said = read([wrote("a", "completed")], { runs: [ran("failed", { exit_code: 2, output: "<bad>" }), guard("failed", "a", { exit_code: 1 })], unseen: 2 });
-    for (const words of [/「类型检查」没过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」出错了，没有拦/, /仓库的 2 条检查没跑/]) assert.match(said, words);
-    assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」出错了，没有拦/, "what it let by went by, whatever it judged of the next step");
-    assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令改的文件没查 后台命令改的/);
+    for (const words of [/「类型检查」未通过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」运行出错，未阻断后续步骤/, /仓库中的 2 项检查未运行/]) assert.match(said, words);
+    assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」运行出错，未阻断后续步骤/, "what it let by went by, whatever it judged of the next step");
+    assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令修改的文件未检查 由后台命令修改，之后未再检查/);
     assert.doesNotMatch(read([wrote("a", "completed")], { runs: [ran("passed")] }), /类型检查/, "nothing amiss, nothing to say");
     // What the AI says of a check of the person's, or of a file kept from it, stays open; a step that failed by itself still comes before its words.
     const folded = (step: Parameters<typeof presentActivity>[0][number], checks: AgentRoundChecks) => readRound(presentActivity([step], true, undefined, checks), { checks }).originalReply !== undefined;

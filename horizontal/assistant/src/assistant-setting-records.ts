@@ -87,6 +87,10 @@ export class AssistantSettingRecords {
     return checkedBudgets(this.effectiveValue(actor, ASSISTANT_BUDGET_SETTING));
   }
 
+  lookbackStart(actor: string, now: Date) {
+    return new Date(now.getTime() - lookbackHours(this.effectiveValue(actor, LOOKBACK_KEY)) * 3_600_000);
+  }
+
   proactive(actor: string) {
     return checkedProactive(this.effectiveValue(actor, ASSISTANT_PROACTIVE_SETTING));
   }

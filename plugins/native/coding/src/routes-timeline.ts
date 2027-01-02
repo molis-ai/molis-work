@@ -13,11 +13,11 @@ import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied }
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedSkills, mcpSources } from "./route-entry.js";
 import { savedConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
-import { codingRoundPlans, stepVerdictKey } from "./report.js";
+import { codingRoundPlans, readStepVerdict, saidOfLater, saveStepVerdict } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isValidFibonacciStoryPoints } from "./active-steps.js";
+import { isValidFibonacciStoryPoints, stepOfTask, type StepVerdict } from "./active-steps.js";
 import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { CodingSessionRecord } from "./store.js";
 
@@ -58,25 +58,20 @@ const ROUTES: RouteMaker[] = [
   (a) => {
     const { context, route } = a;
     return route("coding.evaluate-step", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution), body = bodyOf(request);
-      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution record", { key: "coding.server.session-no-record" });
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-      const ref = snapshot.runs.find(run => run.run_id === request.params.runId);
-      if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Original execution needs reconciliation", { key: "coding.server.check-original-first" });
-      const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
-      if (!agentRoundOver(run)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
-      const entry = codingRoundPlans(context, record.session_id, [run]).find(entry => entry.board);
-      const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
-      if (!board || !node || entry?.board_error || !node.reports.length) throw codingErrors.invalid("Step has no report to review", { key: "coding.server.step-no-report" });
-      if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingErrors.invalid("Step report changed before review", { key: "coding.server.step-report-changed" });
-      if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingErrors.invalid("Only a successful step report can be accepted", { key: "coding.server.accept-succeeded-only" });
-      const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+      const record = selected(a, request, execution), body = bodyOf(request), task = text(request.params.stepId, "coding.field.plan-step"), storage = context.services!.storage!;
+      const session = boardOf(record), snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
+      if (snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Original execution needs reconciliation", { key: "coding.server.check-original-first" });
+      const work = await context.services!.actions!.invoke(agentCollaborationActions.step, { ...session, node: task }, codingActionControl(beforeWrite));
+      const ref = snapshot.runs.find(run => run.run_id === work.run_id), run = ref && await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
+      if (run && !agentRoundOver(run)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
+      if (work.ended !== "succeeded" && work.ended !== "failed") throw codingErrors.invalid("Step has not been done", { key: "coding.server.step-no-report" });
+      if (body.generation !== work.generation || saidOfLater(storage, record.session_id, task)) throw codingErrors.invalid("Step was done again before review", { key: "coding.server.step-report-changed" });
+      // A command of a plan's step whose end nobody knows leaves the step open until the person has checked it (BL-222).
+      const board = run?.step_board, unknown = board?.nodes.some(node => node.unknown_outcome && `plan-${board.plan}.${node.id}` === stepOfTask(task)), { action } = body;
+      if (action !== "accepted" && action !== "needs-work" && action !== "none" || action === "accepted" && (work.ended !== "succeeded" || unknown)) throw codingErrors.invalid("Only a step that was done can be accepted", { key: "coding.server.accept-succeeded-only" });
+      const verdict: StepVerdict | null = action === "none" ? null : { status: action, notes: typeof body.notes === "string" ? body.notes.trim() : "", task, generation: work.generation, actor: request.actor_id, at: new Date().toISOString() };
       await beforeWrite(); beforeWrite.assert_current();
-      const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
-      const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;
-      const verdict = { revision: revision + 1, status: body.action, notes, taskboard_id: board.taskboard_id, board_version: board.version, actor: request.actor_id, at: new Date().toISOString() };
-      context.services!.storage!.set(key, JSON.stringify(verdict));
+      saveStepVerdict(storage, record.session_id, task, verdict);
       return { verdict };
     });
   },
@@ -142,7 +137,7 @@ const ROUTES: RouteMaker[] = [
         beforeWrite.assert_current();
         // Never replace a lost runtime reference with a new session: that would
         // silently lose history and could repeat effects after a restart.
-        const session = { ...record, state: "reconcile-required" as const };
+        const session = { ...record, priority, state: "reconcile-required" as const };
         return { session, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true, unreadable: true,
           error: errorCode(error) === "agent.session_unknown"
             ? codingText("coding.server.record-not-restored")
@@ -202,11 +197,14 @@ const ROUTES: RouteMaker[] = [
       return context.services!.actions!.invoke(agentCollaborationActions.revise, { ...boardOf(selected(a, request, execution)), change }, request.execution);
     });
   },
-  // What was done at one step, read when the person opens it.
+  // What was done at one step, and what the person made of it, read when they open it.
   (a) => {
     const { context, route } = a;
-    return route("coding.step-work", async (request, _api, execution, beforeWrite) =>
-      context.services!.actions!.invoke(agentCollaborationActions.step, { ...boardOf(selected(a, request, execution)), node: request.query?.step ?? "" }, codingActionControl(beforeWrite)));
+    return route("coding.step-work", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), task = request.query?.step ?? "";
+      const work = await context.services!.actions!.invoke(agentCollaborationActions.step, { ...boardOf(record), node: task }, codingActionControl(beforeWrite)), verdict = readStepVerdict(context.services!.storage!, record.session_id, task);
+      return { ...work, ...(verdict?.task === task && verdict.generation === work.generation ? { verdict } : {}) };
+    });
   },
   (a) => {
     const { context, route } = a;
@@ -309,6 +307,19 @@ const ROUTES: RouteMaker[] = [
     return route("coding.background-stop", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       return { stopped: await codingActions(a.context, beforeWrite).invoke(agent.stopBackground, [record.runtime_id, text(request.params.taskId, "coding.field.background-command")]) };
+    });
+  },
+  (a) => {
+    const { route } = a;
+    return route("coding.end-session", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), actions = codingActions(a.context, beforeWrite);
+      if (!record.runtime_session_id) return { cancelled: 0 };
+      // The round first, so that it starts nothing more; what it left running on its own is stopped after it.
+      const { cancelled } = await actions.invoke(agent.endConversation, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]);
+      for (const command of await actions.invoke(agent.readBackground, [record.runtime_id, record.runtime_session_id])) {
+        if (command.state === "running") await actions.invoke(agent.stopBackground, [record.runtime_id, command.task_id]);
+      }
+      return { cancelled: cancelled.length };
     });
   },
 ];

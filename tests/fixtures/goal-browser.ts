@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import type { Socket } from "node:net";
 import { after, type TestContext } from "node:test";
 import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
-import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { MolisWorkLocalHost, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
@@ -25,6 +25,8 @@ const CONTROL_TOKEN = "goals-risk-test-control-token-0123456789";
 const COMMAND_TIMEOUT_MS = 15_000;
 /** How long one cleanup step may take before the fixture reports it and goes on. */
 const CLEANUP_LIMIT_MS = 5_000;
+/** A shared Home closes every project its cases opened, where a case's own Home closes one. */
+const SHARED_CLEANUP_LIMIT_MS = 30_000;
 /** Browser-level commands that take a `browserContextId` and otherwise act on Chrome's default context. */
 const CONTEXT_COMMANDS = new Set(["Target.createTarget", "Browser.setDownloadBehavior", "Browser.grantPermissions", "Browser.resetPermissions"]);
 
@@ -101,12 +103,56 @@ export function sharedGoalChrome(options: { readonly chromeArgs?: readonly strin
   return shared;
 }
 
-/** Runs one cleanup step, recording a failure or a step that takes longer than `CLEANUP_LIMIT_MS` instead of throwing. */
-async function boundedCleanup(failures: unknown[], name: string, directory: string, action: () => Promise<unknown>): Promise<void> {
+/**
+ * One Home, Host and web server for several cases of a file in a row, for cases whose time goes into starting them (about six seconds each on CI).
+ * Each `openGoalBrowser` given it (`webOptions.home`) still gets a project of its own and, in the file's shared Chrome, a browser context
+ * of its own, so no case sees another's page storage, drafts or project. What is the Home's stays from case to case: the personal space, the
+ * models, and the list of every project's conversations, so a case that counts conversations counts its own project's. Only the first
+ * call's `prepareHome` and server options are used. A case that changes the Home, the Host or the server takes a Home of its own.
+ * Call it at the top level of the test file; its `after` hook ends the Home first and Chrome last.
+ */
+export interface SharedGoalHome {
+  readonly chrome: SharedGoalChrome;
+  /** Set once the first case has started them. */
+  served?: { readonly directory: string; readonly localHost: MolisWorkLocalHost | undefined; readonly server: ReturnType<typeof createSingleHomeTestWebServer>;
+    readonly origin: string; readonly frames: ReturnType<typeof observePluginFrames> };
+  /** Cleanup of what was started, run when the file ends; `also` runs after the Home's (a model the Home talks to). */
+  close?: (failures: unknown[]) => Promise<void>;
+  readonly also: Array<() => unknown>;
+  /** How many cases the present one has served. */
+  cases: number;
+}
+
+/** A Home slows down with the projects it has opened: on CI a case took twice as long from about the fifteenth on, and the Home twenty
+ * seconds to close. After this many cases the next one starts a new Home. */
+const CASES_PER_HOME = 8;
+
+/** Ends the Home, then what it talked to; what goes wrong is added to `failures`. */
+async function retireHome(home: SharedGoalHome, failures: unknown[]): Promise<void> {
+  await home.close?.(failures);
+  for (const end of home.also.splice(0)) try { await end(); } catch (error) { failures.push(error); }
+  home.close = home.served = undefined;
+  home.cases = 0;
+}
+
+export function sharedGoalHome(): SharedGoalHome {
+  // One hook ends the Home, then what it talked to, then Chrome, and reports at the end: a hook that threw could keep the next from running.
+  after(async () => {
+    const failures: unknown[] = [];
+    await retireHome(home, failures);
+    try { await home.chrome.close(); } catch (error) { failures.push(error); }
+    if (failures.length) throw new AggregateError(failures, "Shared Home cleanup failed");
+  });
+  const home: SharedGoalHome = { chrome: sharedGoalChrome(), also: [], cases: 0 };
+  return home;
+}
+
+/** Runs one cleanup step, recording a failure or a step that takes longer than its limit instead of throwing. */
+async function boundedCleanup(failures: unknown[], name: string, directory: string, action: () => Promise<unknown>, limitMs = CLEANUP_LIMIT_MS): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([action(), new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`Browser fixture cleanup timed out: ${name}; ${directory}`)), CLEANUP_LIMIT_MS);
+      timer = setTimeout(() => reject(new Error(`Browser fixture cleanup timed out: ${name}; ${directory}`)), limitMs);
     })]);
   } catch (error) { failures.push(error); }
   finally { clearTimeout(timer); }
@@ -125,9 +171,23 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   webOptions: Pick<WebServerOptions, "chooseDirectory" | "cloudImLease"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
     /** The file's shared Chrome: this call then opens its page in a browser context of its own instead of starting Chrome. */
     chrome?: SharedGoalChrome;
+    /** The file's shared Home, with its Chrome: this call then adds a project to it instead of starting a Home. Only with `"user"`. */
+    home?: SharedGoalHome;
     /** Fail closed instead of skipping when Chrome is unavailable. Defaults to `true` when `process.env.CI` is set. */
     requireChrome?: boolean } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {
+  const sharedHome = webOptions.home;
+  if (sharedHome && sharedHome.cases >= CASES_PER_HOME) {
+    const failures: unknown[] = [];
+    await retireHome(sharedHome, failures);
+    if (failures.length) throw new AggregateError(failures, "Shared Home cleanup failed");
+  }
+  const served = sharedHome?.served;
+  if (sharedHome) {
+    sharedHome.cases += 1;
+    assert.ok(catalogMode === "user" && completion === undefined && !functions && !workspaceFor && !pluginFixtures, "a shared Home serves plain project cases");
+    webOptions = { ...webOptions, chrome: sharedHome.chrome };
+  }
   const requested = process.env.MOLIS_WORK_TEST_CHROME;
   const chrome = locateTestChrome();
   const requireChrome = webOptions.requireChrome ?? Boolean(process.env.CI);
@@ -140,27 +200,16 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     return null;
   }
   // The Host keys its in-process registries by the real Home path. On macOS tmpdir() can contain a symlink.
-  const directory = await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-browser-")));
+  const directory = served?.directory ?? await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-browser-")));
   let store: LocalProjectDatabase | undefined;
-  let localHost: MolisWorkLocalHost | undefined;
+  let localHost = served?.localHost;
   let harness: ChromeHarness | undefined;
   let context: ChromeContext | undefined;
   const sharedListeners: (() => void)[] = [];
-  let server: ReturnType<typeof createSingleHomeTestWebServer> | undefined;
+  let server = served?.server;
   const connections = new Set<Socket>();
-  t.after(async () => {
-    const failures: unknown[] = [];
-    const cleanup = (name: string, action: () => Promise<unknown>) => boundedCleanup(failures, name, directory, action);
-    if (webOptions.chrome) {
-      // The file's Chrome stays for the next test: this test's listeners stop and its context (pages, cookies, cache,
-      // storage) is disposed. The file's `after` hook ends Chrome.
-      for (const stop of sharedListeners) stop();
-      await cleanup("browser context", async () => { await context?.close(); });
-    } else {
-      // The harness waits for Chrome's `exit` (never `close`: helpers can inherit stderr), forces it after a second
-      // and releases the pipe.
-      await cleanup("Chrome exit", async () => { await harness?.close(); });
-    }
+  const closeHome = async (failures: unknown[]) => {
+    const cleanup = (name: string, action: () => Promise<unknown>) => boundedCleanup(failures, name, directory, action, sharedHome ? SHARED_CLEANUP_LIMIT_MS : CLEANUP_LIMIT_MS);
     await cleanup("HTTP server", async () => {
       // The factory owns resources before listen(), including when Chrome startup fails.
       if (!server) return;
@@ -174,11 +223,41 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     await cleanup("project database", async () => { store?.close(); });
     // BROWSER-CLEAN-01: retry only this fixture's temporary Home; the 5s bound and final AggregateError still apply.
     await cleanup("temporary Home", () => rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+  };
+  if (sharedHome && !served) {
+    // A start that failed is cleaned up too, after a later case has started again.
+    const earlier = sharedHome.close;
+    sharedHome.close = async failures => { await earlier?.(failures); await closeHome(failures); };
+  }
+  t.after(async () => {
+    const failures: unknown[] = [];
+    const cleanup = (name: string, action: () => Promise<unknown>) => boundedCleanup(failures, name, directory, action);
+    if (webOptions.chrome) {
+      // The file's Chrome stays for the next test: this test's listeners stop and its context (pages, cookies, cache,
+      // storage) is disposed. The file's `after` hook ends Chrome.
+      for (const stop of sharedListeners) stop();
+      await cleanup("browser context", async () => { await context?.close(); });
+    } else {
+      // The harness waits for Chrome's `exit` (never `close`: helpers can inherit stderr), forces it after a second
+      // and releases the pipe.
+      await cleanup("Chrome exit", async () => { await harness?.close(); });
+    }
+    if (!sharedHome) await closeHome(failures);
     if (failures.length) throw new AggregateError(failures, "Browser fixture cleanup failed");
   });
   let databasePath = join(directory, "fixture.db");
   let projectId: string | null = null;
-  if (catalogMode === true || catalogMode === "seeded" || catalogMode === "user") {
+  if (served) {
+    const web = new LocalHostHttpClient({ origin: served.origin, controlToken: CONTROL_TOKEN });
+    const project = await createProject(web, "目录交互验证");
+    for (const plugin of webOptions.projectPlugins ?? []) await addProjectPlugin(web, project.project_id, builtinPluginUuid(plugin));
+    databasePath = project.database_path;
+    projectId = project.project_id;
+    // The project list starts on the project opened last, so this one is opened once, as a person who made it would.
+    const opened = await fetch(`${served.origin}/projects/${encodeURIComponent(projectId)}/`);
+    assert.equal(opened.status, 200, "the new project opens");
+    await opened.text();
+  } else if (catalogMode === true || catalogMode === "seeded" || catalogMode === "user") {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
     try {
       if (catalogMode === "seeded" || catalogMode === "user") {
@@ -218,10 +297,12 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     await seed(databasePath);
   } else databasePath = await catalogFixtureBoard(directory, seed);
   // T405-FULL-01: initial setup owns the Home only before the serving Host is created.
-  const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, ...serverOptions } = webOptions;
-  await prepareHome?.(directory);
+  const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, home: _sharedHome, ...serverOptions } = webOptions;
+  if (!served) await prepareHome?.(directory);
   // The observer of a project the catalog lists (the fixture board is one too) must use the managed mode before it can hold a SQLite connection open.
-  if (catalogMode !== "empty") store = openFixtureBoard(directory, databasePath);
+  // A running Host owns its Home's storage, so a case that joins it cannot look into its project's database beside it.
+  if (served) store = new Proxy({} as LocalProjectDatabase, { get() { throw new Error("A case in a shared Home reads through the product: its project's database is not open here"); } });
+  else if (catalogMode !== "empty") store = openFixtureBoard(directory, databasePath);
   else store = new LocalProjectDatabase(databasePath);
   if (completion !== undefined || functions || workspaceFor || pluginFixtures) {
     localHost = new MolisWorkLocalHost({ homeDirectory: directory, completeText: completion, functions, workspaceFor, pluginFixtures,
@@ -229,10 +310,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     const withCatalog: LocalWebCatalogRunner = localHost.configurePersonalPlanning(directory,
       localHost.ensureWebCatalog(directory, openMolisWorkProjectCatalog).withCatalog);
   }
-  server = createSingleHomeTestWebServer({ ...(catalogMode ? {} : { databasePath, projectId: DEMO_PROJECT_ID }), homeDirectory: directory, ...(localHost ? { localHost } : {}),
+  server ??= createSingleHomeTestWebServer({ ...(catalogMode ? {} : { databasePath, projectId: DEMO_PROJECT_ID }), homeDirectory: directory, ...(localHost ? { localHost } : {}),
     controlToken: CONTROL_TOKEN, ...serverOptions });
-  const { setFrameInitScript, observePageClient } = observePluginFrames(server);
-  server.on("connection", connection => {
+  const frames = served?.frames ?? observePluginFrames(server), { setFrameInitScript, observePageClient } = frames;
+  if (!served) server.on("connection", connection => {
     connections.add(connection);
     connection.once("close", () => connections.delete(connection));
   });
@@ -254,12 +335,13 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       throw error;
     }
   }
-  await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+  if (!served) await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
   await (await fetch(origin + "/health")).text();
-  const before = boardSnapshot(store, projectId ?? DEMO_PROJECT_ID);
+  if (sharedHome && !served) sharedHome.served = { directory, localHost, server, origin, frames };
+  const before = served ? {} as ReturnType<typeof boardSnapshot> : boardSnapshot(store, projectId ?? DEMO_PROJECT_ID);
   const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   await command("Target.activateTarget", { targetId });

@@ -325,7 +325,7 @@ function dayOf(timeZone: string | undefined): (at: unknown) => string {
 
 function checkedTimeZone(timeZone: string | undefined): string | undefined {
   if (timeZone === undefined) return undefined;
-  try { new Intl.DateTimeFormat("en", { timeZone }); return timeZone; }
+  try { new Intl.DateTimeFormat(undefined, { timeZone }); return timeZone; }
   catch { throw observationErrors.invalid_query("Unknown time zone", { key: "workbench.observation.error.time-invalid", args: { value: timeZone } }); }
 }
 

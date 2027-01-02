@@ -122,7 +122,7 @@ export function createMemoryPromotion(ports: {
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
         ...(note.matter ? { account: true as const } : {}),
-        reason: note.matter ? tryUiText("workbench.memory.change.accounted") ?? "From what you said over several rounds, each paragraph checked against your own words"
+        reason: note.matter ? tryUiText("workbench.memory.change.accounted") ?? "Summarized from your messages across several turns, each paragraph verified against your original words"
           : tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",
         undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
         content: facts.evidence.length ? { evidence: true } : {} };

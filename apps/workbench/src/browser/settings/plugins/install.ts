@@ -93,7 +93,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
   }
   panel.append(el("p", "settings-muted", readText(seesWorkKey([...view.permissions.map(item => item.permission), ...(shown.local_access?.network ? ["local:network"] : [])]))));
-  const closed = shown.closed_permissions ?? [], reopens = "workbench.closed-permissions.agreeing-reopens";
+  const closed = shown.closed_permissions ?? [], reopens = shown.replacing ? "workbench.closed-permissions.stays-off" : "workbench.closed-permissions.agreeing-reopens";
   if (view.permissions.length) panel.append(permissions(view.permissions, closed, reopens));
   panel.append(artifactReads(view.artifact_reads));
   if (view.jobs.length) panel.append(jobs(view.jobs));
@@ -168,14 +168,13 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
 function finishInstall(ctrl: ReviewController, shown: Preview, selected: InstallSpace) {
   const readText = globalThis.t.text;
   const { fail, toast } = ctrl.page;
-  const here = shown.already_installed_here;
-  const together = !here && shown.turns_on?.length
+  const together = shown.turns_on?.length
     ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) })
     : "";
   if (shown.already_installed && selected.project_id === ctrl.origin) {
     ctrl.close();
-    ctrl.load(here ? undefined : shown);
-    toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join") + together);
+    ctrl.load(shown);
+    toast(readText("workbench.settings-plugins.already-installed-join") + together);
     return;
   }
   ctrl.load(selected.project_id === ctrl.origin ? shown : undefined);
@@ -275,11 +274,8 @@ async function openInstallReview(
         if (live() && enabled) { ctrl.load(); void openInstallReview(ctrl, source, space); }
       });
     }
-    if (shown.already_installed_here) {
-      cancel.textContent = readText("common.control.done");
-      cancel.removeEventListener("click", ctrl.close);
-      cancel.addEventListener("click", () => { if (live()) void finishInstall(ctrl, shown, selected); });
-    } else {
+    if (shown.already_installed_here) cancel.textContent = readText("common.control.done");
+    else {
       const install = button(readText(shown.already_installed ? "workbench.install-review.join" : "workbench.settings-plugins.agree-install"), "primary");
       install.dataset.installConfirm = "";
       if (shown.preview.dependencies?.some(blocksInstall)) {
@@ -291,7 +287,7 @@ async function openInstallReview(
         await targetApi("/install/confirm", {
           preview_id: shown.preview_id, consent: true,
           ...(inheritPredecessorCheckbox?.checked ? { inherit_predecessor_grants: true } : {}),
-          ...(!shown.already_installed && shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
+          ...(!shown.already_installed && !shown.replacing && shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
         });
         if (!live()) return;
         await finishInstall(ctrl, shown, selected);

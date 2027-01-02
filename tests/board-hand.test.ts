@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AgentBoardChange, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t, boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 installTextForTest({ locale: "zh", packs: [JSON.parse(readFileSync("apps/workbench/resources/locales/zh.json", "utf8"))] });
 
@@ -111,6 +111,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
 
 // What the part reads of an event: the nearest element a selector names, with its data and value.
 class Part {
+  isConnected = true;
   dataset: Record<string, string> = {};
   value = "";
   constructor(readonly names: readonly string[], more: object = {}) { Object.assign(this, more); }
@@ -129,7 +130,13 @@ function take(hand: BoardHand, answer: (change: AgentBoardChange) => Promise<{ n
   return { sent, goneOn: () => goneOn,
     click: (target: Part) => part.click(event(target)),
     press: async (name: string, stepChange = "") => { const heard = part.click(event(new Part([name], { dataset: { task: "write", step: "write", stepChange } }))); await setImmediate(); return heard; },
-    write: async (names: string[], value: string) => { part.submit(event(new Part([...names, "textarea"], { value, dataset: { step: "write" } }))); await setImmediate(); },
+    write: async (names: string[], value: string, next?: (field: Part) => void) => {
+      const field = new Part([...names, "textarea"], { value, dataset: { step: hand.at ?? "write" } });
+      part.submit(event(field));
+      next?.(field);
+      await setImmediate();
+      return field.value;
+    },
     choose: async (name: "order" | "who", value: string, step = "write") => { part.click(event(new Part([`[data-step-${name}]`], { dataset: { step, ...(name === "order" ? { stepOrder: value } : { stepWho: value }) } }))); await setImmediate(); } };
 }
 
@@ -173,6 +180,39 @@ test("words the board would not take, for whatever reason, are still in the step
   await at.write(["[data-step-words]"], "写给客户看的说明");
   assert.deepEqual({ ...hand }, { at: "write", on: "write", words: "写给客户看的说明", said: { text: "连不上", problem: true } });
   assert.match(board(hand), /data-step-words=""[^>]*><textarea[^>]*>写给客户看的说明<\/textarea>/);
+});
+
+test("a reply only clears the words sent, leaving the next edit ready to submit", async () => {
+  const hand: BoardHand = { at: "write" }, at = take(hand, async () => ({ node: "revised", told: true }));
+  const first = "写说明", next = "写说明，附上图";
+  assert.equal(await at.write(["[data-step-words]"], first, field => { field.value = next; }), next);
+  const area = { value: next }, place = { querySelector: () => area } as unknown as HTMLElement;
+  keepHand(place, hand, tasks, {});
+  area.value += "  周五";
+  keepHand(place, hand, [task("revised", "queued", { changeable: true })], {});
+  assert.deepEqual([hand.at, hand.words], ["revised", next + "  周五"]);
+  const revised = area.value;
+  area.value = "";
+  keepHand(place, hand, undefined, {});
+  assert.equal(hand.words, "");
+  assert.equal(await at.write(["[data-step-words]"], revised), "");
+  assert.deepEqual(at.sent, [{ kind: "rename", node: "write", title: first }, { kind: "rename", node: "revised", title: next + "  周五" }]);
+});
+
+test("closing a reopened board while saving keeps what was written last", async () => {
+  const hand: BoardHand = { at: "+" }, at = take(hand, async () => ({ node: "added", told: false }));
+  await at.write(["[data-step-new]"], "改介绍", field => {
+    let area = field;
+    const place = { querySelector: () => area } as unknown as HTMLElement;
+    keepHand(place, hand, tasks, {});
+    keepHand(place, hand, undefined, {});
+    field.isConnected = false;
+    assert.equal(hand.words, "改介绍");
+    keepHand(place, hand, tasks, {});
+    area = new Part(["textarea"], { value: "接着发给客户" });
+    keepHand(place, hand, undefined, {});
+  });
+  assert.equal(hand.words, "接着发给客户");
 });
 
 test("what came of a change stands under the step it was about, not after the last one", async () => {
@@ -247,6 +287,8 @@ test("words being written are kept when their step begins or the connection is c
   // Nothing written, nothing to keep; and while the person's own change is on its way, its answer says what happened.
   const idle: BoardHand = { at: "write" }, sending: BoardHand = { at: "write", busy: true };
   keepHand({ querySelector: () => ({ value: "write", defaultValue: "write" }) } as never, idle, begun, { round: "r" });
+  area.value = area.defaultValue;
+  keepHand(place, sending, tasks, { round: "r" });
   keepHand(place, sending, begun, { round: "r" });
   assert.deepEqual([idle, sending], [{ now: { round: "r" } }, { at: "write", busy: true, now: { round: "r" } }]);
 });
@@ -260,24 +302,27 @@ test("words for a step that had begun meanwhile are kept, ready to be added as a
   assert.deepEqual([hand.at, hand.words, hand.said?.problem, hand.over], ["+", undefined, undefined, undefined], "the line is there for the next one, and the round was told");
 });
 
-test("the head of a step's record says who did it, what changed with its lines, and how each command ended", () => {
-  const work = { files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1 }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 };
-  const html = renderStepWork({ who: "评审者", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
-  assert.match(html, /执行方：评审者/);
-  assert.match(html, /修改了 1 个文件[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12[^]*−3/);
-  assert.ok(html.includes(t.text("common.board.work.commands", { count: 3 })));
-  assert.match(html, /npm test[^]*data-tone="error">[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中</);
-  assert.ok(html.includes('data-tone="error">' + t.text("common.board.work.exit", { code: 1 }) + '<'));
-  assert.match(html, /另有 2 条记录无法读取。/);
-  assert.doesNotMatch(renderStepWork({ who: "AI", work }), /<button/, "no way in where the page has no comparison");
-  assert.match(renderStepWork({ who: "AI", work: { files: [], commands: [] } }), /未修改文件，也未运行命令。/);
+test("a step's record says what it is, who did it, what changed, how each command ended and what they say of it, each in its place", () => {
+  const work = { generation: 2, ended: "succeeded", run_id: "run-1", said: "都<好>了。", files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1, unpassed: true, output: "1 <failed>" }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 } as const;
+  const html = renderStepWork({ title: "修<好>", who: "评审者", acceptance: "测试都过", verdict: "<i>你来定</i>", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
+  assert.match(html, /<h2>修&lt;好&gt;<\/h2><span>评审者<\/span>[^]*测试都过[^]*它说做完了，但 npm test 未通过。[^]*改了[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12 −3[^]*跑了[^]*npm test[^]*data-failed>失败（退出码 1）[^]*1 &lt;failed&gt;[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中<[^]*另有 2 条记录无法读取。[^]*它说[^]*都&lt;好&gt;了。[^]*<i>你来定<\/i>/);
+  assert.match(html, /data-made-changes="step-output:run-1:2:0"[^>]*data-opens-along/, "what is left is read at once");
+  const bare = (more: object = {}) => renderStepWork({ title: "a", who: "AI", work: { generation: 1, files: [], commands: [], ...more } });
+  assert.doesNotMatch(bare({ files: work.files }), /<button/, "no way in where the page has no comparison");
+  assert.match(bare(), /未修改文件，也未运行命令。/);
+  assert.doesNotMatch(bare({ commands: [{ command: "grep x", end: 1 }], ended: "succeeded" }), /它说做完了|data-failed/, "a look around that found nothing is no failure");
+  const long = `node ${"x".repeat(200)}`, left = bare({ ended: "succeeded", commands: [{ command: long, end: 1, unpassed: true }] });
+  assert.match(left, /它说做完了，但 node x+… 未通过。/); assert.ok(left.includes("x".repeat(200)), "the row has it whole");
+  // Whose each is, is said where it was not all one's.
+  const helped = [{ path: "b.ts", added_lines: 1, removed_lines: 0, helper: true }];
+  assert.match(bare({ files: [...work.files, ...helped] }), /b\.ts<\/b><small>子任务写的/);
+  assert.doesNotMatch(bare({ files: helped }), /子任务写的/);
   // What another plugin did is that plugin's to tell: here it is said where to look, never that nothing was done.
-  const elsewhere = { files: [], commands: [], elsewhere: true } as const;
-  const there = renderStepWork({ who: "画<图>", work: elsewhere, there: { plugin: "画<图>" } });
-  assert.match(there, /执行方：画&lt;图&gt;[^]*这一步在 画&lt;图&gt; 中完成，详情请到 画&lt;图&gt; 查看。/);
+  const elsewhere = { generation: 1, files: [], commands: [], elsewhere: true } as const;
+  const there = renderStepWork({ title: "a", who: "画<图>", work: elsewhere, there: { plugin: "画<图>" } });
+  assert.match(there, /画&lt;图&gt;[^]*这一步在 画&lt;图&gt; 中完成，详情请到 画&lt;图&gt; 查看。/);
   assert.doesNotMatch(there, /未修改文件|<button/);
-  assert.match(renderStepWork({ who: "AI", work: elsewhere, there: { plugin: "Coding", open: { label: "在Coding里打开", attrs: { "data-step-work-there": "" } } } }), /<button[^>]*data-step-work-there[^]*在Coding里打开/);
-  const mixed = renderStepWork({ who: "AI", work: { ...work, elsewhere: true } });
-  assert.match(mixed, /修改了 1 个文件[^]*此步骤的部分操作在其他插件中完成，此处无法显示。/);
-  assert.match(renderStepWork({ who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*重试/);
+  assert.match(renderStepWork({ title: "a", who: "AI", work: elsewhere, there: { plugin: "Coding", open: { label: "在Coding里打开", attrs: { "data-step-work-there": "" } } } }), /<button[^>]*data-step-work-there[^]*在Coding里打开/);
+  assert.match(renderStepWork({ title: "a", who: "AI", work: { ...work, elsewhere: true } }), /改了[^]*此步骤的部分操作在其他插件中完成，此处无法显示。/);
+  assert.match(renderStepWork({ title: "a", who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*重试/);
 });

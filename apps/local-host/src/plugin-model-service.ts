@@ -15,7 +15,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
-  configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
+  configuredModelChoices, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, type HostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt,
   type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, observeHostTextUsage,
   MANAGED_PROVIDER_ID,
 } from "@molis-ai/molis-work-service-models";
@@ -94,7 +94,7 @@ function classifyPluginModelFailure(error: unknown, receipts: readonly HostTextR
 function completePluginModelCall(
   home: PluginPlatformHome,
   prompt: PromptCall,
-  sent: PreparedPrompt,
+  { sent, send }: ReturnType<typeof resolved>,
   dispatch: PluginModelDispatch,
 ) {
   // Track errors thrown by the plugin's own `onText` callback so they are never vouched as Host refusals or read as provider reasons.
@@ -110,7 +110,6 @@ function completePluginModelCall(
     }
     const injected = team ? undefined : home.completeText();
     if (injected === null) throw platformRefusal(textModelRequired());
-    const text = sent.user;
     // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
     const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
     // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
@@ -157,9 +156,8 @@ function completePluginModelCall(
       } } : {}) };
     // Team use waits until the member still has access to the answer.
     const accept = team && sent.holdForRecipient();
-    const options = promptRequest(sent, request);
     if (injected) {
-      const answer = await injected(text, options);
+      const answer = await injected(sent.user, promptRequest(sent, request));
       if (!structured?.schema) return { text: answer, validateResult: () => {} };
       // A model the Host was given for a test is held to the same check Prologue makes of a configured one.
       let checked: { value: unknown } | undefined;
@@ -169,7 +167,7 @@ function completePluginModelCall(
     const generate = hostTextGeneration({ homeDirectory: home.directory, selection: dispatch.selection, savedOnly: team ? true : undefined });
     if (!generate) throw platformRefusal(textModelRequired());
     let result;
-    try { result = await generate(text, options); }
+    try { result = await send(generate, request); }
     catch (error) {
       // A failure raised by the plugin's own `onText` callback is never the Host's to vouch for or classify as a provider refusal,
       // even when the underlying inference runner wrapped or aborted the stream after the callback threw.
@@ -273,9 +271,9 @@ export function createPluginModelPort(
     },
     complete(owner, prompt, dispatch) {
       const call = async (settle: (sent: PreparedPrompt) => Promise<void>) => {
-        const sent = resolved(home.directory, register, owner, prompt, dispatch, declared(), methods?.());
-        await settle(sent);
-        return completePluginModelCall(home, prompt, sent, dispatch);
+        const prepared = resolved(home.directory, register, owner, prompt, dispatch, declared(), methods?.());
+        await settle(prepared.sent);
+        return completePluginModelCall(home, prompt, prepared, dispatch);
       };
       // A draft in the sandbox has what the person gave it and nothing they once said: their habits are read for a plugin of theirs only.
       return register === home.directory ? goingByHabits(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, call: dispatch.origin }, call, dispatch.signal,
@@ -306,9 +304,9 @@ function resolved(
   { system, material_notice_offsets }: PluginModelDispatch,
   declared: readonly PromptDefinition[],
   declared_methods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
-): PreparedPrompt {
+) {
   try {
-    return preparePrompt(register, {
+    const sent = preparePrompt(register, {
       ...(register === home ? {} : { locale: modelRoundLocale(home) }),
       owner_id: owner,
       prompt_id: prompt.prompt_id,
@@ -320,6 +318,10 @@ function resolved(
       material_notice_offsets,
       ...(system ? { before: system } : {}),
     });
+    // Bind both channels to the same registry result, including habits settled before dispatch.
+    const send = (generate: HostTextGeneration, request: HostTextRequestOptions) =>
+      generate(sent.user, promptRequest(sent, request));
+    return { sent, send };
   } catch (error) {
     if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw platformRefusal(pluginModelErrors.model_instruction_refused(`Plugin prompt is missing or invalid (${error.code})`, { key: "common.error.invalid" }));
     throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;

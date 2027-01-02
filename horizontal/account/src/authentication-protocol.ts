@@ -324,8 +324,11 @@ async function protocolSubmit(
     );
     t.verification = undefined;
   } else if (step === "CODE_LOGIN" || step === "PHONE_LOGIN") {
-    if (!t.verification)
-      throw accountErrors.forbidden("Phone verification is required", { key: "workbench.account.error.verify-phone" });
+    if (!t.verification) {
+      throw t.method === "EMAIL_CODE"
+        ? accountErrors.forbidden("Email verification is required", { key: "workbench.account.error.verify-code" })
+        : accountErrors.forbidden("Phone verification is required", { key: "workbench.account.error.verify-phone" });
+    }
     await protocolCall(
       ctx,
       t,

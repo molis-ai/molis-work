@@ -37,7 +37,7 @@ test("122-3 matters of two joined projects: checked when the person presses, dra
   await waitFor(`${CHECK}?.includes('船库改建')`);
 
   await t.test("the page says what will be read and what is left, and nothing is read before the press", async () => {
-    assert.match(await evaluate<string>(CHECK), new RegExp(`^检查事项关联助理将阅读个人空间和「(${own}|船库改建)」、「(${own}|船库改建)」中未完成事项的资料「印刷厂对接」未打开，不会读取。$`, "u"));
+    assert.match(await evaluate<string>(CHECK), new RegExp(`^检查事项关联助理将阅读我的工作台和「(${own}|船库改建)」、「(${own}|船库改建)」中未完成事项的资料「印刷厂对接」未打开，不会读取。$`, "u"));
     assert.equal(f.model!.requests.length, 0);
     await shot("across-1-before");
   });

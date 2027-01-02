@@ -3,6 +3,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE, type AssistantProactive } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { AssistantStore, ProactiveGate, forgetProactiveProject, type ProactiveAsk } from "@molis-ai/molis-work-app-local-host/testing";
+import { CALL_USE, callUsage, freshInput } from "../horizontal/assistant/dist/assistant-usage-ledger.js";
 
 const ACTOR = "web-user", ZONE = "Asia/Shanghai";
 const on: AssistantProactive = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true };
@@ -17,7 +18,7 @@ function gateAt(start = "2026-12-30T01:00:00.000Z") {
     const answer = await gate.begin(ask(over));
     assert.ok("look" in answer, `expected a look, got ${JSON.stringify(answer)}`);
     const work_id = `work-${answer.look.look_id}`;
-    gate.runsIn(answer.look.look_id, work_id);
+    gate.runsIn(answer.look.look_id, work_id, `run-${answer.look.look_id}`);
     if (use) store.usage.record(ACTOR, { work_id, run_id: `run-${answer.look.look_id}`, ended_at: clock.now.toISOString(), input: 90_000, output: use.output, cached_input: 60_000,
       coverage: { input: "reported", output: "reported", cached_input: "reported" }, ...(use.fresh === undefined ? {} : { fresh: use.fresh }) });
     return answer.look;
@@ -47,7 +48,7 @@ test("117-5 it looks only once the person turned it on, a Skill for it is on and
 
 test("117-5 the first time a day needs no change, the second needs four hours and one, and there is no third", async () => {
   const { gate, look, hold, later } = gateAt();
-  gate.end((await look({ changedSince: async () => { throw new Error("not asked the first time"); } })).look_id);
+  gate.end((await look({ changedSince: async () => { throw new Error("not asked the first time"); } })).look_id, "done");
   later(3);
   assert.equal(await hold(), "looked");
   later(1);
@@ -55,18 +56,18 @@ test("117-5 the first time a day needs no change, the second needs four hours an
   assert.equal(await hold({ changedSince: async () => null }), "unchanged", "records that cannot tell are no change");
   const second = await look();
   assert.equal(second.nth, 2);
-  gate.end(second.look_id);
+  gate.end(second.look_id, "done");
   later(5);
   assert.equal(await hold(), "looked");
 });
 
 test("117-5 a day is the person's own, also where they travel, and what was missed is not made up for", async () => {
   const { gate, look, hold, clock } = gateAt("2026-12-30T15:30:00.000Z");
-  gate.end((await look()).look_id);
+  gate.end((await look()).look_id, "done");
   clock.now = new Date("2026-12-30T16:30:00.000Z");
   const next = await look();
   assert.deepEqual([next.day, next.nth], ["2026-12-31", 1], "past midnight in Shanghai");
-  gate.end(next.look_id);
+  gate.end(next.look_id, "done");
   clock.zone = "America/Los_Angeles";
   assert.equal(await hold(), "looked", "back on December 30, where it looked an hour ago");
 });
@@ -76,7 +77,7 @@ test("117-5 two that ask at the same moment begin one look", async () => {
   const answers = await Promise.all([gate.begin(ask()), gate.begin(ask()), gate.begin(ask({ project_id: "p2" }))]);
   assert.equal(answers.filter(answer => "look" in answer).length, 1);
   const { gate: again, ask: asking, look, later } = gateAt();
-  again.end((await look()).look_id);
+  again.end((await look()).look_id, "done");
   later(5);
   const both = await Promise.all([again.begin(asking()), again.begin(asking())]);
   assert.equal(both.filter(answer => "look" in answer).length, 1);
@@ -86,11 +87,11 @@ test("117-5 what a day says is counted over every project, and handing in more k
   const { gate, look, hold, later } = gateAt();
   const first = await look();
   assert.equal(gate.keep(first.look_id, ["a", "b"], on).length, 2);
-  gate.end(first.look_id);
+  gate.end(first.look_id, "done");
   assert.deepEqual(gate.keep(first.look_id, ["late"], on), [], "a look that is over hands in nothing");
   const other = await look({ project_id: "p2" });
   assert.deepEqual(gate.keep(other.look_id, ["c", "d"], on).map(one => one.body), ["c"]);
-  gate.end(other.look_id);
+  gate.end(other.look_id, "done");
   assert.equal(await hold({ project_id: "p3" }), "said_enough");
   assert.equal(await hold({ project_id: "p3", preference: { ...on, daily_suggestions: 5 } }), "look");
   gate.endOpen(); later(24);
@@ -111,17 +112,17 @@ test("117-5 switched off, paused or left out meanwhile, a look hands in nothing 
 
 test("117-5 use is counted at full price, only against a limit the person set, and one nobody told stops the day", async () => {
   const { gate, look, hold } = gateAt(), limited = { ...on, daily_tokens: 40_000 };
-  gate.end((await look({}, { fresh: 30_000, output: 5_000 })).look_id);
+  gate.end((await look({}, { fresh: 30_000, output: 5_000 })).look_id, "done");
   assert.deepEqual(gate.used(), { tokens: 35_000, looks: 1, projects: 1 });
   assert.equal(gate.perLook(), 35_000);
   assert.equal(await hold({ project_id: "p2", preference: limited }), "look");
   gate.endOpen();
   const { gate: full, look: looks, hold: holds } = gateAt();
-  full.end((await looks({}, { fresh: 38_000, output: 2_000 })).look_id);
+  full.end((await looks({}, { fresh: 38_000, output: 2_000 })).look_id, "done");
   assert.equal(await holds({ project_id: "p2", preference: limited }), "used_enough");
   assert.equal(await holds({ project_id: "p2" }), "look", "no limit, no hold");
   const { gate: silent, look: untold, hold: asked } = gateAt();
-  silent.end((await untold({}, { output: 100 })).look_id);
+  silent.end((await untold({}, { output: 100 })).look_id, "done");
   assert.equal(silent.used().tokens, null);
   assert.equal(await asked({ project_id: "p2", preference: limited }), "use_unknown");
   assert.equal(await asked({ project_id: "p2" }), "look");
@@ -170,4 +171,82 @@ test("117-5 what nobody answered stands for three days, and an answer can be tak
   gate.answer(first!.suggestion_id, "declined");
   assert.deepEqual(gate.suggestions("p1", false).map(one => gate.lapsed(one)), [false, true], "only what nobody answered");
   assert.equal(gate.suggestions("p1", false).length, 2, "what was said is still known to the next look");
+});
+
+test("117-5 only the original looks count towards today's limit, including after taking over and restarting", async () => {
+  const { store, db, gate, look, clock, later } = gateAt();
+  const first = await look({}, { fresh: 20, output: 10 });
+  gate.end(first.look_id, "done"); later(5);
+  const second = await look({}, { fresh: 20, output: 10 });
+  gate.end(second.look_id, "done");
+  const work = `work-${second.look_id}`;
+  store.usage.record(ACTOR, { work_id: work, run_id: "follow-up", ended_at: clock.now.toISOString(), input: 60, output: 10,
+    cached_input: 0, fresh: 60, coverage: { input: "reported", output: "reported", cached_input: "reported" } });
+  const reopened = new ProactiveGate(db, store.preferences, ACTOR, () => clock.now, () => clock.zone);
+  assert.equal(store.usage.of(ACTOR, [work]).rounds, 2);
+  assert.deepEqual([reopened.used().tokens, reopened.perLook(), reopened.spent({ ...on, daily_tokens: 100 })], [60, 30, null]);
+});
+
+test("117-5 a separate call keeps its reported subtotal without using up a look’s allowance", async () => {
+  const { gate, store, clock, look } = gateAt();
+  const { look_id } = await look(), work_id = `work-${look_id}`, ended_at = clock.now.toISOString();
+  store.usage.record(ACTOR, { work_id, run_id: `run-${look_id}`, ended_at, input: 20, output: 10, cached_input: 0, fresh: 20,
+    coverage: { input: "reported", output: "reported", cached_input: "reported" } });
+  gate.end(look_id, "done");
+  const told = (tokens: number) => ({ source: "reported" as const, tokens });
+  const usage = callUsage([
+    { input: told(40), output: told(3), cacheRead: told(10), promptIncludesCache: true },
+    { input: told(20), output: told(2), cacheRead: { source: "unknown", tokens: undefined }, promptIncludesCache: true },
+  ]);
+  assert.deepEqual([usage.fresh, usage.coverage.cached_input], [50, "partial"]);
+  store.usage.record(ACTOR, { work_id, run_id: `${CALL_USE}judgment`, ended_at, ...usage });
+  const total = store.usage.of(ACTOR, [work_id]);
+  assert.deepEqual([total.rounds, total.input, total.output, total.coverage.cached_input], [1, 80, 15, "partial"]);
+  assert.deepEqual([gate.used().tokens, gate.perLook(), gate.spent({ ...on, daily_tokens: 40 })], [30, 30, null]);
+});
+
+test("117-5 incomplete receipts keep their subtotal in overall usage, never as a complete proactive charge", async () => {
+  for (const [field, source, includesCache, expected] of [
+    ["input", "partial", false, null], ["output", "partial-estimated", true, null], ["cached_input", "partial", true, null],
+    ["cached_input", "unknown", false, 30], ["input", "estimated", true, 25], ["output", "estimated", false, 30],
+  ] as const) {
+    const { gate, store, clock, look, hold } = gateAt(), { look_id } = await look();
+    const usage = { input: 20, output: 10, cached_input: 5, coverage: { input: "reported", output: "reported", cached_input: "reported", [field]: source } } as const;
+    const fresh = freshInput(usage, includesCache, "round");
+    store.usage.record(ACTOR, { ...usage, work_id: `work-${look_id}`, run_id: `run-${look_id}`, ended_at: clock.now.toISOString(), ...(fresh === undefined ? {} : { fresh }) });
+    gate.end(look_id, "done");
+    const total = store.usage.of(ACTOR, [`work-${look_id}`]);
+    assert.deepEqual([total.input, total.output, gate.used().tokens, gate.perLook()], [20, 10, expected, expected], field);
+    assert.equal(await hold({ project_id: "p2", preference: { ...on, daily_tokens: 100 } }), expected === null ? "use_unknown" : "look");
+    if (expected === null) assert.equal(await hold({ project_id: "p2" }), "look");
+  }
+});
+
+test("117-5 the previous time belongs to this project, including across days and interleaved openings", async () => {
+  const { gate, ask, later } = gateAt();
+  const begin = async (project_id: string, previous: string | null) => {
+    const answer = await gate.begin(ask({ project_id }));
+    assert.ok("look" in answer);
+    assert.equal(answer.previous, previous);
+    gate.runsIn(answer.look.look_id, "work-" + answer.look.look_id, "run-" + answer.look.look_id);
+    gate.end(answer.look.look_id, "done");
+    return answer.look.started_at;
+  };
+  const first = await begin("A", null); later(1);
+  const other = await begin("B", null); later(3);
+  const next = await begin("A", first); later(24);
+  await begin("A", next); await begin("B", other);
+});
+
+test("117-5 a closed host and an explicit stop do not turn into completed reports on restart", async () => {
+  const { db, store, clock, gate, look } = gateAt();
+  assert.equal(gate.progress(), null);
+  const first = await look();
+  gate.endOpen("p1", "stopped");
+  gate.end(first.look_id, "done");
+  assert.equal(gate.progress(), "stopped");
+  await look({ project_id: "p2" });
+  const after = new ProactiveGate(db, store.preferences, ACTOR, () => clock.now, () => clock.zone);
+  after.endOpen();
+  assert.deepEqual([after.progress(), after.latest().find(one => one.project_id === "p1")!.outcome], ["unknown", "stopped"]);
 });

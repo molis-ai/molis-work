@@ -1,4 +1,4 @@
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { changedFiles, helpedSince, leavesUnseen, wasCutOff, type AgentRunView, type EndedRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLookAngle, AgentLookFinding, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { lookLeft, lookUnverified, unended, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -11,6 +11,23 @@ import { lookLeft, lookUnverified, unended, t as uiText } from "@molis-ai/molis-
 export function lookAt<Run extends Partial<Pick<AgentRunView, "second_look">> & { readonly frozen?: object }>(run: Run, earlier: readonly Run[]): AgentSecondLook | undefined {
   for (let at = earlier.length, now: Run | undefined = run; now; now = (now.frozen as { readonly goes_on?: string } | undefined)?.goes_on === "wait" ? earlier[--at] : undefined) if (now.second_look) return now.second_look;
   return undefined;
+}
+
+/**
+ * Whether the work that ended with this round changed something nobody has looked over: the round itself, a sub-task of it or one that worked on past the round that had sent it off, or
+ * work before it that was cut off. By the rule the Host goes by when it is asked to look. What the person stopped is theirs, and nothing is said of it.
+ */
+export function unseenWork(now: EndedRound, earlier: readonly EndedRound[] = []): boolean {
+  if (now.run.phase !== "completed" && !wasCutOff(now.run)) return false;
+  const rounds = [...earlier, now], begins = (at: number) => { let from = at; while (from > 0 && rounds[from]!.run.frozen?.goes_on === "wait") from--; return from; };
+  const from = begins(rounds.length - 1);
+  if (changedFiles(rounds.slice(from))) return true;
+  for (let at = from; at > 0; at = begins(at - 1)) {
+    const left = leavesUnseen(rounds.slice(begins(at - 1), at));
+    if (left !== "pass") { if (left === "take") return true; break; }
+  }
+  const then = rounds[from - 1]?.run.ended_at;
+  return then != null && helpedSince(rounds.slice(0, from), then, "worked").length > 0;
 }
 
 /** Whole sentences, one after the other. */

@@ -1,8 +1,8 @@
 import { join } from "node:path";
-import type { AgentRunRef, AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { editedPaths, type AgentRunRef, type AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLooker, AgentLookWish, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { deeperLook, movedSince, reviewedBy, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts, type ReadPrinted } from "../checks/second-look.js";
-import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
+import { helpedAfter, pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
 import { agentErrors } from "../errors.js";
 import { hostNote, SECOND_LOOK_FOUND } from "../run-prompts.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
@@ -45,9 +45,9 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
       written: by => reviews.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && by(run) ? [{ path: wholePath(document), before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) };
   }
 
-  /** With which of its files are not as it saw them any more. */
-  async function moved(folder: string | undefined, { changed_since: _then, ...look }: AgentSecondLook): Promise<AgentSecondLook> {
-    const now = folder ? await movedSince(folder, look) : [];
+  /** With which of its files are not as it saw them any more, and which others were `changed` since. */
+  async function moved(folder: string | undefined, { changed_since: _then, ...look }: AgentSecondLook, changed: readonly string[] = []): Promise<AgentSecondLook> {
+    const now = folder ? [...new Set([...await movedSince(folder, look), ...changed.filter(path => !look.files.some(file => file.path === path))])] : [];
     return now.length ? { ...look, changed_since: now } : look;
   }
 
@@ -69,7 +69,9 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
     const settled = settledLook(look), folder = attempts[at]!.frozen.directory?.canonical_path;
     // Only of the newest work: later rounds have changed these files for what was asked of them.
     if (now >= 0 || !folder || !settled.files.length || pieceFrom(attempts, attempts.length - 1) > at) return settled;
-    return moved(folder, settled);
+    // A sub-task may go on past the end of its round, or be sent on by the person: what it changes then the look has not seen, be it in other files.
+    const work = attempts.slice(pieceFrom(attempts, attempts.length - 1)), helped = await helpedAfter(rounds, run.session_id, work, settled.deeper?.ended_at ?? settled.ended_at ?? settled.started_at, folder, "worked");
+    return moved(folder, settled, helped.flatMap(child => editedPaths(child.run)));
   }
 
   return {

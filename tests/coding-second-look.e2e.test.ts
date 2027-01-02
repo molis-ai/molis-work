@@ -125,3 +125,20 @@ test("115-8: looked at more closely from the angles the person picks, each step 
   await until(".coding-look", /字太长时会断开。\s*这里最多十个字。/);
   await shot(conversation, "deeper-done");
 });
+
+test("115-8: a round that was cut off says that nobody looked over what it changed, and the person can have it done there", { timeout: 300_000 }, async t => {
+  const broken = () => new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "no" } }), { status: 400, headers: { "content-type": "application/json" } });
+  const does = [write("waitlist.js", FIRST), broken], looks = [handIn([finding({})]), say(".")];
+  const conversation = await openConversation(t, async request => (request.tools?.some(tool => tool.name === "submit-result") ? looks : does).shift()?.() ?? cogniaModelResponse("没有了。"), "", { looks: "scripted" }), { home, page, frame, start } = conversation;
+  decide(t, conversation);
+  const ref = await start("有人退订，就让排队的第一个人自动补上。"), at = `[data-run="${ref.run_id}"]`;
+  const until = (selector: string, pattern: RegExp) => frame.waitFor(`[...document.querySelectorAll('${at} ${selector}')].some(one => one.checkVisibility() && ${pattern}.test(one.innerText.replace(/\\s+/g, ' ')))`, 60_000);
+  assert.equal((await home.ended(ref)).phase, "failed");
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await until(".mw-turn-end__fact", /评审 没评审/);
+  await shot(conversation, "look-cut-off");
+  await frame.click(`${at} [data-reading-key="look:${ref.run_id}"]`);
+  await frame.click(`${at} [data-coding-look-over]`);
+  await until(".mw-turn-end__item", /两个人同时退订，同一个人会被补两次。/);
+  await shot(conversation, "look-cut-off-seen");
+});

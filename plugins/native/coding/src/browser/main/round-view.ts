@@ -14,7 +14,7 @@ import { api, lookedPlaces, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
 import { helpersIn, waitsForCommit } from "../../round-checks.js";
-import { lookAt } from "../../round-look.js";
+import { lookAt, unseenWork } from "../../round-look.js";
 import { AGENT_LOOK_ANGLES, type AgentLookAngle } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
@@ -127,7 +127,7 @@ export function createRoundView(page: Page) {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
     const { last: newest, ...where } = stand, context: ReadContext = { ...where, newest, writing: !over && replyInHand(run) !== undefined, children, helpers: helpersOf(page, run), earlier: earlierOf(page, run), checks: checksOf(page, run), answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
       look: passive ? run.second_look : lookOf(page, run), looksWanted: page.s.looksWanted, ...(!newest && !passive ? lookCameSince(page, run as RunView) : {}), ...(newest && page.s.picking?.run_id === run.ref.run_id ? { picking: { offered: anglesFor(run as { readonly code_revision?: unknown }), picked: page.s.picking.picked } } : {}), ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
-    if (newest && !passive && over && (context.look || context.checks!.edited.length)) readLooksWanted(run.ref.run_id);
+    if (newest && !passive && over && (context.look || unseenWork({ run, children: context.helpers! }, context.earlier))) readLooksWanted(run.ref.run_id);
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);
     paint(parts.process, drawn.process);

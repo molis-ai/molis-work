@@ -690,6 +690,25 @@ test("115-8: the review is one word of the line: nothing found, all put right, w
   assert.equal(ending(ended([step("r", "read", "a.ts")]), { looksWanted: false }).line.length, 0, "nothing was changed: there is nothing to look over");
 });
 
+test("115-8: that nobody looked is said, with the way to have it done, wherever work is unseen: a sub-task's alone, a round's that was cut off, and one sent on again", () => {
+  const at = (minute: number) => `2027-01-02T10:${String(minute).padStart(2, "0")}:00.000Z`, offered = (...given: Parameters<typeof ending>) => ending(given[0], { looksWanted: true, ...given[1] }).html.includes("data-coding-look-over");
+  const asked = () => ended([step("r", "read", "a.ts")], { started_at: at(20), ended_at: at(21) }), cut = (more: object = {}) => ({ run: ended([wrote("w")], { phase: "failed", started_at: at(1), ended_at: at(2), ...more }) });
+  const helper = (attempts: readonly object[], more: object = {}) => ({ session_id: "c", run: { activity: [wrote("h")] }, attempts, ...more }) as never;
+  const left = (until: number, more: object = {}) => ({ run: ended([wrote("w")], { started_at: at(1), ended_at: at(10), ...more }), children: [helper([{ activity: [], started_at: at(5), ended_at: at(until) }])] });
+  assert.equal(offered(ended([step("s", "subagent", "补测试", "completed", { child_run: { session_id: "c", run_id: "c1" } } as never)]), { helpers: [helper([])] }), true, "only its sub-task changed a file");
+  assert.equal(offered(cut().run), true, "it was cut off itself");
+  assert.equal(offered(ended([wrote("w")], { phase: "stopped", stop_reason_code: "person" })), false, "what the person stopped is theirs");
+  assert.equal(offered(asked()), false);
+  assert.equal(offered(asked(), { earlier: [cut()] }), true, "the one before it was cut off");
+  assert.equal(offered(asked(), { earlier: [cut(), { run: asked() }] }), true, "also past a question");
+  assert.equal(offered(asked(), { earlier: [cut({ second_look: { state: "done", ended_at: at(5) } })] }), false, "the person had it looked over since");
+  assert.equal(offered(asked(), { earlier: [cut({ second_look: { state: "done", ended_at: at(1) } })] }), true, "what was seen before it was cut off is not all of it");
+  assert.equal(offered(asked(), { earlier: [cut(), { run: ended([wrote("w")], { started_at: at(6), ended_at: at(7) }) }] }), false, "work that ended as it does had its own word on it");
+  assert.deepEqual([offered(asked(), { earlier: [left(9)] }), offered(asked(), { earlier: [left(15)] }), offered(asked(), { earlier: [left(15, { second_look: { state: "done", ended_at: at(10) } })] })], [false, true, false], "one that was left waiting for its sub-task");
+  const before = (began: number, more: object = {}) => ({ run: ended([wrote("w")], { started_at: at(1), ended_at: at(10) }), children: [helper([{ activity: [wrote("h")], started_at: at(began) }], more)] });
+  assert.deepEqual([offered(asked(), { earlier: [before(5)] }), offered(asked(), { earlier: [before(15)] }), offered(asked(), { earlier: [before(15, { going: true })] })], [false, true, false]);
+});
+
 test("115-8: what is left stands in two lines, a ring for what was read and the red mark for what a command showed; it can be left as it is or sent back by itself", () => {
   const run = looked([found("a", "left"), found("b", "left", { command: "pnpm test", output: "expected 2" }), found("c", "fixed")]), { left, act, html } = ending(run);
   assert.deepEqual(left, ["a出错了。 waitlist.ts 31 行 · 读代码看出来的", "b出错了。 waitlist.ts 31 行 · 跑出来的"]);

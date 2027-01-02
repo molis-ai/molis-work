@@ -166,8 +166,7 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await command("Input.insertText", { text: "林禾" }, sessionId); await everyWidth("meet-you");
   await press("Escape"); await waitFor(act("voice"));
   assert.equal(await evaluate("document.querySelector('[data-meet^=manner][aria-checked=true]').dataset.meet"), "manner:gentle", "going back keeps what was chosen");
-  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
-  await command("Input.insertText", { text: "林禾" }, sessionId);
+  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call' && document.activeElement.value === '林禾'`, 30_000);
   await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
   await command("Input.insertText", { text: "我在做社区放映会。\n<b>周六</b>有一场。" }, sessionId); await everyWidth("meet-about");
   await press("Enter"); await waitFor(`${act("keep")} && !!document.querySelector('.meet-noted button')`); await everyWidth("meet-keep");
@@ -488,7 +487,13 @@ test("117-6 in Settings and in the meeting nothing the person wrote is lost: a s
   const kept = async () => (await evaluate(`${identity}.then(one => one.value)`)) as AssistantIdentity, LONG = "一个特别特别长的名字".repeat(5), SAID = "我养了一只猫，叫筹筹", INTRO = "我在做社区放映会，这周六有一场。";
   await go("/settings/names"); await waitFor("!!document.querySelector('[data-names=name]')");
 
-  await click("[data-names=name]"); await type(LONG); await press("Enter");
+  const refusing = (path: string, method: string) => evaluate(`(() => { window.__fetch ??= window.fetch; window.fetch = (at, init) => String(at?.url ?? at).includes(${JSON.stringify(path)}) && (init?.method ?? "GET") === ${JSON.stringify(method)} ? Promise.reject(new TypeError("offline")) : window.__fetch(at, init); })()`), answering = () => evaluate("(() => { window.fetch = window.__fetch; })()");
+  await refusing("/api/assistant/preferences", "POST");
+  await click("[data-names=name]"); await type("阿笺"); await press("Enter"); await waitFor("!!document.querySelector('.mw-toast--host.is-visible')");
+  assert.equal(await evaluate("document.querySelector('[data-names=name]').value"), "阿笺", "what could not be kept is still there to try again");
+  await answering(); await evaluate("document.querySelector('[data-names=name]').select()");
+
+  await type(LONG); await press("Enter");
   await waitFor("document.querySelector('[data-names=name]').ariaInvalid === 'true'");
   await click("[data-names-add] input"); await type(SAID);
   await click('[data-look="color:blue"]'); await waitFor("document.querySelector('[data-look=\"color:blue\"]').getAttribute('aria-checked') === 'true'");
@@ -506,7 +511,21 @@ test("117-6 in Settings and in the meeting nothing the person wrote is lost: a s
   await evaluate("document.querySelector('#meet-call').select()"); await type("林禾"); await waitFor("document.querySelector('.meet-refused').hidden");
   await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
   assert.deepEqual(await evaluate("(({ borderTopWidth, paddingTop, fontSize }) => [borderTopWidth, paddingTop, parseFloat(fontSize) > 20])(getComputedStyle(document.querySelector('#meet-about')))"), ["0px", "0px", true], "over Settings too it is written on the plain ground");
+  // Passed over while it cannot be kept: it is told, and passed over again it goes.
+  await type("这句没存上"); await refusing("/api/memory/items", "POST");
+  await click(".meet [data-meet=skip]"); await waitFor("document.querySelector('.meet-refused').hidden === false");
+  assert.equal(await evaluate("document.querySelector('#meet-about').value"), "这句没存上");
+  await type("，改一改"); await click(".meet [data-meet=skip]"); await waitFor("document.querySelector('.meet-go').disabled === false && document.querySelector('.meet-refused').hidden === false");
+  await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')"); await answering();
+
+  // The meeting goes on from the act without an answer. Gone back from, what they wrote is there again; taken away, it is not kept.
+  await click("[data-names-meet]"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
+  await type("这句不要了"); await press("Escape"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.value === '这句不要了'`);
+  await evaluate("document.activeElement.select()"); await press("Backspace"); await press("Escape"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.value === ''`);
   await type(INTRO); await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')");
+  assert.doesNotMatch(await evaluate("document.querySelector('.names-you').textContent") as string, /这句/u);
   await waitFor(`document.querySelector('.names-you').textContent.includes('${INTRO}')`);
   const { call, met_on } = await kept();
   assert.equal(call, "林禾"); assert.ok(met_on);

@@ -48,6 +48,8 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   // Met before, it begins again; closed on the way, it goes on from the first act without an answer.
   let saved = kept, drawn = Boolean(kept.met_on), pictures = 0, picturing = 0, moving = false, ending = false;
   let act: Act = options.atEnd && (kept.name || kept.call) ? "end" : !kept.face || kept.met_on ? "name" : kept.call ? "about" : "voice", refused: unknown, closed = false, typing = 0, suggested = "";
+  // `standing`: what the act asks for is there, and not still what the act before did. `calling`: written, and gone back from. `queued`: the introduction as it was sent to be kept.
+  let standing = false, calling: string | undefined, queued = "";
   const timers = new Set<number>();
   const later = (run: () => void, after: number) => { const id = window.setTimeout(() => { timers.delete(id); if (!closed) run(); }, still() ? 0 : after); timers.add(id); };
   const hush = () => { timers.forEach(clearTimeout); timers.clear(); clearInterval(typing); suggested = ""; };
@@ -70,19 +72,25 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
    * What is still to be kept, in the order the person settled it, without holding them up. A refused one is said here and stays first: it is
    * tried again with whatever comes next, and the meeting does not end on it unless the person, told of it, passes over it.
    */
-  const unkept: (() => Promise<void>)[] = [];
+  let unkept: (() => Promise<void>)[] = [];
   let keeping: Promise<void> | undefined;
   const keepAll = () => keeping ??= (async () => {
     refused = undefined;
     while (unkept.length && !refused) {
-      try { await unkept[0]!(); unkept.shift(); }
-      catch (failure) { refused = failure; if (failure instanceof NotKept) unkept.shift(); }
+      const first = unkept[0]!, over = () => { unkept = unkept.filter(one => one !== first); };
+      try { await first(); over(); }
+      catch (failure) { refused = failure; if (failure instanceof NotKept) over(); }
     }
-    const place = part("refused"); place.hidden = !refused;
-    // Each is kept once however often it is sent, so where the outcome is unknown there is nothing to go and check: Enter sends it again.
-    if (refused) place.textContent = refused instanceof NotKept ? refused.message
-      : (refused as { recovery?: string }).recovery === "check_result" ? say("workbench.meet.try-again") : molisWorkRequest.text(refused);
+    notice();
   })().finally(() => { keeping = undefined; });
+  const nameFits = () => !standing || act !== "name" && act !== "you" || isAssistantName(field("#meet-name, #meet-call"));
+  /** What holds the meeting here: the name they are writing, or what could not be kept. */
+  const notice = () => {
+    const place = part("refused"), fits = nameFits(); place.hidden = fits && !refused;
+    // Each is kept once however often it is sent, so where the outcome is unknown there is nothing to go and check: Enter sends it again.
+    if (!place.hidden) place.textContent = !fits ? say("workbench.names.too-long") : refused instanceof NotKept ? refused.message
+      : (refused as { recovery?: string }).recovery === "check_result" ? say("workbench.meet.try-again") : molisWorkRequest.text(refused);
+  };
   const toKeep = (run: () => Promise<void>) => { unkept.push(run); void keepAll(); };
   const keep = (part: Partial<AssistantIdentity>) => { me = { ...me, ...part }; toKeep(async () => { saved = await client.save(part); }); };
 
@@ -94,7 +102,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     name: () => giant("meet-name", me.name, say("workbench.names.name")) + under(`<button type="button" data-meet="suggest">${t("workbench.meet.suggest")}</button><span class="meet-taken" role="status" hidden>${t("workbench.meet.taken")}</span>`),
     form: () => `<div class="meet-giant is-small"><span class="meet-letters">${esc(me.name || say("common.assistant.name"))}</span></div>`,
     voice: () => `<div class="meet-voices" role="radiogroup" aria-label="${t("workbench.names.manner")}">${ASSISTANT_MANNERS.map(one => `<button type="button" role="radio" data-meet="manner:${one}" aria-checked="${me.manner === one}"><small>${t(MANNER_WORD[one][0])}</small><span>${t(MANNER_WORD[one][1])}</span></button>`).join("")}</div>`,
-    you: () => giant("meet-call", me.call || (options.accountName ?? ""), say("workbench.names.call-label")) + (options.accountName ? under(`<span>${t("workbench.meet.account-name", { name: options.accountName })}</span>`) : ""),
+    you: () => giant("meet-call", calling ?? (me.call || (options.accountName ?? "")), say("workbench.names.call-label")) + (options.accountName ? under(`<span>${t("workbench.meet.account-name", { name: options.accountName })}</span>`) : ""),
     about: () => `<textarea class="meet-about" id="meet-about" data-mw-plain-input data-fit rows="1" aria-label="${t("workbench.meet.about-label")}" placeholder="${t("workbench.meet.about-hint")}">${esc(intro)}</textarea>`,
     keep: () => `<div class="meet-noted">${rows().map((one, index) => `<button type="button" data-meet="drop:${index}" aria-pressed="${!dropped.has(index)}" style="--at:${index}">${esc(one.text)}</button>`).join("")}</div>${
       under(`<span>${asked ? t("workbench.meet.taking-apart") : noted ? t("workbench.meet.drop-hint") : t("workbench.meet.as-written")}</span>`)}`,
@@ -125,7 +133,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
 
   /* ── From one act to the next ── */
   const put = () => {
-    slot.innerHTML = SLOT[act](); slot.classList.remove("is-leaving"); label();
+    standing = true; slot.innerHTML = SLOT[act](); slot.classList.remove("is-leaving"); label();
     const input = slot.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea"), wide = slot.querySelector<HTMLElement>("[data-giant]");
     if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
     else if (act === "voice") slot.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
@@ -154,7 +162,8 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     }
     if (me.face) { figure.dress(me.face, me.picture); figure.turnInto(me.face.shape); figure.settle(); }
     figure.element.dataset.manner = me.manner;
-    if (still()) put(); else { slot.classList.add("is-leaving"); later(put, 230); }
+    // What the act before asked for takes no more words while it goes.
+    if (still()) put(); else { standing = false; slot.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach(one => { one.readOnly = true; }); slot.classList.add("is-leaving"); later(put, 230); }
     speak(LINES[next]()); later(glance, 420);
     if (next === "end") { says.replaceChildren(); figure.bow(); }
   }
@@ -171,29 +180,30 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     }, () => { /* It stands as written. */ })
       .finally(() => { if (asked !== mine) return; asked = undefined; if (act === "keep" && !closed) put(); });
   }
+  let notes: (() => Promise<void>)[] = [];
   const keepIntroduction = () => {
-    if (!intro) return;
+    if (!intro || intro === queued) return;
     const whole = noted === null; asked?.abort(); asked = undefined;
-    for (const { text, said } of rows().filter((_, index) => !dropped.has(index))) {
-      const operation = crypto.randomUUID();
-      toKeep(async () => { await keepAbout(text, said, whole, operation); });
-    }
-    intro = ""; noted = null;
+    notes = rows().filter((_, index) => !dropped.has(index)).map(({ text, said }) => { const operation = crypto.randomUUID(); return async () => { await keepAbout(text, said, whole, operation); }; });
+    queued = intro; notes.forEach(toKeep);
+  };
+  /** What was sent before and could not be kept yet is not what they say now. */
+  const takeBack = () => { unkept = unkept.filter(one => !notes.includes(one)); queued = ""; };
+  /** What stands in the field is what they say of themselves; changed, what was made of it before is not. */
+  const tell = () => {
+    const said = act === "about" && standing ? field("#meet-about") : intro;
+    if (said !== intro) { intro = said; noted = null; dropped = new Set(); takeBack(); }
+    return said;
   };
   async function next() {
-    if (moving) return; moving = true;
+    if (moving || !standing) return; moving = true;
     try { await onward(); } finally { moving = false; }
   }
-  /** A name that cannot be kept is told of as it is written, and holds the meeting there; what they wrote stays. */
-  const nameFits = () => {
-    const fits = isAssistantName(field("#meet-name, #meet-call")), place = part("refused");
-    if (!fits) { place.hidden = false; place.textContent = say("workbench.names.too-long"); } else if (!refused) place.hidden = true;
-    return fits;
-  };
   async function onward() {
     if (suggested) suggest(suggested);
+    tell();
     if (refused && !(refused instanceof NotKept)) { await keepAll(); if (refused) return; }
-    if ((act === "name" || act === "you") && !nameFits()) return;
+    if (!nameFits()) return notice();
     if (act === "name") {
       const name = field("#meet-name");
       // Its look comes from its first name. One they chose, or have known it by, stays with it under another.
@@ -203,15 +213,21 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     // A picture still being kept comes behind this one.
     if (act === "form") { keep({ face: me.face, ...(picturing ? {} : { picture: me.picture }) }); return play("voice"); }
     if (act === "voice") { keep({ manner: me.manner }); return play("you"); }
-    if (act === "you") { keep({ call: field("#meet-call") }); return play("about"); }
-    if (act === "about") { const said = field("#meet-about"); if (!said) { intro = ""; return finish(); } if (said !== intro || !noted) { intro = said; takeApart(); } return play("keep"); }
-    if (act === "keep") { keepIntroduction(); return finish(); }
+    if (act === "you") { keep({ call: field("#meet-call") }); calling = undefined; return play("about"); }
+    if (act === "about") {
+      const said = intro;
+      // Nothing said, or sent when they wanted to pass over.
+      if (!said || said === queued) return finish();
+      if (!noted) takeApart();
+      return play("keep");
+    }
+    if (act === "keep") { keepIntroduction(); intro = ""; noted = null; return finish(); }
     await leave();
   }
   const finish = () => { if (me.name || me.call) return play("end"); void leave(); };
   const previous = () => {
     if (act === "name") { close(); return options.back(); }
-    if (act === "about" || act === "end") intro = field("#meet-about") || intro;
+    tell(); if (act === "you" && standing) calling = field("#meet-call");
     asked?.abort(); asked = undefined;
     play(act === "end" ? "about" : ACTS[ACTS.indexOf(act) - 1]!, { again: true });
   };
@@ -233,9 +249,8 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   /** Passed over: what was settled so far stays, what they wrote of themselves too, and the day is kept, so it is not begun again by itself. */
   const skip = () => {
     // What they wrote is tried once before it can be passed over with the rest.
-    const said = act === "about" ? field("#meet-about") : intro, told = Boolean(refused) && !said;
-    if (said !== intro) { intro = said; noted = null; dropped = new Set(); }
-    hush(); keepIntroduction(); void leave(told);
+    const said = tell(), anew = Boolean(said) && said !== queued, told = Boolean(refused) && !anew;
+    hush(); if (!standing) put(); keepIntroduction(); void leave(told);
   };
 
   function noticeTaken() { const note = slot.querySelector<HTMLElement>(".meet-taken"), name = field("#meet-name").toLocaleLowerCase(); if (note) note.hidden = !name || !options.taken?.some(one => one.toLocaleLowerCase() === name); }
@@ -253,7 +268,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     if (timers.size) { hush(); stage.classList.remove("is-quiet"); if (act === "name" && !says.textContent) sayLine(says, LINES.name().at(-1)!); }
     const wide = input.closest<HTMLElement>("[data-giant]"); if (wide) mirrorGiant(wide, false);
     if (act === "name") noticeTaken();
-    if (act === "name" || act === "you") nameFits();
+    notice();
     if (act === "about" && /[。.!?！？，,]$/u.test(input.value)) figure.nod();
     label(); glance();
   }
@@ -286,7 +301,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     const button = (event.target as Element).closest<HTMLElement>("[data-meet], [data-look]"); if (!button) return;
     const [what, value = ""] = (button.dataset.meet ?? button.dataset.look!).split(":") as [string, string?];
     if (what === "next") void next(); else if (what === "skip") skip(); else if (what === "suggest") suggest();
-    else if (what === "drop") { const index = Number(value); if (dropped.has(index)) dropped.delete(index); else dropped.add(index); button.setAttribute("aria-pressed", String(!dropped.has(index))); }
+    else if (what === "drop") { const index = Number(value); if (dropped.has(index)) dropped.delete(index); else dropped.add(index); takeBack(); button.setAttribute("aria-pressed", String(!dropped.has(index))); }
     else choose(what, value);
   });
   stage.addEventListener("input", event => { if (event.target instanceof HTMLInputElement && event.target.type !== "file" || event.target instanceof HTMLTextAreaElement) { clearInterval(typing); suggested = ""; typed(event.target); } });

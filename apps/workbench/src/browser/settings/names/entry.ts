@@ -24,8 +24,8 @@ export function mount(root: HTMLElement): void {
     if (!identity) return;
     const held = body.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const at = held && ["data-names", "data-look", "data-manner", "data-look-file", "name"].map(name => held.hasAttribute(name) ? `[${name}="${CSS.escape(held.getAttribute(name)!)}"]` : "").find(Boolean);
-    // Written and not kept yet: the field they are in, a sentence they have not sent, a name too long to keep while the kept one is still the same.
-    const written = [...body.querySelectorAll<HTMLInputElement>("input.names-field")].filter(one => one === held || one.name === "said" || one.ariaInvalid === "true" && one.defaultValue === identity![one.dataset.names as "name" | "call"])
+    // Written and not kept yet: the field they are in, a sentence they have not sent, a name that is too long or could not be kept, unless another was kept since.
+    const written = [...body.querySelectorAll<HTMLInputElement>("input.names-field")].filter(one => one === held || one.name === "said" || one.value !== one.defaultValue && one.defaultValue === identity![one.dataset.names as "name" | "call"])
       .map(({ dataset, value, ariaInvalid }) => ({ at: dataset.names ? `[data-names="${dataset.names}"]` : '[name="said"]', value, ariaInvalid }));
     // The field the person is in goes with the rest; that is not them leaving it.
     drawing = true; body.innerHTML = renderNamesBody(identity, about, memory); drawing = false;

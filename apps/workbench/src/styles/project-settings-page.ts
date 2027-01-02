@@ -198,7 +198,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-name-form .mw-setting-row__control { flex: 1 1 100%; flex-wrap: nowrap; }
     .project-name-form .mw-setting-row__control input { flex: 1; width: auto; }
     :is(.project-preferences-page, .settings-stage) {
-      & :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { font-size: 16px; min-height: 44px; }
+      & :is(input:not([type=checkbox]):not([type=radio]), select, textarea):where(:not(.meet *)) { font-size: 16px; min-height: 44px; }
       & button { min-height: var(--compact-h); }
       & .settings-save-footer { flex-direction: column; align-items: stretch; }
       & .guidance-page-header { flex-direction: row; }

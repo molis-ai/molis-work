@@ -10369,12 +10369,36 @@
     "workbench.plugin-data.reading": "Looking up its data",
     "workbench.plugin-data.none": "It has no data to export.",
     "workbench.plugin-data.which": "Export which places?",
-    "workbench.plugin-data.place-count": "{count, plural, one {{count} item} other {{count} items}}",
-    "workbench.plugin-data.place-files": "{count, plural, one {{count} file} other {{count} files}}",
+    "workbench.plugin-data.place-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item",
+        "other": "{count} items"
+      }
+    },
+    "workbench.plugin-data.place-files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file",
+        "other": "{count} files"
+      }
+    },
     "workbench.plugin-data.place-recycled": "In the recycle bin",
     "workbench.plugin-data.place-unread": "Some of it can’t be read",
-    "workbench.plugin-data.unopened": "{count, plural, one {{count} more place can’t be opened with this account and won’t be exported.} other {{count} more places can’t be opened with this account and won’t be exported.}}",
-    "workbench.plugin-data.earlier": "Include the {count, plural, one {{count} old record} other {{count} old records}} from before the update. They may hold things you deleted since.",
+    "workbench.plugin-data.unopened": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more place can’t be opened with this account and won’t be exported.",
+        "other": "{count} more places can’t be opened with this account and won’t be exported."
+      }
+    },
+    "workbench.plugin-data.earlier": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Include the {count} old record from before the update. It may be something you deleted since.",
+        "other": "Include the {count} old records from before the update. They may hold things you deleted since."
+      }
+    },
     "workbench.plugin-data.start": "Export",
     "workbench.plugin-data.not-now": "Don’t export",
     "workbench.plugin-data.running": "Exporting {done} / {total}",
@@ -10385,12 +10409,30 @@
     "workbench.plugin-data.save": "Save to computer",
     "workbench.plugin-data.open-shelf": "Open the Shelf",
     "workbench.plugin-data.again": "Export again",
-    "workbench.plugin-data.left-out": "{count, plural, one {{count} old record from before the update was left out.} other {{count} old records from before the update were left out.}}",
+    "workbench.plugin-data.left-out": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} old record from before the update was left out.",
+        "other": "{count} old records from before the update were left out."
+      }
+    },
     "workbench.plugin-data.unread-library": "{place}: its data file can’t be read",
-    "workbench.plugin-data.unread-table": "{place}: only {count, plural, one {{count} row} other {{count} rows}} of “{name}” could be read",
+    "workbench.plugin-data.unread-table": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{place}: only {count} row of “{name}” could be read",
+        "other": "{place}: only {count} rows of “{name}” could be read"
+      }
+    },
     "workbench.plugin-data.unread-values": "{place}: its loose entries were not all read",
     "workbench.plugin-data.unread-file": "{place}: the file “{name}” was left out",
-    "workbench.plugin-data.unread-more": "{count, plural, one {{count} more is listed in about.json inside the file.} other {{count} more are listed in about.json inside the file.}}",
+    "workbench.plugin-data.unread-more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more is listed in about.json inside the file.",
+        "other": "{count} more are listed in about.json inside the file."
+      }
+    },
     "workbench.plugin-data.kept-title": "Uninstalled, data kept",
     "workbench.plugin-development.error.no-locales": "This plugin has no language files yet. Add them before choosing “{requested}”.",
     "workbench.plugin-development.error.unsupported-locale": "This plugin doesn’t support “{requested}”. Choose from {available}.",

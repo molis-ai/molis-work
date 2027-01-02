@@ -80,4 +80,5 @@ ${GO_BACK_STYLES}[data-version-notice] { display: grid; gap: 8px; }
 .version-notice__rows th { color: var(--muted); font-weight: 400; white-space: nowrap; }
 [data-go-back] { display: grid; justify-items: center; gap: 10px; width: min(440px, 100%); }
 [data-go-back] > .go-back { width: 100%; }
+[data-take-out] { width: min(440px, 100%); }[data-take-out] > .data-out { margin-top: 12px; }
 `;

@@ -2,16 +2,11 @@ import assert from "node:assert/strict";
 import fs, { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { execFileSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { openHomePluginStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { applySqliteBaseline, homeSqlitePath, openPartitionLibrary, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import m_plugin_owner_files_registration_assert from "node:assert/strict";
@@ -23,13 +18,6 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { grantPartitionFixture, serveHomeRuntime as m_plugin_owner_files_registration_serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles as m_plugin_owner_files_registration_partitionOwnerFiles, partitionOwnerFilesProbe as m_plugin_owner_files_registration_partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-
-/** A partition library of an installed plugin, at `<partitionRoot>/libraries/<plugin_uuid>.db`, bound to the Home's storage space. */
-function partitionLibrary(home: string, partitionRoot: string, pluginUuid: string, declaration: PluginDatabaseDeclaration): string {
-  const root = realpathSync(home), pRoot = realpathSync(partitionRoot), file = pluginLibraryFile(pRoot, pluginUuid);
-  openPartitionLibrary({ homeDirectory: root, partitionRoot: pRoot, pluginUuid, initialize: db => applySqliteBaseline(db, file, declaration) }).close();
-  return file;
-}
 
 test("RAC-306 V-30 owner files are readable and writable by the Host's user only: created, read-only and read-write nodes carry no group or other bits, whatever the umask", async t => {
   const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });

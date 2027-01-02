@@ -3,7 +3,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, symli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { type ActionCallContext, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionView, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -34,7 +34,7 @@ test("S-plugin-data nobody but the person takes a plugin's data out or learns wh
   ];
   const before = waiting();
   for (const [who, as] of calls) {
-    const caller = { ...mine, ...as } as ActionCallContext, seen = await client.discover(caller).catch((error: unknown) => { assert.ok(error instanceof ActionError); return []; });
+    const caller = { ...mine, ...as } as ActionCallContext, seen = await Promise.resolve(client.discover(caller)).catch((error: unknown): readonly ActionView[] => { assert.ok(error instanceof ActionError); return []; });
     for (const definition of [pluginDataActions.places, pluginDataActions.export]) {
       assert.ok(!seen.find(view => view.capability_id === definition.capability_id)?.availability.available, `${who} is not offered ${definition.capability_id}`);
       await assert.rejects(client.invoke(caller, { capability_id: definition.capability_id, provider_id: PLUGIN_DATA_PROVIDER_ID }, { plugin_id: id, ...(definition === pluginDataActions.export ? { spaces: [PERSONAL_SPACE_PROJECT_ID] } : {}) }), (error: unknown) => error instanceof ActionError && (error.kind === "forbidden" || error.code === "actions.missing"), who);

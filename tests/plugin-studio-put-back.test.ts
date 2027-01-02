@@ -41,7 +41,7 @@ const allGone = (home: string, id: string) => { rmSync(join(home, "plugin-packag
 test("114-4 the person's own plugin comes back from the build the Studio keeps, with its data and in every open space", slow, async t => {
   const d = await damaged(t, allGone), { trip } = d;
   const [here, there] = [await d.row(), await d.row(trip.project_id)];
-  assert.deepEqual([here.recovery_error, here.puts_back, there.recovery_error, there.puts_back], ["plugin.package_missing", true, "plugin.package_missing", true]);
+  assert.deepEqual([here.recovery_error, here.puts_back, there.recovery_error, there.puts_back], ["plugin.package_missing", { name: "Money" }, "plugin.package_missing", { name: "Money" }]);
   assert.deepEqual(await d.repair(), { status: 200, body: { plugin_id: d.id } });
   const back = new PluginPackageStore(d.again.home).record(d.id)!;
   assert.deepEqual([back.package_digest, back.install_id, back.installation_generation, back.grants], [d.record.package_digest, d.record.install_id, d.record.installation_generation, d.record.grants], "the same package under the same agreement");
@@ -57,7 +57,7 @@ test("114-4 the person's own plugin comes back from the build the Studio keeps, 
 test("114-4 what the installation still has of its package comes first, and a file they choose goes before the Studio's", slow, async t => {
   const d = await damaged(t, home => { unlinkSync(join(new PluginPackageStore(home).load(idOf(home)).directory, PLUGIN_PACKAGE_FILES.entry)); });
   rmSync(d.h.drafts.folders(d.h.draft.build_uuid).kept, { recursive: true });
-  assert.equal((await d.row()).puts_back, true, "the package itself can be read");
+  assert.deepEqual((await d.row()).puts_back, { name: "Money" }, "the package itself can be read");
   assert.match((await d.repair({ bundle: { payload: { manifest: {}, files: [] } } })).body.code ?? "", /^plugin\./u, "another file is refused, whatever else is at hand");
   assert.equal((await d.row()).recovery_error, "plugin.package_missing");
   assert.equal((await d.repair()).status, 200);
@@ -67,7 +67,7 @@ const idOf = (home: string) => new PluginPackageStore(home).records().find(({ pa
 
 for (const [what, harm] of [
   ["its draft was deleted", async (_home: string, _id: string, h: Awaited<ReturnType<typeof using>>) => { await h.drafts.remove(h.draft.build_uuid); }],
-  ["the kept build is not what was installed", (_home: string, _id: string, h: Awaited<ReturnType<typeof using>>) => { const { kept } = h.drafts.folders(h.draft.build_uuid), [{ version }] = h.drafts.builds(h.draft.build_uuid) as [{ version: string }]; unlinkSync(join(kept, version, "build", PLUGIN_PACKAGE_FILES.entry)); }],
+  ["the kept build is not what was installed", (_home: string, _id: string, h: Awaited<ReturnType<typeof using>>) => { const { kept } = h.drafts.folders(h.draft.build_uuid), { version } = h.drafts.builds(h.draft.build_uuid)[0]!; unlinkSync(join(kept, version, "build", PLUGIN_PACKAGE_FILES.entry)); }],
 ] as const) test(`114-4 nothing else passes for the installed package: ${what}`, slow, async t => {
   const d = await damaged(t, async (home, id, h) => { allGone(home, id); await harm(home, id, h); });
   const row = await d.row();

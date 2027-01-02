@@ -106,8 +106,8 @@ export interface PluginInstallPorts {
   madeHere?(pluginId: string): PluginInstalledView["made_here"];
   /** The uninstalled plugins of which something the person kept is still there, but for those that shipped with the application. */
   keptData?(locale: string | undefined): KeptPlugin[];
-  /** Whether a package that cannot be read comes back without a file the person would have to find. */
-  putsBack?(record: PluginInstanceRecord): Promise<boolean>;
+  /** The name of a plugin whose package cannot be read and comes back without a file the person would have to find. */
+  putsBack?(record: PluginInstanceRecord, locale: string | undefined): Promise<{ readonly name: string } | undefined>;
   /** Told of each package that was installed, and of a plugin that went with its data (`plugin_studio_installs`). */
   settled?(pluginId: string, packageDigest: string | null): void;
   /** What the package changes besides, for the person who is about to let it take the installed one's place (`plugin-replace-effects.ts`). */
@@ -901,21 +901,24 @@ export class PluginInstallService {
   /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */
   async homeInstalled(locale?: string): Promise<PluginInstalledView[]> {
     const entries = await (this.ports.personalSpaceInstalled?.() ?? this.ports.homeInstalled?.() ?? []);
-    const back = await this.backOf(entries);
+    const back = await this.backOf(entries, locale);
     return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => ({ ...view, ...this.closedOf(entries[index]!, PERSONAL_SPACE_PROJECT_ID), ...back[index] }));
   }
 
   /** The project's installed plugins as their detail page shows them: permissions, jobs and the person's agreements. */
   async installed(projectId: string, locale?: string): Promise<ProjectPluginInstalledView[]> {
-    const entries = await this.ports.installed(projectId), back = await this.backOf(entries);
+    const entries = await this.ports.installed(projectId), back = await this.backOf(entries, locale);
     return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => {
       const { installation_generation, manifest_digest } = entries[index]!.record;
       return { ...view, ...this.closedOf(entries[index]!, projectId), ...back[index], installation_generation, manifest_digest };
     });
   }
 
-  private backOf(entries: readonly InstalledPluginEntry[]): Promise<Pick<PluginInstalledView, "puts_back">[]> {
-    return Promise.all(entries.map(async ({ record, recoveryCode }) => isPackageReadFailure(recoveryCode) && record.state !== "uninstalled" && await this.ports.putsBack?.(record) ? { puts_back: true as const } : {}));
+  private backOf(entries: readonly InstalledPluginEntry[], locale: string | undefined): Promise<Pick<PluginInstalledView, "puts_back">[]> {
+    return Promise.all(entries.map(async ({ record, recoveryCode }) => {
+      const puts_back = isPackageReadFailure(recoveryCode) && record.state !== "uninstalled" ? await this.ports.putsBack?.(record, locale ?? activeLocale() ?? undefined) : undefined;
+      return puts_back ? { puts_back } : {};
+    }));
   }
 
   private closedOf({ record, manifest }: InstalledPluginEntry, projectId: string): Pick<PluginInstalledView, "closed_permissions" | "unagreed_permissions" | "previous" | "made_here" | "made_elsewhere"> {

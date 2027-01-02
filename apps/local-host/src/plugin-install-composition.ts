@@ -216,7 +216,10 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     installInProject: (projectId, release, check, complete, beforeInstall, trial, undoes) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial, undoes),
     trials: trialConsent(permissions),
     madeHere: pluginId => madeInStudio(home, pluginId) ? { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}&openRecord=${pluginId}` } : undefined,
-    putsBack: record => putsBack(home, record),
+    putsBack: async (record, locale) => {
+      const manifest = await putsBack(home, record);
+      return manifest && { name: projectDirectoryWords(manifest, directoryWordResolver(null, locale)).name };
+    },
     keptData: locale => [...homeInstallationDirectory(home).values()].flatMap(({ record, manifest, ...entry }) => record?.state !== "uninstalled" || !record.retain_private_data || isPendingUninstall(record) || PREINSTALLED_PACKAGES.has(record.plugin_id)
       || !spacesKept(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }).length ? []
       : [{ plugin_id: record.plugin_id, name: manifest ? projectDirectoryWords(manifest, directoryWordResolver(declarationText({ ...entry, record, manifest }, home), locale)).name : uiText.text("workbench.immersive-shell.plugin") }]),

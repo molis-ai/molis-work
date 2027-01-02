@@ -280,7 +280,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   const { projectApi, $, el, button, error, fail, homeApi, permissions, jobs, artifactReads } = ctx.page;
   const readText = globalThis.t.text;
   const plugin = installed.manifest_available ? installed : {
-    ...installed, name: readText("workbench.settings-plugins.name-unavailable", { id: installed.plugin_id }),
+    ...installed, name: installed.puts_back?.name ?? readText("workbench.settings-plugins.name-unavailable", { id: installed.plugin_id }),
   };
   const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
   const compact = isServiceOnly(plugin), status = el("span", compact ? "settings-muted" : ""), state = serviceStatusOf(plugin);
@@ -362,11 +362,13 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   }
   if (plugin.uninstall_target && act !== homeApi) {
     if (!pending) {
-      const before = versionBefore(ctx.page, plugin, host), change = changeIt(ctx.page, plugin);
+      // Of a package that cannot be read nobody can say what came along from the one before.
+      const before = plugin.manifest_available ? versionBefore(ctx.page, plugin, host) : null, change = changeIt(ctx.page, plugin);
       if (change) { const own = el("div", "plugin-trust-actions"); own.append(change); body.prepend(own); }
       if (before) body.append(before);
       body.append(usedBy(ctx.page, plugin));
-      if (!isServiceOnly(plugin)) body.append(dataOut({ route: host.route, plugin_id: plugin.plugin_id }));
+      // One that may keep nothing has nothing to take out; of one that cannot be read nobody knows.
+      if (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) body.append(dataOut({ route: host.route, plugin_id: plugin.plugin_id }));
     }
     body.append(buildPluginControls(ctx, plugin));
   }

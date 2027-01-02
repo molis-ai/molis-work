@@ -99,7 +99,7 @@ function projectHint(stage: UnavailablePluginStage, _L: (text: string, values?: 
 }
 
 /** Nothing of the plugin has to run for the person to have what they keep in it. */
-const takeOut = ({ scope, plugin_id }: UnavailablePluginStage): string => scope !== "project" || !plugin_id ? "" : `<div data-take-out="${escapeHtml(plugin_id)}"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button">${escapeHtml(uiText.text("workbench.plugin-data.export-first"))}</button><p role="alert" hidden></p></div>`;
+const takeOut = ({ scope, packageRepair, plugin_id = packageRepair?.plugin_id }: UnavailablePluginStage): string => scope !== "project" || !plugin_id ? "" : `<div data-take-out="${escapeHtml(plugin_id)}"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button">${escapeHtml(uiText.text("workbench.plugin-data.export-first"))}</button><p role="alert" hidden></p></div>`;
 
 /** The installed version does not start. Nothing goes back by itself (decision 70): the way is here, and what it does is asked where it is pressed. */
 const wayBack = ({ goes_back }: UnavailablePluginStage): string => !goes_back ? "" : `<div data-go-back="${escapeHtml(JSON.stringify(goes_back))}"><p>${escapeHtml(uiText.text("workbench.plugin-update.down-note"))}</p>`

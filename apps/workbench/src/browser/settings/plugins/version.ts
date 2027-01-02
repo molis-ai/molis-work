@@ -34,7 +34,7 @@ export function putBack(page: PluginPage, plugin: Plugin, changed: () => unknown
     error.hidden = true; press.disabled = true; press.setAttribute("aria-busy", "true");
     try {
       await api("/installed/repair", { plugin_id: plugin.plugin_id, target: plugin.uninstall_target });
-      toast(read("workbench.unavailable-plugin-stage.put-back-done", { plugin: plugin.manifest_available ? plugin.name : read("workbench.immersive-shell.plugin") }));
+      toast(read("workbench.unavailable-plugin-stage.put-back-done", { plugin: plugin.name }));
       await changed();
     } catch (failure) { press.disabled = false; press.removeAttribute("aria-busy"); fail(failure); }
   });

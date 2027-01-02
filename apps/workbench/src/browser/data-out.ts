@@ -1,6 +1,7 @@
 import type { PluginDataExported, PluginDataPlace, PluginDataPlaces, PluginDataUnread } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
+import { numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionButton, element as el } from "./settings/elements.js";
 
 interface DataOut {
@@ -9,6 +10,12 @@ interface DataOut {
   readonly plugin_id: string;
   /** In the place of a plugin that does not open, where it is the other thing to do about it. */
   readonly first?: boolean;
+}
+
+/** The Shelf beside the page they are on, where the page has it; the settings opened by their own address have not, and go to it. */
+function beside(event: Event): void {
+  const tab = document.querySelector<HTMLElement>(`[data-side-tools] [data-side-plugin^="${PLATFORM_RECEIVE_STATION}"]`)?.dataset.sideTool;
+  if (tab && !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab }, cancelable: true }))) event.preventDefault();
 }
 
 /** More than this is in the file's own list and not on the page. */
@@ -47,7 +54,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
   }
 
   function ask(places: readonly PluginDataPlace[], unopened: number): void {
-    const group = el("div", "data-out__ask"), title = line(read("workbench.plugin-data.which")), start = press("workbench.plugin-data.start", "primary", () => take(places.filter(place => picked.has(place.project_id)), old?.checked === true));
+    const group = el("div", "data-out__ask"), title = line(read("workbench.plugin-data.which")), start = press("workbench.plugin-data.start", first ? "secondary" : "primary", () => take(places.filter(place => picked.has(place.project_id)), old?.checked === true));
     const picked = new Set(places.filter(place => !place.recycled).map(place => place.project_id)), count = places.reduce((sum, { earlier = 0 }) => sum + earlier, 0);
     const choice = (text: string, detail: string, checked: boolean) => { const row = el("label", "mw-check-row data-out__place"), tick = el("input", "mw-check", null, { type: "checkbox", checked }), words = el("span", "", text); if (detail) words.append(el("small", "", detail)); row.append(tick, words); return { row, tick }; };
     const enough = () => { start.disabled = !picked.size; };
@@ -66,7 +73,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
 
   async function take(places: readonly PluginDataPlace[], earlier: boolean): Promise<void> {
     const total = Math.max(1, places.reduce((sum, place) => sum + place.rows + place.files + (earlier ? place.earlier ?? 0 : 0), 0)), stop = new AbortController(), far = line(""), again = () => take(places, earlier);
-    const tell = (part: number) => { far.textContent = read("workbench.plugin-data.running", { done: Math.min(total, Math.floor(part * total)), total }); };
+    const tell = (part: number) => { far.textContent = read("workbench.plugin-data.running", { done: numberArg(Math.min(total, Math.floor(part * total)), "decimal"), total: numberArg(total, "decimal") }); };
     tell(0);
     const cancel = press("workbench.plugin-data.cancel", "ghost", () => stop.abort());
     draw(cancel, busy(far, cancel));
@@ -82,7 +89,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     const said = line(read(file_id ? "workbench.plugin-data.too-large" : "workbench.plugin-data.on-shelf", { what, size })), link = el("a", "mw-btn mw-btn--sm mw-btn--primary", read(file_id ? "workbench.plugin-data.save" : "workbench.plugin-data.open-shelf"));
     said.setAttribute("role", "status");
     if (file_id) { link.href = route(`/api/plugin-trust/data/file/${encodeURIComponent(file_id)}`); link.download = filename; }
-    else if (shelf_item_id) { link.href = objectLinkAt(route(""), { surface: PLATFORM_RECEIVE_STATION, id: shelf_item_id, title: filename }); link.className = "mw-btn mw-btn--sm mw-btn--secondary"; }
+    else if (shelf_item_id) { link.href = objectLinkAt(route(""), { surface: PLATFORM_RECEIVE_STATION, id: shelf_item_id, title: filename }); link.className = "mw-btn mw-btn--sm mw-btn--secondary"; link.addEventListener("click", beside); }
     const missed = unread.slice(0, SHOWN).map(({ kind, place, name = "", read: count = 0 }) => line(read(UNREAD[kind], { place, name, count })));
     if (unread.length > SHOWN) missed.push(line(read("workbench.plugin-data.unread-more", { count: unread.length - SHOWN })));
     for (const one of missed) one.dataset.warn = "";

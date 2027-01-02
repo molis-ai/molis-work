@@ -14,7 +14,6 @@ import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-r
 import { openSqliteConnection, readSqliteStore } from "@molis-ai/molis-work-storage";
 import { ZipWriter } from "../apps/local-host/dist/zip-writer.js";
 import { dataDoor, unpacked, unzipSync } from "./fixtures/data-out.js";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { library, money, moves, ONCE, SPENT, using, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 70: an export holds the plugin's data whole): what a person gets when they take a plugin's data out. Who may not, and what is

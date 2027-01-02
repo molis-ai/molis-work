@@ -198,7 +198,7 @@ const subagentBudgetOutput = shape(["attempt", "max_attempts"], {
   })),
 });
 const subagentOutput = { type: "object", required: ["subagent_id", "parent_run", "role_id", "execution", "task", "state", "result", "workspace_path"], properties: {
-  child_run: runRefOutput, queued: { const: true }, activity: list(activityOutput), checks: object, earlier: list(shape(["activity"], { activity: list(activityOutput), checks: object })), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
+  child_run: runRefOutput, queued: { const: true }, activity: list(activityOutput), checks: object, started_at: string, ended_at: string, earlier: list(shape(["run_id", "activity"], { run_id: string, activity: list(activityOutput), checks: object, started_at: string, ended_at: string })), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
   role_id: { type: "string" }, execution: { enum: ["read-only", "text-edit", "operate"] }, role_name: { type: "string" }, task: { type: "string" }, continuation_task: { anyOf: [
     shape(["status", "text"], { status: { const: "available" }, text: string }), shape(["status"], { status: { const: "unavailable" } })] }, state: { type: "string" }, result: { type: ["string", "null"] }, workspace_path: { type: ["string", "null"] },
   node_id: { type: "string" }, budget: subagentBudgetOutput,

@@ -4,7 +4,7 @@ import type { AgentConversationBoardView } from "./agent-host-runtime.js";
 import type { AgentChosenNow, AgentHandoffWrite, AgentRunRef, AgentSessionRef, AgentStepUndo } from "./agent-host.js";
 import { AGENT_STEP_UNDO_SCHEMA } from "./agent-host-run-view.js";
 import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
-import type { AgentLookWish } from "./agent-second-look.js";
+import { AGENT_LOOK_ANGLES, type AgentLookWish } from "./agent-second-look.js";
 import type { AgentGoalConditions } from "../platform/plugin-agent.js";
 import type { MaterialText } from "../platform/model-prompts.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
@@ -264,13 +264,13 @@ export const agentConversationActions = {
       output_schema: { type: "object", required: ["undo"], properties: { undo: AGENT_STEP_UNDO_SCHEMA } } },
   } as ActionDefinition<OfSession & { run: AgentRunRef; undo_id: string }, { undo: AgentStepUndo }>,
   /**
-   * Have another AI look over the work that ended with a round (`AgentRunView.second_look`), again or for the first time, as the person asks: at all of it, or
-   * only at what changed since the last look. It answers once the look has begun; what it comes to is on the round, which can be followed meanwhile.
+   * Have another AI look over the work that ended with a round (`AgentRunView.second_look`), again or for the first time, as the person asks: at all of it,
+   * only at what changed since the last look, or more closely from each of some angles, with one more that argues against what they find. It answers once the look has begun; what it comes to is on the round, which can be followed meanwhile.
    */
   lookOver: {
     capability_id: "agent.conversation.look-over", operation: "command",
     action: { title: "Have another AI look over the work", description: "Have another AI look over the files changed in the caller's own conversation up to a round that is over, as the plugin's second look declares it. Only the person asks for it, from an open page or by their own action. It changes no file, and what it finds is on the round.",
-      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef } & AgentLookWish>()({ type: "object", required: ["session", "run"], properties: { session, run: ofRun, only: { const: "changed" } } }),
+      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef } & AgentLookWish>()({ type: "object", required: ["session", "run"], properties: { session, run: ofRun, only: { const: "changed" }, angles: { type: "array", minItems: 1, uniqueItems: true, items: { enum: AGENT_LOOK_ANGLES } } } }),
       output_schema: { type: "object" } },
   } as ActionDefinition<OfSession & { run: AgentRunRef } & AgentLookWish, Record<string, never>>,
   stopLook: {

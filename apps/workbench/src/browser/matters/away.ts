@@ -7,6 +7,7 @@ import { hrefFor } from "../../arrival/project-line.js";
 import { type AwayGroupView, type AwayRowView, type AwaySceneView, type PathNowView, type PathRowView, renderSceneChoice } from "../../matters-parts.js";
 import { dayWithin, dayWords, leadOf, ownReason, whyWords } from "../../matters-words.js";
 import type { MattersHost } from "./ports.js";
+import { toastFailure } from "../browser-utils.js";
 
 /**
  * The matters of other projects on the personal space's line (122-3 ⑤, specs/work-mainline/contract-design.md §12). Which projects is the person's
@@ -47,7 +48,7 @@ const STANDING_NAMED = { unread: "workbench.matters.away-unread-named", failed: 
 const standingWords = (project: ElsewhereProject): string[] => { const its = standingOf(project); return its === "now" ? [] : [t.text(STANDING[its], { when: project.line ? dayWithin(project.line.read_at) : "" })]; };
 
 /** `choosing`: the person has every project before them, not only those that are joined. */
-export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast" | "heardElsewhere">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
+export function createAway(host: Pick<MattersHost, "call" | "projectId" | "heardElsewhere">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
   const personal = host.projectId === PERSONAL_SPACE_PROJECT_ID;
   let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), besides = new Map<string, Away>(), watching = false, timer = 0, turning = 0, askedAt = -Infinity, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
   /** What the person went past here, and what it said then: it stands behind the rest until it says something else. Only this window's. */
@@ -70,7 +71,7 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     try { await ask(false); }
     catch (error) {
       if (mine !== turn) return latest;
-      if (opening) host.toast(error, true);
+      if (opening) toastFailure(error);
       if (!ready) { ready = true; changed(); }
       soon(AT_MOST_EVERY_MS);
       return false;
@@ -193,7 +194,7 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     /** The same switch as in the settings. One that joins joins alone: with the switch off, what was ticked before does not come back with it. */
     async join(projectId: string, on: boolean): Promise<boolean> {
       try { await molisWorkRequest(SWITCH, { method: "POST", body: on ? { join: projectId } : { project_id: projectId, project_enabled: false } }); }
-      catch (error) { host.toast(error, true); return false; }
+      catch (error) { toastFailure(error); return false; }
       if (read) take({ ...read, projects: read.projects.map(project => project.project_id === projectId ? { ...project, joined: on } : project) }, false);
       // Everyone who shows what is allowed reads it again, this page too.
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));

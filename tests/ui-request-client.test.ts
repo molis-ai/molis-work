@@ -577,6 +577,27 @@ test("104-2 show() offers the one next step the failure names: the platform's se
   assert.equal(box.children.length, 0, "a step the page cannot carry out is not offered");
 });
 
+test("show() offers to read again also where the failure names no step, and never beside a step it does name", () => {
+  const view = createUiFailureView(viewPorts().ports), box = new FakeNode(), ran: string[] = [];
+  const document = { documentElement: { dataset: {} as Record<string, string | undefined> }, click: (_event: { target: unknown }) => {},
+    addEventListener(_type: "click", listener: (event: { target: unknown }) => void) { this.click = listener; } };
+  view.install(document);
+  const named = () => [...box.children].flatMap(child => child.getAttribute("data-molis-failure-step") ? [child] : child.children.filter(one => one.getAttribute("data-molis-failure-step")));
+  const failing = (recovery: string | null) => Object.assign(new Error("没能完成"), { recovery }), steps = { read_again: () => ran.push("again") };
+  for (const error of [failing(null), failing("retry"), new TypeError("Failed to fetch")]) {
+    view.show(box, error, "兜底", steps);
+    assert.deepEqual(named().map(one => one.getAttribute("data-molis-failure-step")), ["retry"]);
+    document.click({ target: named()[0] });
+  }
+  assert.deepEqual(ran, ["again", "again", "again"]);
+  view.show(box, failing("reconnect"), undefined, steps);
+  assert.deepEqual(named().map(one => one.getAttribute("data-molis-failure-step")), ["reconnect"]);
+  view.show(box, failing("check_result"), undefined, steps);
+  assert.equal(named().length, 0, "what may have been done is not run again");
+  view.show(box, Object.assign(new Error("aborted"), { name: "AbortError" }), undefined, steps);
+  assert.equal(named().length, 0);
+});
+
 test("show() adds no button when there is no call ID: the page's own errors, browser errors and unlookable failures", () => {
   const view = createUiFailureView(viewPorts().ports);
   const box = new FakeNode();

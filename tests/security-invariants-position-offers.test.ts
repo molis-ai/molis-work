@@ -484,13 +484,13 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   const root = makeNode("div", doc);
   bodyNode.append(root);
   const receipts: string[] = [];
-  let changedCalls = 0;
+  let changedCalls = 0, readAgain: (() => void) | undefined;
   const ctxGlobals: Record<string, unknown> = {
     window: win, document: doc,
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } },
     Element: EventTarget, Event, CustomEvent, AbortController, DOMException, URL, CSS: { escape: (v: string) => v },
-    molisWorkRequest: { show(el: { textContent: string }, _error: unknown, fallback?: string) { el.textContent = fallback ?? ""; } },
+    molisWorkRequest: { show(el: { textContent: string }, _error: unknown, fallback?: string, steps?: { read_again?: () => void }) { el.textContent = fallback ?? ""; readAgain = steps?.read_again; } },
     setTimeout, clearTimeout, console,
   };
   const ctx = vm.createContext(ctxGlobals);
@@ -534,9 +534,10 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   assert.equal(dialogNode?.open, true, "a failed first read keeps the dialog open");
   assert.ok(peekContentNode?.innerHTML.includes("暂时无法读取这条内容"));
   assert.equal(peekOffersNode?.childElementCount, 0);
-  const retry = makeNode("button", doc);
-  retry.dataset.positionRetry = "";
-  await clickDialogButton(retry);
+  // The retry is the shared failure view's own button, which runs the step it was given.
+  assert.ok(readAgain, "the failed read can be tried again");
+  readAgain();
+  await settle();
   assert.equal(dialogNode?.open, true, `dialog opened; reqs=${JSON.stringify(requests)}`);
   assert.match(peekContentNode?.innerHTML ?? "", new RegExp(samples[0]!.item.title, "u"));
   assert.ok((peekOffersNode?.childElementCount ?? 0) > 0, "peek renders offer controls");

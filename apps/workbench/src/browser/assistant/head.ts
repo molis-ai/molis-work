@@ -13,6 +13,7 @@ import type {
 } from "./types.js";
 import { WORK_HASH, workHash } from "../../place-hash.js";
 import { represented } from "./work-stream.js";
+import { toastFailure } from "../browser-utils.js";
 
 // Only a work found in the receiving page's own authorized list may open.
 export function requestedWork() {
@@ -131,7 +132,7 @@ export function createInfo({
           const holder = el("span"); holder.innerHTML = renderSwitch({ checked: on, attrs: { "aria-label": label } });
           const box = holder.querySelector("input")!;
           box.addEventListener("change", async () => { const wanted = box.checked; box.disabled = true;
-            try { await choices.setRemembering(next(wanted)); } catch (error) { box.checked = !wanted; host.showToast?.(error); } finally { box.disabled = false; } });
+            try { await choices.setRemembering(next(wanted)); } catch (error) { box.checked = !wanted; toastFailure(error); } finally { box.disabled = false; } });
           return metaRow(label, holder);
         };
         rows.push(...choice(readText("workbench.memory-page.incognito"), remembering.incognito, (incognito) => ({ incognito, no_earlier: false })));

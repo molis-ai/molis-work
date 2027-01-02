@@ -105,12 +105,12 @@ function page(script: string, mode: "frame" | "full") {
     // Each message the page sends has its own id, as in a browser: the Host places a card once per message.
     crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(messages += 1).padStart(12, "0")}` }, AbortController, HTMLIFrameElement: class {}, Element: PageElement,
     t: { text: pageText("zh") },
-    molisWorkRequest: (path: string, options: { body?: Record<string, unknown> } = {}) => {
+    molisWorkRequest: Object.assign((path: string, options: { body?: Record<string, unknown> } = {}) => {
       requests.push({ path, body: JSON.parse(JSON.stringify(options.body ?? {})) as Record<string, unknown> });
       if (path.endsWith("/candidates") || path.endsWith("/judge")) return Promise.resolve({ plan, receipt: {} });
       if (path.endsWith("/prepare")) return Promise.resolve({ summary: "记下这段", action, input: { text: "x" } });
       return Promise.resolve({});
-    },
+    }, { toast() {} }),
   });
   const factory = vm.runInContext(`${served(script)}\nglobalThis.factory`, context) as (host: unknown) => unknown;
   factory(mode === "frame" ? { translate: (text: string) => text, surfaceOnly: true }
@@ -408,7 +408,7 @@ function workbench(title: string, host: (body: Record<string, unknown>) => Promi
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     CustomEvent: class { type: string; init: { detail?: unknown }; detail: unknown; defaultPrevented = false; constructor(type: string, init: { detail?: unknown }) { this.type = type; this.init = init; this.detail = init?.detail; } },
     parent: win.parent, crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" }, AbortController, URL, queueMicrotask, HTMLIFrameElement: class {}, Element: class {}, t: { text: pageText("zh") },
-    molisWorkRequest: (path: string, init: { body?: Record<string, unknown> } = {}) => request(path, JSON.parse(JSON.stringify(init.body ?? {})) as Record<string, unknown>),
+    molisWorkRequest: Object.assign((path: string, init: { body?: Record<string, unknown> } = {}) => request(path, JSON.parse(JSON.stringify(init.body ?? {})) as Record<string, unknown>), { toast() {} }),
   });
   // The workbench page, with the tool frame in its side panel.
   const mainDoc: Record<string, Array<(event: unknown) => void>> = {}, mainWin: Array<(event: unknown) => void> = [];

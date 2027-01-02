@@ -5,6 +5,7 @@ import type { MemoryForgetting, MemoryKept, MemoryKeptHere, MemorySessionTarget 
 import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, renderButton, renderProcessLine } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { conversationPath } from "./open.js";
+import { toastFailure } from "../browser-utils.js";
 
 /**
  * 「已记录…」 (116-4): what a conversation kept in the person's memory since they last spoke, said once under the latest answer, by the same
@@ -151,7 +152,7 @@ export function notedAnswers({ post, find, reload: reread, opened, signal: portS
       const act = pressed.dataset.memoryNoted;
       pressed.disabled = true;
       void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : ask("/change", { memory_id: change.memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(reload))
-        .catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }).finally(() => { pressed.disabled = false; });
+        .catch(error => { toastFailure(error); }).finally(() => { pressed.disabled = false; });
     }, { signal });
   } };
 }

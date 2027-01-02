@@ -7,7 +7,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent, renderPriority } from "./read.js";
+import { stopFollowing, readCurrent, renderPriority } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -63,7 +63,7 @@ export function leaveSession(page: Page, flush = true) {
     form.ix?.destroy();
     form.remove();
   }
-  stopLive(page);
+  stopFollowing(page);
   stopBoard(page);
   forgetRecords(page);
   resetWindow(page);
@@ -411,7 +411,7 @@ function placeSurface(page: Page, block: HTMLElement, run: RunView, last: boolea
     spot.hidden = true;
     if (came !== "on" || s.current !== id) return;
     s.lookAsked = run.ref.run_id;
-    await sendBeside(page, id, uiText.text("coding.round.look-prompt"), () => undefined).catch((error: unknown) => { s.lookAsked = undefined; throw error; });
+    await sendBeside(page, id, uiText.text("coding.round.look-prompt"), () => undefined, true).catch((error: unknown) => { s.lookAsked = undefined; throw error; });
     // Not shown, put away with the page, or the look not asked for: it comes back with the next drawing.
   }).catch(error => { spot.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
 }

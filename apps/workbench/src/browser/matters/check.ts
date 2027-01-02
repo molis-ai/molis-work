@@ -6,6 +6,7 @@ import { itemName } from "./model.js";
 import type { MattersHost } from "./ports.js";
 import type { AwayMatters } from "./away.js";
 import type { createRelationReader } from "./relations.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** Another button stands where the last press was: a second one on its way was not meant for it, and this one costs something. */
 const CALM_MS = 600;
@@ -62,7 +63,7 @@ export function createMatterCheck(host: MattersHost, relations: ReturnType<typeo
         });
         await relations.fresh();
         done = { at: new Date().toISOString(), result };
-      } catch (error) { if (!mine.stop.signal.aborted) host.toast(error, true); }
+      } catch (error) { if (!mine.stop.signal.aborted) toastFailure(error); }
       finally { if (going === mine) { going = undefined; turned = performance.now(); changed(); } }
     },
     stop(): void { going?.stop.abort(); },

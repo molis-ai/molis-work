@@ -132,13 +132,13 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       if (!personAsks(call, await ports.authority(call))) throw notThePerson("Only the person may take a change back");
       return { undo: await ports.takeBack(call, await ports.agentHost(call).adapter(session.runtime_id).read(run), undo_id) };
     }),
-    register(actions.lookOver, async (call, { session, run, only }) => {
+    register(actions.lookOver, async (call, { session, run, only, angles }) => {
       const { owner } = await ports.requireRun(call, session, run), given = await ports.authority(call), host = ports.agentHost(call), { lookOver } = host.adapter(session.runtime_id);
       if (!personAsks(call, given)) throw notThePerson("Only the person may have the work looked over");
       const looker = await lookerFor(host, owner, session, run, working(given));
       if (!looker || !lookOver) throw agentErrors.capability_unavailable("This conversation's work is not looked over", { key: "common.error.invalid" });
       await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
-      await lookOver(run, looker, only ? { only } : {}, given.revocationSignal);
+      await lookOver(run, looker, { ...(only ? { only } : {}), ...(angles ? { angles } : {}) }, given.revocationSignal);
       return {};
     }),
     register(actions.stopLook, async (call, { session, run }) => {

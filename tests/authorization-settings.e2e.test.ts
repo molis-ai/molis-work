@@ -238,16 +238,18 @@ test("decision 143: asked for every change, an AI's edit waits for the person; ã
     await waitFor("!!document.querySelector('.mw-toast.is-visible')");
   };
   const action = { capability_id: pagesActions.update.capability_id, provider_id: PAGES_PLUGIN_ID };
-  let workId = "";
+  let workId = "", sentText = "";
   const send = async (text: string, markdown: string | string[], tool: "change" | "direct" = "change") => {
     await go(projectPath);
     await openWork(browser, workId);
     const [first, ...more] = [markdown].flat().map(one => ({ id: document.id, markdown: one }));
     if (tool === "direct") model.direct(action, first!); else model.change(action, first!, ...more);
     await putInput(browser, text);
+    sentText = text;
     await click("[data-assistant-composer] [data-composer-send]");
   };
-  const settled = () => waitWork(browser, workId, view => view.work.state === "completed" && view.reviews.length === 0);
+  // The previous round is also complete until the Host receives this message.
+  const settled = () => waitWork(browser, workId, view => view.rounds.at(-1)?.text === sentText && view.work.state === "completed" && view.reviews.length === 0);
   const approve = "[data-review] [data-assistant-decision=approve]";
 
   await browser.setViewport(1440, 960);

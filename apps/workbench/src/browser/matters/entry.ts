@@ -31,6 +31,7 @@ import { createLinkScene, type LinkScene } from "./link-scene.js";
 import { asksPerson, asleepWords, boardWait, createRelationReader, isAcross, type Linked, linkedNow, matterKin, namesIn, otherOf, type Passed, sceneView, stoppedFor, wantsOf } from "./relations.js";
 import { hrefFor } from "../../arrival/project-line.js";
 import { sentences } from "../../matters-words.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
 const SETTLES_MS = 1500, CALM_MS = 450;
@@ -318,7 +319,7 @@ async function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): Pr
     if (!id) { created = await ctrl.note(name); saved = true; }
     else if (what === "ask") saved = await ctrl.host.ask(name, id);
     else saved = await ctrl.change("/api/mainline/items/rename", { item_id: id, name });
-  } catch (error) { ctrl.host.toast(error, true); }
+  } catch (error) { toastFailure(error); }
   if (draftFor(list, key) !== draft) return;
   draft.saving = false;
   if (saved) {
@@ -377,7 +378,7 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
   /** `once`: with the answer, before what stands now is read. */
   const send = async (how: "decide" | "undo", body: Record<string, unknown>, once?: (refused?: unknown) => void) => {
     let taken = true;
-    try { await host.call(`/api/mainline/relations/${how}`, body); once?.(); } catch (error) { host.toast(error, true); taken = false; once?.(error); }
+    try { await host.call(`/api/mainline/relations/${how}`, body); once?.(); } catch (error) { toastFailure(error); taken = false; once?.(error); }
     await Promise.all([host.view.refresh(), relations.fresh()]); draw();
     return taken;
   };
@@ -394,7 +395,7 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
       });
     } finally { if (undoing === mine) undoing = undefined; }
   };
-  const goOn = async (work: string, words: string) => { try { await host.goOn(work, words); return true; } catch (error) { host.toast(error, true); return false; } };
+  const goOn = async (work: string, words: string) => { try { await host.goOn(work, words); return true; } catch (error) { toastFailure(error); return false; } };
   /** Whoever stopped for it goes on now, wherever the person said so. When it cannot, the question is asked again. */
   const letGo = async (relation: Relation) => {
     const work = stoppedFor(relation);
@@ -560,7 +561,7 @@ async function makeInMatter(host: MattersHost, state: MattersState, id: string, 
     });
     await host.view.refresh();
     if (made.open) host.openPlace({ kind: "item", ...made.open });
-  } catch (error) { host.toast(error, true); } finally { state.begun.delete(id); }
+  } catch (error) { toastFailure(error); } finally { state.begun.delete(id); }
 }
 
 function paintMattersBeside(
@@ -718,7 +719,7 @@ export function createMatters(host: MattersHost) {
   };
   const change = async (to: string, body: Record<string, unknown>, focus?: string): Promise<boolean> => {
     try { await host.call(to, body); await host.view.refresh(); unpressed(() => draw(focus)); return true; }
-    catch (error) { host.toast(error, true); unpressed(() => draw(focus)); return false; }
+    catch (error) { toastFailure(error); unpressed(() => draw(focus)); return false; }
   };
   const ports = (): ListPorts => ({
     host, state: state.list, line: !!state.menu || state.face === "line", draw, change,
@@ -748,7 +749,7 @@ export function createMatters(host: MattersHost) {
     if (!host.openPage()) { openingLine = false; return; }
     requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); });
   };
-  const { load, clear } = createDetailReader({ read: related.read, toast: host.toast }, state, () => unpressed(draw));
+  const { load, clear } = createDetailReader({ read: related.read }, state, () => unpressed(draw));
   const reloadDetails = () => {
     if (!state.shown && !state.menu) return;
     const read = viewedPath(), current = state.later ? read.ahead.find(step => step.key === state.later)?.item_id : state.starting || read.now[0]?.item_id;
@@ -785,14 +786,14 @@ export function createMatters(host: MattersHost) {
   };
   const finish = async (step: WorkPathNow, completed = true) => {
     try { await host.call("/api/mainline/objects/complete", { subject: step.subject, completed }); }
-    catch (error) { host.toast(error, true); return; }
+    catch (error) { toastFailure(error); return; }
     void host.view.refresh();
     if (completed) { state.stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
     else { state.just = undefined; clearTimeout(state.beat); const at = state.settled.findIndex(one => one.key === step.key); if (at >= 0) state.settled.splice(at, 1); state.stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
   const leaveOpen = async (event: WorkLineEvent, open: boolean, taken = false): Promise<void> => {
     try { await host.call("/api/mainline/conversations/finish", { work_id: event.subject.id, finished: !open }); }
-    catch (error) { host.toast(error, true); return; }
+    catch (error) { toastFailure(error); return; }
     state.said.set(event.id, { open, after: performance.now() }); draw();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
     if (!taken) host.undoable(t.text(open ? "workbench.matters.put-back-toast" : "workbench.mainline.completed-toast", { name: event.title }), () => void leaveOpen(event, !open, true));

@@ -80,7 +80,7 @@ test("what was begun and put away is kept when the AI is told something else", a
 });
 
 test("what is to be put right goes to a round that may change files where the folder allows it, whatever the box is set to", async () => {
-  for (const [writes, intent, place] of [[true, "execute", "step"], [false, "review", "step"], [true, "execute", "round"]] as const) {
+  for (const [writes, intent, place] of [[true, "execute", "step"], [false, "review", "step"], [true, "execute", "round"], [true, "execute", "finding"]] as const) {
     const at = record(), started: unknown[] = [], none = () => new Map();
     Object.assign(at.s, { stepSaying: "", intent: "review", writes, lastRun: { ref: { run_id: "r" }, phase: "completed" }, workspaceId: "w", state: { models: [{ provider_id: "p", model_id: "m" }], workspaces: [{ workspace_id: "w" }], sessions: [] }, follow: { resume() {} },
       methodSelections: none(), mcpSourceSelections: none(), materialSelections: none(), characterSelections: none(), characterSkills: none() });
@@ -89,8 +89,10 @@ test("what is to be put right goes to a round that may change files where the fo
     if (place === "step") at.press("fix");
     else {
       const activity = [{ call_id: "w", name: "write", activity_kind: "file-change", state: "completed", target: "a.ts" }, { call_id: "t", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1 }];
-      Object.assign(at.s, { allRuns: [{ ref: { run_id: "r" }, phase: "completed", activity, turns: [] }], subagentGroups: [] });
-      at.pressRound("[data-coding-fix-run]", { codingFixRun: "r" });
+      const second_look = { state: "done", looks: [], files: [], unverified: [], started_at: "", findings: [{ id: "f", file: "a.ts", line: 1, problem: "漏了闰年", effect: "二月少一天", evidence: "第 1 行", stands: "left" }] };
+      Object.assign(at.s, { allRuns: [{ ref: { run_id: "r" }, phase: "completed", activity, turns: [], ...(place === "finding" ? { second_look } : {}) }], subagentGroups: [] });
+      if (place === "round") at.pressRound("[data-coding-fix-run]", { codingFixRun: "r" });
+      else at.pressRound("[data-coding-finding-fix]", { codingLookRun: "r", codingFinding: "f" });
     }
     for (let turn = 0; turn < 20; turn++) await setImmediate();
     assert.deepEqual([started, (at.s as object as { readonly intent: string }).intent, at.shown], [[intent], "review", []]);

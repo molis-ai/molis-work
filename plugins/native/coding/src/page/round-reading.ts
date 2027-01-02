@@ -7,7 +7,7 @@ import type { FileReview, RoundCommits } from "../rounds.js";
 import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, helperFiles, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
 import { findingNamed, findingsSaid, leftBy } from "../round-look.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
-import { lookFact, lookItems, lookSteps, unlookedFact, type LookContext } from "./round-look-parts.js";
+import { lookFact, lookItems, lookSteps, refutedFact, unlookedFact, type LookContext } from "./round-look-parts.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /**
@@ -69,6 +69,10 @@ export interface ReadContext {
   readonly look?: AgentRunView["second_look"];
   /** Whether each piece of work is looked over, as the person has it; absent until that is read. */
   readonly looksWanted?: boolean | undefined;
+  /** What came of a look the person had asked for is newer than the newest round: it stands in the open here, and `goesOn` says whether the AI can be asked to go on with it. */
+  readonly lookCame?: { readonly goesOn: boolean } | undefined;
+  /** The person is picking from which angles the round's work is to be looked at more closely. */
+  readonly picking?: LookContext["picking"];
   /** A saved copy of another device's round: it is only read. */
   readonly passive?: true;
   /** A card at the end of the conversation asks what became of this round's write: the round does not ask as well. */
@@ -383,10 +387,11 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const facts = [...made.filter(row => !isUndo(row)), ...rows.filter(row => !asks.includes(row))].map((row: RoundRow): MwEndFact => { const behind = behindOf(row), value = row.brief ? row.brief.value : row.behind ? undefined : row.meta;
       return { name: row.brief?.name ?? row.name, ...(row.counts ? { counts: row.counts } : {}), ...(value ? { value } : {}), ...(row.open ? { open: row.open } : behind ? { behind } : {}), ...key(row) }; });
     const before = missed.length ? [{ name: uiText.text("coding.outcome.left", { count: missed.length }), behind: { id: `behind:left:${run.ref.run_id}`, html: renderEndList(missed.map(row => { const { name, meta } = words(row), behind = behindOf(row, row.actions); return { name, ...(meta ? { note: meta } : {}), ...(behind ? { behind } : {}), ...key(row) }; })) }, ...rowKey(run, "left") }] : [];
-    const look = context.look ?? run.second_look, at: LookContext = { run_id: run.ref.run_id, acts: context.newest && !context.passive, goesOn: context.goesOn, live: !context.passive, wanted: context.looksWanted, failure: look?.stop_category ? explainFailure({ phase: "failed", stop_category: look.stop_category })?.title : undefined };
-    const found = look && at.acts ? lookItems(look, at) : [];
-    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && roundFixWords(checks, look) !== undefined;
-    return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts, ...(look ? [lookFact(look, at)] : at.acts && at.wanted !== undefined && run.phase === "completed" && checks.edited.length ? [unlookedFact(at)] : [])], left: [...left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }), ...found],
+    const look = context.look ?? run.second_look, at: LookContext = { run_id: run.ref.run_id, acts: context.newest && !context.passive, open: (context.newest || context.lookCame !== undefined) && !context.passive, busy: look?.state === "looking" || look?.deeper?.state === "looking", goesOn: context.newest ? context.goesOn : context.lookCame?.goesOn === true, live: !context.passive, wanted: context.looksWanted, picking: context.picking,
+      failure: (category => category && explainFailure({ phase: "failed", stop_category: category })?.title)(look?.deeper?.state === "not-done" ? look.deeper.stop_category : look?.stop_category) };
+    const found = look && at.open ? lookItems(look, at) : [];
+    const fix = at.open && at.goesOn && !at.busy && !way?.actions && roundFixWords(context.newest ? checks : undefined, look) !== undefined;
+    return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts, ...(look ? [lookFact(look, at), ...[refutedFact(look, at)].flatMap(one => one ?? [])] : at.acts && at.wanted !== undefined && run.phase === "completed" && checks.edited.length ? [unlookedFact(at)] : [])], left: [...left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }), ...found],
       ...(fix ? { act: { label: uiText.text(found.length > 1 ? "coding.look.fix-all" : "coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}) });
   };
 
@@ -432,8 +437,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   return { read, draw, explainFailure };
 }
 
-/** What the AI is told for all that is left of a round to be put right: what its checks came to, and what another AI found. `only`: that one finding. */
-export function roundFixWords(checks: ReturnType<typeof roundChecks>, look: AgentRunView["second_look"], only?: string): string | undefined {
+/** What the AI is told for all that is left of a round to be put right: what its checks came to, and what another AI found. `only`: that one finding. `checks`: none of a round that is not the newest, whose files later ones have changed. */
+export function roundFixWords(checks: ReturnType<typeof roundChecks> | undefined, look: AgentRunView["second_look"], only?: string): string | undefined {
   const findings = leftBy(look).filter(one => only === undefined || one.id === only), told = fixWords(only === undefined ? checks : undefined, findings.map(findingNamed));
   return told && [told, ...(findings.length ? [findingsSaid(findings)] : [])].join("\n\n");
 }

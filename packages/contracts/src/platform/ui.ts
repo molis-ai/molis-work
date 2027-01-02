@@ -1036,12 +1036,14 @@ export interface UiToastOptions {
 
 /**
  * The next steps a page carries out itself for a failure it shows. A step is offered only when the failure names it (`recovery`)
- * and the page gives it here, so nothing is offered the failure did not say is safe. The model settings (`open_model_settings`)
+ * and the page gives it here, so nothing is offered the failure did not say is safe; only `read_again` needs no naming. The model settings (`open_model_settings`)
  * and the service connections (`reconnect`) are the platform's: the view links to them by itself.
  */
 export interface UiFailureSteps {
   /** Run the same request again: the failure said nothing it was to do was done. The page sends what the person had, unchanged. */
   readonly retry?: () => void;
+  /** Read it again. Reading changes nothing, so it is offered as 「重试」 also when the failure names no step; one that names another shows that alone. */
+  readonly read_again?: () => void;
   /** Save the answer that is kept, without asking the model again. */
   readonly retry_save?: () => void;
   /** Look at the result before doing anything again: whether the write was done is not known. */

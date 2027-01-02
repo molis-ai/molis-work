@@ -177,7 +177,7 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.remember]: {
     description: internalPrompt("system:agent-host", "tool.remember",
-      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report the returned status: refused or awaiting their approval, it has not taken effect."),
+      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report the returned status. Do not claim a pending suggestion has taken effect."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
       "Text to remember. Word for word from one message of theirs, it may be saved at once, with that whole message. Reworded or ambiguous, it may require approval."),
     character: internalPrompt("system:agent-host", "tool.remember.character",

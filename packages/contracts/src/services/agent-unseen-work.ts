@@ -9,7 +9,7 @@ import type { AgentDeeperLook, AgentSecondLook } from "./agent-second-look.js";
  */
 export interface EndedRound extends WorkRound {
   readonly run: WorkRound["run"] & { readonly phase?: string; readonly stop_reason_code?: "person" | "host" | undefined; readonly started_at?: string | null; readonly ended_at?: string | null;
-    readonly second_look?: Pick<AgentSecondLook, "state" | "review" | "by_person" | "started_at"> & { readonly deeper?: Pick<AgentDeeperLook, "state" | "started_at"> | undefined } | undefined };
+    readonly second_look?: Pick<AgentSecondLook, "state" | "review" | "by_person" | "started_at" | "looks"> & { readonly deeper?: Pick<AgentDeeperLook, "state" | "started_at"> | undefined } | undefined };
 }
 
 /** It did not get done, and the person did not stop it: nobody looked over what it changed, for that is done as a round ends by itself. */
@@ -20,7 +20,8 @@ export const changedFiles = (rounds: readonly WorkRound[]): boolean => rounds.so
 const later = (one: string | null | undefined, then: string | null | undefined) => one != null && then != null && Date.parse(one) > Date.parse(then);
 const latest = (times: readonly (string | null | undefined)[]) => times.reduce<string | undefined>((a, b) => b != null && (a === undefined || later(b, a)) ? b : a, undefined);
 /** When another AI last began to look at the files, closer or not. One that came to nothing has seen none; one that goes on is not to have another beside it. */
-export const lookedFrom = ({ state, started_at, deeper }: NonNullable<EndedRound["run"]["second_look"]>): string | undefined => deeper && deeper.state !== "not-done" ? deeper.started_at : state !== "not-done" ? started_at : undefined;
+export const lookedFrom = ({ state, started_at, looks, deeper }: NonNullable<EndedRound["run"]["second_look"]>): string | undefined => deeper && deeper.state !== "not-done" ? deeper.started_at
+  : state !== "not-done" ? latest([started_at, ...looks.flatMap(one => one.found !== undefined && one.part === undefined ? [one.started_at] : [])]) : undefined;
 /** The same of a round that is over. One made before the round was cut off has not seen all of it: only the person has one made after that. */
 const seenFrom = ({ second_look: look, ...run }: EndedRound["run"]) => !look || look.review || wasCutOff(run) && !look.by_person && (look.deeper?.state ?? "not-done") === "not-done" ? undefined : lookedFrom(look);
 
@@ -34,15 +35,15 @@ const waitedOn = (piece: readonly EndedRound[]) => { const ended = piece.at(-1)?
  * What a piece of work, its rounds oldest first, leaves to the one after it in this folder. `take`: it was cut off, or left waiting for a sub-task when the
  * person said something else, so what it changed is looked over with what comes of it. `pass`: it changed nothing, and what stands before it may still be
  * unseen. `settled`: it was looked over, or ended as work does or as the person had it, and its own page says so. Up to that time nothing is unseen; a
- * sub-task may have been sent on since.
+ * sub-task may have been sent on since, also while the look went on.
  */
 export function leavesUnseen(piece: readonly EndedRound[], folder: string | undefined): "take" | "pass" | { readonly settled: string | undefined } {
   const last = piece.at(-1), changed = piece.filter(one => changedFiles([one])).at(-1), cut = last !== undefined && wasCutOff(last.run);
   // What was changed after a look, by a round that went on by itself, that look has not seen.
-  const seen = piece.flatMap(({ run }) => { const from = seenFrom(run); return from !== undefined && (!changed || later(from, changed.run.started_at)) ? [from, run.ended_at] : []; });
+  const seen = piece.flatMap(({ run }) => { const from = seenFrom(run); return from !== undefined && (!changed || later(from, changed.run.started_at)) ? [from] : []; });
   if (!seen.length && !changed) return "pass";
   if (!seen.length && (cut || waitedOn(piece)) && piece.every(one => worksIn(one, folder))) return "take";
-  return { settled: latest(seen.length && cut ? seen : [...seen, last?.run.ended_at]) };
+  return { settled: latest(seen.length ? seen : [last?.run.ended_at]) };
 }
 export const worksIn = ({ run }: WorkRound, folder: string | undefined): boolean => run.frozen?.directory?.canonical_path === folder;
 

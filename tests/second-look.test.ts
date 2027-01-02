@@ -454,6 +454,15 @@ test("what a sub-task changes when it is sent on is looked over once, whoever se
       await talk.ended(await talk.ask("What time is it?"));
       assert.deepEqual(await next(talk), ["b.txt", "c.txt"]);
     }),
+    t.test("by the person, as the round's own look goes on", LIMIT, async t => {
+      const held = Promise.withResolvers<void>(), talk = await lookedOver(t, { roles: [HANDS_OUT], does: [...first, ...sent, ...then], looks: [async () => { await held.promise; return handIn([]); }, ...looks.slice(1)] }), ref = await talk.ask("Write the notes.");
+      await talk.until(() => talk.looking.length === 1, "the look");
+      await sendOn(talk, ref, "Put it in b.txt too.");
+      held.resolve();
+      await talk.ended(ref);
+      assert.deepEqual((await talk.look(ref))?.files.map(one => one.path), ["a.txt"]);
+      assert.deepEqual(await next(talk), ["b.txt", "c.txt"]);
+    }),
     t.test("by the person, who had it looked over", LIMIT, async t => {
       const talk = await lookedOver(t, { roles: [HANDS_OUT], does: [...first, ...sent, ...then], looks }), ref = await talk.ask("Write the notes.");
       await talk.ended(ref);

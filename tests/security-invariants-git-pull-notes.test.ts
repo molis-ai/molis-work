@@ -8,7 +8,7 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
-import { type PartitionPluginScope, pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
+import { pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
 import { hearForPlugins } from "../apps/local-host/dist/plugin-service-watches.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { CODER, CODER_ROLE } from "./fixtures/coder-plugin.js";
@@ -261,9 +261,9 @@ test("S-97 S-partition-wake-scope a plugin hears of a thing in an outside servic
   await byItself();
   assert.deepEqual(watched(), [pulls]);
   // Another plugin cannot wait for that by its name.
-  const other = builtinPluginUuid("todo"), manifest = { plugin_uuid: other } as PluginManifest, scope = { install_id: randomUUID(), plugin_id: other, partition_id: s.project.project_id } as PartitionPluginScope;
+  const other = builtinPluginUuid("todo"), manifest = { plugin_uuid: other } as PluginManifest, scope = { install_id: randomUUID(), plugin_id: other, partition_id: s.project.project_id } as NonNullable<Parameters<typeof pluginDueFor>[1]>;
   const due = pluginDueFor(s.home.home, scope, manifest, { install_id: scope.install_id, requireGrant: () => {} } as never, () => {})!;
-  const [{ subject }] = services().due.watched("slot:") as [{ subject: { plugin_uuid: string; kind: string; id: string } }];
+  const { subject } = services().due.watched("slot:")[0]!;
   for (const id of [subject.id, "slot:oops"]) assert.throws(() => due.watch("along", { subject: { ...subject, id } }), { code: "actions.input_invalid" }, id);
   assert.throws(() => due.watch("along", { thing: { slot_id: "github", kind: "github_pulls", name: "corner-coffee/shop-site" } }), { code: "actions.input_invalid" }, "nor with a slot it does not have");
   // Heard while it might, and taken from it before it is handed over.

@@ -77,13 +77,18 @@ export function integrationDeclarationProblems(manifest: { actions?: unknown; pe
   if (integrations !== undefined) {
     if (!Array.isArray(integrations) || integrations.length === 0) problems.push("integrations must be an array with at least one entry");
     else {
-      const seen = new Set<string>();
+      const seen = new Set<string>(), told = new Set<unknown>();
       for (const integration of integrations) {
         problems.push(...integrationProblems(integration, serviceIds, ownOrigins(services, integration), sendPaths(manifest.actions, integration), seen, word));
         if (!isRecord(integration)) continue;
         // What is waited for is read with the same account by the plugin's own reader of that kind, or nobody could tell whether it is the one.
         const unread = Array.isArray(integration.messages) ? integration.messages.filter(message => isRecord(message) && !(Array.isArray(manifest.actions) && manifest.actions.some(({ action }) =>
           action?.account?.service_id === integration.service_id && isSubjectReader(action) && action.subject_kinds.includes(String(message.kind))))) : [];
+        for (const message of Array.isArray(integration.messages) ? integration.messages : []) {
+          const kind = isRecord(message) ? message.kind : undefined;
+          if (told.has(kind)) problems.push(`Two integrations tell of ${String(kind)}`);
+          told.add(kind);
+        }
         if (unread.length) problems.push(`Integration ${integration.integration_id}: no subject reader with the service's account reads ${unread.map(({ kind }) => String(kind)).join(", ")}`);
         const permission = integration.kind === "site_reader" ? "materials:fetch" : integration.kind === "recent_mail" ? "connections:use" : undefined;
         if (permission && (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission))) {

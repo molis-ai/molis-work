@@ -7,7 +7,7 @@ import { installedPluginDeclaration } from "./effective-plugin-manifests.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { platformDueEntries, runningPartitionPlatformServices } from "./partition-platform-services.js";
 import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
-import { onHomePermissionRevoked, servicePermission } from "./permission-host.js";
+import { onHomePermissionRevoked, servicePermission, type serviceSwitchedOff } from "./permission-host.js";
 import { askedIn, askingForPlugins, mayBeAsked, serviceKinds, watchedByService } from "./service-kinds.js";
 
 /**
@@ -32,7 +32,7 @@ const failures = repeatingFailure("plugins", "service_watch_not_heard");
 const refused = (message: string) => new ActionError("actions.forbidden", message, { kind: "forbidden", text_key: "common.error.forbidden" });
 
 /** Asks once about each thing a plugin waits for. Nothing is asked while no plugin waits, for one that may not use the account now, or where the person holds back what runs by itself. */
-export async function hearForPlugins(home: string, permissions: Parameters<typeof servicePermission>[0], signal: AbortSignal): Promise<void> {
+export async function hearForPlugins(home: string, permissions: Parameters<typeof serviceSwitchedOff>[0], signal: AbortSignal): Promise<void> {
   const services = runningPartitionPlatformServices(home), places = homeTable(home, heard), waiting = new Map((services?.due.asked() ?? []).map(one => [JSON.stringify([one.install_id, one.partition_id, one.subject]), one]));
   for (const key of places.keys()) if (!waiting.has(key)) places.delete(key);
   await Promise.all([...waiting].map(async ([key, { install_id, plugin_id, partition_id, entry_key, subject, since }]) => {

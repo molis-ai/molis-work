@@ -23,6 +23,8 @@ export interface MwProcessLineOptions {
   /** `live`: going on, the words change in place. `waiting`: held for the person. `paused`: the person paused it. `ended`: over, whatever it came to. */
   readonly state: "live" | "waiting" | "paused" | "ended";
   readonly text: string;
+  /** While it goes on, a few quiet words on what it is doing: how much of it, or on whose account. */
+  readonly beside?: string;
   /** While it goes on, what already did not come out: beside the words, and never cut with them. */
   readonly amiss?: string;
   /** What the person refused, said beside the line so it is read without opening it. */
@@ -57,6 +59,7 @@ export function renderProcessTail(lines: readonly string[]): string {
 export function renderProcessLine(options: MwProcessLineOptions): string {
   const mark = options.state === "ended" ? icon("chevron-right") : renderStateRing({ state: PROCESS_MARK[options.state], size: 16 });
   const line = `<i>${mark}</i><span class="mw-process__words"><span class="mw-process__text">${escapeHtml(options.text)}</span>`
+    + (options.beside ? `<span class="mw-process__beside">${escapeHtml(options.beside)}</span>` : "")
     + (options.amiss ? `<span class="mw-process__amiss">${escapeHtml(options.amiss)}</span>` : "")
     + (options.declined ? `<span class="mw-process__declined">${escapeHtml(options.declined)}</span>` : "")
     + (options.time && options.state === "ended" ? `<time>${escapeHtml(options.time)}</time>` : options.since && options.state === "live" ? `<time data-reading-since="${escapeHtml(options.since)}"></time>` : "") + "</span>";
@@ -131,6 +134,8 @@ export interface MwEndItem {
   readonly meta?: string;
   /** It went wrong: the one mark with a colour. */
   readonly failed?: boolean;
+  /** Somebody read it that way, and nothing that ran shows it: a ring. */
+  readonly read?: boolean;
   readonly behind?: MwEndBehind;
   readonly actions?: readonly MwButtonOptions[];
   readonly attrs?: Attrs;
@@ -180,7 +185,7 @@ export function renderEndList(rows: readonly MwEndRow[]): string {
 export function renderTurnEnd(options: { readonly label: string; readonly facts: readonly MwEndFact[]; readonly left?: readonly MwEndItem[]; readonly act?: MwButtonOptions }): string {
   const { facts, left = [], act } = options;
   if (!facts.length && !left.length) return "";
-  const items = left.map(item => `<li class="mw-turn-end__item"${item.failed ? " data-failed" : ""}${renderAttrs(item.attrs ?? {})}>${pressed("mw-turn-end__name", `<b>${escapeHtml(item.name)}</b>${item.meta ? `<small>${escapeHtml(item.meta)}</small>` : ""}`, item)}`
+  const items = left.map(item => `<li class="mw-turn-end__item"${item.failed ? " data-failed" : item.read ? " data-read" : ""}${renderAttrs(item.attrs ?? {})}>${pressed("mw-turn-end__name", `<b>${escapeHtml(item.name)}</b>${item.meta ? `<small>${escapeHtml(item.meta)}</small>` : ""}`, item)}`
     + `${behindHtml(item.behind)}${item.actions?.length ? `<div class="mw-turn-end__acts">${item.actions.map(action => renderButton({ variant: "secondary", size: "sm", ...action })).join("")}</div>` : ""}</li>`).join("");
   const line = facts.map(fact => pressed("mw-turn-end__fact", `<span>${escapeHtml(fact.name)}</span>${fact.counts ? `<span translate="no">${plainCounts(fact.counts)}</span>` : ""}${fact.value ? `<span>${escapeHtml(fact.value)}</span>` : ""}`, fact, { ...fact.attrs, ...(fact.behind ? { "data-one-at-a-time": "" } : {}) })).join("");
   return `<section class="mw-turn-end" aria-label="${escapeHtml(options.label)}">${items ? `<ul class="mw-turn-end__left">${items}</ul>` : ""}${act ? `<div class="mw-turn-end__act">${renderButton({ variant: "secondary", size: "sm", ...act })}</div>` : ""}`

@@ -86,6 +86,8 @@ export interface ReadingTurn {
   readonly since?: string;
   /** What it does between its steps, in its owner's words: waiting to try the model again, asleep until a time. */
   readonly now?: string;
+  /** While it goes on, a few quiet words beside what it is doing. */
+  readonly beside?: string;
   /** The last lines of the command that is running. */
   readonly tail?: readonly string[];
   /** What this turn made, each from its own record; never what an earlier turn made. */
@@ -187,7 +189,7 @@ export function readTurn(given: ReadingTurn): ReadingParts {
   // A turn that did nothing has no line at all once its answer is there: the words arriving say enough, and the line going away at the end would
   // move what is being read. One the person stopped, or that broke, says so.
   const process: MwProcessLineOptions | null = !turn.steps.length && (turn.phase === "ended" || turn.phase === "live" && turn.writing) ? null
-    : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(wrong ? { amiss: wrong } : {}), ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}), ...(turn.phase === "live" && turn.since ? { since: turn.since } : {}),
+    : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(turn.phase === "live" && turn.beside ? { beside: turn.beside } : {}), ...(wrong ? { amiss: wrong } : {}), ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}), ...(turn.phase === "live" && turn.since ? { since: turn.since } : {}),
       steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
   if (!over) return { process, made: undos, results: [], unsettled: [] };
   const failures = turn.steps.filter(step => (step.matters || step.action) && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined);

@@ -297,9 +297,9 @@ export function pressNextStep(page: Page, id: string) {
 /** Every control the page's markup marks by an attribute; one control matches at most one rule. */
 const RULES: readonly ClickRule[] = [...ASIDE_CLICKS, ...FORK_CLICKS, ...EXPORT_CLICKS, ...REPORT_CLICKS, ...GOAL_CLICKS, ...RECOVERY_CLICKS, ...ROUND_CLICKS, ...NAVIGATION_CLICKS];
 
-/** One click anywhere on the page: a next step presses the control it names, otherwise the control's rule runs. */
+/** One click anywhere on the page: a next step presses the control it names, otherwise the control's rule runs. A switch is a box that is ticked: by then it stands as it was pressed. */
 export async function onClick(page: Page, event: MouseEvent) {
-  const target = (event.target as Element | null)?.closest<HTMLButtonElement>("button,a");
+  const target = (event.target as Element | null)?.closest<HTMLButtonElement>("button,a,input[type=checkbox]");
   if (!target) return;
   try {
     if (target.dataset.ixStepId) {

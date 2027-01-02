@@ -3,16 +3,15 @@ import test from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openDetails, putInput, readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 
 // 无痕 as a person turns it on (116-3): in the conversation's details, before the first word as well as later.
-const chrome = sharedGoalChrome(), zh = pageText("zh"), say = (key: string) => zh(`workbench.memory-page.${key}`);
+const zh = pageText("zh"), say = (key: string) => zh(`workbench.memory-page.${key}`);
 const named = (key: string) => `document.querySelector('input[aria-label=${JSON.stringify(say(key))}]')`;
 const bar = "[document.querySelector('[data-assistant-island]').hasAttribute('data-incognito'), document.querySelector('[data-assistant-composer] textarea').placeholder]";
 
 test("无痕 is turned on in the details before the first word, the bar shows it, and it goes with the message; turned off there later, the bar is as it was", { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t); if (!browser) return;
   const posts: AssistantSendInput[] = [];
   await browser.command("Network.enable", {}, browser.sessionId);
   const close = browser.on("Network.requestWillBeSent", event => { const one = event.request as { method: string; url: string; postData: string }; if (one.method === "POST" && one.url.endsWith("/api/assistant/send")) posts.push(JSON.parse(one.postData)); });
@@ -37,7 +36,7 @@ test("无痕 is turned on in the details before the first word, the bar shows it
 });
 
 test("what a conversation did with memories goes along with the conversation in front, so that nothing is forgotten in another; anything else beside it stays", { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t); if (!browser) return;
   const asked: string[] = [];
   await browser.command("Network.enable", {}, browser.sessionId);
   const close = browser.on("Network.requestWillBeSent", event => { const { url } = event.request as { url: string }, round = /\/api\/memory\/sessions\/assistant\/([^/]+)\/round/u.exec(url); if (round) asked.push(decodeURIComponent(round[1]!)); });

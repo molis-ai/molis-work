@@ -18,7 +18,7 @@ import { codingExecutorActions } from "./executor-actions.js";
 import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
 import { codingWorkEventsAction } from "./work-events.js";
-import { CODING_PLUGIN_ID, codingResultDocument, codingRoundMaterials } from "./contract.js";
+import { CODING_PLUGIN_ID, SECOND_LOOK_SETTING, codingResultDocument, codingRoundMaterials } from "./contract.js";
 import { ActionError, bindActionHandler, tellsOf, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -237,6 +237,8 @@ export const codingManifest: PluginManifest = {
     subscribes: [],
   },
   agent: codingAgentManifest,
+  // Whether the person has each piece of work looked over, wherever they use Coding.
+  person_settings: { keys: [{ key: SECOND_LOOK_SETTING, kind: "preference", portable: true }] },
   methods: codingMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   databases: { partition: CODING_DATABASE },
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
@@ -295,6 +297,8 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.step-work", method: "GET", path: "/sessions/:sessionId/steps" },
     { route_id: "coding.checkpoints", method: "GET", path: "/sessions/:sessionId/checkpoints" },
     { route_id: "coding.prepare-rewind", method: "POST", path: "/sessions/:sessionId/checkpoints/:checkpointId/rewind" },
+    { route_id: "coding.read-look-setting", method: "GET", path: "/look-setting" },
+    { route_id: "coding.save-look-setting", method: "POST", path: "/look-setting" },
     { route_id: "coding.save-mcp", method: "POST", path: "/mcp" },
     { route_id: "coding.control-mcp", method: "POST", path: "/mcp/:serverId/control" },
     { route_id: "coding.state", method: "GET", path: "/state" },

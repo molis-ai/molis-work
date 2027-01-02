@@ -1,3 +1,4 @@
+import { SECOND_LOOK_SETTING } from "./contract.js";
 import { artifactReferenceOf, workspaceFileIndex, workspaceFileReader, workspacePick } from "./materials.js";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
@@ -27,6 +28,17 @@ import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
 
 const ROUTES: RouteMaker[] = [
+  // The one switch for having each piece of work looked over (115-8), shown where a look came out and in the settings. It follows the person.
+  ({ context, route }) => [
+    route("coding.read-look-setting", async () => ({ on: context.services?.personSettings?.get(SECOND_LOOK_SETTING)?.value !== false })),
+    route("coding.save-look-setting", async (request, _api, _execution, beforeWrite) => {
+      const { on } = bodyOf(request);
+      if (typeof on !== "boolean") throw codingErrors.invalid("The setting is on or off", { key: "common.error.invalid" });
+      await beforeWrite();
+      context.services!.personSettings!.set(SECOND_LOOK_SETTING, on);
+      return { on };
+    }),
+  ],
   (a) => {
     const { context, route } = a;
     return route("coding.save-mcp", async (request, api, _execution, beforeWrite) => {

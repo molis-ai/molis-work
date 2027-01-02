@@ -12,6 +12,7 @@ import { withParts } from "./dispatch/part-view.js";
 import { agentErrors, notThePerson } from "./errors.js";
 import { goOnNow, withDefaults } from "./rounds/going-on.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
+import { lookerFor } from "./second-look-round.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerMessageActions, registerRecoveryActions, registerSessionActions } from "./agent-actions.js";
@@ -130,6 +131,27 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       await ports.requireRun(call, session, run);
       if (!personAsks(call, await ports.authority(call))) throw notThePerson("Only the person may take a change back");
       return { undo: await ports.takeBack(call, await ports.agentHost(call).adapter(session.runtime_id).read(run), undo_id) };
+    }),
+    register(actions.lookOver, async (call, { session, run, only }) => {
+      const { owner } = await ports.requireRun(call, session, run), given = await ports.authority(call), host = ports.agentHost(call), { lookOver } = host.adapter(session.runtime_id);
+      if (!personAsks(call, given)) throw notThePerson("Only the person may have the work looked over");
+      const looker = await lookerFor(host, owner, session, run, working(given));
+      if (!looker || !lookOver) throw agentErrors.capability_unavailable("This conversation's work is not looked over", { key: "common.error.invalid" });
+      await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
+      await lookOver(run, looker, only ? { only } : {}, given.revocationSignal);
+      return {};
+    }),
+    register(actions.stopLook, async (call, { session, run }) => {
+      await ports.requireRun(call, session, run);
+      await ports.agentHost(call).adapter(session.runtime_id).stopLook?.(run);
+      return {};
+    }),
+    register(actions.settleFinding, async (call, { session, run, finding, waived }) => {
+      await ports.requireRun(call, session, run);
+      if (!personAsks(call, await ports.authority(call))) throw notThePerson("Only the person may leave a finding as it is");
+      await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
+      await ports.agentHost(call).adapter(session.runtime_id).settleFinding?.(run, finding, waived);
+      return {};
     }),
     register(actions.continue, async (call, { session }) => (await own(call, session)).continue(session)),
     register(actions.fork, async (call, { session, run_id }) => (await own(call, session)).fork(session, run_id)),
@@ -324,8 +346,8 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       await requireRun(context, session, run);
       const adapter = ports.agentHost(context).adapter(session.runtime_id), view = await adapter.read(run);
       // A round is read all the same where what stood before it is not to be had.
-      const before = await adapter.workBefore?.(view).catch(() => undefined);
-      return ports.readableRun(context, before ? { ...view, before } : view);
+      const before = await adapter.workBefore?.(view).catch(() => undefined), { second_look: _then, ...read } = view, second_look = await adapter.secondLook?.(run).catch(() => undefined);
+      return ports.readableRun(context, { ...read, ...(before ? { before } : {}), ...(second_look ? { second_look } : {}) });
     }),
 
     // Following a live round (run-wait.ts). The answer is dropped if the caller lost its authority while it waited.

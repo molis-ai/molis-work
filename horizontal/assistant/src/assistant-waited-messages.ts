@@ -30,6 +30,8 @@ export interface HearsFrom {
   readonly first?: true;
   /** From when that is; afterwards, when it last heard of all there was. */
   readonly since: string;
+  /** Where the one thing stands that is asked about, as the service said it last (`gone`: it is not there), and when it was asked as it first said so. */
+  readonly stands?: { readonly state: string; readonly at: string };
   /** The person was told that they have to see to the account: nothing is heard with it (`account`), or one that was heard of is not shown to it (`thing`). */
   readonly cut_off?: "account" | "thing";
 }
@@ -47,27 +49,26 @@ export interface ServiceMessages {
 
 /** Read at once at most; what is left is heard the next time. */
 const PAGES_AT_ONCE = 20;
-export interface Heard { readonly from: HearsFrom; /** What became of each thing, as it stands by now. */ readonly messages: readonly (ConnectorMessage & { readonly revision: string })[]; readonly failed?: ConnectorFailureKind;
-  /** Where the one thing stood that was asked about, as the service said it last. */
-  readonly stands?: string }
+export interface Heard { readonly from: HearsFrom; /** What became of each thing, as it stands by now. */ readonly messages: readonly (ConnectorMessage & { readonly revision: string })[]; readonly failed?: ConnectorFailureKind }
 
 /** What has come of it since it was last asked. `by`: the wait. */
 export async function hearOf(services: ServiceMessages, work: StoredWork, of: ServiceKind, from: HearsFrom, by: string, now: () => Date, signal: AbortSignal): Promise<Heard> {
   const { connection_id, target, first, since } = from, began = now().toISOString(), messages = new Map<string, ConnectorMessage & { readonly revision: string }>();
-  let { cursor } = from, stands: string | undefined;
-  const all = () => [...messages.values()];
+  let { cursor, stands } = from;
+  const all = () => [...messages.values()], so_far = () => ({ cursor, ...(stands ? { stands } : {}) });
   for (let page = 0; page < PAGES_AT_ONCE; page += 1) {
     const { result } = await services.pull(work, of, { connection_id, ...(target === undefined ? {} : { target }) }, { cursor, by, ...(first ? { first } : {}) }, signal);
-    if (!result.ok) return { from: result.failure === "stale_history" ? { ...from, cursor: null, first: true } : { ...from, cursor }, messages: all(), failed: result.failure };
+    if (!result.ok) return { from: result.failure === "stale_history" ? { ...from, cursor: null, first: true } : { ...from, ...so_far() }, messages: all(), failed: result.failure };
     for (const { message, occurred_at, raw_event_id } of result.events) {
       if (message?.kind !== of.kind || target !== undefined && message.id !== target) continue;
-      if (target !== undefined) stands = message.state ?? stands;
+      const state = target === undefined ? undefined : message.what === "gone" ? "gone" : message.state;
+      if (state !== undefined && state !== stands?.state) stands = { state, at: began };
       // Without a version of its own, each time it is told of is one: told twice it is the same.
       if (!first || occurred_at !== null && Date.parse(occurred_at) >= Date.parse(since)) messages.set(message.id, { ...message, ...(messages.get(message.id)?.what === "made" && !message.what ? { what: "made" } : {}), revision: message.revision ?? raw_event_id });
     }
     const over = !result.more || isDeepStrictEqual(cursor, result.cursor_after);
     cursor = result.cursor_after;
-    if (over) { const { first: _first, ...rest } = from; return { from: { ...rest, cursor, since: began }, messages: all(), ...(stands === undefined ? {} : { stands }) }; }
+    if (over) { const { first: _first, ...rest } = from; return { from: { ...rest, ...so_far(), since: began }, messages: all() }; }
   }
-  return { from: { ...from, cursor }, messages: all() };
+  return { from: { ...from, ...so_far() }, messages: all() };
 }

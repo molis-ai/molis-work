@@ -1,10 +1,15 @@
 import { ActionError, isSubjectReader, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assistantActionContext, type AssistantStore, assistantWorkConnections, type ServiceKind, type ServiceMessages, type StoredWork, type WorkAccounts, workPartition } from "@molis-ai/molis-work-service-assistant";
 import { accountToHear, pullMessages } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginDeclaration } from "../effective-plugin-manifests.js";
 import { homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
 import { existingPartitionPluginHost, withDeclaringPlugins } from "../partition-plugin-hosts.js";
+import { serviceSwitchedOff } from "../permission-host.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
+
+/** What a service's plugin asks its service with. */
+const ASKS_WITH = /^(?:network|secret):/u;
 
 /**
  * What of outside services the Assistant can wait for, and with which account (S-97, 120-4). It uses an account under the rules every other read of its with one is held
@@ -26,12 +31,15 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
     account: async (work, of, account) => chosen(await caller(work), of, account),
     async pull(work, of, { connection_id, target }, at, signal) {
       const project = workPartition(work), host = existingPartitionPluginHost(home), asking = await caller(work), { integration_id, plugin_uuid, use: { service_id } } = of;
-      // Turned off or taken out of the project, it says nothing there: that is for the person to change, and the wait stands.
-      if (host?.isOn(plugin_uuid, project) === false) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" });
+      const asks_with = (installedPluginDeclaration(home, plugin_uuid)?.manifest?.permissions ?? []).map(({ permission }) => permission).filter(permission => permission === PLUGIN_CONNECTIONS_PERMISSION || ASKS_WITH.test(permission));
+      // Turned off or taken out of the project, or kept from its accounts or its service there, it says nothing: that is for the person to change, and the wait stands.
+      const on = () => { if (host?.isOn(plugin_uuid, project) === false || asks_with.some(permission => serviceSwitchedOff(() => localHost.permissions?.service, plugin_uuid, project, permission))) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" }); };
+      on();
       // An account is the person's and no project's: where its plugin runs in their own space too, it is asked there, and no project is opened for it.
       const partitionId = host?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
         { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
+          on();
           if (!asking.account_visible || asking.account_visible(connection_id)) chosen(asking, of, connection_id);
           else throw new ActionError("actions.forbidden", "This conversation uses another account of the service", { kind: "forbidden", text_key: "common.error.forbidden" });
         } }));

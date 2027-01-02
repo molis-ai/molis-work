@@ -19,6 +19,7 @@ const UNDECLARED: Readonly<Record<string, string>> = {
   "asana.task.read": PARTS, "bitbucket.pull.read": PARTS, "clickup.task.read": PARTS, "github.check.read": PARTS, "github.issue.read": PARTS,
   "github.pull.read": PARTS, "gitlab.issue.read": PARTS, "intercom.conversation.read": PARTS, "jira.task.read": PARTS, "linear.task.read": PARTS,
   "monday.task.read": PARTS, "vercel.deployment.read": PARTS,
+  ...Object.fromEntries(["checks", "issue", "notification", "pull", "release"].map(one => [`github.${one}.context`, "it reads one thing as text, and the list is what it is attached to"])),
 };
 
 interface Field { readonly type?: unknown; readonly required?: readonly string[]; readonly items?: Field; readonly properties?: Readonly<Record<string, Field>> }

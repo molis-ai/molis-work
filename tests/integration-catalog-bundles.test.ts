@@ -3,12 +3,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
+import * as factories from "../plugins/official-integrations/catalog/dist/plugin.js";
 
 /**
  * The service plugins live in one package, and the app build bundles each from its own factory (`factory_export`,
  * scripts/build-builtin-plugins.mjs), so a plugin's bundle is its own service's code and words plus the small shared runtime (129-6):
  * no module of another service's folder (`services/<service>/`: its catalog entry, actions, provider, document reading). Bundled the way
- * the build does, whitespace and syntax minified with names kept, each stays under 250 KB and all of them under 6 MB. A factory that
+ * the build does (its Manifest beside it only where the factory takes one), whitespace and syntax minified with names kept, each stays under 250 KB and all of them under 6 MB. A factory that
  * reached every service again (a table of all services' entries, actions or words, the SDK's Manifest checks) costs about 1.1 MB a plugin.
  */
 const packageDir = fileURLToPath(new URL("../plugins/official-integrations/catalog/", import.meta.url));
@@ -17,7 +18,7 @@ const PACKAGE_LIMIT = 6 * 1024 * 1024;
 
 async function bundle({ manifest, factory_export }: (typeof registration)[number]) {
   const { outputFiles, metafile } = await build({
-    stdin: { contents: `import { ${factory_export} as create } from "./dist/plugin.js";\nexport default create(${JSON.stringify(manifest)});\n`, resolveDir: packageDir, loader: "js" },
+    stdin: { contents: `import { ${factory_export} as create } from "./dist/plugin.js";\nexport default create(${(factories as Readonly<Record<string, (...given: unknown[]) => unknown>>)[factory_export]!.length ? JSON.stringify(manifest) : ""});\n`, resolveDir: packageDir, loader: "js" },
     absWorkingDir: packageDir, bundle: true, write: false, metafile: true, logLevel: "silent",
     format: "esm", platform: "node", packages: "bundle", target: "node24", charset: "utf8", minifyWhitespace: true, minifySyntax: true,
   });

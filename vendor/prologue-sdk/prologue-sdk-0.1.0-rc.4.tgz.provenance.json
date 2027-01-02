@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "7b3ddaa1532352c73c85c5552f841f605bd74b40",
+    "commit": "05cc1245a86b4041f1c82b4bafd8169972e4d22c",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 7b3ddaa153 (Prologue PR #319, tree 94114f96ecccedf59cb2ccb03024346f461b0c10), after #318. The fixed key shapes that are refused before anything is stored or written take one more: `sk-` and exactly 32 lowercase letters and digits, with both in it, as DeepSeek's keys are. Nothing else in the package changed."
+    "note": "Official main commit 05cc1245a8 (Prologue PRs #320 to #322, tree e9e8c91701eefba5a82c4b3ba866d68dd2d7e529), after #319 and the four commits of the illustration module. A model call whose encrypted connection is damaged before any answer counts as a dropped connection, as a reset one does: an App that chose `retryUnansweredModelCalls` sees it sent again under the same small cap (#322). A new `./illustration` entry shares a DOM-free drawing renderer; Work does not use it. #320 and #321 change the native Host's keychain reads; in this package they only add a reason to one Tauri error."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2144180,
-    "sha256": "60e478db77508c66471f68082808d618da6f747414bac27b0771c959463014e6",
-    "integrity": "sha512-KnWK9iqTO8f1qOpUQ19T9InbKPEbxsE8GGhndCxCxXtCzEaRY5eklkPxQB99T6TXRpY+E/8yuPWbN7Jn/Vnt5w=="
+    "bytes": 2174898,
+    "sha256": "35f86aa45c9a59fd2f8d9ac1ffdfde8d5b0d7208bc137bd7b142a7c655b47880",
+    "integrity": "sha512-U3b8hClGb0wckzx9dDnWWz/oiuYhKp3ke0nr1kd+5QoD5aiEtzr5RpHHJTaU8Nm1km92YNNGx1cnm9vrXs/qKQ=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 7b3ddaa1532352c73c85c5552f841f605bd74b40 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 05cc1245a86b4041f1c82b4bafd8169972e4d22c into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-31",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2144180 bytes)."
+    "packedOn": "2027-01-01",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2174898 bytes)."
   }
 }

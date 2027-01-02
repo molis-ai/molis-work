@@ -20,7 +20,8 @@ export const MEET_STYLES = `${LOOK_PICKER_STYLES}
 .meet.meet svg :is(path, rect) { stroke: none; }
 .meet button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .meet-skip { position: absolute; inset-block-start: 34px; inset-inline-end: 0; z-index: 3; min-block-size: 28px; font-size: 13.5px !important; color: var(--muted) !important; transition: color var(--dur-hover), opacity .5s; &:hover { color: var(--ink) !important; } }
-.meet .meet-go { position: absolute; inset-inline-end: 0; inset-block-end: 60px; z-index: 3; padding-inline: 14px; color: var(--on-primary, var(--paper)); background: var(--ink); transition: opacity .5s, background-color var(--dur-hover); }
+.meet .meet-go { position: absolute; inset-inline-end: 0; inset-block-end: 60px; z-index: 3; max-inline-size: 100%; padding-inline: 14px; color: var(--on-primary, var(--paper)); background: var(--ink); transition: opacity .5s, background-color var(--dur-hover); }
+.meet .meet-go > [data-slot=button-label] { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meet.is-quiet :is(.meet-skip, .meet-go, .meet-under), .meet.is-crossing .meet-go { opacity: 0; }
 .meet-lower { position: absolute; inset-inline: 0; inset-block-end: 112px; z-index: 2; pointer-events: none; & :is(input, textarea, button) { pointer-events: auto; } }
 .meet-slot { margin-block-start: 16px; transition: opacity .22s, transform .22s; &.is-leaving { opacity: 0; transform: translateY(-10px); } }

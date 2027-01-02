@@ -81,7 +81,7 @@ function projectInputs(state: InputLedger): boolean {
     if (JSON.stringify(steer) === JSON.stringify(turn.steer)) return turn;
     changed = true;
     // The page says that the AI was told: of one it never read, as its round was stopped or had no turn left, nothing is said, and it can be told again.
-    if (turn.reminder?.kind === "unsettled" && (steer.state === "unread" || steer.state === "withdrawn")) { const { reminder: _reminder, ...rest } = turn; return { ...rest, notice: "host-note" as const, steer }; }
+    if ((turn.reminder?.kind === "unsettled" || turn.reminder?.kind === "second-look") && (steer.state === "unread" || steer.state === "withdrawn")) { const { reminder: _reminder, ...rest } = turn; return { ...rest, notice: "host-note" as const, steer }; }
     return { ...turn, steer };
   });
   return changed;

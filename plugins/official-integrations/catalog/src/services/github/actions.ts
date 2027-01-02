@@ -2,6 +2,7 @@ import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@mol
 import type { ServiceActions } from "../../service-actions.js";
 import { authAndRateFailures, cursor, cutPosition, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
 import { pullReads } from "./pull-actions.js";
+import { thingReaders } from "./things.js";
 import { pullWrites } from "./pull-writes.js";
 
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
@@ -129,4 +130,4 @@ const reopenPullRequest = serviceAction("github.pull.reopen", {
   }), output: receipt,
 }, deliver);
 
-export default { actions: [search, pulls, ...pullReads, ...pullWrites, read, readFile, create, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;
+export default { actions: [search, pulls, ...pullReads, ...pullWrites, ...thingReaders, read, readFile, create, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;

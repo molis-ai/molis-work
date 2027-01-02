@@ -1961,7 +1961,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-KnWK9iqTO8f1qOpUQ19T9InbKPEbxsE8GGhndCxCxXtCzEaRY5eklkPxQB99T6TXRpY+E/8yuPWbN7Jn/Vnt5w==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-U3b8hClGb0wckzx9dDnWWz/oiuYhKp3ke0nr1kd+5QoD5aiEtzr5RpHHJTaU8Nm1km92YNNGx1cnm9vrXs/qKQ==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

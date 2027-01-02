@@ -132,7 +132,7 @@ async function sight(ports: ConversationPorts, caller: ActionCallContext, reader
   };
   const shows = (row: Pick<Row, "work">, { session_id, at, inputs }: Said) => {
     const kept = chosen(row);
-    return !kept?.incognito && !(kept?.ended_at && at < kept.ended_at) && memory.mayBeShownLater({ actor_id: me, session_id, at, inputs });
+    return !kept?.incognito && !(kept?.ended_at && at < kept.ended_at) && memory.mayBeShownLater({ actor_id: me, session_id, at, inputs, asking });
   };
   return {
     /** The conversation it asks from, and those that one works for. */
@@ -142,7 +142,7 @@ async function sight(ports: ConversationPorts, caller: ActionCallContext, reader
     // It was found from the whole of what was said, some of which may be kept back: then there is none to tell, which is not the same as having none.
     titleOf: (row: Pick<Row, "title" | "work">, sessions: readonly string[] | null): string | undefined => {
       const quiet = (kept: MemoryConversationState | undefined) => Boolean(kept?.incognito || kept?.ended_at);
-      return !sessions || quiet(chosen(row)) || sessions.some(id => quiet(memory.conversationState(me, id))) || memory.forgottenFrom(me, sessions) ? undefined : cutHead(redactSecrets(row.title), TITLE_CHARS);
+      return !sessions || quiet(chosen(row)) || sessions.some(id => quiet(memory.conversationState(me, id))) || memory.forgottenFrom(me, sessions, asking) ? undefined : cutHead(redactSecrets(row.title), TITLE_CHARS);
     },
   };
 }

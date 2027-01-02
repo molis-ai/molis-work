@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `7b3ddaa153`（2026-12-31，认得出 DeepSeek 那种密钥）
+## 当前包 · 官方 main `05cc1245a8`（2027-01-01，加密连接在回答前损坏也会再发一次）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,174,898 字节**，SHA-256 为 `35f86aa45c9a59fd2f8d9ac1ffdfde8d5b0d7208bc137bd7b142a7c655b47880`。官方提交为 `05cc1245a86b4041f1c82b4bafd8169972e4d22c`，树为 `e9e8c91701eefba5a82c4b3ba866d68dd2d7e529`。用户于 2027-01-01 同意换这一次包。相对 `7b3ddaa153` 多七个首父提交：
+
+- [#322](https://github.com/molis-ai/molis-prologue/pull/322)：模型还没回任何内容时，加密连接里的数据被改坏，也算断线，和连接重置一样再发一次；次数上限不变，收到过回答的不重发，证书不受信不算。
+- 插图模块的四个提交（`7e7b115ef6`、`b5c7ca201c`、`1781fb397d`、`8fa26564a2`）：多一个 `./illustration` 入口，Work 没有用。
+- [#320](https://github.com/molis-ai/molis-prologue/pull/320)、[#321](https://github.com/molis-ai/molis-prologue/pull/321)：原生宿主读 macOS 钥匙串时，一条读不出不影响别的，本人可以主动恢复授权。包里只多了 Tauri 的一种错误原因，Work 用的是 Node 宿主。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 257 个 Prologue 提交。上一份 `7b3ddaa153` 包（2,144,180 字节）可按 Git blob `0da9414e45ac17a15560f2113d3c8a12ef861f53` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `7b3ddaa153`（2026-12-31，认得出 DeepSeek 那种密钥）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,144,180 字节**，SHA-256 为 `60e478db77508c66471f68082808d618da6f747414bac27b0771c959463014e6`。官方提交为 `7b3ddaa1532352c73c85c5552f841f605bd74b40`，树为 `94114f96ecccedf59cb2ccb03024346f461b0c10`。用户于 2026-12-31 同意换这一次包。相对 `1cb254fd16` 多一个首父提交：
 

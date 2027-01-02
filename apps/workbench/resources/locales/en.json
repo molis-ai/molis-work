@@ -679,7 +679,7 @@
     "workbench.assistant.error.keep-connections": "This work can’t keep its connections after it stops.",
     "workbench.assistant.error.link-self": "You can’t link a work item to itself.",
     "workbench.assistant.error.names-not-said": "{assistant} changes its name, its look or what it calls you only when you ask for it yourself.",
-    "workbench.assistant.error.names-not-given": "{assistant} can’t use this name yet: your latest message doesn’t have it, and you didn’t pick it yourself on a card. Write the name, or pick it from the options on a card.",
+    "workbench.assistant.error.names-not-given": "{assistant} can’t use this name yet: your latest message doesn’t have it, and you didn’t pick it yourself on a card since. Write the name, or pick it from the options on a card.",
     "workbench.assistant.error.names-changed-since": "These were changed again since, so nothing was undone.",
     "workbench.assistant.error.lookback": "Enter a positive whole number and choose hours, days or weeks.",
     "workbench.assistant.error.lookback-range": "The lookback period is too long. Choose a shorter one.",

@@ -571,7 +571,7 @@
     "workbench.assistant.error.keep-connections": "这项工作停止后不能保留连接。",
     "workbench.assistant.error.link-self": "工作不能关联到自身。",
     "workbench.assistant.error.names-not-said": "只有你当面说要改，{assistant}才能改自己的名字、样子和对你的称呼。",
-    "workbench.assistant.error.names-not-given": "{assistant}还不能用这个名字：你最新的消息里没有写出它，也没有亲手在卡片上选它。请写出名字，或从卡片的选项里选一个。",
+    "workbench.assistant.error.names-not-given": "{assistant}还不能用这个名字：你最新的消息里没有写出它，这一轮也没有亲手在卡片上选它。请写出名字，或从卡片的选项里选一个。",
     "workbench.assistant.error.names-changed-since": "这些后来又改过，没有撤销。",
     "workbench.assistant.error.lookback": "请用正整数填写回看范围，并选择小时、天或周。",
     "workbench.assistant.error.lookback-range": "回看范围太长，请缩短后再试。",

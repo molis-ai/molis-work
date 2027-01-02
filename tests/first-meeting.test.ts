@@ -94,7 +94,7 @@ test("117-6 a name the person writes on a question card is theirs too, and so is
   await typedTwice.call("change", { your_name: "小舟", said: "小舟" });
   assert.equal(typedTwice.now().name, "小舟");
   // What they picked is what they chose, and nothing beside it; an option that only speaks of the name is not it.
-  for (const option of ["旺财", "整理小舟项目", "不用，别叫小舟", "小舟项目"]) {
+  for (const option of ["旺财", "整理小舟项目", "不用，别叫小舟", "小舟项目", "小舟 项目整理"]) {
     const other = naming("给自己起个名字吧", {}, {}, [], [option]);
     await assert.rejects(other.call("change", { your_name: "小舟", said: "给自己起个名字吧" }), { code: "assistant.scope", text_key: "workbench.assistant.error.names-not-given" }, option);
     assert.equal(other.now().name, "阿笺");
@@ -177,7 +177,7 @@ test("117-6 a name picked on the Assistant's own card holds; one not picked, or 
     await ended(run);
     assert.equal(preferences.identity(ACTOR).name, name);
     assert.deepEqual((await adapter.read(run)).activity.flatMap(step => step.picked ?? []), name || index ? [["小舟", "旺财"][index]] : []);
-    if (!name) assert.match(JSON.stringify(sent.at(-1)), /也没有亲手在卡片上选它/, "and the model reads what is missing");
+    if (!name) assert.match(JSON.stringify(sent.at(-1)), /这一轮也没有亲手在卡片上选它/, "and the model reads what is missing");
   });
 });
 

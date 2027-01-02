@@ -60,7 +60,7 @@ export function assistantNamesRegistration(store: () => AssistantStore, actorId:
     const typed = [...(round.written_by ? [] : [round.text]), ...(run ? typedIn(actorId, [run]).map(source => source.text) : [])], picked = run ? pickedOptionsIn(run) : [];
     if (theirMessage(words, typed) === null && !holds([...typed, ...picked], words)) return "said";
     // An option is the asker's words: it gives the name only where it is the name, with at most a remark after it.
-    const isName = (option: string, name: string) => { const [whole, start] = [plain(option).trim(), plain(name)]; return whole.startsWith(start) && !/^[\p{L}\p{N}]/u.test(whole.slice(start.length)); };
+    const isName = (option: string, name: string) => { const [whole, start] = [plain(option).trim(), plain(name)]; return whole.startsWith(start) && !/^\s*[\p{L}\p{N}]/u.test(whole.slice(start.length)); };
     return names.every(name => holds(typed, name) || picked.some(option => isName(option, name))) ? undefined : "name";
   };
   return { definitions: Object.values(ASSISTANT_NAME_ACTIONS) as unknown as ActionDefinition[], handlers: [

@@ -15,7 +15,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ContextLedgerRepository, ledgerErrors, sameRef, sameScope, type ContextLedgerDatabase } from "./repository.js";
 
 export { CONTEXT_LEDGER_HOME_TABLES, CONTEXT_LEDGER_SCHEMA, createContextLedgerSchema, type ContextLedgerDatabase } from "./repository.js";
-export { createContextHistoryReplication, relationEdgesReplicationDefinition, relationEdgesTriggerCondition, type ContextHistoryReplicationOptions } from "./replication.js";
+export { createContextHistoryReplication, relationEdgesByObject, relationEdgesReplicationDefinition, relationEdgesTriggerCondition, type ContextHistoryReplicationOptions } from "./replication.js";
 
 // ── service.ts ──
 

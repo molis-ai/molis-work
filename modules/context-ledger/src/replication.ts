@@ -52,6 +52,13 @@ export function relationEdgesTriggerCondition(row: 'NEW' | 'OLD', pluginId: stri
   return `${row}.scope_kind='personal' AND (${ownedBy(row + '.', 'source_json', pluginId)} OR ${ownedBy(row + '.', 'target_json', pluginId)})`;
 }
 
+/** The same edges by each end that is an object of `pluginId`: what one of its things is given, and what it hands over. */
+export function relationEdgesByObject(db: Pick<ContextLedgerDatabase, 'prepare'>, pluginId: string): readonly { readonly object: ObjectRef; readonly edge: Readonly<Record<string, unknown>> }[] {
+  const edges = db.prepare(`SELECT edge_key, revision, relation_type, source_json, target_json, state FROM context_edges
+    WHERE scope_kind='personal' AND (${ownedBy('', 'source_json', pluginId)} OR ${ownedBy('', 'target_json', pluginId)})`).all() as Record<string, unknown>[];
+  return edges.flatMap(edge => [edge.source_json, edge.target_json].map(parseRef).filter(({ module, plugin_id }) => module === 'plugins' && plugin_id === pluginId).map(object => ({ object, edge })));
+}
+
 function validateEdges(rows: ProjectReplicaRows, projectId: string, pluginId: string): void {
   const seen = new Map<string, { revision: number; relationType: string; source: ObjectRef }>();
   for (const row of rows.context_edges!) {

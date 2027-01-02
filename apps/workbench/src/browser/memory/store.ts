@@ -167,6 +167,8 @@ export async function applyChange(body: Change, done?: string): Promise<MemoryCh
   const shown = store.rows(), result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined, also = result.also_forgotten;
   // What went with it stays at its place with the way back, as anything just forgotten does.
   if (also) { places = shown.map(row => row.memory_id); putAway(also, shown); }
+  // What it says now is known already: shown as it was until the next reading, the person would go on writing in their old words.
+  if (result.memory) { const { version, text, cards, spaces, state, state_reason, expires_at, source, basis, always } = result.memory; store.patch(result.memory.memory_id, { version, text, cards, spaces, state, state_reason, expires_at, source, basis, always }); }
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

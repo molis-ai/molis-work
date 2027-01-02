@@ -8,6 +8,7 @@ import test from "node:test";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { completeContentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder, stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { fixedUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
 import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
@@ -244,7 +245,7 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
           const words = "daily-work.skill." + skill.ref.skill_id;
           assert.equal(skill.pack.title, messages["daily-work.directory.name"]);
           assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use, skill.argument_hint],
-            ["name", "description", "when-to-use", "when-not-to-use", "argument-hint"].map(field => messages[`${words}.${field}`]));
+            ["name", "description", "when-to-use", "when-not-to-use", "argument-hint"].map(field => fixedUiText(messages[`${words}.${field}`], locale)));
           assert.deepEqual([skill.state, skill.applies_to, skill.availability.available], ["auto", "assistant", true], "in use from the first start, with nothing to install");
           const { tools } = skillDeclarationFromFrontmatter(readFileSync(join(directory, "skills", skill.ref.skill_id, "SKILL.md"), "utf8"));
           assert.ok(tools.length);

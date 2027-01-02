@@ -270,6 +270,10 @@
       "types": "./dist/services/assistant-proactive.d.ts",
       "import": "./dist/services/assistant-proactive.js"
     },
+    "./services/assistant-identity": {
+      "types": "./dist/services/assistant-identity.d.ts",
+      "import": "./dist/services/assistant-identity.js"
+    },
     "./services/assistant-scheduled": {
       "types": "./dist/services/assistant-scheduled.d.ts",
       "import": "./dist/services/assistant-scheduled.js"

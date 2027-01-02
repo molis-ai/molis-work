@@ -255,14 +255,21 @@ test("SRB-18: a session open somewhere else is never given a second writer", asy
   assert.equal((await codex.control().read({ session_key: codex.s.key }, PERSON)).state, "unknown", "read again, nobody can tell whether the other writer is still there");
 });
 
-test("a missing tool, a missing folder and a signed-out tool are three different answers", async t => {
+test("a missing tool, one that does not run, a missing folder and a signed-out tool are four different answers", async t => {
   const { s, control, send, at } = await setup(t, "claude-code");
   await send("signed out");
   assert.equal((await at("idle")).failure, "needs_login");
   await rm(s.folder, { recursive: true });
   assert.equal((await control().open({ session_key: s.key }, PERSON)).failure, "folder_missing");
   await assert.rejects(send("hello"), { code: "sessions.control_unavailable", details: { failure: "folder_missing" } });
-  await rm(path.join(s.user, "../bin/claude"));
+  const program = path.join(s.user, "../bin/claude");
+  for (const broken of ["exit 1", "echo no version here"]) {
+    await writeFile(program, `#!/bin/sh\n${broken}\n`, { mode: 0o755 });
+    assert.equal((await control().open({ session_key: s.key }, PERSON)).failure, "tool_unusable", broken);
+    await assert.rejects(send("hello"), { code: "sessions.control_unavailable", details: { failure: "tool_unusable" } });
+  }
+  assert.deepEqual(await s.service.hands.takes([s.folder]), [], "no Agent is offered a tool that does not run");
+  await rm(program);
   assert.equal((await control().open({ session_key: s.key }, PERSON)).failure, "tool_missing");
 });
 

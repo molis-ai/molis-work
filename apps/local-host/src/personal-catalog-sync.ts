@@ -39,6 +39,7 @@ const PLATFORM_COLLECTION_TITLES: Readonly<Record<string, () => string>> = {
   "workbench.settings-sync.collection.blueprints": () => readWorkbenchText("workbench.settings-sync.collection.blueprints"),
   "workbench.settings-sync.collection.judgment-rules": () => readWorkbenchText("workbench.settings-sync.collection.judgment-rules"),
   "workbench.settings-sync.collection.person-settings": () => readWorkbenchText("workbench.settings-sync.collection.person-settings"),
+  "workbench.settings-sync.collection.assistant-identity": () => readWorkbenchText("workbench.settings-sync.collection.assistant-identity"),
   "workbench.settings-sync.collection.attention": () => readWorkbenchText("workbench.settings-sync.collection.attention"),
 };
 

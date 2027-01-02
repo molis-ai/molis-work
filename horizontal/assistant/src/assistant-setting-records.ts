@@ -1,10 +1,12 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE, isAssistantProactive, assistantProactiveSchema } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { ASSISTANT_IDENTITY_SETTING, ASSISTANT_PICTURE_SETTING, type AssistantIdentity, assistantIdentitySchema, assistantPictureSchema, DEFAULT_ASSISTANT_IDENTITY } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, bindSettingsHandlers, defineSettingsActions, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { assistantErrors } from "./assistant-errors.js";
+import { checkedIdentity, checkedPicture } from "./assistant-identity.js";
 import type { ActionCallContext, ActionHandlerBinding, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -27,6 +29,8 @@ const PREFERENCES: ReadonlyMap<string, { readonly name: string; readonly fallbac
   [ASSISTANT_BUDGET_SETTING, { name: "budgets", fallback: (): JsonValue => DEFAULT_ASSISTANT_BUDGETS, check: checkedBudgets }],
   [LOOKBACK_KEY, { name: "lookback", fallback: (): JsonValue => LOOKBACK_DEFAULT, check: (value: JsonValue) => lookbackHours(value) }],
   [ASSISTANT_PROACTIVE_SETTING, { name: "proactive", fallback: (): JsonValue => ({ ...DEFAULT_ASSISTANT_PROACTIVE }), check: checkedProactive }],
+  [ASSISTANT_IDENTITY_SETTING, { name: "identity", fallback: (): JsonValue => ({ ...DEFAULT_ASSISTANT_IDENTITY }) as unknown as JsonValue, check: checkedIdentity }],
+  [ASSISTANT_PICTURE_SETTING, { name: "picture", fallback: (): JsonValue => null, check: checkedPicture }],
 ]);
 function preference(key: string) {
   const found = PREFERENCES.get(key);
@@ -42,7 +46,7 @@ export class AssistantSettingRecords {
   readonly #changes = new Map<string, Set<(actor: string) => void>>();
 
   /** Told once a preference has been written, by the name of its row (`PREFERENCES`). */
-  onChanged(name: "budgets" | "proactive", notify: (actor: string) => void) {
+  onChanged(name: "budgets" | "proactive" | "identity", notify: (actor: string) => void) {
     const told = this.#changes.get(name) ?? new Set();
     this.#changes.set(name, told.add(notify));
     return () => told.delete(notify);
@@ -93,6 +97,17 @@ export class AssistantSettingRecords {
 
   proactive(actor: string) {
     return checkedProactive(this.effectiveValue(actor, ASSISTANT_PROACTIVE_SETTING));
+  }
+
+  identity(actor: string) {
+    return checkedIdentity(this.effectiveValue(actor, ASSISTANT_IDENTITY_SETTING));
+  }
+
+  /** Changed outside the settings page: on the person's words in a conversation. The page's next write is told of it by the revision. */
+  saveIdentity(actor: string, identity: AssistantIdentity) { this.atomic(true, () => this.set(actor, "identity", JSON.stringify(checkedIdentity(identity)))); }
+
+  picture(actor: string) {
+    return checkedPicture(this.effectiveValue(actor, ASSISTANT_PICTURE_SETTING));
   }
 
   private snapshot(actor: string, key: string): SettingSnapshot {
@@ -156,6 +171,8 @@ const declaration: SettingsDeclaration = {
         count: { type: "integer", minimum: 1 }, unit: { type: "string", enum: ["hours", "days", "weeks"] } } } },
     { key: ASSISTANT_BUDGET_SETTING, title: { key: "workbench.settings-assistant.budgets" }, layers: ["personal"], schema: assistantBudgetSchema },
     { key: ASSISTANT_PROACTIVE_SETTING, title: { key: "workbench.settings-assistant.proactive" }, layers: ["personal"], consequence: ["reach"], schema: assistantProactiveSchema },
+    { key: ASSISTANT_IDENTITY_SETTING, title: { key: "workbench.settings-assistant.identity" }, layers: ["personal"], schema: assistantIdentitySchema },
+    { key: ASSISTANT_PICTURE_SETTING, title: { key: "workbench.settings-assistant.picture" }, layers: ["personal"], schema: assistantPictureSchema },
   ],
   read: { capability_id: assistantSettingActions.read.capability_id },
   write: { capability_id: assistantSettingActions.write.capability_id },

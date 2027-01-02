@@ -332,3 +332,81 @@ test('F-modules-server-28/31 GET /v1/maintenance stays read-only with zero D1 wr
  assert.equal(second.status,200);
  assert.deepEqual(await second.json(),firstBody,'idempotent trash restore replay must return the original revision');
 });
+
+test('expired drafts release only their own bytes and leave shared originals and pins readable',async t=>{
+  const selection={plugin_uuid:'94020ba8-1177-4976-a21a-f2ee58b702e2',collection_id:'documents'};
+  const f=await cloudFixture(t,{selection});
+  await f.enable();
+  const content='shared original', ref=await file(f,content);
+  const write=async (name,base=0,attachments=[ref])=>{
+    const key=JSON.stringify(['p',JSON.stringify(['p','document',name])]);
+    const result=await f.write(name+'-'+base,key,base?'new':'old',{base,attachments});
+    assert.equal(result.status,200);
+    const {revision}=await result.json();
+    return {key,revision,namespace:f.namespace,policyRevision:1};
+  };
+  const a=await write('a'), b=await write('b'), c=await write('c');
+  assert.equal((await f.call('/v1/history/pin','alice',b)).status,200);
+  for(const row of [a,b,c]) await write(JSON.parse(JSON.parse(row.key)[1])[2],row.revision,[]);
+  await write('live');
+  const quota=async()=> (await (await f.call('/v1/quota')).json()).usedBytes;
+  const bytes=Buffer.byteLength('"old"');
+  assert.equal(await quota(),7*bytes+ref.size);
+  await f.db.prepare('UPDATE sync_version_retention SET retained_until=0 WHERE revision IN (?,?)').bind(a.revision,b.revision).run();
+  await oldBlobs(f);
+  await f.scheduled();
+  assert.equal(await quota(),6*bytes+ref.size);
+  const inspect=row=>f.call('/v1/history/version?'+new URLSearchParams(row));
+  assert.equal((await inspect(a)).status,404);
+  const pinned=await (await inspect(b)).json();
+  assert.equal(pinned.pinned,true);
+  assert.equal(pinned.retainedUntil,null);
+  assert.equal((await inspect(c)).status,200);
+  const chunk=await f.call('/v1/blobs/chunk?'+new URLSearchParams({namespace:f.namespace,digest:ref.digest,part:'0'}));
+  assert.equal(await chunk.text(),content);
+  await f.scheduled();
+  assert.equal(await quota(),6*bytes+ref.size);
+});
+
+test('trash remembers the deleted body across repeated tombstones and never falls back to an expired draft',async t=>{
+  const f=await cloudFixture(t);await f.enable();
+  const save=async(operation,value,base=0)=>{
+    const response=await f.write(operation,'asset',value,{base});
+    assert.equal(response.status,200);
+    return (await response.json()).revision;
+  };
+  const old=await save('first','expired'),live=await save('last','deleted body',old);
+  const deleted=await save('delete',null,live),again=await save('again',null,deleted);
+  await f.db.prepare('UPDATE sync_version_retention SET retained_until=0 WHERE revision=?').bind(old).run();
+  assert.equal((await f.call('/v1/history/purge','alice',{namespace:f.namespace,key:'asset',revision:again,sourceRevision:live,confirm:true})).status,409);
+  await f.scheduled();
+  assert.equal(await f.db.prepare('SELECT 1 FROM sync_events WHERE revision=?').bind(old).first(),null);
+  const recovered=await restore(f,again);
+  assert.equal(recovered.status,200);
+  assert.equal((await f.db.prepare('SELECT value FROM sync_events WHERE revision=?').bind((await recovered.json()).revision).first()).value,'"deleted body"');
+});
+
+test('a reserved attachment needs live sync for every part and for completion after expiry',async t=>{
+ let active=true;
+ const f=await cloudFixture(t,{billing:(_,R)=>R.json({data:{active,seatAssigned:active,
+   entitlements:active?{syncEnabled:true,historyRetentionDays:'30',storageLimitBytes:'100000000'}:null}})});
+ await f.enable();
+ const bytes=Buffer.from('held before expiry');
+ const ref={namespace:f.namespace,digest:createHash('sha256').update(bytes).digest('hex')};
+ const url='https://sync.example.test/v1/blobs/chunk?'+new URLSearchParams({...ref,part:'0'});
+ const put=()=>f.transport(url,{method:'PUT',headers:{Authorization:'Bearer alice'},body:bytes});
+ const finish=()=>f.call('/v1/blobs/complete','alice',ref);
+ const status=async()=> (await f.call('/v1/blobs/status?'+new URLSearchParams(ref))).json();
+ assert.equal((await f.call('/v1/blobs/reserve','alice',{...ref,size:bytes.length})).status,200);
+ active=false;
+ assert.equal((await put()).status,413);
+ assert.deepEqual((await status()).parts,[]);
+ active=true;
+ assert.equal((await put()).status,200);
+ active=false;
+ assert.equal((await finish()).status,413);
+ assert.equal((await status()).ready,false);
+ active=true;
+ assert.equal((await finish()).status,200);
+ assert.equal((await status()).ready,true);
+});

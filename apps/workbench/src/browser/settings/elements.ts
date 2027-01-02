@@ -84,6 +84,8 @@ interface Clients {
   subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");
   checks: typeof import("./checks/entry.js");
+  names: typeof import("./names/entry.js");
+  meet: typeof import("../meet/entry.js");
   proactive: typeof import("./proactive/entry.js");
   notices: typeof import("../notifications/entry.js");
   matters: typeof import("../matters/entry.js");

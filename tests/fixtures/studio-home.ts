@@ -5,6 +5,7 @@ import type { TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall } from "@molis-ai/molis-work-plugin-studio";
+import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { ownerFilesRoot } from "../../apps/local-host/dist/plugin-owner-files.js";
 import { pluginStudioRoundsFor } from "../../apps/local-host/dist/plugin-studio/rounds.js";
 import { connectionsProbe } from "./connections-runtime.js";
@@ -13,9 +14,11 @@ import { person } from "./home-sandbox.js";
 import { simulatedPrincipal } from "./principals.js";
 
 /** A person's Home with the Host running on it, in which drafts are built and put in as the person does. */
-export async function studioHome(t: TestContext) {
+export async function studioHome(t: TestContext, homeDirectory?: string) {
+  /** What answers as the person's model. */
+  const model: { answers: HostCompleteText } = { answers: async () => "Two people came." };
   const asked: string[] = [], maker = connectionsProbe("sandboxmaker");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [maker.definition] }, completeText: async prompt => { asked.push(prompt); return "Two people came."; } });
+  const f = await serveHomeRuntime(t, { ...(homeDirectory ? { homeDirectory } : {}), pluginFixtures: { project: [maker.definition] }, completeText: async (prompt, options) => { asked.push(prompt); return model.answers(prompt, options); } });
   const personal = await f.personal(), drafts = new StudioDrafts(f.home, () => ownerFilesRoot(f.home, PERSONAL_SPACE_PROJECT_ID));
   const studio = <T>(capability: string, input: Record<string, unknown>, team = false) => f.host.homeActionClient().invoke(
     { ...person(null), ...(team ? { audience: "agent" as const, principal: simulatedPrincipal("agent"), user_action: undefined } : {}), permissions: [...PLUGIN_STUDIO_PERMISSIONS] }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability}` }, input) as Promise<T>;
@@ -44,5 +47,5 @@ export async function studioHome(t: TestContext) {
   /** From here on a call of the team's is made in a round of this draft's. */
   let speaking: string | undefined, qa = false;
   t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: qa ? { role_id: "qa", session_id: "qa" } : null });
-  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
+  return { f, asked, model, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
 }

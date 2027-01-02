@@ -31,6 +31,9 @@ import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID, assistantErrors, checkDelivery, ass
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 import { followAssistantWork, readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-stream.js";
 import { drawAssistantReply, drawAssistantRounds, assistantCardHtml } from "./assistant-view-html.js";
+import { assistantPicture } from "./assistant-identity.js";
+import { introductionNotes } from "./assistant-introduction.js";
+import { memoryHostFor } from "../memory/memory-host.js";
 import { proactiveStatus, readProactive } from "./assistant-proactive-http.js";
 import { assistantConnectionCard } from "./assistant-connection-card.js";
 
@@ -129,6 +132,31 @@ async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonR
   const { request, response, url, method, pathname, body, parts, ports, policyControl, requestControl, accountCurrent, entry } = ctx;
   const { service, store } = entry;
   const pagePartition = () => service.partitionOf(ports.projectRef);
+  if (method === "GET" && parts.length === 1 && parts[0] === "picture") {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench shows the person's picture", { key: "common.error.forbidden" });
+    policyControl.assertCurrent();
+    const picture = ports.homeDirectory ? assistantPicture(ports.homeDirectory, url.searchParams.get("of") ?? "") : null;
+    if (!picture) throw assistantErrors.not_found("No such picture", { key: "common.error.not-found" });
+    // Its address is its digest, so what is there never changes.
+    response.writeHead(200, { "content-type": "image/png", "content-length": picture.length, "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "content-security-policy": "default-src 'none'; sandbox" });
+    response.end(picture);
+    return { status: 200, body: null };
+  }
+  // The first meeting (117-6): whom the names are already, and the person's introduction taken apart for them to look over. What is kept goes through memory's own door.
+  if (parts.length === 1 && parts[0] === "introduction") {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench introduces the person", { key: "common.error.forbidden" });
+    policyControl.assertCurrent();
+    if (method === "GET") return { status: 200, body: { account_name: ports.accountName?.() ?? null, taken: (await service.nameable(undefined, ports.projectRef)).map(one => one.title) } };
+    // Kept whole, it is sorted the first night there is a model to do it.
+    if (typeof body.waiting === "string") {
+      requestControl.assertCurrent();
+      await memoryHostFor(ports.localHost)?.service.introductionWaits({ actor_id: WEB_ACTOR, project_id: null, consumer: "ui", person: true }, body.waiting);
+      return { status: 200, body: { ok: true } };
+    }
+    if (typeof body.text !== "string" || !body.text.trim()) throw assistantErrors.invalid("Empty introduction", { key: "common.error.invalid" });
+    return { status: 200, body: { items: await introductionNotes(ports.homeDirectory, body.text, responseAbortSignal(response)) } };
+  }
   if (parts.length === 1 && parts[0] === "preferences") {
     policyControl.assertCurrent();
     const client = bindLocalWebActions(ports.localHost, ports.projectRef, [], { assertCurrent: policyControl.assertCurrent, signal: responseAbortSignal(response) });

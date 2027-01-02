@@ -8,7 +8,7 @@ import { connectorMcpResourceCapabilityId, withConnectorConnections } from "@mol
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { evaluationActions, EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { capabilityStepName, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fixedUiText, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { capabilityStepReader, localizeCallRecords, resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
 import { assistantPanelActions } from "../apps/local-host/dist/assistant/assistant-http.js";
@@ -48,12 +48,12 @@ test("every registered system action, including page-only and installation-speci
     for (const entry of entries) {
       const id = `${entry.provider.provider_id}/${entry.capability_id}`;
       const word = entry.action.title_text ?? SYSTEM_LIBRARY_WORDS[id]?.title;
-      const expected = word && "key" in word ? messages[word.key] : undefined;
+      const expected = word && "key" in word ? fixedUiText(messages[word.key], locale) : undefined;
       assert.ok(typeof expected === "string" && expected.trim(), `missing ${locale} title for ${id}`);
       assert.equal(titles.get(entry), expected, `${locale} title for ${id}`);
       const desc = entry.action.description_text ?? SYSTEM_LIBRARY_WORDS[id]?.description;
       if (desc && "key" in desc) {
-        const expectedDesc = messages[desc.key];
+        const expectedDesc = fixedUiText(messages[desc.key], locale);
         assert.ok(typeof expectedDesc === "string" && expectedDesc.trim(), `missing ${locale} description for ${id}`);
         assert.equal(descriptions.get(entry), expectedDesc, `${locale} description for ${id}`);
       }
@@ -85,7 +85,7 @@ test("the same logged page command and failed query show the reader’s language
     assert.ok(row, target.capability_id);
     const labels = ["zh", "en", "ja"].map(locale => {
       const title = localizeCallRecords([row], { locale })[0]!.title;
-      assert.equal(title, workbenchPlatformText.pack(locale)!.messages[key], `${locale} ${target.capability_id}`);
+      assert.equal(title, fixedUiText(workbenchPlatformText.pack(locale)!.messages[key], locale), `${locale} ${target.capability_id}`);
       return title;
     });
     assert.equal(new Set(labels).size, labels.length, target.capability_id);

@@ -6,7 +6,7 @@ import {
 import { buildSettleCapRequest, settleHoldCap } from './billing-client.mjs';
 import { GatewayError } from './errors.mjs';
 import { writeLedger } from './ledger.mjs';
-import { meterUsage } from './metering.mjs';
+import { measureReceived, meterUsage } from './metering.mjs';
 import { grossProfitMicroCny as computeGrossProfitMicroCny, revenueMicroCnyFromUnits } from './pricing.mjs';
 import {
   ReceiptConflictError,
@@ -85,6 +85,12 @@ export function buildReceiptInput(context, summary, metering) {
     ...receiptIdentity(context),
     upstreamRequestId: summary.upstreamRequestId ?? null,
     pricingVersion: context.pricing.pricing_version,
+    terminationReason: metering.terminationReason,
+    meteringStatus: metering.meteringStatus,
+    usageEvidence: metering.usageEvidence,
+    modelVersion: metering.modelVersion,
+    tokenizerVersion: metering.tokenizerVersion,
+    tokenizerSha256: metering.tokenizerSha256,
     usageSource: metering.usageSource,
     attribution: metering.attribution,
     estimatedInputTokens: metering.estimatedInputTokens,
@@ -101,8 +107,10 @@ export function buildReceiptInput(context, summary, metering) {
     abortRiskMicroCny: metering.abortRiskMicroCny,
     faultReason: metering.faultReason,
     ttftMs: Number.isSafeInteger(summary.ttftMs) ? summary.ttftMs : null,
-    occurredAt: context.occurredAt ?? context.startedAt,
-    now: summary.endedAt ?? Date.now(),
+    // The hold request predates Billing's reservation. Freeze the usage event
+    // once, before tokenization or a retry can move it across a plan cutover.
+    occurredAt: summary.usageAt ?? summary.endedAt,
+    now: summary.endedAt,
   };
 }
 
@@ -140,6 +148,12 @@ export async function writeTerminalLedger(env, receipt, settlement, meta) {
     completion_tokens: receipt.outputTokens,
     estimated_input_tokens: receipt.estimatedInputTokens,
     estimated_output_tokens: receipt.estimatedOutputTokens,
+    termination_reason: receipt.terminationReason,
+    metering_status: receipt.meteringStatus,
+    usage_evidence: receipt.usageEvidence,
+    model_version: receipt.modelVersion,
+    tokenizer_version: receipt.tokenizerVersion,
+    tokenizer_sha256: receipt.tokenizerSha256,
     usage_source: receipt.usageSource,
     attribution: receipt.attribution,
     held_credits: receipt.reservedUnits,
@@ -174,15 +188,19 @@ export async function writeTerminalLedger(env, receipt, settlement, meta) {
  * closes the hold from that receipt, so the caller must leave the guard open and keep the answer.
  */
 export async function finalizeWithHold(env, context, summary) {
+  const terminationReason = summary.terminationReason ?? (summary.upstreamError
+    ? 'UPSTREAM_ERROR'
+    : summary.cancelled ? 'USER_ABORT' : 'NORMAL_COMPLETE');
   const metering = meterUsage({
+    terminationReason,
     pricing: context.pricing,
     officialUsage: summary.officialUsage ?? null,
+    received: await measureReceived(context.pricing, summary, context.upstreamBody, terminationReason),
     ttftMs: summary.ttftMs ?? null,
     inputUtf8Bytes: context.inputUtf8Bytes ?? 0,
     outputUtf8Bytes: summary.emittedBytes ?? 0,
-    platformFault: Boolean(summary.upstreamError),
+    platformFault: terminationReason === 'PLATFORM_FAULT',
     faultReason: summary.errorCode ?? null,
-    cancelledByUser: Boolean(summary.cancelled) && !summary.upstreamError,
     reservedUnits: context.holdAmount,
     estimatedInputTokens: context.quoted.estimatedInputTokens,
     estimatedOutputTokens: String(context.effectiveMaxOutput ?? context.quoted.cappedMaxOutput),
@@ -194,7 +212,7 @@ export async function finalizeWithHold(env, context, summary) {
     terminalStatus: status,
     errorCode,
   });
-  await context.notifyMetered?.(status, errorCode);
+  await context.notifyMetered?.(status, errorCode, receipt.terminationReason);
   try {
     const settlement = await settleReceipt(env, receipt);
     const row = await writeTerminalLedger(env, receipt, settlement, {
@@ -220,6 +238,7 @@ export async function finalizePolicyRefusal(env, context, {
     ...receiptIdentity(context),
     upstreamRequestId: null,
     pricingVersion: context.pricing.pricing_version,
+    terminationReason: 'UNKNOWN',
     usageSource,
     attribution,
     estimatedInputTokens: context.quoted.estimatedInputTokens,
@@ -238,11 +257,11 @@ export async function finalizePolicyRefusal(env, context, {
     terminalStatus: status,
     errorCode,
     ttftMs: null,
-    occurredAt: context.occurredAt ?? context.startedAt,
+    occurredAt: now,
     now,
   };
   const receipt = await persistReceipt(env, input);
-  await context.notifyMetered?.(status, errorCode);
+  await context.notifyMetered?.(status, errorCode, receipt.terminationReason);
   const settlement = await settleReceipt(env, receipt);
   const row = await writeTerminalLedger(env, receipt, settlement, {
     status,

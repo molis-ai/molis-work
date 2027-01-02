@@ -37,6 +37,6 @@
     "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials",
     "outlook.does.things": "mail and events",
     "outlook.does.writes": "saving drafts, sending or replying to mail, or creating events",
-    "outlook.does.watches": "inbox messages, and the mail and replies the Assistant waits for"
+    "outlook.does.watches": "inbox messages, and the mail and replies {assistant} waits for"
   }
 }

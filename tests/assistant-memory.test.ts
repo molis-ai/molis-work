@@ -217,7 +217,8 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     const kept = ["回答用要点列表", "项目甲里 NSM 指北极星指标"].map(text => listed.find(item => item.text === text)!);
     assert.deepEqual(kept.map(item => [item.spaces, item.disabled]), [[["*"], false], [["project-a"], false]]);
     assert.doesNotMatch(kept[0]!.origin, /Work "/, "used beyond the project it was said in, its origin names no work of it");
-    assert.match(kept[1]!.origin, /Work "项目甲里 NSM 指北极星指标"/);
+    assert.match(kept[1]!.origin, /· You said: "项目甲里 NSM 指北极星指标"$/);
+    assert.doesNotMatch(kept[1]!.origin, /Work "/, "until it is named the work goes by the person's first message, which is no name to note");
 
     // Nothing opened yet: an unrelated task gets neither preference nor project convention, only which cards there are.
     const unrelated = await round("把 banana 转成大写，只返回结果", projectB, "req-memory-unrelated");
@@ -995,7 +996,7 @@ test("MEM-WITHDRAWN-03: taking back a message stops a remember that quotes it, a
       caller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: space, consumer: "assistant", spaces: [space] },
       spoken: async () => [message("other", "今天先整理会议记录"), message("keyed", `${said}，接口的密钥是 ${key}`)],
       onSourceWithdrawal: (listener: typeof withdraw) => { withdraw = listener; return () => {}; },
-      memory: { bindableSpaces: () => [space], prefsFor: () => prefs, conversation: () => ({ incognito: false }), keeps: () => true, sourceAllowed: () => true,
+      memory: { bindableSpaces: () => [space], prefsFor: () => prefs, conversation: () => ({ incognito: false }), keeps: () => true, clearedSince: () => false, sourceAllowed: () => true,
         withoutKeys: async (_caller: unknown, all: readonly { text: string }[]) => { if (during === "the look for keys") withdraw(taken); return all.filter(one => !one.text.includes(key)); } },
       controlled: (control: AgentMemoryExecutionControl) => ({ write: async (caller: { signal: AbortSignal }, _request: unknown, options: { sources?: readonly unknown[] }) => {
         assert.equal(options.sources?.length ?? 0, 0, "the message with the key is no source");

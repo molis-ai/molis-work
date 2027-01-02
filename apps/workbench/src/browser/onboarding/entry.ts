@@ -10,6 +10,7 @@ import { api, Choices, createSaves, failureText, journeyRequests, native, Page, 
 import { historyOf, modelView, talkView, type TalkHost } from "./talk.js";
 import { createDirectories, createUploads, createUploadStore } from "./uploads.js";
 import { createWelcome } from "./welcome.js";
+import { openMeeting } from "./meeting.js";
 
 /** The words of the plugin that drafted the to-dos, installed once for each set of drafts; true when there are new ones to show. */
 function draftWords(selection: Selection, endpoint: (suffix?: string) => string) {
@@ -34,10 +35,11 @@ function mount() {
   const page = new Page(), progress = new Progress(), selection = new Selection(), choices = new Choices(), requests = journeyRequests(selection);
   const sources = createSelection(selection, native), saves = createSaves(selection), store = createUploadStore(selection, progress), sessions = createSessions(selection);
   // A resumed journey or sign-in return has already passed the opening, even in a fresh WebView.
-  const welcome = createWelcome(app, arrival, firstRun && !document.body.hasAttribute("data-resuming") && !requests.params.has("oauth"));
+  const welcome = createWelcome(app, arrival, firstRun && !document.body.hasAttribute("data-resuming") && !requests.params.has("oauth"),
+    { open: (ends, atEnd) => void openMeeting(frame, ends, atEnd) });
 
   const steps = {
-    get ids(): readonly StepId[] { return firstRun && !selection.existing() ? ["language", "appearance", "ask", "materials", "model", "talk", "plan"] : ["ask", "materials", "model", "talk", "plan"]; },
+    get ids(): readonly StepId[] { return firstRun && !selection.existing() ? ["language", "appearance", "meet", "ask", "materials", "model", "talk", "plan"] : ["ask", "materials", "model", "talk", "plan"]; },
     // A step this round has no use for is passed over: nothing brought, a model already there, a ready-made scene that asks nothing.
     needed: (id: StepId) => id === "materials" ? Boolean(selection.journey && selection.picked().length) : id === "model" ? page.at === "model" || !selection.config.ai_available && !selection.journey?.pick : id === "talk" ? !selection.journey?.pick || flow.packAsks() : true,
   };
@@ -54,8 +56,9 @@ function mount() {
   const skip = document.getElementById("cx-skip");
   const render = createStage({ frame, app, bar, arrival }, steps, step, () => page.busy, drawn => {
     if (drawn.view === "opening") welcome.startOpening();
+    if (drawn.view === "meet") welcome.meet(() => render());
     if (!skip) return;
-    skip.hidden = drawn.view === "opening" || host.adopting().state === "done" || !!host.adopting().leaving;
+    skip.hidden = drawn.view === "opening" || drawn.view === "meet" || host.adopting().state === "done" || !!host.adopting().leaving;
     if (skip.hidden) return;
     // A journey can arrive before its step is painted. Keep the action and the words on screen together.
     actions.skip = flow.skipAction();

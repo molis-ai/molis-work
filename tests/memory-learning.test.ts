@@ -547,6 +547,15 @@ test("the person goes on with the next message while what they said is being lea
   assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1]);
 });
 
+for (const hold of ["stopped", "paused"] as const) test(`116-5: ${hold} after that, what the person said in a round that was finished is learned all the same`, { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: hold }, false);
+  fixture.attach(); await fixture.enqueue(first.task);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1]);
+  assert.equal(assistantMemorySourcePort(fixture.home).sourceWork(LOCAL_PERSON_ACTOR_ID, first.work.session_id!, true), undefined, "nothing more is kept on request");
+});
+
 for (const [when, calls] of [["learning begins", 0], ["the model answers", 1]] as const) test(`a message being sent as ${when} holds learning back only until its round has it`, { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
   let seen: number | undefined;

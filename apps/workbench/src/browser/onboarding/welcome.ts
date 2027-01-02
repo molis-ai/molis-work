@@ -1,16 +1,16 @@
 import type { ArrivalMotion } from "../arrival/chooser.js";
 import { esc, miniWorkbench, pick, picks, primary, say, spoken, type Step } from "./parts.js";
 
-export type Intro = "opening" | "language" | "appearance" | null;
+export type Intro = "opening" | "language" | "appearance" | "meet" | null;
 const introKey = "molis-work:onboarding-intro";
 const stored = (store: () => Storage) => { try { return store().getItem(introKey); } catch { return null; } };
 
 /** The opening ends the arrival; the two questions after it are the round's first steps and need nothing from the Host. */
-export function createWelcome(app: HTMLElement, arrival: ArrivalMotion, firstRun: boolean) {
-  let intro: Intro = null, typing: ReturnType<ArrivalMotion["typeWordmark"]> = null;
+export function createWelcome(app: HTMLElement, arrival: ArrivalMotion, firstRun: boolean, meet: { open(ends: { back(): void; done(): void }, atEnd: boolean): void }) {
+  let intro: Intro = null, met = false, typing: ReturnType<ArrivalMotion["typeWordmark"]> = null;
   if (firstRun && stored(() => localStorage) !== "done") {
     const left = stored(() => sessionStorage);
-    intro = left === "appearance" || left === "language" ? left : "opening";
+    intro = left === "appearance" || left === "language" || left === "meet" ? left : "opening";
   }
   const go = (next: Intro) => {
     intro = next;
@@ -47,10 +47,15 @@ export function createWelcome(app: HTMLElement, arrival: ArrivalMotion, firstRun
       right: miniWorkbench(), actions: primary(say("workbench.arrange.look.go"), "intro-next") };
   }
 
+  /** The first meeting is a layer of its own over the whole page (`browser/meet/entry.ts`); beneath it there is nothing to see. */
+  const meeting = (): Step => ({ id: "meet", view: "meet", left: spoken(esc(say("workbench.arrange.step.meet"))) });
+
   return {
     get at() { return intro; },
     go,
-    view: () => intro === "opening" ? opening() : intro === "language" ? language() : appearance(),
+    view: () => intro === "opening" ? opening() : intro === "language" ? language() : intro === "meet" ? meeting() : appearance(),
+    /** `render` draws what comes after it, or the step before. */
+    meet: (render: () => void) => meet.open({ back: () => { go("appearance"); render(); }, done: () => { met = true; go(null); render(); } }, met),
     startOpening() {
       const small = document.querySelector<HTMLElement>(".arrival-titlebar [data-wordmark]");
       if (small) small.style.visibility = "hidden";

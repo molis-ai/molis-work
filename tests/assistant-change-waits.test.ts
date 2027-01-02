@@ -835,9 +835,12 @@ test("S-97 120-4 what the service refuses to show holds up nothing else: the per
   const asked = reads();
   for (let n = 0; n < 12; n += 1) await hear(5);
   assert.deepEqual([reads() - asked, r.s.cut_off], [1, [true]]);
+  // Nor are they told anew as it is asked for again while the wait rests after a "no".
+  for (let n = 0; n < 60; n += 1) { if (n % 2) r.happens("mention", `M-2-${n}`, "又问了一句", { what: "made" }); await hear(5); }
+  assert.deepEqual(r.s.cut_off, [true]);
   // The app was let into that group.
   r.s.unseen.clear();
-  await hear(121); await hear(31); await hear(1);
+  await hear(8 * 60); await hear(31); await hear(1);
   assert.deepEqual([answerOf(r, wait), r.s.cut_off], ["arrived", [true, false]]);
   await r.pass(61); r.begin();
   const another = await r.watch({ waits_for: "合同签好了", kind: "mention" });

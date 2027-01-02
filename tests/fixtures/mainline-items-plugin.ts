@@ -34,6 +34,8 @@ export function notesPlugin() {
     related: new Map<string, ActionSubject[]>(), next: new Map<string, WorkItemNextStep | null>(), nextCalls: 0, valuesCalls: 0, /** Which notes each read of values asked for. */ valuesAsked: [] as string[][],
     /** Set to make the next 「建成」 fail after the note is made: a cancel or a lost answer on the way back. */
     failAfterCreate: false,
+    /** Set while what notes hold cannot be read. */
+    valuesUnread: false,
     /** Its reader says that a note opens on its own page. */
     opens: false,
     /** Its reader answers nobody for a while. */
@@ -82,6 +84,7 @@ export function notesPlugin() {
         state.valuesCalls++;
         const { subjects, fields } = input as { subjects: ActionSubject[]; fields: string[] };
         state.valuesAsked.push(subjects.map(({ id }) => id));
+        if (state.valuesUnread) throw new ActionError("notes.unread", "Notes cannot be read", { text_key: "", kind: "unavailable" });
         return { items: subjects.map(subject => {
           const found = state.notes.get(subject.id);
           if (!found) return { subject, revision: "0", state: "deleted" };

@@ -1,11 +1,11 @@
 {
-  "revision": "de053734c940f0592f97fb6a17f72126ea4357a9",
-  "generatedAt": "2027-01-02T12:54:06Z",
+  "revision": "d6fd8af4d279df522648886d0266709936db9daf",
+  "generatedAt": "2027-01-02T12:56:22Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
-    "next": 5,
-    "ready": 2,
+    "active": 3,
+    "next": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,7 +13,6 @@
   "groups": {
     "active": [
       "114-4",
-      "117-7",
       "118-6",
       "120-4"
     ],
@@ -21,12 +20,12 @@
       "73-B",
       "114-5",
       "114-6",
-      "117-8",
       "118-7"
     ],
     "ready": [
       "57",
-      "115-8"
+      "115-8",
+      "117-8"
     ],
     "design": [],
     "check": [],
@@ -7183,19 +7182,36 @@
       "batch": "117",
       "title": "主动发现、持续跟进与周期报告",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "5130"
       ],
-      "openPrs": [
-        "5130"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#5130 lane/117-7-changes-and-follow",
+      "who": "",
+      "note": "项目开着时有变化就看、点过的建议跟到底、明天再说、安静原因、周报读得到结果（决定 161）；剩本人试用、桌面版与读屏",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "117-8": {
+      "code": "117-8",
+      "anchor": "batch-117-item-8",
+      "batch": "117",
+      "title": "安静准备，避免无谓通知",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9016,23 +9032,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-8": {
-      "code": "117-8",
-      "anchor": "batch-117-item-8",
+    "117-9": {
+      "code": "117-9",
+      "anchor": "batch-117-item-9",
       "batch": "117",
-      "title": "安静准备，避免无谓通知",
-      "kind": "实现",
+      "title": "个人助理整体验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-7",
-      "group": "next",
+      "condition": "等 117-8",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-7"
+        "117-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9164,27 +9180,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-9": {
-      "code": "117-9",
-      "anchor": "batch-117-item-9",
-      "batch": "117",
-      "title": "个人助理整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-8",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-8"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
     "119-7": {
       "code": "119-7",
       "anchor": "batch-119-item-7",
@@ -9276,7 +9271,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/de053734c940f0592f97fb6a17f72126ea4357a9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d6fd8af4d279df522648886d0266709936db9daf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9355,7 +9350,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-7、117-8 等 4 项",
+      "condition": "等 117-8、120-4 等 3 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9363,7 +9358,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "117-7",
         "117-8",
         "120-4",
         "115-13"
@@ -9579,7 +9573,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 31 项",
+      "condition": "等 57、73-B 等 30 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9603,7 +9597,6 @@
         "115-13",
         "115-14",
         "115-15",
-        "117-7",
         "117-8",
         "117-9",
         "118-6",
@@ -10104,9 +10097,7 @@
         "SRV-4-1",
         "SRV-5-A"
       ],
-      "partial": [
-        "117-7"
-      ],
+      "partial": [],
       "externalPrereqs": []
     },
     "SRV-7-A": {
@@ -10117,7 +10108,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-7、SRV-4-2 等 3 项",
+      "condition": "等 SRV-4-2、SRV-6-A",
       "group": "service",
       "prs": [],
       "openPrs": [],
@@ -10125,7 +10116,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "117-7",
         "SRV-4-2",
         "SRV-6-A"
       ],
@@ -10191,10 +10181,6 @@
     {
       "number": 5160,
       "title": "平台页面：失败只有两种说法，带全诊断号和下一步"
-    },
-    {
-      "number": 5164,
-      "title": "测试 · 讨论与助理按文件启动浏览器，合并轮次前缀的重复脚本"
     },
     {
       "number": 5165,

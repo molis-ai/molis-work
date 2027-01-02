@@ -25,8 +25,8 @@ export const reports = (said: string, node: string, version: number, state = "su
 export const versionOf = (said: string) => Number([...said.matchAll(/board(?: [\w-]+)? at version (\d+)/gu)].at(-1)![1]);
 export const listed = (said: string) => [...said.matchAll(/wait_id\\*":\\*"([^"\\]+)\\*",\\*"for\\*":\\*"([^"\\]+)/gu)].map(([, id, what]) => ({ id: id!, what: what! }));
 
-export async function until<T>(what: string, read: () => T | Promise<T>, stands: () => unknown = () => ""): Promise<NonNullable<T>> {
-  for (const end = Date.now() + 40_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) {
+export async function until<T>(what: string, read: () => T | Promise<T>, stands: () => unknown = () => "", within = 40_000): Promise<NonNullable<T>> {
+  for (const end = Date.now() + within; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) {
     const value = await read();
     if (value) return value as NonNullable<T>;
   }
@@ -34,10 +34,10 @@ export async function until<T>(what: string, read: () => T | Promise<T>, stands:
 }
 
 /**
- * `helper`: what a helper sent off with HELPER_TASK in its instruction answers; its calls are not the conversation's. `judge`: what the one short judgment of
+ * `helper`: what a helper or a part sent off with HELPER_TASK in its instruction answers or calls; its calls are not the conversation's. `judge`: what the one short judgment of
  * what came while it waits answers, given all that was sent for it. `plugins`: what is in the project.
  */
-export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string>, { judge, plugins = [] }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[] } = {}) {
+export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [] }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[] } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
   t.after(() => rm(home, { recursive: true, force: true }));
   const seen: string[] = [];
@@ -45,7 +45,9 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
     const said = JSON.stringify(body.messages);
     if (judge && said.includes("waits_for") && (body.tools as unknown[]).length < 4) return cogniaScriptedResponse({ name: (body.tools as { name: string }[])[0]!.name, input: judge(said) });
-    if (helper && said.includes("HELPER_TASK") && !said.includes("Read report.txt")) return cogniaModelResponse(await helper());
+    // A helper's or a part's own conversation was given the task; the one that sent it off gave it.
+    const has = (role: string) => JSON.stringify((body.messages as { role: string }[]).filter(one => one.role === role)).includes("HELPER_TASK");
+    if (helper && has("user") && !has("assistant")) { const reply = await helper(); return typeof reply === "string" ? cogniaModelResponse(reply) : cogniaScriptedResponse(reply); }
     const next = script.shift() ?? "Done.";
     seen.push(said);
     const reply = typeof next === "function" ? await next(said) : next;
@@ -75,5 +77,5 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
     const { work, rounds } = await read();
     return (await agentHost.adapter("prologue").subagents!.list({ session_id: work.session_id!, run_id: rounds[0]!.run_id }))[0]!.subagent_id;
   };
-  return { f, project, at, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
+  return { f, project, at, agentHost, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
 }

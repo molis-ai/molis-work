@@ -258,7 +258,7 @@ test(
 );
 
 test("63-2a: --questions takes only a shipped set, shipped questions or all, and --times only a count, before any Home is made", async () => {
-  for (const args of [["--questions", "nope"], ["--questions", "bank.board.small-talk,bank.board.nope"], ["--questions", "bank.memory.correction"], ["--questions", "all", "--times", "0"]]) {
+  for (const args of [["--questions", "nope"], ["--questions", "bank.board.small-talk,bank.board.nope"], ["--questions", "all", "--times", "0"]]) {
     const run = await runEvalCli(args);
     assert.equal(run.code, 2, run.stderr);
     assert.match(run.stderr, /--questions|--times/u);

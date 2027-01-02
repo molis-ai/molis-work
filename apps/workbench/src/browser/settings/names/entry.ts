@@ -86,7 +86,7 @@ export function mount(root: HTMLElement): void {
     event.preventDefault();
     const said = String(new FormData(form).get("said") ?? "").trim();
     if (said) void keepAbout(said).then(async undo => {
-      form.reset(); await readAbout(); draw();
+      form.reset(); document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "settings" } })); await readAbout(); draw();
       window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(readAbout).then(draw, failed) });
     }).catch(failed);
   });

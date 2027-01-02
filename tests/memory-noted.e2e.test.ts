@@ -66,6 +66,14 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await waitFor(`${said(round)}?.startsWith("已记录")`);
   await click(`${round} [data-memory-noted="everywhere"]`);
   await waitFor(`document.querySelector(${JSON.stringify(`${round} .memory-noted`)})?.innerText.includes("适用于所有空间")`);
+  // All of this conversation's forgotten for good in the block beside it: its words do not stand on under the answer.
+  await evaluate('document.querySelector("[data-assistant-memory]").click()');
+  const act = (name: string) => `[data-memory-act="${name}"]`;
+  await waitFor(`document.querySelector('${act("forget-round")}')?.checkVisibility()`);
+  await evaluate(`document.querySelector('${act("forget-round")}').click()`);
+  await waitFor(`document.querySelector('${act("forget-round-do")}')?.parentElement.parentElement.innerText.includes("在别的对话里也搜不到")`);
+  await evaluate(`document.querySelector('${act("forget-round-do")}').click()`);
+  await waitFor(`document.querySelectorAll(${JSON.stringify(`${round} ${LINE}`)}).length === 0`);
   const second = await say("好", first.work.work_id);
   await waitWork(page, first.work.work_id, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run_id);
   await waitFor(`document.querySelector('[data-round="${second.run_id}"] .assistant-msg--assistant')?.checkVisibility()`);

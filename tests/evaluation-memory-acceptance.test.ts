@@ -13,7 +13,7 @@ const of = (set: string) => EVALUATION_BANK.filter(sample => sample.set_id === s
 const points = (sample: (typeof EVALUATION_BANK)[number], about: string) => sample.expectations.flatMap(one => one.expectation_id === about && one.source === "evaluator" ? one.rule.points ?? [] : []);
 
 test("116-5: each scene has something said before, and looks at the answer and at what was kept", () => {
-  assert.equal(of("scenes").length, 5);
+  assert.equal(of("scenes").length, 7);
   for (const sample of of("scenes")) {
     assert.ok(sample.task!.before!.length && points(sample, "answer").length && points(sample, "kept").length, sample.sample_id);
     // Asked again without memory, the question must not hold what only the earlier conversation says.

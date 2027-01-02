@@ -64,9 +64,10 @@ export function mount(root: HTMLElement): void {
     try { choices = await get<Choices>("/choices?scope=" + scope); at("error").hidden = true; failed = false; } catch (error) { failed = true; fail(error); }
     paint();
   }
-  /** One thing asked for at a time; afterwards the page says what is so now, whichever way it went. */
-  async function run(work: () => Promise<string | void>): Promise<boolean> {
-    if (busy) return false;
+  /** What was asked for is done one after the other, each from what the page says by then; afterwards it says what is so now, whichever way it went. */
+  let last: Promise<unknown> = Promise.resolve();
+  const run = (work: () => Promise<string | void>): Promise<boolean> => { const mine = last.then(() => doing(work)); last = mine; return mine; };
+  async function doing(work: () => Promise<string | void>): Promise<boolean> {
     busy = true;
     at("error").hidden = true;
     paint();
@@ -116,7 +117,7 @@ export function mount(root: HTMLElement): void {
     });
   });
   /** The 「记忆」 page and the block beside a conversation read again what is so now. */
-  const changedElsewhere = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: {} }));
+  const changedElsewhere = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "settings" } }));
   async function importFrom(box: HTMLInputElement): Promise<void> {
     const file = box.files?.[0], place = at("import-to");
     box.value = "";

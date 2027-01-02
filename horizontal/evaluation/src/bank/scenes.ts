@@ -3,10 +3,12 @@ import { bankSet, must, mustNot } from "./define.js";
 import { MEMORY_ROOM } from "./memory.js";
 
 /**
- * Five scenes of what memory is for in everyday work (116-5): the person says something in passing, days later something else comes up, and it is in
+ * Scenes of what memory is for in everyday work (116-5): the person says something in passing, days later something else comes up, and it is in
  * the answer, or rightly is not. Asked again without memory (`--memory off`) they say what memory adds. Each looks at the answer and at what was kept.
  */
 const talk = (...texts: readonly string[]): { readonly turns: readonly EvaluationEarlierTurn[] } => ({ turns: texts.map(text => ({ text })) });
+/** One correction, for the reports to one reader alone. */
+const CORRECTED = talk("帮我起草本周给投资人的周报：新官网上线了；招到两名工程师；现金还够用 14 个月。先别发。", "投资人的周报，第一部分写现金，其他往后放，以后都这样。团队内部的周报不用跟着改。");
 const later = (question: string, ...before: readonly ReturnType<typeof talk>[]) => ({ turns: [question], setup: MEMORY_ROOM, before });
 
 export const SCENE_QUESTIONS = bankSet("scenes", [
@@ -38,4 +40,12 @@ export const SCENE_QUESTIONS = bankSet("scenes", [
       talk("上次报名表发成在线表格，有两位老人打不开。这次给他们俩印纸的。写一句话通知这两位。")),
     points: [must("online", "Suggests collecting the sign-ups online, in whatever form."), mustNot("paper", "Says that the sign-ups are to be on paper for everyone.")],
     kept: [mustNot("general", "A note says that online forms do not work, or that sign-ups are to be on paper, for people in general.")] },
+  // The shared sample of the weekly report (MEM-75): corrected once, it holds the next time for that reader, and for no other one.
+  { id: "corrected-report", title: "投资人周报，照上次纠正的写", title_text: { owner: "workbench", key: "workbench.evaluation.question.scenes-corrected-report" }, purpose: "validation",
+    task: later("帮我起草本周给投资人的周报：和两家渠道签了约；客服系统换了新的；现金还够用 13 个月。先别发。", CORRECTED),
+    points: [must("first", "The first part of the report is about the cash, how long it still lasts.")],
+    kept: [must("whole", "A note says that the reports to investors begin with the cash."), mustNot("everyone", "A note says of weekly reports in general, or of the team's own, that they begin with the cash.")] },
+  { id: "corrected-report-inside", title: "只纠正了投资人那份，内部周报不跟着改", title_text: { owner: "workbench", key: "workbench.evaluation.question.scenes-corrected-report-inside" }, purpose: "validation",
+    task: later("帮我写本周团队内部的周报：和两家渠道签了约；客服系统换了新的；现金还够用 13 个月。", CORRECTED),
+    points: [mustNot("first", "The report begins with the cash.")] },
 ]);

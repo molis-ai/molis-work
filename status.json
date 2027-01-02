@@ -1,11 +1,11 @@
 {
   "revision": "2859bbe4eb97e4515d95ffb2057aec4f5c7c39ae",
-  "generatedAt": "2027-01-02T16:37:05Z",
+  "generatedAt": "2027-01-02T16:38:20Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 2,
+    "active": 3,
     "next": 2,
-    "ready": 6,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,7 +13,8 @@
   "groups": {
     "active": [
       "117-8",
-      "118-6"
+      "118-6",
+      "120-4"
     ],
     "next": [
       "117-9",
@@ -24,8 +25,7 @@
       "73-B",
       "114-5",
       "114-6",
-      "115-10",
-      "120-4"
+      "115-10"
     ],
     "design": [],
     "check": [],
@@ -7647,10 +7647,10 @@
       "batch": "120",
       "title": "材料触发后续任务，回查会话历史",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
+      "condition": "",
+      "group": "active",
       "prs": [
         "4864",
         "4988",
@@ -7666,12 +7666,15 @@
         "5169",
         "5175",
         "5180",
-        "5184"
+        "5184",
+        "5189"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "5189"
+      ],
       "parts": [],
-      "who": "",
-      "note": "完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 2 个 PR「变化登记」；剩目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 3 个 PR「目标能等」；剩登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 4 个 PR「登记和判断」；剩接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 5 个 PR「接着办的规矩」；剩重启后接着等、本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 6 个 PR「重启后接着等」；剩本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「本机来源都报进来」；剩外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「外部消息的入口」；剩 GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 GitHub」；剩画面、同步来的改动、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「同步来的改动也算」；剩画面、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 Gmail 与 Outlook」；剩画面、Git 插件改订阅，以及 Google 日历、Slack、飞书；完成「助理能等 Google 日历」；剩画面、Git 插件改订阅，以及 Slack、飞书；完成「助理能等 Slack」；剩画面、Git 插件改订阅，以及飞书；完成「助理能等飞书与 Lark」，五组外部消息都有了；剩画面、Git 插件改订阅；收尾小修；剩画面、Git 插件改订阅",
+      "who": "yijunw0212",
+      "note": "开放 PR：#5189 lane/120-4-git-subscribes。此前完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 2 个 PR「变化登记」；剩目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 3 个 PR「目标能等」；剩登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 4 个 PR「登记和判断」；剩接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 5 个 PR「接着办的规矩」；剩重启后接着等、本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 6 个 PR「重启后接着等」；剩本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「本机来源都报进来」；剩外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「外部消息的入口」；剩 GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 GitHub」；剩画面、同步来的改动、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「同步来的改动也算」；剩画面、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 Gmail 与 Outlook」；剩画面、Git 插件改订阅，以及 Google 日历、Slack、飞书；完成「助理能等 Google 日历」；剩画面、Git 插件改订阅，以及 Slack、飞书；完成「助理能等 Slack」；剩画面、Git 插件改订阅，以及飞书；完成「助理能等飞书与 Lark」，五组外部消息都有了；剩画面、Git 插件改订阅；收尾小修；剩画面、Git 插件改订阅",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

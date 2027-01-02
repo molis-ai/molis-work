@@ -15551,6 +15551,7 @@
     "workbench.sessions.handoff.heading-whole": "完整原对话记录位于以下文件（只读）：",
     "workbench.sessions.error.person-only": "这项操作只能由你本人完成。",
     "workbench.sessions.error.control-tool-missing": "此电脑上未找到该工具，请安装后再试。",
+    "workbench.sessions.error.control-tool-unusable": "该工具已安装，但未能运行或无法识别版本。请先在终端中运行一次，必要时更新后再试。",
     "workbench.sessions.error.control-folder-missing": "会话原文件夹已不存在，未启动。",
     "workbench.sessions.error.control-needs-login": "此工具还未登录，请先在终端中登录后再试。",
     "workbench.sessions.error.control-tool-failed": "工具中途停止，本轮未完成，已写入的内容仍保留。",

@@ -17012,6 +17012,7 @@
     "workbench.sessions.handoff.heading-whole": "The full original conversation is in this read-only file:",
     "workbench.sessions.error.person-only": "Only you can do this.",
     "workbench.sessions.error.control-tool-missing": "This tool isn’t installed on this computer. Install it, then try again.",
+    "workbench.sessions.error.control-tool-unusable": "This tool is installed, but it didn’t run or its version wasn’t recognized. Run it once from a terminal, update it if needed, then try again.",
     "workbench.sessions.error.control-folder-missing": "The session’s original folder is missing, so nothing was started.",
     "workbench.sessions.error.control-needs-login": "This tool isn’t signed in yet. Sign in from a terminal, then try again.",
     "workbench.sessions.error.control-tool-failed": "The tool stopped partway and didn’t finish this turn. Content already written is preserved.",

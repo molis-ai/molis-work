@@ -164,6 +164,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly homeActionInstallations: ReturnType<typeof homeActionInstallationsIn> = homeActionInstallationsIn(this);
   readonly holdAuthorizationProject: (reference: LocalHostProjectReference) => () => void = reference => this.catalog.holdAuthorizationProject(reference);
   readonly assistantFolders: HostHomeCatalog["assistantFolders"] = (projectId, selected) => this.catalog.assistantFolders(projectId, selected);
+  readonly assistantFileAccess: HostHomeCatalog["assistantFileAccess"] = projectId => this.catalog.assistantFileAccess(projectId);
   readonly assistantDefaultFolder: HostHomeCatalog["assistantDefaultFolder"] = projectId => this.catalog.assistantDefaultFolder(projectId);
   readonly projectFolderAt: HostHomeCatalog["projectFolderAt"] = (projectId, canonicalPath) => this.catalog.projectFolderAt(projectId, canonicalPath);
   readonly assistantFolderReplaced: HostHomeCatalog["assistantFolderReplaced"] = (projectId, folder) => this.catalog.assistantFolderReplaced(projectId, folder);

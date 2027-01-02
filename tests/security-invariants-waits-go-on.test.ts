@@ -11,7 +11,7 @@ import { agentRoundOver } from "@molis-ai/molis-work-contracts/services/agent-ho
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { type Call, conversation, lists, type Reply, takesUp, until } from "./fixtures/assistant-conversation.js";
+import { type Call, conversation, lists, type Reply, takesUp, until, waitFor } from "./fixtures/assistant-conversation.js";
 
 const TODO = builtinPluginUuid("todo"), RULES = "system.assistant.rules", MAINLINE = "system.mainline";
 const watch = (id: string): Call => ({ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: RULES, input: { waits_for: "投影仪确认好", kind: "todo_item", id, states: ["done"] } } });
@@ -101,6 +101,20 @@ test("S-continuation-start 120-4 a pause that begins while the next turn is bein
   await c.hold(null); await c.fire(5);
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await c.read()).rounds.length, 1);
+});
+
+test("120-4 that pause holds back a wait on a file as well: what comes meanwhile has not come yet, and the conversation goes on once it is over", { timeout: 240_000 }, async t => {
+  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), hold = async (until: string | null) => { await c.f.host.actionClient(c.project.reference).invoke(await c.f.host.localPersonContext(c.project.reference), { capability_id: automaticActions.hold.capability_id, provider_id: MAINLINE }, { until }); };
+  await c.say("report.txt 到了就读一下。");
+  await c.stands(1, "waiting");
+  await hold(new Date(Date.now() + 3_600_000).toISOString());
+  const looked = async () => (await c.look())?.at;
+  const before = await looked();
+  await c.arrives("report.txt");
+  await until("a look during the pause", async () => await looked() !== before, c.look, 90_000);
+  assert.deepEqual([(await c.look())?.status, (await c.read()).rounds.length], ["pending", 1]);
+  await hold(null);
+  await until("the conversation to go on", async () => (await c.read()).rounds[1]?.phase === "completed", c.look, 90_000);
 });
 
 test("S-continuation-start 120-4 what the conversation handed out comes back during that pause as before, and is not told of what is here and held back", { timeout: 240_000 }, async t => {

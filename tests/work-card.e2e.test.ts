@@ -6,6 +6,7 @@ import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorAssistantModel, untilSetup, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -15,7 +16,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("a round puts an object, a figure and an action on one card; the card shows them as they are now, is rearranged, runs its action on a press, and is kept on the home with what the person left on it", { timeout: 180_000 }, async t => {
   const calls: ScriptedCall[] = []; let requests: { messages: unknown[] }[] = [];
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"],
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["todo", "dataset"],
     prepareHome: async home => { requests = (await connectorAssistantModel(t, home, (_body, turn) => calls[turn - 1] ?? "人还差两位。")).requests as typeof requests; } });
   if (!b) return;
   const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project }), me = await b.localHost!.localPersonContext(ref);

@@ -217,7 +217,7 @@ export class MemoryService {
 
   /**
    * At night the platform's own model is the Assistant (`MemoryReader`): what the person closed to that, all of it or a card, it is not shown. What a
-   * plugin keeps for itself is no such thing: it is tidied like the rest, and stays that plugin's.
+   * plugin keeps for itself is no such thing: it is tidied like the rest, and stays that plugin's, also summed up.
    */
   private givenAtNight(actorId: string): (one: Pick<Located, "entry" | "meta">) => boolean {
     const readers = new Map<string, ((one: Pick<Located, "entry" | "meta">) => boolean) | undefined>();

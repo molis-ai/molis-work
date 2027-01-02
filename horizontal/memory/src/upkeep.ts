@@ -210,9 +210,9 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
   await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta) && given(one)), allowed);
   if (!ask || !allowed()) return;
   // As it stands once the duplicates are merged. An earlier pattern's words go into no question, so it is there for what it rests on, also while that holds it back.
-  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place) && (isPattern(one.entry.meta) || given(one)));
+  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place)), shown = (one: Located) => isPattern(one.entry.meta) || given(one);
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
-  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
+  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there.filter(shown), closed: now_there.filter(one => !shown(one)), ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
     keeps: () => spaces.every(space => ports.preferences.formAllowed(caller.actor_id, space) && ports.preferences.prefsIn(caller.actor_id, space).auto) },
     { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
   report.patterns += patterns; report.filed += filed; report.new_cards += cards;

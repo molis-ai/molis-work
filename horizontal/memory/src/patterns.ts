@@ -77,6 +77,8 @@ export interface PatternsRun {
   caller: MemoryCaller;
   place: { spaces: string[]; character_id: string | null };
   located: readonly LocatedMemory[];
+  /** Used here too, but closed to the model: these go into no question. */
+  closed: readonly LocatedMemory[];
   /** Asks the model. Null: it gave nothing usable. Undefined: it is asked no more tonight. */
   ask(asked: PatternsAsked, spaces: readonly string[]): Promise<PatternsTold | null | undefined>;
   /** The person still allows it here. */
@@ -92,16 +94,18 @@ export function createMemoryPatterns(ports: {
   isForgotten(memoryId: string): boolean; beforeEffect?: MemoryServicePorts["beforeEffect"]; now(): Date; newId(): string;
 }) {
   const { ledger, basis } = ports;
-  /** Whether these may bring a pattern: several, each in the person's words and kept for more than one conversation, and not what one the person has or turned down rests on. */
+  /** Whose a pattern on these is: a plugin's own, when they all are, and nobody's own otherwise. Undefined: what a plugin keeps for itself goes into none that others read. */
+  const ownerOf = (on: readonly LocatedMemory[]): string | null | undefined => { const owners = new Set(on.map(one => one.meta.plugin_id)); return owners.size === 1 ? [...owners][0]! : undefined; };
+  /** Whether these may bring a pattern: several of one owner, each in the person's words and kept for more than one conversation, and not what one the person has or turned down rests on. */
   const enough = (actorId: string, on: readonly LocatedMemory[], itself?: string): boolean => {
     const ids = on.map(one => one.entry.memory_id);
-    return new Set(ids).size >= PATTERN_RESTS_ON && on.every(one => !one.entry.meta.session_ref && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0)) && !basis.known(actorId, ids, itself);
+    return new Set(ids).size >= PATTERN_RESTS_ON && ownerOf(on) !== undefined && on.every(one => !one.entry.meta.session_ref && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0)) && !basis.known(actorId, ids, itself);
   };
   const metaOf = (run: PatternsRun, on: readonly LocatedMemory[], kind: MemoryFormalKind, check_first: boolean, was?: AgentMemoryMeta): AgentMemoryMeta => {
     const evidence: MemoryEvidence[] = on.flatMap(one => saidFor(one).slice(0, 1)).slice(0, 6);
     const scenes = [...new Set(on.flatMap(one => one.entry.meta.classification?.scenes ?? []))], extra = { ...was?.classification?.extra, [MEMORY_LAYER.id]: [PATTERN], ...(check_first ? { check: ["first"] } : {}) };
     return toEntryMeta({ kind, source: "auto", basis: "inferred", evidence, applies: {}, expires_at: null, approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
-      plugin_id: null, spaces: run.place.spaces, character_id: run.place.character_id }, { classification: { scenes: scenes.length === 1 ? scenes : ["common"], lifecycle: "long-term", extra } });
+      plugin_id: ownerOf(on) ?? null, spaces: run.place.spaces, character_id: run.place.character_id }, { classification: { scenes: scenes.length === 1 ? scenes : ["common"], lifecycle: "long-term", extra } });
   };
   /** Written as the person's own maintenance: its words, what it rests on, its card and its line in the log together. */
   const keep = async (run: PatternsRun, told: PatternsTold["patterns"][number], on: readonly LocatedMemory[], card: string | undefined, was: LocatedMemory | undefined): Promise<void> => {
@@ -121,7 +125,7 @@ export function createMemoryPatterns(ports: {
   };
 
   /** Those the night may write anew of which something they rest on has other words by now, or lost some. */
-  const reworded = async ({ caller, located }: PatternsRun, patterns: readonly LocatedMemory[]): Promise<ReadonlySet<string>> => {
+  const reworded = async ({ caller, located }: Pick<PatternsRun, "caller" | "located">, patterns: readonly LocatedMemory[]): Promise<ReadonlySet<string>> => {
     const now = new Map(located.map(one => [one.entry.memory_id, one.entry])), then = new Map<string, Map<number, string>>(), found = new Set<string>();
     for (const { entry, meta } of patterns) {
       if (meta.source !== "auto" || isAlways(entry.meta)) continue;
@@ -184,7 +188,7 @@ export function createMemoryPatterns(ports: {
       // Asked for the language of the memories, a model now and then answers in that of its instructions.
       if (inOtherLetters(one.text, on.map(item => item.entry.text))) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
-      if (was && (was.meta.source !== "auto" || isAlways(was.entry.meta))) continue;
+      if (was && (was.meta.source !== "auto" || isAlways(was.entry.meta) || was.meta.plugin_id !== ownerOf(on))) continue;
       if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry)); anew.add(was.entry.memory_id); continue; }
       const placeable = !itself || !cardsNow(itself).length && !placed.has(itself);
       await keep(run, one, on, placeable ? await cardFor(one.card) ?? cardsNow(on[0]!.entry.memory_id)[0] : undefined, was);
@@ -211,6 +215,9 @@ export function createMemoryPatterns(ports: {
       const report: PatternsReport = { patterns: 0, filed: 0, cards: 0 };
       const active = run.located.filter(one => one.meta.state === "active" && !ports.isForgotten(one.entry.memory_id)), groups = new Map<string, LocatedMemory[]>(), onCards = ports.cards.of({ ...run.caller, person: true });
       for (const one of active) for (const card of [onCards(one.entry.memory_id)[0] ?? ""]) groups.set(card, [...groups.get(card) ?? [], one]);
+      // Whether one that is closed to the model still says what it did is told without it: a pattern on it is out of use, unless it is written anew on the others.
+      const resting = active.filter(one => isPattern(one.entry.meta) && !basis.outdated(run.caller.actor_id, one.entry.memory_id));
+      if (run.closed.length && run.on() && run.keeps()) for (const id of await reworded({ caller: run.caller, located: run.closed }, resting)) basis.outdate(run.caller.actor_id, id);
       // Those never looked at come first, for when not all of them are reached.
       for (const [card, all] of [...groups].sort(([a], [b]) => Number(looked.get(a) !== undefined) - Number(looked.get(b) !== undefined))) {
         run.caller.signal?.throwIfAborted();

@@ -179,7 +179,7 @@ export const GATEWAY_GUIDES = {
     description: internalPrompt("system:agent-host", "tool.remember",
       "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report the returned status. Do not claim a pending suggestion has taken effect."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
-      "Text to remember. Word for word from one message of theirs, it may be saved at once, with that whole message. Reworded or ambiguous, it may require approval."),
+      "Text to remember. Word for word from one message of theirs, that whole message may be saved at once. Reworded or ambiguous, it may require approval."),
     character: internalPrompt("system:agent-host", "tool.remember.character",
       "true only when the person wants it used by the current Character alone. Omit otherwise."),
     said: internalPrompt("system:agent-host", "tool.remember.said",
@@ -191,7 +191,7 @@ export const GATEWAY_GUIDES = {
     replaces: internalPrompt("system:agent-host", "tool.remember.replaces",
       "Existing memory id to supersede, from list-memories or memory Context."),
     expires: internalPrompt("system:agent-host", "tool.remember.expires",
-      "Future ISO 8601 timestamp with offset for time-limited items: 23:59:59 in the situation's time zone today, on the last day of this week by the locale's week start, or of this month. Omit for long-term."),
+      "Future ISO 8601 timestamp with offset for time-limited items, in the situation's time zone (e.g. \"today\" = 23:59:59 today, \"this week\" = on its last day by the locale's week start, \"this month\" = at month-end). Omit for long-term."),
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",

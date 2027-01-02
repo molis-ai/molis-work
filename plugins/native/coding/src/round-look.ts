@@ -65,11 +65,11 @@ export const findingsSaid = (findings: readonly AgentLookFinding[]) => `${uiText
 const SAID_CHARS = 200;
 /**
  * What another AI says is wrong, as part of a sentence of the person's: on one line, in quotes of its own, and no longer than can be taken in. All of it goes
- * with `findingsSaid`. It is never cut inside a run of letters, digits and signs: other devices read it, and half a key would be known for none there (C-02).
+ * with `findingsSaid`. It is never cut inside an address or a run of letters, digits and signs: other devices read it, and half a key would be known for none there (C-02).
  */
 export function findingNamed({ problem }: Pick<AgentLookFinding, "problem">): string {
   const line = [...unended(problem).replace(/\s+/gu, " ").replace(/[「」『』“”"]/gu, "'")];
-  return uiText.text("coding.look.says", { problem: line.length > SAID_CHARS ? `${line.slice(0, SAID_CHARS).join("").replace(/[!-~]+$/u, "").trimEnd()}…` : line.join("") });
+  return uiText.text("coding.look.says", { problem: line.length > SAID_CHARS ? `${line.slice(0, SAID_CHARS).join("").replace(/[!-~]*:\/\/\S*$|[!-~]+$/u, "").trimEnd()}…` : line.join("") });
 }
 
 /** How long one of its rounds took. */

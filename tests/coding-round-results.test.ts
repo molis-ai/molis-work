@@ -712,6 +712,8 @@ test("115-8: the AI is told what another AI found as that one's words, all of it
   // Too long for a sentence, it is never cut inside a run of letters: half a key would be known for none where other devices read it (C-02).
   const key = ["sk", "proj", "Ab3".repeat(16)].join("-"), long = looked([found("y", "left", { problem: `${"这里写错了，".repeat(31)}密钥 ${key} 不该写在这里` })]).second_look;
   assert.match(inWords("zh", () => roundFixWords(roundChecks(run), long))!, /^评审说「(?:这里写错了，){31}密钥…」，接着修。\n/);
+  const address = looked([found("z", "left", { problem: `${"这里写错了，".repeat(30)}地址 ${["https://me", `${"很长的密码".repeat(5)}@h.test/`].join(":")} 不该写在这里` })]).second_look;
+  assert.match(inWords("zh", () => roundFixWords(roundChecks(run), address))!, /^评审说「(?:这里写错了，){30}地址…」，接着修。\n/);
   assert.doesNotMatch(told("b"), /a出错了/);
   assert.equal(inWords("zh", () => roundFixWords(roundChecks(run), looked([found("c", "waived")]).second_look)), undefined);
 });

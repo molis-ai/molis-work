@@ -11,7 +11,8 @@ import { handOut, step, world } from "./fixtures/dispatch-world.ts";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { finding, handIn, lookedOver, type Next, type Sent } from "./fixtures/second-look-round.ts";
 
-const { createNodeHost } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk/node"));
+const sdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { createNodeHost } = await import(sdk.resolve("@prologue/sdk/node")), { redactText } = await import(sdk.resolve("@prologue/sdk"));
 
 // 115-8: once a piece of work is about to reach the person, another AI looks over what it changed. What it finds goes back to the AI that did the work
 // once, and what that changes is looked at once more.
@@ -337,6 +338,16 @@ test("what a command printed is kept from where no key is cut, for \"fix this\" 
   const ref = await talk.ask("Say two."), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
   assert.match(output!, /expected 2\ngot 1$/);
   assert.deepEqual(lines.filter(line => output!.includes(line)), []);
+});
+
+test("of a command that printed more than is kept of any, what goes with a finding ends where no key is cut (C-02)", LIMIT, async t => {
+  // The row is so long that the cut, at 16,384 characters, falls inside an address whatever stands before it.
+  const secret = "Ab3".repeat(40), log = Array.from({ length: 140 }, (_, at) => `row ${at} ${["https://me", `${secret}@h.test/`].join(":")}`).join("\n");
+  const talk = await lookedOver(t, { files: { "log.txt": log }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
+    looks: [run("cat log.txt"), handIn([finding({ command: "cat log.txt" })]), say(".")] });
+  const ref = await talk.ask("Say two."), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
+  assert.match(output!, /row \d+/);
+  assert.doesNotMatch(redactText(output!), /Ab3/);
 });
 
 test("whoever follows the round hears of the look as it goes on", LIMIT, async t => {

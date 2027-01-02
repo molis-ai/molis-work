@@ -146,6 +146,8 @@ test("FSS-66, FSS-67, FSS-68: every word of the three sections has an English, a
 
 test("FSS-66, FSS-67, FSS-68: the parts sit on the board only: the SDK's published API and the page sheets do not change", () => {
   // The SDK's `./ui` subpath publishes none of the board's render functions.
-  assert.deepEqual(Object.keys(sdkUi).filter(name => /^(?:renderLookCard|renderLookProof|renderLookCanvas|LOOK_BOARD)$/u.test(name)), [], "the render functions are lifted with the page that draws them");
+  // By what they are as well as by name: `renderLookProof` there is what a review's finding rests on (115-8), and not the specimen of an appearance.
+  const boards: unknown[] = [renderLookCard, renderLookProof];
+  assert.deepEqual(Object.entries(sdkUi).filter(([name, made]) => /^(?:renderLookCard|renderLookCanvas|LOOK_BOARD)$/u.test(name) || boards.includes(made)).map(([name]) => name), [], "the render functions are lifted with the page that draws them");
   assert.doesNotMatch(CRAFT_FINISH_STYLES + VISUAL_FOUNDATION_STYLES + PLUGIN_FOUNDATION_STYLES, /mw-look-|data-look/u, "no rule for these parts is in the served sheets");
 });

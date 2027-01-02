@@ -1,6 +1,6 @@
 /** What Google Calendar tells of for who waits (S-97, 120-4): an invitation, another time or place, and that an event was called off; and how an event reads. */
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { type ActionCallContext, type ActionSubjectContext, serviceSubjectId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -15,44 +15,102 @@ const meets = (minutes: number, hours = 1) => ({ start: { dateTime: at(minutes),
 const theirs = { organizer: { email: "wang@venue.example" }, creator: { email: "wang@venue.example" }, attendees: [{ email: "linwan@corner.example", self: true, responseStatus: "needsAction" }, { email: "wang@venue.example", responseStatus: "accepted" }] };
 const own = { organizer: { email: "linwan@corner.example", self: true }, creator: { email: "linwan@corner.example", self: true } };
 
-test("S-97 120-4 the calendar tells of an invitation, of another time or place and of what was called off, and not of answers, other changes or what the person puts in", async t => {
-  const { world, answer } = calendarThings(at), home = await catalogHome(t);
+/** The calendar as one wait hears of it. `hear`: what is told at that minute. */
+async function waiting(t: TestContext, settings: Readonly<Record<string, string>>) {
+  let minute = 0;
+  const { world, answer } = calendarThings(at, () => began + minute * 60_000), home = await catalogHome(t);
   home.answer(answer);
   const { connection_id } = withConnectorConnections(home.home, store => store.createToken({ serviceId: "google-calendar", displayName: "Work", token: "fixture-token" }));
-  const source = await home.connected("google-calendar", connection_id, "google-calendar-things");
+  const source = await home.connected("google-calendar", connection_id, "google-calendar-things", settings);
   let cursor: unknown = null;
-  const pull = async () => { world.asked = []; const pulled = await source.told(cursor, at(-3)); cursor = pulled.cursor; return pulled.messages.map(message => [message!.id, message!.what ?? "changed"]); };
+  return { world, async hear(minutes: number) { minute = minutes; world.asked = []; const pulled = await source.told(cursor, at(-3)); cursor = pulled.cursor; return pulled.messages.map(message => [message!.id, message!.what ?? "changed", ...(message!.state ? [message!.state] : []), ...(message!.revision === "cancelled" ? ["off"] : [])]); } };
+}
+
+test("S-97 120-4 the calendar tells of an invitation, of another time or place and of what was called off, and not of answers, other changes or what the person puts in", async t => {
+  const { world, hear } = await waiting(t, { kind: "google_calendar_change" });
   world.put(-9_000, { id: "venue", summary: "看场地", location: "一号厅", ...meets(DAY), ...theirs });
-  world.put(-9_000, { id: "weekly", summary: "周会", location: "小会议室", ...meets(-6 * DAY), recurrence: ["RRULE:FREQ=WEEKLY"], ...theirs });
   world.put(-9_000, { id: "review", summary: "评审", ...meets(2 * DAY), ...theirs });
-  world.put(-9_000, { id: "past", summary: "去年的", ...meets(-900), ...theirs });
+  world.put(-9_000, { id: "past", summary: "去年的", ...meets(-9_000), ...theirs });
   world.put(-9_000, { id: "mine", summary: "写合同", ...meets(3 * DAY), ...own });
+  world.put(-9_000, { id: "holiday", summary: "放假", start: { date: at(9 * DAY).slice(0, 10) }, end: { date: at(10 * DAY).slice(0, 10) }, ...own });
   world.put(-1, { id: "just-in", summary: "新邀请", ...meets(4 * DAY), ...theirs });
-  assert.deepEqual(await pull(), [["just-in", "made"]], "what was there is no news");
-  assert.deepEqual(await pull(), []);
+  assert.deepEqual(await hear(0), [["just-in", "made"]], "what was there is no news");
+  assert.deepEqual(await hear(5), []);
   // Somebody answers, its text is mended, the same moment is written another way; the person puts one in and is late for another.
-  world.put(1, { id: "venue", description: "带身份证", attendees: [...theirs.attendees, { email: "li@corner.example", responseStatus: "declined" }], start: { dateTime: at(DAY).replace("Z", "+00:00") } });
-  world.put(1, { id: "lunch", summary: "午饭", ...meets(DAY), ...own });
-  world.put(1, { id: "past", location: "二号厅" });
-  assert.deepEqual(await pull(), []);
-  world.put(2, { id: "venue", ...meets(DAY + 60) }); world.put(2, { id: "mine", location: "家里" }); world.put(2, { id: "invited", summary: "签约", ...meets(5 * DAY), ...theirs });
-  assert.deepEqual(await pull(), [["venue", "changed"], ["mine", "changed"], ["invited", "made"]]);
-  // One day of what repeats: another time, another room, called off; one that is only answered is as it was.
-  const day = (weeks: number) => ({ recurringEventId: "weekly", originalStartTime: { dateTime: at((weeks * 7 - 6) * DAY) }, summary: "周会", location: "小会议室", ...meets((weeks * 7 - 6) * DAY), ...theirs });
-  world.put(3, { id: "weekly_1", ...day(1), ...meets(DAY + 90) }); world.put(3, { id: "weekly_2", ...day(2), location: "大会议室" }); world.put(3, { id: "weekly_3", ...day(3) }); world.put(3, { id: "weekly_4", ...day(4) }); world.callOff(3, "weekly_4");
-  assert.deepEqual(await pull(), [["weekly_1", "changed"], ["weekly_2", "changed"], ["weekly_4", "changed"]]);
-  // Back to where it was is another change; and an invitation that was called off before anybody heard of it is none.
-  world.put(4, { id: "venue", ...meets(DAY) }); world.put(4, { id: "brief", summary: "临时", ...meets(DAY), ...theirs }); world.callOff(4, "brief"); world.callOff(4, "invited");
-  assert.deepEqual(await pull(), [["venue", "changed"], ["invited", "changed"]]);
-  world.callOff(5, "weekly"); world.callOff(5, "weekly_1");
-  assert.deepEqual(await pull(), [["weekly", "changed"]], "all of it, and not day by day");
-  assert.deepEqual(world.asked.filter(query => !query.has("pageToken")).map(query => [query.has("updatedMin"), query.has("timeMin")]), [[true, false]], "the calendar is not read again each time");
-  // Away for weeks: Google no longer says what changed, so what is there is held against what was.
-  world.put(6, { id: "review", ...meets(6 * DAY) }); world.callOff(6, "just-in"); world.put(6, { id: "new", summary: "续约", ...meets(7 * DAY), ...theirs });
+  world.put(6, { id: "venue", description: "带身份证", attendees: [...theirs.attendees, { email: "li@corner.example", responseStatus: "declined" }], start: { dateTime: at(DAY).replace("Z", "+00:00") } });
+  world.put(6, { id: "lunch", summary: "午饭", ...meets(DAY), ...own }); world.put(6, { id: "past", location: "二号厅" });
+  assert.deepEqual(await hear(7), []);
+  world.put(8, { id: "venue", ...meets(DAY + 60) }); world.put(8, { id: "mine", location: "家里" }); world.put(8, { id: "invited", summary: "签约", ...meets(5 * DAY), ...theirs });
+  assert.deepEqual(await hear(9), [["venue", "changed"], ["mine", "changed"], ["invited", "made"]]);
+  // Back to where it was is another change; one that was called off before anybody heard of it is none.
+  world.put(12, { id: "venue", ...meets(DAY) }); world.put(12, { id: "brief", summary: "临时", ...meets(DAY), ...theirs }); world.callOff(12, "brief"); world.callOff(12, "invited");
+  assert.deepEqual(await hear(13), [["venue", "changed"], ["invited", "changed", "off"]]);
+  assert.deepEqual([await hear(20), await hear(22)], [[], []]);
+  assert.deepEqual(world.asked.map(query => query.has("updatedMin")), [true], "the calendar is not read again each time");
+  // Away for weeks: Google no longer says what changed, and what is there is looked at all the same.
+  world.put(23, { id: "review", ...meets(20 * DAY) }); world.callOff(23, "just-in"); world.put(23, { id: "new", summary: "续约", ...meets(25 * DAY), ...theirs });
   world.kept_from = at(50_000);
-  assert.deepEqual(await pull(), [["review", "changed"], ["new", "made"], ["just-in", "changed"]]);
+  assert.deepEqual(await hear(10 * DAY), [["review", "changed"], ["new", "made"], ["just-in", "changed", "off"]], "also what would be over by now");
   world.kept_from = "";
-  assert.deepEqual(await pull(), []);
+  assert.deepEqual(await hear(10 * DAY + 5), []);
+});
+
+test("S-97 120-4 what was changed while the computer slept is told by what was there as it was last asked, and not by what is over by now", async t => {
+  const { world, hear } = await waiting(t, { kind: "google_calendar_change" });
+  for (const [id, who] of [["off", theirs], ["put-off", theirs], ["my-put-off", own], ["earlier", theirs], ["held", theirs]] as const) world.put(-9_000, { id, summary: id, ...meets(600), ...who });
+  world.put(-9_000, { id: "missed", summary: "昨天没开成", ...meets(-300), ...own });
+  assert.deepEqual(await hear(1), []);
+  world.callOff(500, "off"); world.put(500, { id: "put-off", ...meets(5 * DAY) }); world.put(500, { id: "my-put-off", ...meets(5 * DAY) }); world.put(500, { id: "earlier", ...meets(550) }); world.put(500, { id: "missed", ...meets(6 * DAY) });
+  assert.deepEqual((await hear(700)).sort(), [["earlier", "changed"], ["missed", "changed"], ["my-put-off", "changed"], ["off", "changed", "off"], ["put-off", "changed"]]);
+});
+
+test("S-97 120-4 of what repeats single days are told one by one and all of it once; an invitation to one day is one", async t => {
+  const { world, hear } = await waiting(t, { kind: "google_calendar_change" });
+  world.put(-9_000, { id: "weekly", summary: "周会", location: "小会议室", ...meets(DAY), every: 7, ...theirs });
+  assert.deepEqual(await hear(0), []);
+  // Time goes by, and more of it comes into view.
+  assert.deepEqual(await hear(9 * DAY), []);
+  world.put(9 * DAY + 1, { id: "other", summary: "别的", ...meets(20 * DAY), ...own });
+  assert.deepEqual(await hear(9 * DAY + 5), []);
+  const day = (n: number) => world.day("weekly", n), [third, fourth, fifth, sixth] = [day(2), day(3), day(4), day(5)];
+  world.put(9 * DAY + 6, { id: third, ...meets(16 * DAY) }); world.put(9 * DAY + 6, { id: fourth, location: "大会议室" }); world.callOff(9 * DAY + 6, fifth); world.put(9 * DAY + 6, { id: sixth, attendees: [] });
+  assert.deepEqual(await hear(9 * DAY + 8), [[third, "changed"], [fourth, "changed"], [fifth, "changed", "off"]]);
+  world.put(9 * DAY + 10, { id: "sync_20270101T010000Z", summary: "别人的周会", ...meets(12 * DAY), ...theirs, recurringEventId: "sync", originalStartTime: { dateTime: at(12 * DAY) } });
+  assert.deepEqual(await hear(9 * DAY + 12), [["sync_20270101T010000Z", "made"]]);
+  // All of it: another hour, and then called off. The rest "from this day on" goes by another name, and is where it was.
+  world.put(9 * DAY + 20, { id: "weekly", ...meets(DAY + 120) });
+  assert.deepEqual(await hear(9 * DAY + 22), [["weekly", "changed"]]);
+  world.callOff(9 * DAY + 30, "weekly");
+  assert.deepEqual(await hear(9 * DAY + 32), [["weekly", "changed", "off"]]);
+  world.put(9 * DAY + 40, { id: "daily", summary: "站会", ...meets(10 * DAY), every: 1, ...theirs });
+  assert.deepEqual(await hear(9 * DAY + 42), [["daily", "made"]]);
+  const { start, end } = meets(20 * DAY);
+  world.callOff(9 * DAY + 50, "daily"); world.put(9 * DAY + 50, { id: "daily_R20270120T010000", summary: "站会", start, end, every: 1, ...theirs, description: "改了说明" });
+  assert.deepEqual(await hear(9 * DAY + 52), [["daily", "changed", "off"]], "ten days of it were called off");
+});
+
+test("S-97 120-4 one event is asked about by its name alone: a day of what repeats is told of also as all of it is moved or called off", async t => {
+  const { world, hear } = await waiting(t, { kind: "google_calendar_event", target: "weekly_day" });
+  await assert.doesNotReject(async () => assert.deepEqual(await hear(0), [["weekly_day", "gone"]]));
+  const single = await waiting(t, { kind: "google_calendar_event", target: "venue" });
+  single.world.put(-600, { id: "venue", summary: "看场地", ...meets(DAY), ...theirs });
+  assert.deepEqual(await single.hear(0), [["venue", "changed", "planned"]]);
+  single.world.put(1, { id: "venue", description: "带身份证", attendees: [] });
+  assert.deepEqual(await single.hear(2), []);
+  single.world.put(3, { id: "venue", ...meets(2 * DAY) });
+  assert.deepEqual(await single.hear(4), [["venue", "changed", "planned"]]);
+  single.world.callOff(5, "venue");
+  assert.deepEqual([await single.hear(6), await single.hear(8), single.world.asked.length], [[["venue", "changed", "cancelled", "off"]], [], 0]);
+  for (const change of [(w: typeof world) => w.put(1, { id: "weekly", ...meets(DAY + 120) }), (w: typeof world) => w.callOff(1, "weekly"), (w: typeof world) => w.callOff(1, w.day("weekly", 0))]) {
+    const probe = calendarThings(at).world;
+    probe.put(-600, { id: "weekly", ...meets(DAY), every: 7 });
+    const day = probe.day("weekly", 0), { world: here, hear: told } = await waiting(t, { kind: "google_calendar_event", target: day });
+    here.put(-600, { id: "weekly", summary: "周会", ...meets(DAY), every: 7, ...theirs });
+    assert.deepEqual(await told(0), [[day, "changed", "planned"]]);
+    change(here);
+    assert.deepEqual(await told(2), [[day, "changed", "cancelled", "off"]]);
+  }
+  await assert.rejects((await waiting(t, { kind: "google_calendar_event", target: "../venue" })).hear(0));
 });
 
 test("S-97 120-4 an event reads as it stands now, with the account its id names, and its version is another only for another time, another place or as it was called off", { timeout: 120_000 }, async t => {
@@ -73,5 +131,14 @@ test("S-97 120-4 an event reads as it stands now, with the account its id names,
   world.callOff(3, "venue");
   const off = await read("venue");
   assert.deepEqual([off.revision, off.content.includes("It was called off.")], ["cancelled", true]);
+  // A day of what repeats that is no more there says so, and what there is instead.
+  world.put(4, { id: "weekly", summary: "周会", location: "小会议室", ...meets(DAY), every: 7, ...theirs });
+  const day = world.day("weekly", 1);
+  world.callOff(5, day);
+  const one_day = await read(day);
+  assert.match(one_day.content, /^Calendar event: 周会\n\nThis day of it was called off, or all of it was moved: it was to be on \S+ \(Asia\/Shanghai\)\.\n\nWhat repeats is now as follows\.\nWhen: [\s\S]*It repeats: RRULE:FREQ=DAILY;INTERVAL=7\.\nWhere: 小会议室\./u);
+  const moved = world.day("weekly", 2);
+  world.put(6, { id: "weekly", ...meets(DAY + 120) });
+  assert.deepEqual([(await read(moved)).title, (await read(moved)).revision], ["周会", "cancelled"]);
   await assert.rejects(read("nobody"), { code: "service.not_found" });
 });

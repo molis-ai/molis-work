@@ -296,9 +296,9 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     clearTimeout(pending.timer); timers.delete(projectId); pending.done.resolve();
   };
   /** The project's sources in the search index are current before its cards are listed or written. */
-  const catchUp = async (asked: KnowledgeAccess): Promise<{ listing: boolean; unfinished?: Promise<void> }> => {
+  const catchUp = async (asked: KnowledgeAccess): Promise<{ listing: boolean; unfinished: readonly Promise<void>[] }> => {
     const { sources, unfinished } = await ports.search.refresh({ client: asked.client, caller: knowledgeReader(asked) }, { scope: "project" });
-    return { listing: sources.some(source => source.state === "indexing"), ...(unfinished ? { unfinished } : {}) };
+    return { listing: sources.some(source => source.state === "indexing"), unfinished };
   };
   const settling = new Set<Promise<void>>();
   let stopWaiting!: () => void;
@@ -306,7 +306,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
   const ready = (projectId: string) => !closed && (!ports.backgroundReady || ports.backgroundReady(projectId));
   const settle = async (projectId: string) => {
     if (!ready(projectId)) return;
-    let unfinished: Promise<void> | undefined;
+    let unfinished: readonly Promise<void>[] = [];
     if (ports.ownerContext) {
       try {
         const owner = await ports.ownerContext(projectId);
@@ -315,10 +315,11 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       } catch (error) { ports.onError?.(error, "knowledge.catch_up"); return; }
     }
     if (ready(projectId)) await organizer.kick(projectId);
-    if (!unfinished) return;
-    // What a slow source lists after that has no card yet, and nothing else comes back for it.
-    await Promise.race([unfinished, closing]);
-    if (ready(projectId)) await organizer.kick(projectId);
+    // What a slow source lists after that has no card yet, and nothing else comes back for it. None waits for another.
+    await Promise.all(unfinished.map(async pass => {
+      await Promise.race([pass, closing]);
+      if (ready(projectId)) await organizer.kick(projectId);
+    }));
   };
   const changed = (projectId: string | null, debounce = false) => {
     if (closed || !projectId) return;

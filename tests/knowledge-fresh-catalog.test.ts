@@ -84,37 +84,80 @@ test("PMAT-41 PMAT-44 an import reaches the catalog with nobody searching; a sea
   }
 });
 
-/** A to-do made while every source's index pass is held: the background pass went on without it, so it has no card. `runSync` is one source's whole pass, the Search service's own. */
-async function listedLate(t: TestContext) {
-  const gate = Promise.withResolvers<void>(), sync: (this: unknown, ...args: unknown[]) => Promise<void> = Reflect.get(SearchService.prototype, "runSync");
+type Pass = (this: unknown, source: { reference: { provider_id: string } }, owner: () => Promise<{ access: { client: object } }>, ...rest: unknown[]) => Promise<void>;
+
+/** A project of to-dos, whose sources' index passes go through `around` (`runSync` is one source's whole pass, the Search service's own). `passes`: what made cards so far. */
+async function slowSources(t: TestContext, around: (todos: boolean, pass: (listed?: () => Promise<void>) => Promise<void>) => Promise<void>) {
+  const sync: Pass = Reflect.get(SearchService.prototype, "runSync");
   assert.equal(typeof sync, "function", "the Search service still runs one source's pass in runSync");
-  t.after(() => gate.resolve());
+  t.mock.method(SearchService.prototype as unknown as { runSync: Pass }, "runSync", function (this: unknown, ...[source, owner, ...rest]: Parameters<Pass>) {
+    return around(source.reference.provider_id === TODO, listed => sync.call(this, source, async () => {
+      const own = await owner(), client = own.access.client as { invoke(...args: unknown[]): Promise<object> };
+      // `listed` holds the pass once it has read the list and before it is indexed.
+      const invoke = async (...args: unknown[]) => { const answer = await client.invoke(...args); if ("entries" in answer) await listed?.(); return answer; };
+      return { ...own, access: { ...own.access, client: Object.assign(Object.create(client) as object, { invoke }) } };
+    }, ...rest));
+  });
   const passes: Array<Promise<void>> = [], kick = KnowledgeOrganizer.prototype.kick;
-  t.mock.method(SearchService.prototype as unknown as { runSync: typeof sync }, "runSync", async function (this: unknown, ...args: unknown[]) { await gate.promise; return sync.apply(this, args); });
   t.mock.method(KnowledgeOrganizer.prototype, "kick", function (this: KnowledgeOrganizer, projectId: string) { const pass = kick.call(this, projectId); passes.push(pass); return pass; });
   const f = await openTestHome(t), project = await f.createProject("资料", [TODO]), cards = openKnowledgeCards({ homeDirectory: f.home });
   t.after(() => cards.close());
-  const { item } = await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id: "todo.items.create", provider_id: TODO }, { title: "确认投影仪" }) as { item: { id: string } };
-  for (const end = Date.now() + 20_000; !passes.length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
-  assert.ok(passes.length, "the background pass ran with nobody opening the cards");
-  await Promise.all(passes);
-  const card = () => cards.get(project.project_id, { kind: "todo_item", id: item.id });
-  assert.equal(card(), null, "the source was still being listed");
-  return { f, gate, card };
+  const until = async (what: string, done: () => unknown) => {
+    for (const end = Date.now() + 20_000; !done() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(done(), what);
+  };
+  /** Makes a to-do; answers how to look at its card. */
+  const makes = async (title: string) => {
+    const { item } = await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id: "todo.items.create", provider_id: TODO }, { title }) as { item: { id: string } };
+    return () => cards.get(project.project_id, { kind: "todo_item", id: item.id });
+  };
+  /** The background makes its cards without the to-do, nobody having opened them. */
+  const goesOnWithout = async (card: () => unknown) => {
+    const before = passes.length;
+    await until("the background pass ran with nobody opening the cards", () => passes.length > before);
+    await Promise.all(passes);
+    assert.equal(card(), null, "the source was still being listed");
+  };
+  return { f, until, makes, goesOnWithout };
 }
 
-test("PMAT-41 what a source lists only after the background pass stopped waiting for it gets its card, with nobody asking again", { timeout: 60_000 }, async t => {
-  const { gate, card } = await listedLate(t);
+test("PMAT-41 what a source lists only after the background pass stopped waiting for it gets its card, with nobody asking again and whatever other source is still slow", { timeout: 60_000 }, async t => {
+  const todos = Promise.withResolvers<void>(), others = Promise.withResolvers<void>();
+  t.after(() => { todos.resolve(); others.resolve(); });
+  const { until, makes, goesOnWithout } = await slowSources(t, async (own, pass) => { await (own ? todos : others).promise; await pass(); });
+  const card = await makes("确认投影仪");
+  await goesOnWithout(card);
+  todos.resolve();
+  await until("its card", card);
+});
+
+test("PMAT-41 a second change while the pass that read the list without it still runs gets its card too", { timeout: 90_000 }, async t => {
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  let slow = false, read = 0;
+  const { until, makes, goesOnWithout } = await slowSources(t, (own, pass) => pass(own && slow ? async () => {
+    read += 1;
+    // The next pass is slow as well: cards made right after the first one are still without what it brings.
+    await (read === 1 ? gate.promise : new Promise<void>(resolve => setTimeout(resolve, 1_000)));
+  } : undefined));
+  await until("the source is listed once", await makes("零"));
+  slow = true;
+  const first = await makes("甲");
+  await until("the list was read", () => read === 1);
+  const second = await makes("乙");
+  await goesOnWithout(second);
   gate.resolve();
-  for (const end = Date.now() + 20_000; !card() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(card()?.title, "确认投影仪");
+  await until("the first one's card", first);
+  await until("the second one's card", second);
 });
 
 test("PMAT-41 closing does not wait for a source that is still being listed", { timeout: 60_000 }, async t => {
-  const { f } = await listedLate(t);
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const { f, makes, goesOnWithout } = await slowSources(t, async (_own, pass) => { await gate.promise; await pass(); });
+  await goesOnWithout(await makes("确认投影仪"));
   await f.close();
-  const closed = f.host.close().then(() => true);
-  assert.equal(await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 20_000, false))]), true);
+  assert.equal(await Promise.race([f.host.close().then(() => true), new Promise(resolve => setTimeout(resolve, 20_000, false))]), true);
 });
 
 // BL-knowledge-restore-partial-catalog (73-3): a restored Home's search index is empty and its sources come back one pass at a time.

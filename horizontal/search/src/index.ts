@@ -113,12 +113,12 @@ export class SearchService {
 
   /**
    * What a search does before it looks: the caller's sources are brought current, and each says how it stands. Nothing is looked up.
-   * `unfinished`: there when a source took longer than a search waits for it; it resolves, and never rejects, once all of those are through.
+   * `unfinished`: the passes of the sources that took longer than a search waits for them. None rejects.
    */
-  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse & { unfinished?: Promise<void> }> {
+  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse & { unfinished: Promise<void>[] }> {
     const { before } = await this.bringCurrent(access, searchScope(access.caller, input.scope));
-    const passes = before.visible.flatMap(({ key }) => this.queuedSync.get(key)?.promise ?? this.inflight.get(key) ?? []);
-    return { sources: searchStatuses(this.options, before.all), ...(passes.length ? { unfinished: Promise.allSettled(passes).then(() => undefined) } : {}) };
+    return { sources: searchStatuses(this.options, before.all),
+      unfinished: before.visible.flatMap(({ key }) => this.queuedSync.get(key)?.promise ?? this.inflight.get(key) ?? []) };
   }
 
   private async bringCurrent(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {
@@ -304,9 +304,10 @@ export class SearchService {
   }
 
   private sync(source: SourceView, owner: () => Promise<Owner>, notice?: RefreshNotice, force = false): Promise<void> {
-    if (notice && (this.closed || registrationAfter(this.registrations, source.project_id, source.reference.provider_id, notice.observedAt))) return Promise.resolve();
-    const running = this.inflight.get(source.key);
-    const wanted = Math.max(notice?.sequence ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
+    if (this.closed || notice && registrationAfter(this.registrations, source.project_id, source.reference.provider_id, notice.observedAt)) return Promise.resolve();
+    const running = this.inflight.get(source.key), changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
+    // A pass that began before the latest change may have read its list without it: whoever wants the source current waits for the next one.
+    const wanted = Math.max(notice?.sequence ?? changed ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
     if (running) {
       if (!wanted || (this.syncedSeq.get(source.key) ?? 0) >= wanted) return running;
       const queued = this.queuedSync.get(source.key);
@@ -324,7 +325,6 @@ export class SearchService {
       this.queuedSync.set(source.key, entry);
       return entry.promise;
     }
-    const changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
     const retryPendingNow = force || Boolean(notice) || (changed !== undefined && changed > (this.syncedSeq.get(source.key) ?? 0));
     const task = this.runSync(source, owner, retryPendingNow).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
       if (this.inflight.get(source.key) === task) this.inflight.delete(source.key);

@@ -130,7 +130,7 @@ test("S-plugin-earlier-version only the person clears what is left, through the 
   assert.equal(readFileSync(library(h.f.home, h.id)).includes("to Osaka"), true, "it is in the table they use");
   const named = await h.named();
   assert.equal((await h.post("/install/preview", { previous: named })).status >= 400, true, "nobody goes back any more");
-  assert.equal((await h.post("/install/confirm", { preview_id: open.body.preview_id, consent: true })).body.code, "host.plugin_install.preview_unknown", "nor on a sheet that was open before");
+  assert.equal((await h.post("/install/confirm", { preview_id: open.body.preview_id, consent: true })).body.code, "plugin.preview_unknown", "nor on a sheet that was open before");
   assert.deepEqual([h.record().package_digest, h.record().went_back, h.rows("entries_2")], [second, undefined, left]);
   // Started again it has nothing to copy, and what the person deleted stays deleted.
   await h.post("/installed/disable", { plugin_id: h.id });

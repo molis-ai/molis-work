@@ -211,6 +211,9 @@ test("114-4 a version that is in place and does not start is told to be just tha
   const back = await sheet({ operation: "back", plugin_id: h.id, target: kept.target });
   assert.equal((await sheet({ operation: "confirm", preview_id: back.body.preview_id })).status, 200);
   assert.deepEqual([h.digest(), (await drafted()).stopped, ((await h.installed(h.id, "money.list")) as { items: object[] }).items.length], [before, undefined, 2]);
+  // Switched off it does not run either, and nothing is wrong with it.
+  assert.equal((await h.at("/api/plugin-trust/installed/disable", { plugin_id: h.id })).status, 200);
+  assert.equal((await drafted()).stopped, undefined);
 });
 
 test("S-studio-sandbox-contained S-plugin-earlier-version a team project they were taken out of is not copied, tried or named, and keeps the old tables until its rows are copied", slow, async t => {

@@ -490,7 +490,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     const asks = asksHere(sheet);
     const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t(asks.length ? "workbench.install-review.joined-asks" : "workbench.package-install-card.already-installed-join"))}</span></p>${asks.length ? `<ul class="${PART}tiles">${asks.map(tile).join("")}</ul>` : ""}`;
     const acts = `<span class="${PART}acts">${button("later", t("workbench.package-install-card.not-installing-now"), "ghost")}${button("confirm", t("workbench.package-install-card.add-to-project"), "primary")}</span>`;
-    return `${band}<div class="${PART}main" data-framed-scroll>${head}${trustNote}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
+    return `${band}<div class="${PART}main" data-framed-scroll${asks.length ? " data-joins" : ""}>${head}${trustNote}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
   }
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   // A plugin of somebody else's in its next version: the same facts, besides that the new content takes everything over. And their own, over data that was kept.

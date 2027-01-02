@@ -246,7 +246,7 @@ export function renderPackageInstallSection(readText: CatalogSay): string {
     permissions: [row("storage:private", ""), row("meetings:write", s("workbench.package-install-specimens.save-check-ins-to-meeting-notes"))] });
   // Nothing of this UUID installed, but an earlier uninstall kept its data and agreements: other content takes them over.
   const leftBehind = sample({ replacing_author: "Calendar Studio", takes_over_uninstalled: { data_kept: true, agreements_kept: true }, permissions: [row("storage:private", "")] });
-  const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] });
+  const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] }), elsewhereAsks = sample({ installed_elsewhere: true, asks_here: ["vcs:run"], permissions: [row("storage:private", ""), row("vcs:run", "")] });
   // A plugin its maker hands over to be tried first, and its next version while the trial goes on, which asks for one thing more.
   const tried = sample({ project_id: "personal", trial: { state: "starts", renews: true }, own_work: true });
   const triedOn = sample({ project_id: "personal", replacing: true, jobs: [], trial: { state: "goes_on", renews: true }, own_work: true, permissions: [row("storage:private", ""),
@@ -281,6 +281,7 @@ export function renderPackageInstallSection(readText: CatalogSay): string {
     [s("workbench.package-install-specimens.into-the-personal-space"), installView("review", home), [720, 375]],
     [s("workbench.package-install-specimens.takes-over-uninstalled"), installView("review", leftBehind), [720, 375]],
     [s("workbench.package-install-specimens.already-installed-elsewhere"), installView("review", elsewhere), [720, 375]],
+    [s("workbench.package-install-specimens.installed-elsewhere-asks"), installView("review", elsewhereAsks), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-the-most"), installView("review", most), [720, 375]],
     [s("workbench.package-install-specimens.reaches-sites-and-an-account"), installView("review", sites), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-nothing"), installView("review", nothing), [720, 375]],

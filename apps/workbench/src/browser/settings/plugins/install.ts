@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { blocksInstall, installDetails } from "../../../install-details.js";
 import { HANDED_PACKAGE_KEY, installApi, turnOnDependency, type InstallSpace } from "../../install-target.js";
-import type { PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginEarlierKept, PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { inUseWords, replaceLines, replaceLinesHtml, replaceNote } from "../../../replace-details.js";
 import { installOnceFree } from "../../install-once-free.js";
 import { askGoBack } from "../../go-back.js";
@@ -275,12 +275,14 @@ async function openInstallReview(
       const row = await targetApi<PluginList>("/overview").then(({ plugins }) => plugins.find(one => one.plugin_id === shown.preview.plugin_id), () => undefined);
       if (!live()) return;
       if (space === ctrl.origin) ctrl.load();
-      const at = row?.uninstall_target, back = at && row.previous ? button(readText("workbench.plugin-update.restore"), "primary") : undefined, said = el("p", "settings-form-error");
+      const at = row?.uninstall_target, kept = at && row.previous ? await targetApi<PluginEarlierKept>("/installed/earlier", { plugin_id: row.plugin_id, target: at }).catch(() => undefined) : undefined;
+      if (!live()) return;
+      const back = kept?.previous && !kept.went_back ? button(readText("workbench.plugin-update.restore"), "primary") : undefined, said = el("p", "settings-form-error");
       said.setAttribute("role", "alert");
       said.append(el("strong", "", readText("workbench.plugin-update.stopped-title")), " ", readText(back ? "workbench.plugin-update.stopped-note" : "workbench.plugin-update.stopped-alone"));
       cancel.textContent = readText("common.control.done");
       footer.replaceChildren(cancel, ...(back ? [back] : []));
-      sheet.replaceChildren(said, footer);
+      sheet.replaceChildren(...(target.isConnected ? [target] : []), said, footer);
       back?.addEventListener("click", () => void act(back, async () => {
         const asks: HTMLElement = await askGoBack({ route: path => "/projects/" + encodeURIComponent(space) + path, plugin_id: shown.preview.plugin_id, target: at!,
           done: () => { ctrl.close(); ctrl.load(); }, leave: () => { asks.replaceWith(footer); back.focus(); } });

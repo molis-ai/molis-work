@@ -15281,6 +15281,7 @@
     "workbench.package-install-card.keep-like-others": "ほかのプラグインと同じように、「設定 › プラグイン」から確認、無効化、アンインストールができます。",
     "workbench.package-install-card.keep-agreed": "すでに同意した権限はそのまま引き継がれ、再確認は不要です。",
     "workbench.package-install-card.keep-data": "試用中に作成したデータはすべてそのまま残ります。",
+    "workbench.package-install-card.keep-shut-out": "{projects}に以前からある内容は、このバージョンでは読み込めません。正式に使い始めても、そこでは開けません。",
     "workbench.package-install-card.keep": "正式に使う",
     "workbench.package-install-card.keep-later": "試用を続ける",
     "workbench.package-install-card.not-kept": "正式なプラグインに切り替えられませんでした",

@@ -21,7 +21,7 @@ interface Entry extends PackageInstallView {
   readonly bundle?: object;
   readonly trial?: { readonly ref: string };
   readonly keep?: string;
-  kept?: { readonly name: string; readonly target: unknown };
+  kept?: { readonly name: string; readonly target: unknown; readonly shut_out?: readonly string[] };
   readonly area: FramedArea;
   width: number;
   code: string;
@@ -110,7 +110,7 @@ function createInstallFlow(
     draw(entry, true);
     try {
       if (entry.keep !== undefined) {
-        const kept = await ask<{ name: string; target: unknown }>({ operation: "trial", plugin_id: entry.keep });
+        const kept = await ask<NonNullable<Entry["kept"]>>({ operation: "trial", plugin_id: entry.keep });
         if (isLive(entry)) { entry.kept = kept; entry.stage = "keep"; entry.busy = false; draw(entry, true); }
         return;
       }

@@ -116,6 +116,8 @@ test("thinking off reaches a marked model on every try and in both ways a call i
   await models.generate()("pick one", { structured: { schema: { type: "object", properties: { choice: { type: "string" } }, required: ["choice"] } } });
   await models.generate()("summarize", { text_materials: [{ material_id: "note-1", title: "Note", text: "Read me.", delivery: "on-demand" }] });
   assert.deepEqual(thinkingOf(models.primary.bodies), [{ type: "disabled" }, { type: "disabled" }, { type: "disabled" }]);
+  await models.generate()("compare these", { mayThink: true });
+  assert.deepEqual(thinkingOf(models.primary.bodies), [undefined], "a question that is to be thought over leaves it to the model");
   busy = true;
   models.confirm(models.backup.origin);
   assert.equal((await models.generate()("say hello")).value, "from backup");

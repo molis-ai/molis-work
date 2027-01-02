@@ -57,6 +57,11 @@ export type HostTextRequestOptions = HostTextRequestBase & {
   timeoutMs?: number | "until-cancelled";
   /** When true, cancelling mid-stream after text arrived returns the paid partial text with `kept: "cancelled"` (unless revoked). */
   keepPartialOnCancel?: boolean;
+  /**
+   * This question is better answered by a model that thinks first, and nobody waits for it. A model that thinks unless told not to (`ModelRecord.thinking_off`)
+   * is not told so here, also where thinking is off in its settings. Any other is sent what its settings say.
+   */
+  mayThink?: true;
 };
 export type HostCompleteText = (prompt: string, options?: HostTextRequestOptions) => Promise<string>;
 export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: string; prompt_includes_cache: boolean }>;
@@ -583,7 +588,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
-          ...(config.thinking_off ? { thinking_off: true as const } : {}),
+          ...(config.thinking_off && !request.mayThink ? { thinking_off: true as const } : {}),
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),

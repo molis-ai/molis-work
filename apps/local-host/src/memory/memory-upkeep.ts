@@ -200,11 +200,14 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
-  /** One question about what the person changed of an AI's, by either prompt (`habits.ts`). Null: the answer was none. */
+  /**
+   * One question about what the person changed of an AI's, by either prompt (`habits.ts`). Null: the answer was none. It is thought over first: without that,
+   * two things that were each done once are made into one habit now and then (decision 164, tried with `deepseek-flash` on 2027-01-02).
+   */
   const askHabit = async (prompted: OwnedPrompt, structured: { name: string; schema: NonNullable<PrologueStructuredRequest["schema"]> }, asked: object, project_id: string | null): Promise<HabitTold | null> => {
     signal?.throwIfAborted();
     const prompt = materialPrompt(input.homeDirectory, prompted, fencedMaterials(asked, randomBytes(8).toString("hex")));
-    const result = await generate!(prompt.user, promptRequest(prompt, { structured, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
+    const result = await generate!(prompt.user, promptRequest(prompt, { structured, mayThink: true, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
       ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}), origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }) }));
     signal?.throwIfAborted();
     result.validateResult();

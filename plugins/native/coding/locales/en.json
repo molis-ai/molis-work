@@ -217,7 +217,6 @@
     "coding.reading.checked-not-run": "Verified as not run · {what}",
     "coding.reading.check": "Check",
     "coding.reading.reading-changes": "Reading the changes…",
-    "coding.reading.changes-failed": "Couldn’t load the changes. Try again.",
     "coding.reading.more": "More",
     "coding.reading.show-detail": "Show details",
     "coding.reading.cut-off": "This turn was interrupted. Check the outcome before resuming.",

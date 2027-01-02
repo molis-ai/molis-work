@@ -1,6 +1,14 @@
 import { bindReadingChanges, paintReading, takenPictures, type TakenPicture } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { installTextForTest, sourcePreviews, type TextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { createUiFailureView, type UiFailureViewPorts } from "@molis-ai/molis-work-ui-host";
+
+/** The shared failure view itself, in words of the fixture's own. */
+const FAILED: Record<string, string> = { "common.recovery.retry": "重试", "common.request-client.diagnostic-id-id": "诊断号" };
+const failures = createUiFailureView({ createElement: tag => document.createElement(tag) as unknown as ReturnType<UiFailureViewPorts["createElement"]>, readText: key => FAILED[key] ?? key,
+  copy: async () => {}, setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: id => clearTimeout(id as number) });
+failures.install(document as unknown as Parameters<typeof failures.install>[0]);
+Object.assign(globalThis, { molisWorkRequest: failures });
 
 /** The page a conversation is read on, as either end builds it: the parts, the platform's scrolling and its source previews. */
 export interface DrawnTurn { readonly id: string; readonly asked: string; readonly process: string; readonly answer: string; readonly after: string }
@@ -29,17 +37,18 @@ export function draw(turns: readonly DrawnTurn[]): void {
 
 export const reads: string[] = [];
 let failing = 0;
+const gone = () => Object.assign(new Error("没读到"), { callId: "reading-12345678" });
 export const failNext = () => { failing++; };
 bindReadingChanges(thread, {
-  read: async id => { reads.push(id); await Promise.resolve(); if (failing) { failing--; throw new Error("gone"); } return id.endsWith("empty") ? "" : `<p id="change-${id}">${id}: ten to nine</p>`; },
-  words: { loading: "正在读…", failed: () => "没读到，再点一次", empty: "没有可看的改动" },
+  read: async id => { reads.push(id); await Promise.resolve(); if (failing) { failing--; throw gone(); } return id.endsWith("empty") ? "" : `<p id="change-${id}">${id}: ten to nine</p>`; },
+  words: { loading: "正在读…", empty: "没有可看的改动" },
   opening: () => follow.release(),
 });
 
 let returned: (() => void) | undefined;
-const previews = sourcePreviews(thread, { loading: "…", open: "打开原件", close: "关闭", failed: String });
+const previews = sourcePreviews(thread, { loading: "…", open: "打开原件", close: "关闭" });
 export function cite(): void {
-  for (const mark of thread.querySelectorAll<HTMLElement>("[data-cite]")) previews.bind(mark, { title: mark.dataset.cite!, read: async () => ({ excerpt: "还差 6 份", open: back => { returned = back; } }) });
+  for (const mark of thread.querySelectorAll<HTMLElement>("[data-cite]")) previews.bind(mark, { title: mark.dataset.cite!, read: async () => { if (failing) { failing--; throw gone(); } return { excerpt: "还差 6 份", open: back => { returned = back; } }; } });
 }
 export const comeBack = () => returned?.();
 

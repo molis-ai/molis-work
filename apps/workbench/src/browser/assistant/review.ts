@@ -40,20 +40,23 @@ export function createReview({ kit, bindReviewCode }: Options) {
   };
   type ReadText = (reviewId: string, at: string) => Promise<string>;
   /** What was read stands there as long as the card does. One that could not be read says so, and is asked for again as it is opened again. */
-  const readsOnOpening = (box: HTMLDetailsElement, reviewId: () => string, text: ReadText | undefined) => box.addEventListener("toggle", async () => {
-    const place = box.querySelector<HTMLElement>(".agent-review-text__body")!;
-    if (!box.open || !text || box.dataset.read !== undefined) return;
-    box.dataset.read = "asked";
-    place.textContent = globalThis.t.text("workbench.assistant-source.loading");
-    try {
-      place.textContent = await text(reviewId(), box.dataset.reviewReads!);
-      // Said once that it is there; a long text is not read out whole.
-      place.removeAttribute("role");
-    } catch (error) {
-      delete box.dataset.read;
-      place.textContent = window.molisWorkRequest.text(error, globalThis.t.text("workbench.assistant-source.failed"));
-    }
-  });
+  const readsOnOpening = (box: HTMLDetailsElement, reviewId: () => string, text: ReadText | undefined) => {
+    const read = async () => {
+      const place = box.querySelector<HTMLElement>(".agent-review-text__body")!;
+      if (!box.open || !text || box.dataset.read !== undefined) return;
+      box.dataset.read = "asked";
+      place.textContent = globalThis.t.text("workbench.assistant-source.loading");
+      try {
+        place.textContent = await text(reviewId(), box.dataset.reviewReads!);
+        // Said once that it is there; a long text is not read out whole.
+        place.removeAttribute("role");
+      } catch (error) {
+        delete box.dataset.read;
+        window.molisWorkRequest.show(place, error, undefined, { read_again: () => void read() });
+      }
+    };
+    box.addEventListener("toggle", () => void read());
+  };
   /** A drawn card's fields come alive: its glyph, its words in the page's language, its code and the texts it only names. */
   const bindDrawn = (root: HTMLElement, reviewId: () => string, text?: ReadText) => {
     root.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));

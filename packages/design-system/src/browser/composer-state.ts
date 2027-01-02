@@ -63,6 +63,7 @@ export interface EditorSnapshot {
   delivery: AgentSteerMode;
   requestId: string;
   failure?: string;
+  callId?: string;
   /** The id its words have in the draft owner's `held` list. */
   kept?: string;
 }
@@ -73,7 +74,7 @@ export interface Composer {
   readonly offersSources: boolean;
   readonly toolsInAdd: boolean;
   requirement?: HTMLElement;
-  delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
+  delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; callId?: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
   heldDrafts: EditorSnapshot[]; items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
   /** The person is dictating (composer-voice.ts): nothing is sent until the words are in or let go. */
   dictating?: true;
@@ -204,7 +205,7 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
 }
 
 export type Submitted = EditorSnapshot & { revision: number };
-export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & {
+export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "callId" | "check" | "requestId"> & {
   revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
   recoveredText?: string; save?: () => void;
   unsaved?: boolean; saveStatus?: (failed: boolean) => void;
@@ -321,7 +322,7 @@ export function retainComposer(c: Composer, state: Kept) {
     }
   }
   const retain = <Key extends keyof Kept>(name: Key) => Object.defineProperty(c, name, { get: () => state[name], set: (value: Kept[Key]) => { state[name] = value; } });
-  for (const name of ["heldDrafts", "delivery", "items", "phase", "failure", "recovery", "check", "requestId"] as const) retain(name);
+  for (const name of ["heldDrafts", "delivery", "items", "phase", "failure", "callId", "recovery", "check", "requestId"] as const) retain(name);
   return {
     recovered,
     current: () => state.current,
@@ -533,7 +534,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       if (current) current.note = receipt && ai ? receipt.replayed ? { caption: labels.notice, text: ai.labels.replayed }
         : receipt.delivered === "queued" ? { caption: labels.notice, text: ai.labels.queued } : undefined : undefined;
     } else if (outcome.state === "failed") {
-      c.phase = "failed"; c.failure = outcome.message; c.recovery = outcome.recovery;
+      c.phase = "failed"; c.failure = outcome.message; c.callId = outcome.call_id; c.recovery = outcome.recovery;
       for (const { index, reason } of outcome.unreadable ?? []) {
         const item = submitted.items[index];
         if (item && (options.newDraftOnSend || c.items.includes(item))) Object.assign(item, { state: "failed", reason });
@@ -542,6 +543,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
         if (retained.revision() === submitted.revision && !c.items.length) { retained.recover(submitted); retained.save(); }
         else {
           submitted.failure = outcome.feedback === "page" ? labels.notSent : outcome.message || labels.notSent;
+          submitted.callId = outcome.feedback === "page" ? undefined : outcome.call_id;
           c.heldDrafts.push(submitted); drafts.keep(submitted); c.phase = "";
         }
       }
@@ -599,8 +601,8 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
         outcome = await sending;
       }
       catch (error) {
-        const recovery = (error as { recovery?: unknown } | null)?.recovery;
-        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) };
+        const { recovery, callId } = (error ?? {}) as { recovery?: unknown; callId?: unknown };
+        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}), ...(typeof callId === "string" ? { call_id: callId } : {}) };
       }
       if (!acknowledged) { if (outcome.state === "sent") acknowledged = true; settle(outcome, submitted); }
     },

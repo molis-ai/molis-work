@@ -62,7 +62,6 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
   const c = composerState(basics, root, life.signal, shell.id ||= `mw-composer-${++count}`);
   const previews = c.labels.previewClose ? sourcePreviews(c.box, {
     close: c.labels.previewClose, open: c.labels.previewOpen ?? "", loading: c.labels.searching,
-    failed: () => c.labels.blocked,
   }) : undefined;
   if (previews) life.signal.addEventListener("abort", () => previews.dispose(), { once: true });
   // What the strip carries, as last told to the page (`onMaterials`): told again only when it changed.

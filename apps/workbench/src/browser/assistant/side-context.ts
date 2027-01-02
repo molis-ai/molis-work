@@ -122,7 +122,7 @@ type MaterialReading = { image?: { media_type: string; data: string }; material?
 
 export function answerSources(thread: HTMLElement, session: Session, host: Host, api: Api, t: ReadText, release: () => void) {
   const previews = sourcePreviews(thread, { loading: t("workbench.assistant-source.loading"), open: t("workbench.assistant-source.open"),
-    close: t("workbench.assistant-source.close"), failed: error => molisWorkRequest.text(error, t("workbench.assistant-source.failed")), onReading: release });
+    close: t("workbench.assistant-source.close"), onReading: release });
   const titleOf = (item: Pick<SourceMaterial, "title" | "terminal">) => item.terminal ? t("workbench.assistant-terminal.title") : item.title;
   let side: { controller: AbortController; available(): boolean } | undefined;
   function closeSide() { side?.controller.abort(); side = undefined; }

@@ -598,6 +598,12 @@ test("another conversation's record that cannot be read keeps none from being er
   assert.equal(await sessionLifecycle!.readOwner!({ runtime_id: "prologue", session_id: look.session_id! }), undefined);
 });
 
+test("a command the record has only the end mark of is not taken for the one the look names", () => {
+  const named = (target: string) => lookProblem({ findings: [{ ...finding(), command: "npm test" } as never], covered: "", unverified: [] }, [], [{ call_id: "c", name: "run-command", activity_kind: "command", target, state: "completed", command_end: 1 }]);
+  assert.equal(named("npm …"), named("npm test"));
+  assert.notEqual(named("…"), named("npm test"));
+});
+
 test("a finding may point at a changed line or one beside it, as the file is now", () => {
   const lines = Array.from({ length: 20 }, (_, at) => `line ${at + 1}`), after = [...lines.slice(0, 9), "new", ...lines.slice(10)];
   const change = fileChange("a.ts", lines.join("\n"), after.join("\n")), at = (line: number) => lookProblem({ findings: [{ ...finding(), file: "a.ts", line } as never], covered: "", unverified: [] }, [change], []);

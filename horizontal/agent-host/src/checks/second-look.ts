@@ -128,9 +128,11 @@ const structure = (piece: readonly ReadRound[], since?: string) => piece.flatMap
 /** Earlier words of the conversation that are given along: what this piece answers often leans on them ("do the same for the other page"). */
 const EARLIER_ROUNDS = 6;
 
+/** A name cut short that still says something; one cut to nothing is like every other. */
+const cutShort = (name: string) => name.length > 1 && name.endsWith("…");
 const spaced = (command: string) => command.replace(/\s+/gu, " ").trim();
 /** A command line as the look names it, by a part of it, against how the record has it: that one may be cut, and carries the shell it ran in. */
-const sameCommand = (said: string, kept: string) => { const one = spaced(said), other = spaced(kept); return other.includes(one) || other.endsWith("…") && one.startsWith(other.slice(0, -1)); };
+const sameCommand = (said: string, kept: string) => { const one = spaced(said), other = spaced(kept); return other.includes(one) || cutShort(other) && one.startsWith(other.slice(0, -1)); };
 const ranBy = (command: string, activity: readonly AgentLookActivity[]) => activity.find(item => item.activity_kind === "command" && item.command_end !== undefined && sameCommand(command, item.target));
 
 /** Why a result does not stand: a finding that points past the changes, or names a command the look never ran. `findings`: how many it answers to, the second time. */
@@ -197,7 +199,7 @@ async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef) {
   const runs = piece.flatMap(({ run, children = [] }) => [run.ref, ...(children.length ? run.activity.flatMap(item => item.child_run ? [item.child_run] : []) : [])]);
   const written = ports.written(runs).flatMap(({ path, before }) => { const within = inFolder(folder, path); return within === undefined ? [] : [{ path: within, before }]; });
   /** A sub-task's step names a long path cut short; the record of the write has all of it. */
-  const whole = (path: string) => path.endsWith("…") ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
+  const whole = (path: string) => cutShort(path) ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
   const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
   if (!paths.length) return undefined;
   const looks = await ports.looks(session_id), last = piece.flatMap(({ run }) => { const kept = looks.get(run.ref.run_id); return kept ? [{ run: run.ref, look: kept.before ? settledLook(kept) : kept as AgentSecondLook }] : []; }).at(-1);

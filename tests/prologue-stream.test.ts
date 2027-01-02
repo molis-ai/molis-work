@@ -277,7 +277,7 @@ async function savedCopy(rawEvents: readonly object[], checks?: object): Promise
   return savedHistory.read("s1", owner, () => {});
 }
 
-test("115-7: a key that streamed in pieces is taken out of the copy whatever lies between them, and nothing else changes place (C-02)", async () => {
+test("115-7: a key that streamed in pieces is taken out of the copy whatever lies between them, and what is said and done stays in its order (C-02)", async () => {
   const text = (said: string) => ({ type: "text-delta", text: said }), thought = (said: string) => ({ type: "reasoning-delta", text: said });
   const tokens = { source: "reported", tokens: 1 }, usage = { type: "usage", receipt: { input: tokens, output: tokens, cacheRead: tokens, cacheWrite: tokens, cost: { source: "unknown" } } }, call = { type: "tool-call", call: { id: "r", name: "read", input: { path: "a.ts" } } }, result = { type: "tool-result", callId: "r", name: "read", outcome: "returned", text: "" };
   const pieces = ["https://me:hun", "ter2hun", "ter2@example.test/"], [one, two, three] = pieces as [string, string, string];

@@ -36,14 +36,14 @@ test("what a check that stopped a step is called and says leaves no part of a ke
   const says = (said: string) => ({ files: { said }, checks: [check("before-step", "cat said >&2; exit 2", { steps: "command" })] });
   for (const [what, setup] of Object.entries({
     "its name, which is its command": { files: {}, checks: [check("before-step", `exit 2 # ${"x ".repeat(44)}${address}`, { steps: "command", display_name: "" })] },
-    "an address": says(cutIn(address, 30)), "a private key": says(cutIn(privateKey, 1000)), "one that is never closed": says(cutIn(privateKey.replace(/\n-----END.*$/u, "\nZq9x==\nand then"), 1000)), "a header": says(cutIn(`Bearer ${password}`, password.length + 3)), "and its last words": says(cutIn(`Bearer ${password}`, password.length)) })) {
+    "an address": says(cutIn(address, 30)), "a private key": says(cutIn(privateKey, 1000)), "one that is never closed": says(cutIn(privateKey.replace(/\n-----END.*$/u, "\nZq9x==\n1\n2\n3\nand then"), 1000)), "one in short lines with others between": says(cutIn(`${privateKey.split("\n")[0]}\n${`${keyLine.slice(16)}\n${keyLine.slice(16)}\n[12:00] worker 2 ok\n`.repeat(20)}Zq9x==\n1\n2\n3\nand then`, 1000)), "a header": says(cutIn(`Bearer ${password}`, password.length + 3)), "and its last words": says(cutIn(`Bearer ${password}`, password.length)) })) {
     const round = await afterWriteRound(t, { tier: "efficient", execution: "operate", ...setup, turns: [run("true", "c1"), say("done")] }), { project_id, plugin_id, actor_id } = OWNER;
     const view = await round.written((await round.start(TOOLS)).ref);
     assert.equal(view.checks?.runs[0]?.state, "stopped-step", what);
     const copy = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
     assert.match(copy, /stopped this step before it ran/u, what);
     assert.doesNotMatch(copy, /hunter2|Zq9x/u, what);
-    if ("said" in setup.files) assert.match(round.result("c1") ?? "", /What it said[^…]*… (?:and then )?(?:more )+mor?e?/u, `${what}: the rest is kept`);
+    if ("said" in setup.files) assert.match(round.result("c1") ?? "", /What it said[^…]*… (?:[\d\n]*and then )?(?:more )+mor?e?/u, `${what}: the rest is kept`);
   }
 });
 

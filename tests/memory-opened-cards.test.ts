@@ -173,6 +173,13 @@ test("116-5: what one is limited to is told where it is opened, and it comes alo
   const { candidates: [waiting] } = await manager().invoke(memoryActions.candidates, {});
   assert.equal(waiting!.everywhere, true);
   assert.deepEqual((await manager().invoke(memoryActions.accept, { candidate_id: waiting!.candidate_id })).memory!.spaces, ["*"]);
+  // Putting one right that is used everywhere: it stays so, whichever project that is said in.
+  const { items } = await manager().invoke(memoryActions.list, {}), old = items.find(one => one.text === "给住户的通知写上值班人")!;
+  await round(talk, [{ name: "remember", input: { text: "给住户的通知写上值班人和电话", said: "通知上值班人的电话也写", kind: "preference", replaces: old.memory_id } }], "通知上值班人的电话也写");
+  assert.match(answers(sent.at(-1)!), /Everywhere: in every project and the personal space/);
+  const { candidates: [correction] } = await manager().invoke(memoryActions.candidates, {});
+  assert.deepEqual([correction!.supersedes, correction!.everywhere], [old.memory_id, true]);
+  assert.deepEqual((await manager().invoke(memoryActions.accept, { candidate_id: correction!.candidate_id, expected_version: correction!.version, expected_target_version: old.version })).memory!.spaces, ["*"]);
   const HERE = "记住：周五的例会改到三点";
   await round(talk, [remember(CARDS[1]!, HERE)], HERE);
   assert.match(answers(sent.at(-1)!), /Only in this space/);

@@ -112,9 +112,10 @@ export function createMemoryCandidates(ports: {
     return record.spaces.length === 1 ? cardMemorySpaces(pluginOrigin ? { plugin_id: meta?.namespace ?? "plugin" } : caller, record.kind, record.spaces[0]!, card?.everywhere === true)
       : card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces;
   };
-  const waitingView = (actor_id: string, record: MemoryCandidateRecord, meta: AgentMemoryMeta): MemoryCandidate => {
+  /** `replaces`: where the memory it puts right is used, and stays used. */
+  const waitingView = (actor_id: string, record: MemoryCandidateRecord, meta: AgentMemoryMeta, replaces?: MemorySpaces): MemoryCandidate => {
     const person: MemoryCaller = { actor_id, project_id: null, consumer: "ui", person: true };
-    return { ...candidateView(record), ...(!record.supersedes && !record.spaces.includes(MEMORY_EVERYWHERE) && acceptedIn(person, record, meta, cardOf(person, record)).includes(MEMORY_EVERYWHERE) ? { everywhere: true as const } : {}) };
+    return { ...candidateView(record), ...(!record.spaces.includes(MEMORY_EVERYWHERE) && (record.supersedes ? replaces ?? [] : acceptedIn(person, record, meta, cardOf(person, record))).includes(MEMORY_EVERYWHERE) ? { everywhere: true as const } : {}) };
   };
 
   const settle = async (caller: MemoryCaller, record: MemoryCandidateRecord, state: "discarded" | "expired"): Promise<MemoryCandidateRecord> => {
@@ -209,7 +210,7 @@ export function createMemoryCandidates(ports: {
       ports.ledger.saveCandidate(record);
       ports.operations.committed(caller, mark, { candidate_id: held.candidate_id, version: held.version });
     });
-    return waitingView(caller.actor_id, record, classified);
+    return waitingView(caller.actor_id, record, classified, target?.meta.spaces);
   };
 
   return {
@@ -239,13 +240,15 @@ export function createMemoryCandidates(ports: {
       if (!caller.person && caller.purpose === "task") caller = { ...caller, purpose: "management", source_use: undefined };
       const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : [spaceOf(caller)];
       if (!caller.person && !ports.scopes.boundSpaces(caller).includes(spaceOf(caller))) return [];
-      const out: MemoryCandidate[] = [], canonical = new Map<string, MemoryBackendCandidate>();
+      const out: MemoryCandidate[] = [], canonical = new Map<string, MemoryBackendCandidate>(), kept = ports.scopes.located, who = caller;
+      let places: Map<string, MemorySpaces> | undefined;
+      const placesOf = async (id: string) => (places ??= new Map((await (who.person ? kept(who) : refusedAsNothing(kept(who)))).map(({ entry, meta }) => [entry.memory_id, meta.spaces]))).get(id);
       for (const record of await records(caller, canonical)) {
         if (record.state !== "pending" || filter.work_id && record.work?.work_id !== filter.work_id || !usedIn(record.spaces, wanted)) continue;
         const live = canonical.get(record.candidate_id), facts = live && fromEntryMeta({ ...live, memory_id: live.candidate_id, updated_at_ms: live.created_at_ms });
         if (!live || !facts || candidateExpired(live, ports.now().getTime())) continue;
         if (!caller.person && (!sameSpaces(facts.spaces, [spaceOf(caller)]) || !readableBy(caller, facts))) continue;
-        const view = waitingView(caller.actor_id, record, live.meta);
+        const view = waitingView(caller.actor_id, record, live.meta, record.supersedes ? await placesOf(record.supersedes) : undefined);
         if (caller.person && live.replacement) view.fixed_target_version = live.replacement.expected_version;
         out.push(view);
       }

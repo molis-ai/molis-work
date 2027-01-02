@@ -1,3 +1,4 @@
+import type { SyncHistoryProjection } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import { PERSONAL_SPACE_PROJECT_ID, ACTION_ERROR_TEXT_KEYS, ActionError, isSearchEntriesSource, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -125,7 +126,7 @@ export interface RuntimeSyncOwner {
   localizeTitle?(): string;
 }
 
-export interface LocalSyncRegistration extends SyncRegistration {
+export interface LocalSyncRegistration extends SyncRegistration, SyncHistoryProjection {
   workProduct?(key: string, value: unknown): ReturnType<NonNullable<RuntimeSyncCollection["workProduct"]>>;
   settingsRevision?(): string | null;
   readLocalePacks?(): PluginTextReader | null;
@@ -174,6 +175,17 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
   const homeScoped = byScope.size === 1 && byScope.has("null");
   return {
     selection, title: identity.collection.title,
+    ...(identity.workProduct && identity.collection.history_preview ? {
+      // History already passed the selected owner's decoder. This projection
+      // never grants export access or resolves references to other records.
+      historyPreview(key: string, value: unknown) {
+        const current = scope(key);
+        const kind = current.binding.collection.history_preview;
+        if (!kind || kind !== identity.collection.history_preview) return null;
+        const product = current.binding.workProduct?.(readRuntimeSyncValue(current, value));
+        return product?.kind === kind ? product : null;
+      },
+    } : {}),
     ...(identity.workProduct ? {
       workProduct(key: string, value: unknown) {
         const current = scope(key);

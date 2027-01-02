@@ -9,7 +9,7 @@ pub(super) struct Access {
     pub db: D1Database,
     pub space: String,
     pub cleanup: bool,
-    pub quota: i64,
+    pub grant: super::billing::Grant,
     pub include_round_quota: bool,
     pub team: Option<Team>,
     pub writable: bool,
@@ -81,20 +81,23 @@ pub(super) async fn authorize(
                         | "/v1/blobs/reserve",
                 )
         );
-    let quota = if let Some(team) = &team {
-        team.entitlement.limit
+    let grant = if let Some(team) = &team {
+        super::billing::Grant {
+            limit: team.entitlement.limit,
+            history_days: team.entitlement.history_days,
+        }
     } else if needs_limit {
         trace.enter("billing");
-        super::billing::limit(env, credentials.bearer(), &subject).await?
+        super::billing::user(env, credentials.bearer(), &subject).await?
     } else {
-        0
+        super::billing::Grant::default()
     };
     Ok(Access {
         include_round_quota,
         db,
         space,
         cleanup: writable && permanent_cleanup,
-        quota,
+        grant,
         team,
         writable,
     })

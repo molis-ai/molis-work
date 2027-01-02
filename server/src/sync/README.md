@@ -30,13 +30,24 @@ For a project catalog conflict, a team client can submit one proposed change to 
 
 After a rejected catalog write, `GET /v1/changes?namespace=…&key=…` reads the selected team catalog head without consulting the client's collection cursor. The response identifies the tenant space, namespace and project key and includes the current event or an explicit null for a missing key. A purged catalog head continues to return its tombstone.
 
+## Retention of replaced values
+
+One entitlement check supplies both the byte limit and the history grant for a write or batch. Active, sync-enabled grants require canonical decimal strings for both values. An invalid response or a five-second check timeout fails with 503 SYNC_BILLING_UNAVAILABLE. Disabled or absent service has no active grant. A valid "0" still permits storage within the byte limit.
+
+The server chooses retention from the selected namespace and structural key. The publishing transaction stamps replacement time and deadline together. Neither a retry nor a subsequent plan change updates an older deadline. The history list, detail, and transactional restore use the same visibility predicate. Restore checks the current head again when publishing a new revision.
+
+- Personal Pages documents and PPT presentations use the current grant. A five-minute burst keeps its first draft and current head. Other retained drafts last until their individual deadline.
+- Artifact and process bundles, brief bodies, project guidance and acceptance logs carry business versions in the new aggregate. Appearance, partition enablement and portable preferences need only the latest state. Both groups discard superseded transport duplicates.
+- Other objects, including folders, mixed collections, unknown plugins and team streams, keep the existing 30-day protection and intermediate edit folding. No general team document history is enabled.
+- A deletion protects the last live body for the separate 30-day trash period. Pinned versions and archived conflicts survive ordinary history expiration. Shared originals count once until no references remain.
+
 ## Attachments and maintenance
 
 Reserve uses one guarded D1 batch. Chunk PUT and complete take a selection, generation and part snapshot before R2 I/O. One subsequent batch conditionally publishes the checksum or readiness and reads the outcome. Complete verifies single-part objects using their verified checksum and R2 HEAD. Multi-part completion still reads the parts for the whole-object digest. Chunk GET reads a single part and rechecks selection and generation after R2 before releasing bytes. Successful replays may finish in the initial batch. Request admission is additional to these storage counts.
 
 Event triggers insert `sync_event_blobs(space,digest,revision)` and release the references on deletion. Quota breakdown and GC probe this relation by space and digest. Charged bytes include each reserved blob once, with shared blobs attributed to the highest priority of current, trash, then history. Incremental reads still return the original attachment manifest.
 
-Maintenance uses the head expiry, scoped trash, purge and purged-key indexes, the blob age index and the pending-job order index. History lookups use the pin and retention key indexes. Expired versions are selected by retention deadline and rechecked against pins and live heads. A pass handles at most 20 rows of each kind, respecting account scope. `POST /v1/maintenance` makes one pass for its own space. The hourly run serves every space together: it repeats passes until nothing is due, then deletes queued generations 20 at a time, and stops before the 1,000 D1 queries and subrequests one Worker run may make (`RUN_BUDGET` in `maintenance.rs`; about 800 rows of each kind and 80 generations an hour). What is left waits for the next hour. It also discovers orphan R2 generations.
+Maintenance uses the head expiry, scoped trash, purge and purged-key indexes, the blob age index and the pending-job order index. History lookups use the pin and retention key indexes. Expired versions are selected by retention deadline and rechecked against pins and live heads. A pass handles at most 20 rows of each kind, respecting account scope. `POST /v1/maintenance` makes one pass for its own space. The scheduled handler requires writable mode. The checked-in test and production configurations both have empty cron lists. No hourly execution is implied. When invoked, the handler serves every space together: it repeats passes until nothing is due, then deletes queued generations 20 at a time, and stops before the 1,000 D1 queries and subrequests one Worker run may make (`RUN_BUDGET` in `maintenance.rs`; about 800 rows of each kind and 80 generations per invocation). What is left waits for the next invocation. It also discovers orphan R2 generations.
 
 ## Development
 

@@ -30,7 +30,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     if(url.origin==='http://127.0.0.1:8788'){
       assert.deepEqual([request.method,url.pathname,Object.fromEntries(url.searchParams)],['POST','/api/v1/entitlements/check',{product:'WORK',ownerKind:'USER',ownerId:'alice'}]);
       assert.equal(request.headers.get('Authorization'),'Bearer alice');
-      return RuntimeResponse.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:100000000}}});
+      return RuntimeResponse.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,historyRetentionDays:'90',storageLimitBytes:'100000000'}}});
     }
     assert.equal(url.origin,'http://127.0.0.1:8787');
     const token=request.headers.get('Authorization')?.replace('Bearer ','');
@@ -78,6 +78,24 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     withStore(1,s=>s.update(page.id,{title:'From B'}));await clients[1].run();await clients[0].run();
     assert.equal(withStore(0,s=>s.get(page.id).title),'From B');
     const namespace=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
+    const restoreFirst = async ns => {
+      const history=clients[0].history;
+      const {items:keys}=await history.keys(ns);
+      assert.equal(keys.length,1);
+      const {key}=keys[0];
+      const versions=await history.versions(ns,key);
+      const original=versions.items.find(item=>!item.current);
+      assert.ok(original);
+      const duration=await db.prepare('SELECT retained_until-retained_at AS ms FROM sync_version_retention WHERE revision=?').bind(original.revision).first();
+      assert.equal(duration.ms,90*86400000);
+      const view=await history.inspect(ns,key,original.revision);
+      const receipt=await history.restore(ns,key,view.revision,view.currentRevision,randomUUID());
+      assert.ok(receipt.revision>view.currentRevision);
+      await clients[1].run();
+      for(const client of clients)assert.equal(client.status().error,null);
+    };
+    await restoreFirst(namespace);
+    for(const i of [0,1])assert.equal(withStore(i,s=>s.get(page.id).title),'From A');
     const forged={spaceId:space.spaceId,revision:0,selections:[selection]};
     assert.equal((await call('/v1/policy','bob',forged,'PUT')).status,403);
     assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(namespace)+'&after=0','bob')).status,403);
@@ -119,6 +137,13 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
         await clients[0].run();await clients[1].run();
         assert.equal(b.get(record.id,project.project_id).title,record.title);
         const selection=selections[index],ns=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
+        if(manifest===pptManifest){
+          a.update(record.id,{title:'Second draft'});
+          await clients[0].run();await clients[1].run();
+          assert.equal(b.get(record.id,project.project_id).title,'Second draft');
+          await restoreFirst(ns);
+          for(const store of [a,b])assert.equal(store.get(record.id,project.project_id).title,record.title);
+        }
         for(const client of clients){assert.equal(client.status().error,null);const collection=client.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid);assert.equal(collection.pending,0);assert.deepEqual(collection.conflicts,[]);}
         assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(ns)+'&after=0','bob')).status,403);
       }finally{a.close();b.close();}

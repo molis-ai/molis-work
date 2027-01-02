@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { PermissionCheckRequest } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { eachListener, homeBinding, homeListeners } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
 interface TeamCatalogAuthority {
@@ -12,6 +12,11 @@ interface TeamCatalogAuthority {
   uploadEpoch?(): string;
 }
 export const catalogAuthorities = homeBinding<TeamCatalogAuthority>("team-catalog-access");
+
+const spaces = homeListeners<() => void>("open-spaces");
+/** A project went, came back or changed hands: whoever holds something only for as long as the person may open it looks again. */
+export const spacesChanged = (home: string): void => { eachListener("projects", "open-spaces", spaces.of(home), look => look()); };
+export const onSpacesChanged = (home: string, look: () => void): (() => void) => spaces.add(home, look);
 
 /** The synchronous permission service uses the selected surface's current snapshot.
  * Server-side effects still check the live membership and project revision. */

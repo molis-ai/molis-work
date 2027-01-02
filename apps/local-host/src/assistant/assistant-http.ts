@@ -54,7 +54,8 @@ import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvide
 import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services/memory";
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assertNotInTheWay, assertPersonSaid } from "../relation-gate.js";
-import { registerWorkAuthority } from "../agent-continuation-starts.js";
+import { registerKeptRounds, registerWorkAuthority } from "../agent-continuation-starts.js";
+import { onHomePermissionRevoked } from "../permission-host.js";
 import { scheduledRoundReport, stillReadsBy } from "../agent-host-start-authority.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
@@ -208,6 +209,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     surfaces: () => { const browser = browserSurfacesFor(ports.localHost); return [...(browser && !browser.off?.() ? ["browser" as const] : []), ...(computerSurfacesFor(ports.localHost)?.desktop() ? ["desktop" as const] : [])]; },
+    onRevoked: listener => onHomePermissionRevoked(ports.homeDirectory, listener),
+    folderAt: (project, path) => ports.localHost.projectFolderAt(project, path),
+    folderLetGo: (project, folder) => ports.localHost.assistantFolderReplaced(project, folder),
     changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
     judge: work => hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
@@ -355,6 +359,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
+  registerKeptRounds(ports.localHost, service.waitRights);
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder, whoSetIt);
   letGoScheduled = scheduledWorksOf.bind(ports.homeDirectory, service.scheduled);
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));

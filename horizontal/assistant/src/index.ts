@@ -39,7 +39,7 @@ export { assistantScheduledRegistration, scheduledWorksOf, type RoundReadsBy, ty
 export { assistantSearchAction, assistantSearchRegistration } from "./assistant-search.js";
 export type { AssistantWorkTitler } from "./assistant-send.js";
 export { callingWork, CHANGE_WAITS_DUE_OWNER, conversationWork,
-  ASSISTANT_WORK_KIND, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
+  ASSISTANT_WORK_KIND, mayWait, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
   sessionRef, workPartition, workReference, type AssistantHostParts, type AssistantSendCaller,
 } from "./assistant-service-shared.js";
 export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";

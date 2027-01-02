@@ -5960,6 +5960,7 @@
     "workbench.assistant-notice.task-report-failed": "后台任务「{title}」失败（{from}）",
     "workbench.assistant-notice.folder-unused": "回答已送达。这次没有用到「{name}」，需要时请重新选择。",
     "workbench.assistant-notice.waited-blocked": "「{title}」等的事有结果了，但未能自动继续：",
+    "workbench.assistant-notice.waited-revoked": "「{title}」里有一件等待已结束：你收回了它要用的读取权限。重新给了也不会自己恢复，需要时请让助理再等。",
     "workbench.assistant-notice.waited-unread": "「{title}」等的事有结果了。你还有话助理没读到，它先等你：发送消息，它就带上你的话接着办。",
     "workbench.assistant-notice.handoff-blocked": "「{title}」的子任务均已返回结果，但未能自动继续：",
     "workbench.assistant-notice.held": "「{title}」已暂停，请决定是否继续。",

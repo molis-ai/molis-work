@@ -173,6 +173,8 @@ export interface FrozenSetup {
 
 /** A round as the session read gives it: loaded in full, or a summary of the rounds the page has not opened. */
 export interface RunView {
+  /** What another AI found in its work, or is finding (round-look.ts). */
+  readonly second_look?: import("@molis-ai/molis-work-contracts/services/agent-second-look").AgentSecondLook;
   readonly submitted_result?: Record<string, unknown>;
   readonly has_plan_proposal?: true;
   readonly ref: { readonly run_id: string };

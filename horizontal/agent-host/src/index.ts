@@ -180,6 +180,8 @@ export interface AgentStartAuthority {
   nobody_there?: true;
   /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
   assertMayStart?(): void;
+  /** Whether the person has the plugin's work looked over by another AI now (`AgentSecondLookDeclaration.setting`). Absent: yes. */
+  looksWanted?(): boolean;
   /** The platform starts it, in a conversation it has go on (`AgentStartExecution.goes_on`). */
   goes_on?: AgentRunView["frozen"]["goes_on"];
   /** The person's pick of a role that round was put together with (`pickedSince`). Left out, it is the one there is as the start is asked for. */

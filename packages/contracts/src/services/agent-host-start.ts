@@ -50,7 +50,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
   /** Has another AI look over what the round's work changed, before it reaches the person (`agent.conversation.second_look`). Absent: nobody does. */
-  secondLook?(asked: import("./agent-second-look.js").AgentLookAsked): Promise<import("./agent-second-look.js").AgentLookAnswer>;
+  secondLook?: import("./agent-second-look.js").AgentLooker;
   /** Why a result the round hands in does not stand, in words for the model; undefined when it does. */
   refuseResult?(result: Record<string, unknown>, run: import("./agent-host-runtime.js").AgentRunRef): Promise<string | undefined>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */

@@ -55,6 +55,7 @@ import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { RoundChanges, undoneFor } from "./plugin-changes.js";
 import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
+import { personTurnedOff } from "./person-settings/index.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { projectPluginRoles } from "./plugin-local-tools-service.js";
@@ -301,6 +302,7 @@ export async function startAuthority(
     host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale, ...enclosingPluginsOf(outer?.caller, pluginId), ...artifactReadCallers(outer?.caller, caller) } : undefined;
   // A read of the person's picks ends when the plugin stops or when the call that asked for it does.
   const readSignals = [caller?.signal, outer?.signal].filter((signal): signal is AbortSignal => signal !== undefined);
+  const lookSetting = manifest?.agent?.conversation?.second_look?.setting;
   const readSignal = readSignals.length > 1 ? AbortSignal.any(readSignals) : readSignals[0];
   return {
     call_id: callId,
@@ -311,6 +313,7 @@ export async function startAuthority(
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
     openedMemories: ({ session_id }, ids) => openedMemories(localHost, session_id, ids),
     reply_language: replyLanguage(locale),
+    ...(caller && lookSetting ? { looksWanted: () => !personTurnedOff(homeDirectory ?? resolveConfiguredHome(), caller.install_id, lookSetting) } : {}),
     assertBeforeDispatch: () => {
       caller?.assertActive();
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });

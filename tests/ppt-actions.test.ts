@@ -200,7 +200,10 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.deepEqual((await f.bound.invoke(actions.get, { id: created.id })).presentation, outlined.presentation);
   const appended = await f.bound.invoke(actions.outline, { id: created.id, text: "## 风险\n- 供应" });
   assert.deepEqual(appended.presentation.slides.map(slide => slide.title), ["结果", "计划", "风险"]);
-  const reviewed = await f.bound.invoke(actions.outline, { id: created.id, draft, replace: true, read_version: outlined.presentation.version });
+  const reviewed = await f.bound.invoke(actions.outline, {
+    id: created.id, replace: true, read_version: outlined.presentation.version,
+    draft: { title: draft.title, slides: draft.slides.map(slide => ({ ...slide, bullets: [...slide.bullets] })) },
+  });
   assert.deepEqual(reviewed.presentation.slides.map(slide => slide.title), ["结果", "计划", "风险", "外部风险"]);
   assert.equal(reviewed.presentation.slides.at(-1)!.notes, "最后说明");
   const replaced = await f.bound.invoke(actions.outline, { id: created.id, text: "## 只剩这页\n- 一条", replace: true });

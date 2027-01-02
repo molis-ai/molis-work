@@ -114,8 +114,8 @@ test("duplicating the reviewed slide preserves its words, notes, chart and image
     slides: [{ id: source }, { id: "second", duplicate_from: from }], read_version, edited: ["second"],
   });
   const other = store.create({ title: "别的演示稿" }).slides[0]!.id;
-  assert.throws(() => duplicate(other));
-  assert.throws(() => duplicate(source, deck.version - 1));
+  assert.throws(() => duplicate(other), { code: "ppt.conflict", text_key: "ppt.error.conflict" });
+  assert.throws(() => duplicate(source, deck.version - 1), { code: "ppt.conflict", text_key: "ppt.error.conflict" });
   assert.deepEqual(store.get(id), deck);
   const result = duplicate(source);
   assert.equal(result.slides.length, 2);

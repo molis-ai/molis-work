@@ -112,7 +112,7 @@ export class AssistantNotices {
     } finally { this.#callingOff.delete(id); }
   }
 
-  /** Nothing is heard with that account of what it waits for, which stands: told once, until they have seen it, the work goes on or it is heard again (no `text`). */
+  /** They have to see to that account for what it waits for, which stands: told once, until they have seen it, the work goes on or that is over (no `text`). */
   cutOff(work: StoredWork, connection_id: string, text: Extract<AssistantSavedText, { readonly key: string }> | undefined): void {
     const key = `${waitKey(work, `account:${connection_id}`)}:`;
     if (text) this.store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, `${key}${this.now().toISOString()}`);

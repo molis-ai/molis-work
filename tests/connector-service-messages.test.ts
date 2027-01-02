@@ -13,13 +13,13 @@ async function service(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-01-04T01:00:00.000Z") });
   const home = await mkdtemp(join(tmpdir(), "service-messages-")), stream = { home, connection_id: randomUUID(), integration_id: "tracker", marker: "as signed in" }, asked: unknown[] = [];
   t.after(() => rm(home, { recursive: true, force: true }));
-  const s = { events: [] as string[], fails: undefined as Extract<ConnectorPollResult, { ok: false }> | undefined, page: 100 };
+  const s = { events: [] as string[], fails: undefined as Extract<ConnectorPollResult, { ok: false }> | undefined, page: 100, /** What came before this many is not kept by the service any more. */ kept: 0 };
   const take = async (by: string, cursor: unknown, options: { own?: boolean; marker?: string } = {}) => {
     const { result } = await takeMessages({ ...stream, ...(options.marker ? { marker: options.marker } : {}) }, { cursor, by, ...(options.own ? { own: true } : {}) }, async from => {
       const at = (from as { told?: number } | null)?.told ?? 0, upto = Math.min(at + s.page, s.events.length);
       asked.push(at);
       await new Promise(resolve => setImmediate(resolve));
-      return { receipt_id: randomUUID(), driver_id: "tracker", started_at: "", completed_at: "", result: s.fails ?? { ok: true, mode: "live", cursor_after: { told: upto }, ...(upto < s.events.length ? { more: true } : {}),
+      return { receipt_id: randomUUID(), driver_id: "tracker", started_at: "", completed_at: "", result: s.fails ?? (at < s.kept ? { ok: false, mode: "live", failure: "stale_history", message: "not kept" } : undefined) ?? { ok: true, mode: "live", cursor_after: { told: upto }, ...(upto < s.events.length ? { more: true } : {}),
         events: s.events.slice(at, upto).map(id => ({ raw_event_id: id, provider_dedupe_id: id, occurred_at: null, observed_at: "", payload: {} })) } };
     });
     return result.ok ? { told: result.events.map(one => one.raw_event_id), cursor: result.cursor_after } : { failed: result.failure };
@@ -49,7 +49,7 @@ test("S-97 120-4 one that was away, or begins later, is asked for from where it 
   assert.deepEqual(await take("feed", { told: 2 }), { told: ["e3"], cursor: { told: 3 } });
   s.events.push("e4");
   // From before anything that is held here; what both requests told is told once.
-  assert.deepEqual([await take("wait", { told: 1 }), asked], [{ told: ["e2", "e3", "e4"], cursor: { told: 4 } }, [2, 1, 3]]);
+  assert.deepEqual([await take("wait", { told: 1 }), asked], [{ told: ["e2", "e3", "e4"], cursor: { told: 4 } }, [2, 3, 1]]);
   // How far the other had got is known, and nothing is asked twice for it.
   assert.deepEqual([await take("feed", { told: 3 }), asked.length], [{ told: ["e4"], cursor: { told: 4 } }, 3]);
   later(2);
@@ -69,8 +69,72 @@ test("S-97 120-4 nobody asks before the service said so, unless it is signed in 
   assert.deepEqual(await take("feed", { told: 1 }), { failed: "rate_limited" });
   for (const by of ["wait", "feed"]) assert.deepEqual(await take(by, { told: 1 }), { failed: "rate_limited" });
   assert.equal(asked.length, 2);
-  assert.deepEqual([await take("feed", { told: 1 }, { marker: "signed in anew" }), asked.length], [{ failed: "rate_limited" }, 3]);
   later(11);
   s.fails = { ok: false, mode: "live", failure: "network", message: "no connection" };
   assert.deepEqual([await take("wait", { told: 0 }), await take("wait", { told: 1 })], [{ told: ["e1"], cursor: { told: 1 } }, { failed: "network" }]);
+  s.fails = { ok: false, mode: "live", failure: "rate_limited", message: "slow down", retry_after_at: new Date(Date.now() + 600_000).toISOString() };
+  later(2);
+  await take("feed", { told: 1 });
+  const { length } = asked;
+  assert.deepEqual([await take("feed", { told: 1 }), asked.length], [{ failed: "rate_limited" }, length]);
+  assert.deepEqual([await take("feed", { told: 1 }, { marker: "signed in anew" }), asked.length], [{ failed: "rate_limited" }, length + 1]);
+});
+
+test("S-97 120-4 what came while nobody took it is told to those it is new to, and not to one that begins after it", async t => {
+  const { s, asked, take, later } = await service(t);
+  s.events.push("e1");
+  await take("feed", { told: 0 });
+  later(600);
+  s.events.push("e2");
+  // It begins: what it finds there is no news to it.
+  assert.deepEqual(await take("wait", null, { own: true }), { told: ["e1", "e2"], cursor: { told: 2 } });
+  later(2);
+  assert.deepEqual(await take("wait", { told: 2 }), { told: [], cursor: { told: 2 } });
+  s.events.push("e3");
+  later(2);
+  const { length } = asked;
+  assert.deepEqual([await take("wait", { told: 2 }), asked.length], [{ told: ["e3"], cursor: { told: 3 } }, length + 1], "from then on one request does");
+  assert.deepEqual([await take("feed", { told: 1 }), asked.length], [{ told: ["e2", "e3"], cursor: { told: 3 } }, length + 1]);
+});
+
+test("S-97 120-4 a place the service does not keep any more is given up for all once, and no request is made from it again", async t => {
+  const { s, asked, take, later } = await service(t);
+  s.events.push("e1", "e2");
+  await take("feed", { told: 0 });
+  later(600);
+  s.events.push("e3", "e4");
+  s.kept = 3;
+  assert.deepEqual(await take("feed", { told: 2 }), { failed: "stale_history" });
+  assert.deepEqual(await take("feed", { told: 3 }), { told: ["e4"], cursor: { told: 4 } });
+  const { length } = asked;
+  for (const n of [1, 2, 3]) { later(2); assert.deepEqual([await take("feed", { told: 4 }), asked.length], [{ told: [], cursor: { told: 4 } }, length + n]); }
+  // Found out by one that begins meanwhile.
+  later(600); s.kept = 5; s.events.push("e5", "e6");
+  assert.deepEqual(await take("wait", { told: 5 }), { told: ["e6"], cursor: { told: 6 } });
+  const before = asked.length;
+  later(2);
+  assert.deepEqual([await take("wait", { told: 6 }), asked.length], [{ told: [], cursor: { told: 6 } }, before + 1]);
+});
+
+test("S-97 120-4 a thing that is back where it was is told once more and not again and again, and who takes it says nothing of what an earlier sign-in saw", async t => {
+  await service(t);
+  const home = await mkdtemp(join(tmpdir(), "service-messages-")), connection_id = randomUUID();
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let state = "open";
+  const ticket = async (by: string, cursor: unknown, marker = "first") => {
+    const { result } = await takeMessages({ home, connection_id, integration_id: "ticket", marker }, { cursor, by }, async from => ({ receipt_id: randomUUID(), driver_id: "ticket", started_at: "", completed_at: "", result: { ok: true, mode: "live", cursor_after: { state },
+      events: (from as { state: string }).state === state ? [] : [{ raw_event_id: `${state}-${Date.now()}`, provider_dedupe_id: state, occurred_at: null, observed_at: "", payload: { state } }] } }));
+    assert.ok(result.ok);
+    return result.events.map(one => one.payload.state);
+  };
+  await ticket("wait", { state }); await ticket("other", { state });
+  state = "closed"; t.mock.timers.tick(120_000);
+  assert.deepEqual(await ticket("wait", { state: "open" }), ["closed"]);
+  state = "open"; t.mock.timers.tick(120_000);
+  assert.deepEqual(await ticket("wait", { state: "closed" }), ["open"]);
+  for (let n = 0; n < 3; n += 1) { t.mock.timers.tick(120_000); assert.deepEqual(await ticket("wait", { state: "open" }), []); }
+  // Signed in anew, maybe by somebody else: what was held is not theirs.
+  state = "closed"; t.mock.timers.tick(120_000);
+  await ticket("wait", { state: "open" }); state = "open";
+  assert.deepEqual(await ticket("other", { state: "open" }, "second"), []);
 });

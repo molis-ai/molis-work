@@ -237,13 +237,15 @@ async function pullAccountSource(
   run: SourceRun,
 ): Promise<ConnectorPullReceipt> {
   const { home } = options, source = pullClass(request.cursor, request.intent), by = `${targetScope(target)}\0${target.plugin_id}`;
+  // A source that has no place of its own yet begins for itself.
+  const own = source !== undefined || request.intent?.sync_mode === "preview" || isRecord(request.cursor) && !Object.keys(request.cursor).length;
   return withAccountSource(options, boundTo(home, target), request, run, () => {
     const receipt = refusal(request.integration_id);
     recordPull(home, target, null, request.integration_id, source, receipt);
     return receipt;
   }, async call => {
     const { connection_id, marker, current } = call;
-    const receipt = await takeMessages({ home, connection_id, marker, integration_id: request.integration_id, settings: request.settings }, { cursor: request.cursor, by, own: source !== undefined || request.intent?.sync_mode === "preview" },
+    const receipt = await takeMessages({ home, connection_id, marker, integration_id: request.integration_id, settings: request.settings }, { cursor: request.cursor, by, own },
       cursor => pullOnce(call, run, { cursor, intent: request.intent }, source));
     // It may have waited for somebody else's pull, or been given what that one brought.
     await run.beforeEffect(); current();

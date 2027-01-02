@@ -29,7 +29,7 @@ const FILES = "system.materials", SESSIONS = "system.sessions", SKETCHES = "1111
 
 type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string; no_text?: true }> };
 /** What a tracker tells of: each mention of the person, and where the one ticket stands that is asked about. */
-const TELLS: readonly ServiceKind[] = [{ plugin_uuid: TRACKER, integration_id: "tracker", kind: "mention", use: { service_id: "tracker", methods: ["token"] } }, { plugin_uuid: TRACKER, integration_id: "tracker-ticket", kind: "ticket", target: true, states: ["open", "closed"], use: { service_id: "tracker", methods: ["token"] }, private_scopes: ["tickets:private"] }];
+const TELLS: readonly ServiceKind[] = [{ plugin_uuid: TRACKER, integration_id: "tracker", service: "Tracker", kind: "mention", use: { service_id: "tracker", methods: ["token"] }, private_scopes: ["tickets:private"] }, { plugin_uuid: TRACKER, integration_id: "tracker-ticket", service: "Tracker", kind: "ticket", target: true, states: ["open", "closed"], use: { service_id: "tracker", methods: ["token"] }, private_scopes: ["tickets:private"] }];
 /** Says which thing it is by the words in it, or that none is. */
 type Judge = (waits_for: string, things: Asked["things"], among: readonly string[]) => string | Promise<string>;
 const holds: Judge = (waits_for, things, among) => among.find(key => things[key]!.text.includes(waits_for)) ?? "none";
@@ -44,7 +44,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const instructions: string[] = [], rests = new Map<string, readonly string[]>(); let began = START;
   /** As the host does once the person refuses it. */
   const refuse = (name: string) => { s.barred.add(name); for (const [id, names] of rests) rests.set(id, names.filter(one => one !== name)); host.waits.soon("w"); };
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], signals: [] as AbortSignal[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -67,10 +67,11 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; }, report: (partition, change) => { due.report(partition, [change]); } },
-      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; const stands = s.stands.get(id); if (stands instanceof Error) throw stands; return stands; } })), cutOff: (_work, _account, cut_off) => { s.cut_off.push(cut_off); },
+      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; const stands = s.stands.get(id); if (stands instanceof Error) throw stands; return stands; } })), cutOff: (_work, _account, service) => { s.cut_off.push(service !== undefined); },
       services: { kinds: () => TELLS, account: async (_work, { use }, account) => { if (use.scopes?.length && !s.tracker.granted) throw new ActionError("service.scope_required", "no", { text_key: "common.service.scope-required" }); return account ?? ACCOUNT; }, async pull(_work, { kind }, { connection_id, target }, { cursor, first }, signal) {
         const { tracker } = s, at = (cursor as { told: number } | null)?.told ?? 0, upto = Math.min(at + tracker.page, tracker.told.length);
         tracker.asked.push(`${kind}${target ? `:${target}` : ""}${first ? " first" : ""}`);
+        s.signals.push(signal);
         await tracker.hold;
         signal.throwIfAborted();
         if (tracker.fails instanceof ActionError) throw tracker.fails;
@@ -103,7 +104,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   return { s, rests, refuse, asked, used, records, due, owner, now, quiet, instructions, begin: () => { began = clock; }, rename: (id: string, title: string) => { objects.get(id)!.title = title; },
     get waits() { return host.waits; },
     /** The round asks for it and lets its step wait, and is over. */
-    watch: async (input: Parameters<typeof host.waits.watch>[1]) => { const { change_id } = await host.waits.watch(work, input, async () => undefined); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
+    watch: async (input: Parameters<typeof host.waits.watch>[1], signal?: AbortSignal) => { const { change_id } = await host.waits.watch(work, input, async () => undefined, signal); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
     write: (id: string, text: string, what: Omit<ReportedChange, "subject"> = { made: !objects.has(id) }, kind = "note") => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); report(what, id, kind); },
     /** What it says, with nobody told. */
     hold: (id: string, text: string, kind: string) => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); },
@@ -765,4 +766,57 @@ test("S-97 C-09 120-4 while the person holds back what runs by itself the servic
   r.refuse(readerName("mention", TRACKER));
   await r.waits.hearServices(); await r.quiet();
   assert.deepEqual([tracker.asked.length, r.s.ended], [length, [another]]);
+});
+
+test("S-97 120-4 what the service told of and does not show to the account is no thing that was deleted: the person is told what it lacks, and it is looked at once that is granted", async t => {
+  const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); };
+  r.s.tracker.told.push({ kind: "mention", id: "M-1", at: r.now().getTime(), what: "made" });
+  r.s.tracker.granted = false;
+  await hear(3); await hear(3);
+  assert.deepEqual([r.records.get(wait)!.pending.length, r.records.get(wait)!.problem, r.s.cut_off], [1, "cut_off", [true]]);
+  r.hold(serviceSubjectId(ACCOUNT, "M-1"), "合同签好了", "mention");
+  r.s.tracker.granted = true;
+  await hear(1);
+  assert.deepEqual([answerOf(r, wait), r.s.cut_off], ["arrived", [true, false]]);
+  // It is really gone by the time it is looked at: nothing came.
+  const another = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  r.s.tracker.told.push({ kind: "mention", id: "M-2", at: r.now().getTime(), what: "made" });
+  await hear(3);
+  assert.deepEqual([r.records.get(another)!.pending, r.records.get(another)!.problem, r.s.cut_off.length], [[], undefined, 2]);
+});
+
+test("S-97 120-4 a thing that changed several times is told as it stands by now, once however many wait for it, and made when it was made", async t => {
+  const r = await rig(t, { judge: () => "none" });
+  await r.watch({ waits_for: "一", kind: "mention" }); await r.watch({ waits_for: "二", kind: "mention" });
+  r.happens("mention", "M-1", "早", { what: "made", revision: "1" }); r.happens("mention", "M-1", "晚", { revision: "2" }); r.happens("mention", "M-2", "另一个", { what: "made", revision: "1" });
+  const reported: object[] = [], { report } = r.due;
+  t.mock.method(r.due, "report", (...of: Parameters<typeof report>) => { const waited = report.apply(r.due, of); reported.push(...of[1].map(({ subject, made, revision }) => [subject.id.slice(-3), made ?? false, revision])); return waited; });
+  await r.waits.hearServices(); await r.pass(3);
+  assert.deepEqual(reported.slice(0, 2), [["M-1", true, "2"], ["M-2", true, "1"]]);
+  assert.equal(r.asked.length, 1, "one judgment for both");
+  assert.deepEqual(Object.values(r.asked[0]!.things).map(one => [one.title, one.happened]), [["M-1", "appeared"], ["M-2", "appeared"]]);
+});
+
+test("S-97 C-09 120-4 the first question to the service ends with the round that asked it, what was taken back while it answered is told to nobody, and a conversation that is to use another account waits with this one no more", async t => {
+  const r = await rig(t), { tracker } = r.s, round = new AbortController();
+  let answer = () => {};
+  const held = () => { tracker.hold = new Promise(resolve => { answer = resolve; }); };
+  held();
+  const stopped = assert.rejects(r.watch({ waits_for: "合同签好了", kind: "mention" }, round.signal), { name: "AbortError" });
+  await r.quiet(); round.abort(); answer();
+  await stopped;
+  tracker.hold = undefined;
+  const wait = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  r.happens("mention", "M-1", "合同签好了", { what: "made" });
+  held();
+  const asking = r.waits.hearServices();
+  await r.quiet();
+  r.rests.set(wait, []);
+  answer(); await asking;
+  assert.equal(r.due.lastOf(PROJECT, { plugin_uuid: TRACKER, kind: "mention", id: `${ACCOUNT}:M-1` }), undefined);
+  tracker.hold = undefined;
+  const other = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  tracker.fails = new ActionError("actions.forbidden", "another account", { kind: "forbidden", text_key: "common.error.forbidden" });
+  await r.waits.hearServices();
+  assert.deepEqual([r.s.ended.includes(other), r.s.cut_off], [true, []]);
 });

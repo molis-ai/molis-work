@@ -112,6 +112,8 @@ export interface KeptRound {
   madeWay?(folder: string): boolean;
   /** The conversation's own action client as it is now; none when it may call nothing. */
   readonly actions?: { readonly client: AgentActionClient };
+  /** The person holds back what runs by itself there: nothing is looked at meanwhile, and nothing has come. */
+  readonly paused?: boolean;
   /** Throws once the conversation waits no more: put away, stopped, gone. */
   assertCurrent(): void;
   readonly actor_id: string;
@@ -540,6 +542,7 @@ export function createPrologueConditionCheckers(deps: {
       let kept: KeptRound | undefined;
       try { kept = wait.run && await ports.given?.of({ session_id: wait.session.id, run_id: wait.run.id }); }
       catch (error) { return notAllowed(error) ? refused(codeOf(error, REFUSED)) : { status: "unknown" }; }
+      if (kept?.paused) return { status: "pending" };
       const own = wait.run ? round ?? (kept && await storedRound(wait.session.id, wait.run.id, kept)) : undefined;
       const found = wait.run ? own && { ...own, ...(kept ? { may: kept.may.bind(kept), offered: kept.offered.bind(kept), madeWay: kept.madeWay?.bind(kept) } : {}) } : wait.by === "app" && wait.afterwards === "end-step" ? await workRound(wait) : undefined;
       if (found && "status" in found) return found;

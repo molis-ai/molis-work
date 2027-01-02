@@ -4,6 +4,7 @@ import { agentHostCapabilities as agent, roundChecks, lastSuccessfulCheck } from
 import { QUESTION_REASK, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { codingMaterialKey, materialSelection, savedMaterials } from "./materials.js";
 import { codingData } from "./model-data.js";
+import { helpersIn } from "./round-checks.js";
 import { codingErrors, codingText, noticeFields, requestWords } from "./words.js";
 import { planExecutionTask, type CodingFixedPlan } from "./plans.js";
 import { reaskMaterial } from "./interaction-data.js";
@@ -88,7 +89,9 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   if (read) {
     if (!original || !ref || original.ref.session_id !== ref.session_id || original.ref.run_id !== ref.run_id) throw changed();
     if (read.call_id === undefined) {
-      if (!roundChecks(original).none) throw changed();
+      // Judged with what its sub-tasks ran, as the page that offered it did.
+      const children = original.activity.some(item => item.name === "subagent") ? await actions.invoke(agent.listSubagents, [session!, ref]) : [];
+      if (!roundChecks(original, helpersIn(original.frozen.directory?.canonical_path, children)).none) throw changed();
       evidence = codingData("project_check", { operation: "read_only_check", run: ref });
     } else {
       const item = lastSuccessfulCheck(original.activity)?.receipt;

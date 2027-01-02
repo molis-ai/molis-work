@@ -212,7 +212,7 @@ test("115-7: a test left in the background that failed is left under the answer,
   assert.deepEqual([first.phase, first.activity.find(item => item.name === "start-command")?.command_end], ["completed", 3]);
   await back(conversation);
   const left = (run: string) => frame.evaluate<string[][]>(`[".mw-turn-end__item", ".mw-turn-end__act"].map(part => [...document.querySelectorAll('[data-run="${run}"] [data-coding-after] ' + part)].map(node => node.innerText.replace(/\\s+/g, ' ').trim()))`);
-  const expected = [["node -e 'process.exit(3)' 未通过 退出码 3"], ["让它接着修"]], press = `[data-run="${ref.run_id}"] [data-coding-fix-run]`;
+  const expected = [["node -e 'process.exit(3)' 未通过 退出码 3"], ["继续修复"]], press = `[data-run="${ref.run_id}"] [data-coding-fix-run]`;
   await frame.waitFor(`document.querySelector('${press}')?.checkVisibility()`, 60_000);
   assert.deepEqual(await left(ref.run_id), expected);
   await frame.click(press, 1, "center", 30_000);

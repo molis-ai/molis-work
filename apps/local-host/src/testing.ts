@@ -248,7 +248,7 @@ export { AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts,
 export {
   agentQuestionHtml, questionErrors, CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard,
 } from "./agent-question-card.js";
-export { pluginInteraction } from "./plugin-agent-service.js";
+export { pluginInteraction, pluginInteractionFor } from "./plugin-agent-service.js";
 export {
   assistantCardHtml, assistantStepRow, drawAssistantReply, assistantOutcomeSteps, deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable,
 } from "./assistant/assistant-view-html.js";

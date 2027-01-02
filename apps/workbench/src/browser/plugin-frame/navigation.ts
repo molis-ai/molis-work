@@ -363,7 +363,7 @@ export function frameContext(
       const pending = pendingFlushes.get(message.id);
       if (!pending) return;
       pendingFlushes.delete(message.id);
-      if (message.error) pending.reject(new Error(message.error)); else pending.resolve();
+      if (message.error !== undefined) pending.reject(new Error(message.error || "Unavailable")); else pending.resolve();
       return;
     }
     if (message.type === "context-key") {

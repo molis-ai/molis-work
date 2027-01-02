@@ -1161,7 +1161,11 @@ test("PR-49 S4-3A-05: molis:placement-flush roundtrips over MessageChannel, reje
   const failSettle: Promise<unknown>[] = [];
   parentWindow.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: "move", object: { kind: "dataset", id: "d1" }, settle: failSettle } }));
   assert.equal(failSettle.length, 1);
-  await assert.rejects(() => Promise.all(failSettle), /dataset save failed/);
+  await assert.rejects(() => Promise.all(failSettle), (error: unknown) => {
+    assert.ok(error instanceof Error && error.message.length > 0, "flush failure must reject with non-empty message");
+    assert.doesNotMatch(error.message, /dataset save failed/, "raw developer error message must not leak across plugin-frame boundary");
+    return true;
+  });
 });
 
 test("BLIND-22 a press shortly before the held credential runs out gets the whole five seconds, and still only one is good", t => {

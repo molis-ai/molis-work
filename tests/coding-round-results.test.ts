@@ -404,7 +404,7 @@ test("a round the platform went on with by itself is one piece of work with the 
 
 test("a round that set out to put it right and changed nothing leaves it as it was: still not passed, and still to be handed over", () => {
   const tried = (stand: string, end = 1) => ended([step("r", "read", "a.ts"), command("t", "pnpm test", end)], { before: { changed: true, commands: { "pnpm test": stand } } }), { left, act } = ending(tried("own"));
-  assert.deepEqual([left, act, readRound(tried("own")).originalReply], [["pnpm test 未通过 退出码 1"], ["让它接着修"], undefined]);
+  assert.deepEqual([left, act, readRound(tried("own")).originalReply], [["pnpm test 未通过 退出码 1"], ["继续修复"], undefined]);
   assert.match(fix(tried("own"))!, /pnpm test/);
   for (const other of [tried("before"), tried("passed"), tried("own", 0), ended([command("t", "pnpm test", 1)])]) assert.deepEqual([ending(other).left, ending(other).act], [[], []], "nothing of it is the work's doing");
   const had = { before: { changed: true, commands: { "pnpm test": "own" } } }, test = (id: string, end: number) => command(id, "pnpm test", end), nothing = (run: RunView, context: Parameters<typeof ending>[1] = {}) => assert.deepEqual([ending(run, context).left, ending(run, context).act], [[], []]);
@@ -736,7 +736,7 @@ test("115-8: a round that was asked to review lists what it found, says which ve
   const at = new Date(), files = [{ path: "src/waitlist.ts", digest: "1" }, { path: "src/seat.ts", digest: "2" }], of = (more: Partial<Look>, findings = [found("a", "left")]) => looked(findings, { review: {}, looks: [], started_at: at.toISOString(), files, ...more });
   const { left, act, line, html } = ending(of({ review: { committed: false } }));
   assert.deepEqual([left.length, act.length], [1, 1]);
-  assert.match(act[0]!, /^让它接着修 ?看的是 \d{1,2}:\d{2}.* 的改动，2 个文件，还没提交$/u);
+  assert.match(act[0]!, /^继续修复 ?看的是 \d{1,2}:\d{2}.* 的改动，2 个文件，还没提交$/u);
   assert.equal(line.at(-1), "评审 剩 1 处");
   assert.match(html, /没验证：真的发一条短信。/);
   assert.doesNotMatch(html, /data-coding-look-over|data-coding-look-setting|data-coding-deeper/);

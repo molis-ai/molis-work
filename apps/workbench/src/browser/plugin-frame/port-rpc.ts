@@ -3,9 +3,9 @@ import type { FrameBox, FrameScope } from "./types.js";
 
 /** Extracts a safe message string from an error value without leaking developer messages from non-request errors. */
 export function errorMessage(error: unknown, fallback?: string): string {
-  const safeFallback = fallback || globalThis.t?.text("common.error.unavailable") || "";
+  const safeFallback = fallback || globalThis.t?.text("common.error.unavailable") || "Unavailable";
   const requestText = (globalThis as { molisWorkRequest?: { text?: (err: unknown, fb?: string) => string } }).molisWorkRequest?.text;
-  if (typeof requestText === "function") return requestText(error, safeFallback);
+  if (typeof requestText === "function") return requestText(error, safeFallback) || safeFallback;
   return safeFallback;
 }
 

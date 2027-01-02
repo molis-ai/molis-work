@@ -197,10 +197,18 @@ function stripRustCommentsAndTests(text) {
       const rawEnd = (text[j] === "r" || text[j] === "b") ? matchRawString(j) : -1;
       if (rawEnd !== -1) { j = rawEnd; continue; }
       if (text[j] === '"') { j = skipString(j); continue; }
-      if (text[j] === "'" && (text[j + 1] === "\\" || (text[j + 1] !== "'" && text[j + 2] === "'"))) {
-        j += text[j + 1] === "\\" ? 3 : 3;
-        while (j < n && text[j - 1] !== "'") j++;
-        continue;
+      if (text[j] === "'") {
+        if (text[j + 1] === "\\") {
+          j += 2;
+          if (j < n) j++;
+          while (j < n && text[j] !== "'" && text[j] !== "\n") j++;
+          if (j < n && text[j] === "'") j++;
+          continue;
+        }
+        if (text[j + 1] !== "'" && text[j + 2] === "'") {
+          j += 3;
+          continue;
+        }
       }
       if (text[j] === open) depth++;
       else if (text[j] === close) depth--;

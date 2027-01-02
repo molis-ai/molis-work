@@ -350,7 +350,7 @@ export function actionResultOwnerScope(
     }
     return { owner: "workbench" };
   }
-  return undefined;
+  return { owner: "workbench" };
 }
 
 function validResultRef(value: unknown, allowed: ReadonlySet<string>, scope?: ActionResultOwnerScope): boolean {

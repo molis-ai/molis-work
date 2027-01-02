@@ -17,7 +17,7 @@ import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./home-plugin-artifacts.js";
 import { pluginTextFor } from "./plugin-host-services.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
-import { pluginInteraction } from "./plugin-agent-service.js";
+import { pluginInteractionFor } from "./plugin-agent-service.js";
 import { pluginMaterialsFor } from "./plugin-local-tools-service.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { assertOwnerFilesEntries } from "./plugin-owner-files.js";
@@ -199,7 +199,7 @@ export class ShelfPart {
       const actions = pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: actorId, assertActive, pluginCaller: caller });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: actorId,
         sync: syncActivation(homeDirectory, manifest, authorized, assertActive, SHELF_SURFACE.syncDocuments), services: Object.freeze({
-          ui: ui.client, interaction: pluginInteraction, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}),
+          ui: ui.client, interaction: pluginInteractionFor(manifest), ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}),
           ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(artifacts ? { artifacts } : {}), ...(actions ? { actions } : {}),
         }) });
       releases.push(pluginPagesFor(homeDirectory).connect({ manifest, provider_id: context.provider_id, install_id: record.install_id, instance: context, project_id: null, actor_id: actorId,

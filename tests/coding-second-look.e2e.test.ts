@@ -42,7 +42,7 @@ test("115-8: what is left of a review stands under the answer, opens to what sho
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await until(".mw-turn-end__fact", /评审 改好 1 处，剩 1 处/);
   assert.deepEqual(await words(".mw-turn-end__item"), ["短信没发出去，名额也已经给了他。 waitlist.js 6 行 · 读代码看出来的"]);
-  assert.deepEqual(await words(".mw-turn-end__act"), ["让它接着修"]);
+  assert.deepEqual(await words(".mw-turn-end__act"), ["继续修复"]);
   await until("[data-coding-process]", /评审过/);
   await shot(conversation, "look-left");
 

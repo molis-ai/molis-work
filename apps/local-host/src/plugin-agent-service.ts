@@ -1,4 +1,4 @@
-import { ActionError, type ActionLocale, type ActionResultOwnerScope, actionResultOwnerScope, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultLinkRef, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionLocale, type ActionResultOwnerScope, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultLinkRef, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionDirectory, PluginAgentClient, PluginAgentStartInput, PluginDefinition, PluginInstanceRecord, PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { characterRoleActions, type CharacterRoleCatalog, type CharacterTaskSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -6,7 +6,7 @@ import { AGENT_QUESTION_TYPES, AGENT_QUESTION_UNAVAILABLE_CODES, type AgentPendi
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, createPluginBackgroundClient, currentPluginInvocation, inPluginInstance, markPluginActionChecked, outsidePluginAction, pluginActivationOpen, type PluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
-import { t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withDefaults } from "@molis-ai/molis-work-service-agent-host";
 import type { OwnRole } from "./agent-works.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-question-card.js";
@@ -15,7 +15,7 @@ import { pressedByPerson } from "@molis-ai/molis-work-service-assistant";
 import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
-import { activeLocale, pageLocale, readText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { activeLocale, drawWithPluginWords, pageLocale, readText, runWithLocale, runWithPluginText, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -213,7 +213,23 @@ const choice = (value: unknown) => { const item = fieldsOf(value); return !!item
 const cardFieldOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.key) && text(item.label) && text(item.value) && typeof item.editable === "boolean"
   && (item.raw === undefined || text(item.raw)) && (item.options === undefined || Array.isArray(item.options) && item.options.every(choice)) && (item.input === undefined || CARD_INPUTS.has(item.input)); };
 const missingOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.field) && text(item.question); };
-const presentationOf = (value: unknown, scope?: ActionResultOwnerScope) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
+const WORKBENCH_ONLY_SCOPE: ActionResultOwnerScope = Object.freeze({ owner: "workbench" });
+
+function trustedInteractionScope(
+  owner?: ActionResultOwnerScope | Pick<PluginManifest, "plugin_uuid" | "ui">,
+): ActionResultOwnerScope {
+  if (!owner) return WORKBENCH_ONLY_SCOPE;
+  if ("plugin_uuid" in owner) {
+    const words = pluginTextOwner(owner);
+    return Object.freeze({ owner: words.owner, prefix: words.prefix });
+  }
+  return Object.freeze({
+    owner: owner.owner ?? "workbench",
+    ...(owner.prefix ? { prefix: owner.prefix } : {}),
+  });
+}
+
+const presentationOf = (value: unknown, scope: ActionResultOwnerScope) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
   if (item.summary_text !== undefined && !validActionResultSummaryRef(item.summary_text, scope)) return false;
   if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text)) return false;
   if (item.link === undefined) return true; const link = fieldsOf(item.link);
@@ -226,16 +242,8 @@ const sourceObjectOf = (value: unknown) => { if (value === undefined) return tru
  * summary ref (`validActionResultSummaryRef`), or one of the platform's shared words the SDK's card rules write (`common.*`).
  * Never another owner's key: a plugin does not show its words as another's.
  */
-const outcomeOf = (value: unknown, scope?: ActionResultOwnerScope) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && textRefProblems(item, { owned: true }).length === 0
+const outcomeOf = (value: unknown, scope: ActionResultOwnerScope) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && textRefProblems(item, { owned: true }).length === 0
   && (item.literal !== undefined || validActionResultSummaryRef(item, scope) || item.owner === "workbench" && text(item.key) && (item.key as string).startsWith("common.")); };
-const cardOwnerScope = (given: Record<string, unknown>): ActionResultOwnerScope | undefined => {
-  const ref = fieldsOf(given.reference);
-  if (ref && text(ref.provider_id) && ref.provider_id) {
-    return actionResultOwnerScope({ kind: ref.provider_id.startsWith("system.") ? "system" : "plugin", provider_id: ref.provider_id });
-  }
-  const active = currentPluginInvocation()?.caller.principal;
-  return active?.kind === "plugin" ? { owner: active.plugin_uuid } : undefined;
-};
 const questionDefaultOf = (value: unknown) => value === undefined || text(value) || number(value) || Array.isArray(value) && value.every(number);
 const agentOptionOf = (value: unknown) => { const item = fieldsOf(value); return !!item && number(item.index) && text(item.label)
   && (item.description === undefined || text(item.description)) && (item.recommended === undefined || typeof item.recommended === "boolean"); };
@@ -259,9 +267,8 @@ function question(value: unknown): AgentPendingQuestion {
     throw interactionErrors.plugin_interaction_invalid("Invalid plugin question card or nested question", { key: "common.error.invalid" });
   return value as AgentPendingQuestion;
 }
-function card(value: unknown): AssistantCard {
+function card(value: unknown, scope: ActionResultOwnerScope): AssistantCard {
   const given = fieldsOf(value);
-  const scope = given ? cardOwnerScope(given) : undefined;
   if (!given || !text(given.card_id) || !text(given.title) || !text(given.summary) || !text(given.provider) || !text(given.capability_title)
     || !CARD_STATUSES.has(given.status) || !EFFECTS.has(given.effect) || !Array.isArray(given.fields) || !given.fields.every(cardFieldOf)
     || !Array.isArray(given.missing) || !given.missing.every(missingOf) || (given.presentation !== undefined && !presentationOf(given.presentation, scope))
@@ -269,12 +276,12 @@ function card(value: unknown): AssistantCard {
     throw interactionErrors.plugin_interaction_invalid("Invalid plugin action card or nested field", { key: "common.error.invalid" });
   return value as AssistantCard;
 }
-function steps(value: unknown): PluginInteractionNextSteps {
+function steps(value: unknown, scope: ActionResultOwnerScope): PluginInteractionNextSteps {
   const given = fieldsOf(value), followUps = given?.follow_ups;
   if (!given || !Array.isArray(given.questions) || !Array.isArray(given.cards) || (given.finished !== undefined && typeof given.finished !== "boolean")
     || (followUps !== undefined && !(Array.isArray(followUps) && followUps.every(step => { const item = fieldsOf(step); return item && text(item.id) && text(item.label) && text(item.source); }))))
     throw interactionErrors.plugin_interaction_invalid("Invalid plugin next steps or follow-up", { key: "common.error.invalid" });
-  return { questions: given.questions.map(question), cards: given.cards.map(card), finished: given.finished === true,
+  return { questions: given.questions.map(question), cards: given.cards.map(entry => card(entry, scope)), finished: given.finished === true,
     ...(Array.isArray(followUps) ? { follow_ups: followUps as PluginInteractionStep[] } : {}) };
 }
 
@@ -282,27 +289,42 @@ function steps(value: unknown): PluginInteractionNextSteps {
  * Resolve the labels in the caller's language or, for a route, in the requesting page's language. A call no page made has the language of
  * the work it belongs to, when that has one.
  */
-function inCallLanguage<T>(prepare: () => T): Promise<T> {
+function inCallLanguage<T>(prepare: () => T, ownerId?: string): Promise<T> {
   const scope = currentPluginInvocation(), locale = (scope ? scope.caller.locale : pageLocale()) ?? activeLocale();
+  const { activation, registered } = textScope();
+  const run = () => {
+    if (registered && (!ownerId || registered.owner === ownerId)) return runWithRegisteredText(registered, prepare);
+    if (activation) return runWithPluginText(activation, prepare);
+    return ownerId && ownerId !== "workbench" ? drawWithPluginWords(ownerId, prepare) : prepare();
+  };
   return Promise.resolve().then(() => {
     installHostUiText();
-    return runWithLocale(isWebLocale(locale) ? locale : DEFAULT_WEB_LOCALE, prepare);
+    return runWithLocale(isWebLocale(locale) ? locale : DEFAULT_WEB_LOCALE, run);
   });
 }
 
 /**
  * `services.interaction` (PG-062): the question card, the action card and the next-step row a plugin's own page shows for an
  * Agent's round, using the same labels and controls as the Assistant (specs/ai-interaction-experience A1, H2, AC-25). It reads only what the plugin
- * passes and writes nothing, so every activation gets it without a permission (S-56). One frozen object, shared by every activation.
+ * passes and writes nothing, so every activation gets it without a permission (S-56). Always bound to the activation's own trusted
+ * owner scope (never trusting card payload fields); un-scoped callers fail closed to allowlisted workbench keys only.
  */
-export const pluginInteraction = Object.freeze<PluginInteractionClient>({
-  question: (value, options) => inCallLanguage(() => agentQuestionView(question(value), readText, undefined, undefined, options?.reask === true)),
-  card: (value, options) => inCallLanguage(() => assistantCardView(card(value), readText, undefined, options?.redo === true)),
-  nextSteps: value => inCallLanguage(() => {
-    const input = steps(value);
-    // Once the round is over, the result of its card that ran last, pressed by the selector its page keeps the card under.
-    const ran = input.finished ? cardOutcomeSteps(input.cards, "", readText, item => `[data-card=${JSON.stringify(item.card_id)}] [data-ix-press=${JSON.stringify(CARD_RESULT_OPEN)}]`) : [];
-    const all = interactionNextSteps(input.questions, input.cards, [], [...ran, ...(input.follow_ups ?? [])], readText);
-    return { steps: all, label: uiText.text("workbench.plugin-interaction.next") };
-  }),
-});
+export function pluginInteractionFor(
+  owner?: ActionResultOwnerScope | Pick<PluginManifest, "plugin_uuid" | "ui">,
+): PluginInteractionClient {
+  const scope = trustedInteractionScope(owner);
+  return Object.freeze<PluginInteractionClient>({
+    question: (value, options) => inCallLanguage(() => agentQuestionView(question(value), readText, undefined, undefined, options?.reask === true), scope.owner),
+    card: (value, options) => inCallLanguage(() => assistantCardView(card(value, scope), readText, undefined, options?.redo === true), scope.owner),
+    nextSteps: value => inCallLanguage(() => {
+      const input = steps(value, scope);
+      // Once the round is over, the result of its card that ran last, pressed by the selector its page keeps the card under.
+      const ran = input.finished ? cardOutcomeSteps(input.cards, "", readText, item => `[data-card=${JSON.stringify(item.card_id)}] [data-ix-press=${JSON.stringify(CARD_RESULT_OPEN)}]`) : [];
+      const all = interactionNextSteps(input.questions, input.cards, [], [...ran, ...(input.follow_ups ?? [])], readText);
+      return { steps: all, label: uiText.text("workbench.plugin-interaction.next") };
+    }, scope.owner),
+  });
+}
+
+/** Fail-closed workbench-only interaction client for platform/un-scoped callers (accepts only allowlisted workbench/common keys). */
+export const pluginInteraction: PluginInteractionClient = pluginInteractionFor(WORKBENCH_ONLY_SCOPE);

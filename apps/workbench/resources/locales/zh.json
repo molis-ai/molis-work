@@ -17499,7 +17499,7 @@
     "workbench.settings-call-diagnostics.clear": "清除查询",
     "workbench.settings-sync.device-cloud": "本机与云端",
     "workbench.settings-sync.capacity": "云端容量",
-    "workbench.settings-sync.unsaved": "更改尚未保存",
+    "workbench.settings-sync.unsaved": "更改还未保存",
     "workbench.settings-sync.recovery": "版本与恢复",
     "workbench.settings-sync.trash-hint": "恢复已从云端删除的同步内容。",
     "workbench.settings-sync.projects-hint": "查看并恢复移入回收站的项目。",

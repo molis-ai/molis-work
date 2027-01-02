@@ -1,11 +1,11 @@
 {
-  "revision": "016bb14e2ac82be31ebf61d2a86072dc4e84f179",
-  "generatedAt": "2027-01-02T10:45:56Z",
+  "revision": "ea96008fb43080b91284a7bddfb203b89e80b82d",
+  "generatedAt": "2027-01-02T10:53:10Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 2,
-    "ready": 3,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,8 +14,7 @@
     "active": [
       "116-5",
       "117-7",
-      "118-6",
-      "120-4"
+      "118-6"
     ],
     "next": [
       "117-8",
@@ -24,7 +23,8 @@
     "ready": [
       "57",
       "114-4",
-      "115-8"
+      "115-8",
+      "120-4"
     ],
     "design": [],
     "check": [],
@@ -7535,10 +7535,10 @@
       "batch": "120",
       "title": "材料触发后续任务，回查会话历史",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4864",
         "4988",
@@ -7551,12 +7551,10 @@
         "5122",
         "5151"
       ],
-      "openPrs": [
-        "5151"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#5151 lane/120-4-synced-changes。此前完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 2 个 PR「变化登记」；剩目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 3 个 PR「目标能等」；剩登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 4 个 PR「登记和判断」；剩接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 5 个 PR「接着办的规矩」；剩重启后接着等、本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 6 个 PR「重启后接着等」；剩本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「本机来源都报进来」；剩外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「外部消息的入口」；剩 GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 GitHub」；剩画面、同步来的改动、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书",
+      "who": "",
+      "note": "完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 2 个 PR「变化登记」；剩目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 3 个 PR「目标能等」；剩登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 4 个 PR「登记和判断」；剩接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 5 个 PR「接着办的规矩」；剩重启后接着等、本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 6 个 PR「重启后接着等」；剩本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「本机来源都报进来」；剩外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「外部消息的入口」；剩 GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 GitHub」；剩画面、同步来的改动、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「同步来的改动也算」；剩画面、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9272,7 +9270,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/016bb14e2ac82be31ebf61d2a86072dc4e84f179/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ea96008fb43080b91284a7bddfb203b89e80b82d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10193,7 +10191,7 @@
     },
     {
       "number": 4846,
-      "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
+      "title": "测试 · 核对助理在压缩前的第一轮读到了步骤正文"
     },
     {
       "number": 5142,

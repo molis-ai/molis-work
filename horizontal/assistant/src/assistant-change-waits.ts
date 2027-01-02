@@ -675,6 +675,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const heard = await hearOf(ports.services!, work, of, { integration_id, connection_id, ...(target ? { target: name! } : {}), cursor: null, first: true, since: began, began }, change_id, now, AbortSignal.any([stopped.signal, ...(signal ? [signal] : [])])), { failed } = heard;
     // Its plugin did not ask for it: that is no name of such a thing, as its reader says too, or the request was not let out.
     if (failed === "configuration" && subject && may(subject) && await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid).catch(() => undefined) === "gone") throw noneHere();
+    // The account may be as good as ever and only not be shown this one: what reads it says so.
+    if (failed === "needs_auth" && subject && may(subject)) await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid, true);
     // Nobody is left to wait for what is not heard of.
     if (failed) throw failed === "needs_auth" ? serviceErrors.reauth_required("The account has to be connected again", { key: SERVICE_REFUSAL_KEYS.reauth_required }) : failed === "rate_limited" ? serviceErrors.rate_limited("The service takes no more requests now", { key: SERVICE_REFUSAL_KEYS.rate_limited }) : serviceErrors.upstream("The service cannot be asked now", { key: SERVICE_REFUSAL_KEYS.upstream });
     const there = subject && may(subject) ? await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid) : undefined, found = there === "gone" ? undefined : there;

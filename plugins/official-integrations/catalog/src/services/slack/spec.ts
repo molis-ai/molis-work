@@ -1,6 +1,7 @@
 import { catalogFallback } from "../../fallback-text.js";
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { item, mapList, get, spec, withParam } from "../../catalog-entry.js";
+import { slackThings } from "./things.js";
 
 export default spec("slack", "Slack", "chat", { key: "slack.connection.summary" }, { key: "slack.connection.inbound" }, {
   token_label: { key: "slack.connection.token-label" },
@@ -24,4 +25,5 @@ export default spec("slack", "Slack", "chat", { key: "slack.connection.summary" 
       next: json => nestedText(asRecord(json), ["response_metadata", "next_cursor"]),
     },
   },
+  things: slackThings,
 });

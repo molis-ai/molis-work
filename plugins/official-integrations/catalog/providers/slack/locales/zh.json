@@ -24,6 +24,12 @@
     "slack.channel.list.description": "列出可见的 Slack 公开和私密频道。",
     "slack.channel.messages": "读取 Slack 频道消息",
     "slack.channel.messages.description": "读取 Slack 频道的历史消息。",
+    "slack.channel.context": "Slack · 读取频道的文字",
+    "slack.channel.context.help": "读取一个 Slack 频道或私密群组里最近的消息：谁写的、什么时候、写了什么。",
+    "slack.thread.context": "Slack · 读取消息串的文字",
+    "slack.thread.context.help": "读取一个 Slack 消息串：开头那条和最近的回复。",
+    "slack.message.context": "Slack · 读取一条消息的文字",
+    "slack.message.context.help": "读取一条写给你的 Slack 消息，也就是私信或 @ 你的消息：谁写的、什么时候、写了什么。",
     "slack.does.things": "频道和消息",
     "slack.does.writes": "发送消息",
     "slack.does.watches": "频道列表"

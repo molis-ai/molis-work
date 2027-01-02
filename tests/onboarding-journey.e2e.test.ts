@@ -541,6 +541,9 @@ test("117-6 in Settings and in the meeting nothing the person wrote is lost: a s
   assert.match(await evaluate("document.querySelector('.meet-credits > div:last-child span').textContent") as string, /2020.*3.*4/u);
   await press("Enter"); await waitFor("!document.querySelector('.meet')");
 
+  // The name too long is still there from before: shortened, it is kept.
+  await click("[data-names=name]"); await evaluate("document.activeElement.select()"); await type("阿笺"); await press("Enter");
+  await waitFor("document.activeElement?.dataset.names !== 'name' && document.querySelector('[data-names=name]').defaultValue === '阿笺' && !document.querySelector('[data-names=name]').ariaInvalid");
   // Renamed in a conversation while the keyboard is in the name here: the field shows the new one, and leaving it does not put the old one back.
   await click("[data-names=name]"); await elsewhere({ name: "小舟" });
   await evaluate("document.dispatchEvent(new CustomEvent('molis-work:assistant-shown'))");

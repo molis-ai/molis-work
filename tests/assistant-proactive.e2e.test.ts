@@ -13,9 +13,10 @@ import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { passageOf } from "@molis-ai/molis-work-plugin-sdk";
+import { passageOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { overviewContent, overviewThing, readOverviews, type OverviewThing } from "../horizontal/assistant/dist/assistant-overview-sources.js";
-import type { LookReads } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
+import { type KeptDraft, type LookReads, readThing } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
 import { readWork, sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -297,4 +298,97 @@ test("117-7 one back from yesterday and one that reminds of what was started say
   assert.match(await evaluate<string>(`document.querySelector('${GROUP} .suggestion-source').innerText`), /布置放映场地[\s\S]*17:00/);
   await click(`${GROUP} .suggestion-source`);
   await waitFor(`location.pathname.startsWith('/projects/${projectId}')`);
+});
+
+test("117-8 a draft arrives under the open suggestion without moving its buttons, is read, copied and carried on from there, and fits in every language and width", { timeout: 300_000 }, async t => {
+  const f = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["pages", "todo"] });
+  if (!f) return;
+  const { databasePath, localHost, command, sessionId, evaluate, waitFor, click } = f, projectId = f.projectId!;
+  const ref = molisWorkHostProjectReference({ databasePath, projectId }), client = typedActionClient(localHost!.actionClient(ref)), me = await localHost!.localPersonContext(ref), actor = me.actor_id;
+  const page = async (title: string, markdown: string) => (await client.invoke(me, pagesActions.create, { title, markdown })).document;
+  const notes = await page("上周例会记录", "下次先定入口和候补。"), people = await page("志愿者名单", "一共 18 人。");
+  const { skills } = await client.invoke(me, skillCatalogActions.list, { applies_to: "assistant" }), of = (id: string) => { const { ref: skill, name } = skills.find(s => s.ref.skill_id === id)!; return { skill, name }; };
+  const store = localHost!.assistantStore!(), gate = store.proactiveGate(actor, () => Intl.DateTimeFormat().resolvedOptions().timeZone), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false, daily_suggestions: 10 };
+  store.preferences.set(actor, "proactive", JSON.stringify(on));
+  const answer = await gate.begin({ project_id: projectId, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
+  assert.ok("look" in answer);
+  // It never comes to a round, so the page does not find it over while it writes.
+  const { look_id } = answer.look;
+  store.create({ actor_id: actor, title: "看一遍", origin: null, scope: projectId, project_ref: ref, look: { look_id } });
+  const raw = localHost!.actionClient(ref), reads = { discover: () => raw.discover(me), invoke: (reference: never, input: unknown) => raw.invoke(me, reference, input) } as unknown as LookReads, views = await reads.discover();
+  const from = async ({ id, title }: { id: string; title: string }): Promise<KeptDraft["sources"][number]> => { const subject = { kind: "pages_document", id }, now = await readThing(reads, views, projectId, subject); assert.ok(now && now !== "gone"); return { subject, title, digest: sha256Json(now.content) }; };
+  const quote = "下次先定入口和候补", source = { subject: { kind: "pages_document", id: notes.id }, title: notes.title, passage: passageOf(quote + "。", { quote, mark: quote })! };
+  const [agenda, sheet] = gate.keep(look_id, [{ kind: of("prepare-ahead"), words: "周三 10:00 例会，议程还没写", first_step: "起草议程", occasions: [], sources: [source] },
+    { kind: of("prepare-ahead"), words: "明天 14:00 走位，签到表还没有", first_step: "起草签到表", occasions: [], sources: [source] }], on);
+  const write = async (one: { suggestion_id: string }, title: string, text: string, missing: string[], of: { id: string; title: string }[]) => { const sources = await Promise.all(of.map(from)); assert.ok(gate.keepDraft(look_id, one.suggestion_id, { title, text, missing, next_step: "放进周三的例会", sources } satisfies KeptDraft, on)); attentionChanged(projectId); };
+  await write(sheet!, "走位签到表", "| 姓名 | 签名 |\n| --- | --- |\n" + Array.from({ length: 24 }, (_, n) => `| 志愿者 ${n + 1} | |`).join("\n"), [], [people]);
+  const shot = async (name: string) => { if (!process.env.MATTERS_SHOTS) return; await mkdir(process.env.MATTERS_SHOTS, { recursive: true }); await writeFile(join(process.env.MATTERS_SHOTS, name + ".png"), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64")); };
+  const circle = "[data-work-state]", card = (at: number) => `document.querySelectorAll('${GROUP} .work-stack-card')[${at}]`, openCard = async (at: number) => {
+    await evaluate(`(() => { const one = ${card(at)}; if (!one.hasAttribute('data-open')) one.querySelector('.work-stack-head').click(); })()`);
+    await waitFor(`${card(at)}?.hasAttribute('data-open') && !!${card(at)}.querySelector('footer button')`);
+  };
+  const visit = async (language: string, width: number, theme: string) => {
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
+    await f.setViewport(width, 860);
+    await f.navigate(() => command("Page.navigate", { url: `${f.origin}/locale?lang=${language}&next=%2Fprojects%2F${projectId}%2F` }, sessionId));
+    await waitFor(`!!document.querySelector('${circle}')`);
+    await waitFor("document.querySelector('style[data-suggestion-styles]') !== null || performance.getEntriesByType('resource').some(e => new URL(e.name).pathname.endsWith('/api/assistant/proactive') && e.responseStatus === 200)");
+    await click(circle);
+    await waitFor(`document.querySelectorAll('${GROUP} .work-stack-head').length === 2`);
+  };
+  await visit("zh", 1280, "light");
+  await openCard(0);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${GROUP} .work-stack-head small')].map(one => one.textContent)`), ["提前准备", "有草稿"]);
+  await waitFor("document.querySelector('[data-work-pop]').getAnimations().length === 0");
+  // Each frame is watched from before the draft is written until well after it stands.
+  await evaluate(`(() => { const tops = window.tops = []; const look = () => { const at = document.querySelector('${GROUP} .work-stack-card[data-open] [data-suggestion=start]'); if (at) tops.push(Math.round(at.getBoundingClientRect().top)); requestAnimationFrame(look); }; look(); })()`);
+  await write(agenda!, "周三例会议程", "1. 入口改到东门\n2. 夜场快报满", ["11 月预算，项目里没找到"], [people]);
+  await waitFor(`!!${card(0)}.querySelector('[data-suggestion-draft]')`);
+  await new Promise(resolve => setTimeout(resolve, 700));
+  const tops = await evaluate<number[]>("window.tops");
+  assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `the button under the pointer stays: ${Math.min(...tops)} to ${Math.max(...tops)}`);
+  await shot("117-8-closed-zh-1280-light");
+  await waitFor(`${card(0)}.innerText.includes('还缺 1 项')`);
+  assert.equal(await evaluate(`${card(0)}.querySelector('.suggestion-draft-fold').inert`), true);
+  await evaluate(`${card(0)}.querySelector('[data-suggestion=draft]').focus()`);
+  for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
+  await waitFor(`${card(0)}.querySelectorAll('[data-suggestion-draft-text] li').length === 2`);
+  assert.deepEqual(await evaluate(`[document.activeElement.dataset.suggestion, document.activeElement.ariaExpanded]`), ["draft", "true"]);
+  await waitFor(`${card(0)}.innerText.includes('11 月预算，项目里没找到')`);
+  await command("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"], origin: f.origin });
+  await click(`${GROUP} .work-stack-card[data-open] [data-suggestion=copy]`);
+  await waitFor(`${card(0)}.querySelector('[data-suggestion=copy]').dataset.copy === 'done'`);
+  await shot("117-8-open-zh-1280-light");
+  // What it was written from says something else: the card says so in its place, and what the person opened stays open.
+  await client.invoke(me, pagesActions.update, { id: people.id, markdown: "一共 19 人。" });
+  attentionChanged(projectId);
+  await evaluate(`document.querySelector('${circle}').click()`); await waitFor("document.querySelector('[data-work-pop]').hidden"); await click(circle);
+  await waitFor(`document.querySelectorAll('${GROUP} .work-stack-head').length === 2`); await openCard(0);
+  await waitFor(`${card(0)}.innerText.includes('写好以后，「志愿者名单」又改过')`);
+  for (const until = Date.now() + 10_000; !gate.suggestions(projectId).every(one => one.seen_at);) { assert.ok(Date.now() < until, "both stood in the open list"); await new Promise(resolve => setTimeout(resolve, 50)); }
+  // A correction shows the old wording struck through above the new, and only the new one is copied.
+  await write(agenda!, "提醒要改的一处", "~~17:30 在南门集合。~~\n\n17:30 在东门集合。", [], [people]);
+  await waitFor(`${card(0)}.innerText.includes('提醒要改的一处')`);
+  await evaluate(`(() => { const head = ${card(0)}.querySelector('[data-suggestion=draft]'); if (head.ariaExpanded !== 'true') head.click(); })()`);
+  await waitFor(`${card(0)}.querySelector('[data-suggestion-draft-text] del')?.textContent.includes('南门')`);
+  await evaluate(`(() => { window.reallyCopy = window.molisCopy; window.molisCopy = (button, text) => { window.copied = text; return Promise.resolve(true); }; })()`);
+  await click(`${GROUP} .work-stack-card[data-open] [data-suggestion=copy]`);
+  assert.equal(await evaluate("window.copied"), "17:30 在东门集合。");
+  await evaluate("window.molisCopy = window.reallyCopy");
+  await write(agenda!, "周三例会议程", "1. 入口改到东门\n2. 夜场快报满", ["11 月预算，项目里没找到"], [people]);
+  await client.invoke(me, pagesActions.update, { id: people.id, markdown: "一共 20 人。" });
+
+  for (const [language, width, theme] of [["en", 390, "dark"], ["ja", 390, "light"], ["en", 1280, "light"], ["ja", 1280, "dark"], ["zh", 390, "light"]] as const) {
+    await visit(language, width, theme);
+    for (const at of [0, 1]) {
+      await openCard(at);
+      await evaluate(`(() => { const head = ${card(at)}.querySelector('[data-suggestion=draft]'); if (head.ariaExpanded !== 'true') head.click(); })()`);
+      await waitFor(`!!${card(at)}.querySelector('[data-suggestion-draft-text] :is(li, td)')`);
+      await new Promise(resolve => setTimeout(resolve, 450));
+      assert.equal(await evaluate(`(() => { const pop = document.querySelector('[data-work-pop]').getBoundingClientRect(); return [...${card(at)}.querySelectorAll('footer button, .suggestion-draft, .suggestion-draft-head, [data-suggestion-draft-text], .suggestion-note')].every(one => { const box = one.getBoundingClientRect(); return !box.width || box.left >= pop.left && box.right <= pop.right + 1; }); })()`), true, `${language} ${width} ${at}`);
+      // A long one is read by scrolling the list, with the way on always in sight.
+      assert.equal(await evaluate(`(() => { const pop = document.querySelector('[data-work-pop]'); ${card(at)}.querySelector('.suggestion-draft-head').scrollIntoView({ block: 'start' }); const view = pop.getBoundingClientRect(), box = ${card(at)}.querySelector('[data-suggestion=start]').getBoundingClientRect(); return box.top >= view.top && box.bottom <= view.bottom + 1; })()`), true, `${language} ${width} ${at}: Start stays in sight`);
+      await shot(`117-8-${at ? "long" : "changed"}-${language}-${width}-${theme}`);
+    }
+  }
 });

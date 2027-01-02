@@ -30,6 +30,10 @@ A date is close and something it needs is missing.
 - Someone is on it: an open task, a draft edited lately, a message on the way.
 - The need is your own idea of good practice and nothing here asks for it.
 
+## What to have ready
+
+The missing thing itself, as far as what is here carries it: the list with its rows filled in, the agenda point by point, the note. Use the names, dates and order the sources use. What only the person can supply stays open and goes under what is missing.
+
 ## When they say go
 
 1. Check again that it is still missing and the date still stands.

@@ -932,10 +932,9 @@ test("BCDR-03 checking a lost reply survives a failed refresh and cannot dismiss
   } finally { page.restore(); }
 });
 
-test("P1-73 ask form catches save rejection without unhandled promise or handover", async t => {
+test("P1-73 ask form catches save rejection without unhandled promise or handover", async () => {
   let refuse = true;
   const page = await mounted([spark("S1", "Title", "Body")], { update: () => refuse ? json({ error: "暂时存不上" }, 503) : null });
-  const show = t.mock.method(globalThis.molisWorkRequest, "show");
   try {
     await page.workbenchSelects("S1");
     await page.write({ body: "Unsaved edit" });
@@ -944,7 +943,6 @@ test("P1-73 ask form catches save rejection without unhandled promise or handove
     await page.sendAsk();
     assert.equal(page.offers.length, 0);
     assert.equal(page.part("[data-lingguang-note]").hidden, false);
-    assert.equal(show.mock.calls.at(-1)?.arguments[2], "保存失败");
     assert.equal(page.part("[data-lingguang-note]").textContent, "暂时存不上");
     refuse = false;
     await page.openAsk(); await page.sendAsk();

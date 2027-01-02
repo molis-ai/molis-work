@@ -69,7 +69,7 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   assert.equal(ofLook().length, 0, "off, no look begins");
   await prefer(true);
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: true });
-  const [one] = await until(async () => { const now = await stands(); return now.length ? now : undefined; }, "a suggestion");
+  const [one] = await until(async () => { const now = await stands(); return now[0]?.unspoken ? now : undefined; }, "a suggestion, once its look is over");
   assert.deepEqual([one!.kind.name, one!.unspoken, one!.sources.map(source => [source.title, source.quote])], ["信息不一致", true, [["志愿者提醒", "在南门集合"], ["场地来信", "入口改到东门"]]]);
   assert.match(ofLook()[1]!, /does not say .{0,4}在北门集合/u, "the round is told what is wrong with what it handed in, and hands in again");
   const original = await until(async () => {
@@ -176,8 +176,8 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   const { skills } = await run<{ skills: { ref: { skill_id: string }; name: string }[] }>("skills.catalog.list", { applies_to: "assistant" }), skill = skills.find(one => one.ref.skill_id === "reconcile-facts")!;
   const { passageOf } = await import("@molis-ai/molis-work-plugin-sdk"), store = f.host.assistantStore!(), gate = store.proactiveGate(person.actor_id, () => "Asia/Shanghai"), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true };
   store.preferences.set(person.actor_id, "proactive", JSON.stringify(on));
-  const answer = await gate.begin({ project_id: project.project_id, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
-  assert.ok("look" in answer);
+  const begin = async () => { const begun = await gate.begin({ project_id: project.project_id, preference: { ...on, daily_suggestions: 9 }, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => ({ first_at: "2026-01-02T00:00:00.000Z", last_at: "2026-01-02T00:00:00.000Z" }), glance: async () => null }); assert.ok("look" in begun); return begun; };
+  const answer = await begin();
   const say = (quote: string) => gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "w", first_step: "s", occasions: [], sources: [{ subject: { kind: "pages_document", id: document.id }, title: "提醒", passage: passageOf(quote, { quote, mark: quote }) }] }], on)[0]!.suggestion_id;
   const stale = say("在北门集合。"), sound = say("在南门集合。"), post = (path: string, body: object) => f.request(api + path, { method: "POST", body });
   assert.deepEqual(await (await post("/proactive/start", { suggestion_id: stale })).json(), { state: "gone" });
@@ -207,6 +207,8 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   const queued = say("在南门集合。");
   const before = await (await f.request(api + "/proactive")).json() as ProactiveStanding;
   assert.ok(before.suggestions.some(s => s.suggestion_id === queued));
+  // It speaks up only once its look is over and writes nothing ahead for it any more.
+  gate.end(answer.look.look_id, "done");
   await run("pages.update", { id: document.id, markdown: "改到东门集合。" });
   assert.deepEqual(await (await post("/proactive/change", { do: "speak", suggestion_ids: [queued, sound], surface: null })).json(), { speaks: [] });
   assert.equal(gate.suggestion(project.project_id, queued)!.answer, "withdrawn");
@@ -224,8 +226,8 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   assert.equal(gate.suggestion(project.project_id, sound)!.answer, "started");
   assert.deepEqual((await (await f.request(api + "/proactive")).json() as ProactiveStanding).suggestions, []);
   // The person says something in the conversation of a look under way: from there it is theirs, and it holds up no other.
-  const looked = store.create({ actor_id: person.actor_id, title: "看一遍", scope: project.project_id, project_ref: project.reference, look: { look_id: answer.look.look_id } } as never);
-  gate.runsIn(answer.look.look_id, looked.work_id, null);
+  const { look: { look_id } } = await begin(), looked = store.create({ actor_id: person.actor_id, title: "看一遍", scope: project.project_id, project_ref: project.reference, look: { look_id } } as never);
+  gate.runsIn(look_id, looked.work_id, null);
   assert.equal(gate.underWay().length, 1);
   await post("/send", { work_id: looked.work_id, text: "接着看", request_id: crypto.randomUUID() });
   assert.deepEqual([gate.underWay(), store.get(person.actor_id, looked.work_id).look], [[], undefined]);
@@ -334,4 +336,63 @@ test("117-7 a project that stands open is looked over again once what the person
   assert.deepEqual(await post({ opened: false }), { look: false, hold: "unchanged" });
   shift("DELETE FROM due_change_works WHERE work='w1' AND plugin_uuid=?", "system.assistant-waits");
   assert.deepEqual(await post({ opened: false }), { look: true });
+});
+
+test("117-8 what a look writes ahead stands in its suggestion, and goes into the conversation the person starts with what changed since", { timeout: 120_000 }, async t => {
+  const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
+  const asked: string[] = [], looked: string[] = [];
+  let found: object[] = [], drawn: object[] = [];
+  const endpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
+    const text = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array), { tools = [] } = JSON.parse(text) as { tools?: { name: string }[] };
+    asked.push(text);
+    const tool = tools.find(one => one.name === "report-round");
+    if (!tool) return reply({ type: "text", text: "好的。" });
+    looked.push(text);
+    if (looked.length === 1) return reply({ type: "tool_use", name: tool.name, input: { suggestions: found } });
+    const id = /suggestions\W+id\W+([0-9a-f-]{36})/u.exec(text)?.[1];
+    return looked.length === 2 ? reply({ type: "tool_use", name: tool.name, input: { draft: { suggestion_id: id ?? "none", title: "周三例会议程", text: "1. 入口改到东门\n2. 18 人分三组", missing: ["11 月预算，项目里没找到"], next_step: "把议程放进周三的例会", sources: drawn } } }) : reply({ type: "text", text: "好的。" });
+  });
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-drafts-")));
+  await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], endpoint);
+  const f = await serveHomeRuntime(t, { homeDirectory: home }), project = await f.project("河岸放映会", [builtinPluginUuid("pages")]), api = `/projects/${project.project_id}/api/assistant`;
+  const ask = async <T>(path: string, body?: object): Promise<T> => {
+    const response = await f.request(api + path, body ? { method: "POST", body } : {}), answer = await response.json() as T;
+    assert.equal(response.status, 200, JSON.stringify(answer));
+    return answer;
+  };
+  const { values } = await ask<{ values: { key: string; revision: string }[] }>("/preferences"), now = values.find(one => one.key === ASSISTANT_PROACTIVE_SETTING)!;
+  await ask("/preferences", { key: now.key, layer: "personal", expected_revision: now.revision, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true } }, request_id: crypto.randomUUID() });
+  const person = await f.host.localPersonContext(project.reference), client = f.host.actionClient(project.reference);
+  const page = async (title: string, markdown: string) => (await client.invoke(person, { capability_id: "pages.create" } as never, { title, markdown } as never) as { document: { id: string } }).document.id;
+  const notes = await page("上周例会记录", "下次先定入口。"), people = await page("志愿者名单", "一共 18 人。");
+  found = [{ kind: "prepare-ahead", words: "周三 10:00 例会，议程还没写", first_step: "起草议程", sources: [{ kind: "pages_document", id: notes, quote: "下次先定入口" }] }];
+  drawn = [{ kind: "pages_document", id: people }];
+  assert.deepEqual(await ask("/proactive/arrive", {}), { look: true });
+  const one = await until(async () => { const { suggestions: [first] } = await ask<ProactiveStanding>("/proactive"); return first?.unspoken ? first : undefined; }, "the suggestion, once its look is over");
+  assert.deepEqual({ ...one.draft, written_at: "" }, { title: "周三例会议程", text: "1. 入口改到东门\n2. 18 人分三组", missing: ["11 月预算，项目里没找到"], next_step: "把议程放进周三的例会", changed: [], written_at: "" }, looked.at(-1));
+  assert.ok(looked[0]!.includes("## What to have ready") && looked[0]!.includes("## Keep quiet when"), "the Skills come whole with the round: a name alone says neither when to keep quiet nor what to write");
+  assert.deepEqual([one.unseen, await ask("/proactive/change", { do: "seen", suggestion_ids: [one.suggestion_id] }), (await ask<ProactiveStanding>("/proactive")).suggestions[0]!.unseen], [true, { ok: true }, undefined]);
+
+  await client.invoke(person, { capability_id: "pages.update" } as never, { id: people, markdown: "一共 19 人。" } as never);
+  const again = (await ask<ProactiveStanding>("/proactive")).suggestions[0]!;
+  assert.deepEqual(again.draft?.changed, ["志愿者名单"], "the page names what says something else since");
+
+  const before = asked.length, started = await ask<ProactiveStart>("/proactive/start", { suggestion_id: one.suggestion_id });
+  assert.ok(started.state === "started");
+  const view = await until(async () => { const work = await ask<{ work: { state: string }; rounds: { materials: { title: string }[] }[] }>(`/works/${started.work_id}`); return work.work.state === "completed" ? work : undefined; }, "the round it started");
+  assert.deepEqual(view.rounds[0]!.materials.map(({ title }) => title), ["周三例会议程"], "the conversation shows that the draft came along");
+  const told = asked.slice(before).find(body => body.includes("changed_since"))!;
+  assert.ok(told.includes("18 人分三组") && told.includes("志愿者名单") && told.includes("11 月预算"), "the model gets the draft, what it was written from that changed, and what is missing");
+  assert.ok(told.includes("把议程放进周三的例会"), "and what its card told the person comes next");
+  const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
+  assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM assistant_drafts").get(), Object.assign(Object.create(null), { n: 0 }), "and the list keeps no copy");
+  db.close();
+  // In the conversation it goes the way of any material: once what it was written from is gone, no later round has its words.
+  await client.invoke(person, { capability_id: "pages.delete" } as never, { id: people } as never);
+  const since = asked.length;
+  await ask("/send", { work_id: started.work_id, text: "接着说说", request_id: crypto.randomUUID() });
+  const later = await until(async () => { const body = asked.slice(since).find(text => text.includes("接着说说")); return body; }, "the next round");
+  assert.ok(!later.includes("18 人分三组"), "a draft does not outlive its source there");
 });

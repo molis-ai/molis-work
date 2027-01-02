@@ -293,6 +293,8 @@ export interface AssistantMaterial {
   url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
+  /** What the Assistant wrote ahead and brings along itself (decision 163): what it was written from. It goes once the person can no longer read one of them; where one is a row of that `space`'s overview, or there is none, nobody can be asked again and only the round it came with has it. Set by the Host, never from a page. */
+  drawn_from?: readonly { kind: string; id: string; space?: string }[];
   /** What the Host read of the person's own terminal in this conversation when they sent: how many lines, and how many secrets it took out first. Never from a page. */
   terminal?: { lines: number; secrets?: number; /** The person keeps it from the Assistant: nothing was read. */ hidden?: true;
     /** The message that brought it into a round already running, as its turn names it (`steer.key`). */ input?: string };

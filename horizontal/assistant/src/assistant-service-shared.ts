@@ -192,6 +192,8 @@ export interface AssistantCaller {
   session_handoff?: readonly ReadMaterial[];
   /** What is new in the person's own terminal of this conversation, read by the Host for the message they send and never from HTTP input. */
   terminal_reading?: TerminalReading;
+  /** What the Assistant wrote ahead for the suggestion the person starts here, from the Host's own record and never from HTTP input. */
+  prepared_draft?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantMaterial;
   beforeStart?: () => Promise<void>;
   assertBeforeStart?: () => void;
 }

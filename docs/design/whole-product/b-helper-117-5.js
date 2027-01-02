@@ -11,15 +11,15 @@
 
   /* ---- 九类：是看出来的结果，不是只准看这些。开关就是各份技能自己的状态，关了以后点名还能用 ---- */
   const KIND = () => [
-    [L("提前准备", "Get ready ahead", "先回りの準備"), L("快到日子了，要用的东西还缺", "A date is close and something it needs is missing", "期日が近いのに、必要なものがまだない")],
-    [L("等人的事", "Waiting on someone", "返事待ち"), L("等得太久，或者会拖住别的事", "It has waited too long, or holds other work back", "待ちすぎているか、ほかの作業が止まる")],
-    [L("两边对不上", "Out of step", "食い違い"), L("同一件事，两处写得不一样", "Two places say different things about the same matter", "同じことが 2 か所で違っている")],
-    [L("做完核一遍", "Check the result", "終わったら確認"), L("标了完成，结果却找不到", "Marked done, but the result is nowhere to be found", "完了なのに、結果が見つからない")],
-    [L("可能用得上", "Might help", "役に立ちそう"), L("新来的东西，正好用在手上的事里", "Something new fits work under way", "新しく届いたものが、進行中の作業に使える")],
-    [L("照你的习惯", "Your usual way", "いつものやり方"), L("你平时会做的一步，这次还没做", "A step you usually take is missing this time", "いつもの手順が、今回はまだ")],
-    [L("往后看", "Looking ahead", "この先"), L("照现在的走势，过几天会怎样", "Where things will be in a few days at this pace", "今のペースで進むと数日後にどうなるか")],
-    [L("换个思路", "Another way", "別の考え方"), L("总在同一处卡住，有更直接的办法", "The same snag keeps coming back and there is a more direct way", "同じところで何度もつまずき、もっと直接的な方法がある")],
-    [L("用工具更省事", "Let a tool do it", "道具にまかせる"), L("连着几天手动做同一件事，能做成工作流、定时或技能", "The same thing by hand day after day could be a workflow, a schedule or a Skill", "何日も続く手作業を、ワークフロー・スケジュール・スキルにできる")]
+    [L("提前准备", "Prepare ahead", "事前準備の確認"), L("快到日子了，要用的东西还缺", "A date is close and something it needs is missing", "期日が近いのに、必要なものがまだない")],
+    [L("等待跟进", "Follow up on waits", "返事・進捗待ち"), L("等得太久，或者会拖住别的事", "It has waited too long, or holds other work back", "待ちすぎているか、ほかの作業が止まる")],
+    [L("信息不一致", "Mismatched details", "情報の食い違い"), L("同一件事，两处写得不一样", "Two places say different things about the same matter", "同じことが 2 か所で違っている")],
+    [L("核查完成结果", "Check completed results", "完了結果の確認"), L("标了完成，结果却找不到", "Marked done, but the result is nowhere to be found", "完了なのに、結果が見つからない")],
+    [L("发现可用新内容", "Spot useful updates", "活用できる新着"), L("新来的东西，正好用在手上的事里", "Something new fits work under way", "新しく届いたものが、進行中の作業に使える")],
+    [L("提醒常规步骤", "Check usual steps", "いつもの手順の確認"), L("你平时会做的一步，这次还没做", "A step you usually take is missing this time", "いつもの手順が、今回はまだ")],
+    [L("进度预判", "Look ahead", "先々の見通し"), L("照现在的走势，过几天会怎样", "Where things will be in a few days at this pace", "今のペースで進むと数日後にどうなるか")],
+    [L("改进重复问题", "Find a simpler way", "繰り返し課題の改善"), L("总在同一处卡住，有更直接的办法", "The same snag keeps coming back and there is a more direct way", "同じところで何度もつまずき、もっと直接的な方法がある")],
+    [L("自动化重复步骤", "Automate repeated steps", "繰り返し作業の自動化"), L("连着几天手动做同一件事，能做成工作流、定时或技能", "The same thing by hand day after day could be a workflow, a schedule or a Skill", "何日も続く手作業を、ワークフロー・スケジュール・スキルにできる")]
   ];
   /* 每件：哪一类、一句话、依据（图标、名字、原话、打开哪里）、点开始处理会做什么 */
   const ITEM5 = () => ({
@@ -33,14 +33,61 @@
     way: { k: 7, u: L("这是助理的看法", "This is the assistant's view", "アシスタントの意見"), t: L("入口改了一次，三处都要跟着改，不如只写一处", "One change to the entrance meant three edits. Better to write it once", "入口が 1 回変わるたびに 3 か所を直している。1 か所にまとめたほうがよい"), b: [["doc", L("入场指引", "Entry guide", "入場案内"), L("写了一遍入口和时间", "States the gate and time", "入口と時刻を記載"), "doc:guide"], ["doc", L("志愿者提醒", "Volunteer reminder", "ボランティアへの連絡"), L("又写了一遍，漏改过", "States them again, and was missed once", "同じ内容を再掲、修正漏れあり"), "doc:vol"]], a: L("把入口说明单放一处，别处都引用它，先给你看", "keep the entrance in one place and have the others refer to it, and show you first", "入口の説明を 1 か所に置き、ほかはそれを参照する形にして、先に見せる") },
     /* 117-7：昨天说了「明天再说」的，和点过「开始处理」还没办完的 */
     back: { k: 2, u: "", d: L("昨天你说明天再说。刚重读过，两处还是不一样。", "You said tomorrow. Just read again: the two still disagree.", "昨日「明日また」としたものです。読み直しましたが、まだ食い違っています。"), t: L("志愿者提醒里还写着南门，场地已改到东门", "The volunteer reminder still says south gate, but the venue moved it to the east gate", "ボランティアへの連絡は南門のまま。会場は東門に変更した"), b: [["doc", L("志愿者提醒", "Volunteer reminder", "ボランティアへの連絡"), L("「17:30 在南门集合」", "“Meet at the south gate at 17:30”", "「17:30 に南門に集合」"), "doc:vol"], ["mail", L("场地来信", "Venue letter", "会場からの連絡"), L("「入口改到东门」", "“Entry moves to the east gate”", "「入口は東門に変わります」"), "src:venue"]], a: L("把提醒改成东门，改完给你看", "change the reminder to the east gate and show you", "連絡を東門に直して見せる") },
+    /* 117-8：能先写的那部分已经写好。草稿本身在 DRAFT8 */
+    agenda: { k: 0, t: L("周三 10:00 例会，议程还没写", "Wednesday's 10:00 meeting has no agenda yet", "水曜 10:00 の定例、議題がまだない"), b: [["cal", L("周例会", "Weekly meeting", "週次定例"), L("周三 10:00，1 小时", "Wednesday at 10:00, one hour", "水曜 10:00、1 時間"), "cal"], ["doc", L("上周例会记录", "Last week's notes", "先週の議事録"), L("「下次先定入口和候补」", "“Settle the entrance and the waiting list first”", "「次回はまず入口とキャンセル待ちを決める」"), "doc:guide"]], a: L("把议程放进周三的例会", "put the agenda into Wednesday's meeting", "水曜の定例に議題を入れる") },
+    ask: { k: 1, t: L("指示牌尺寸问了印刷厂 3 天没回，周五要定稿", "No answer from the printer about the sign size for 3 days, and it closes on Friday", "案内板のサイズを印刷所に聞いて 3 日、返事がない。締切は金曜"), b: [["mail", L("给印刷厂的信", "Letter to the printer", "印刷所へのメール"), L("「指示牌最大能做多大？」，3 天前", "“How large can the sign be?”, 3 days ago", "「案内板は最大どのくらい？」3 日前"), "src:venue"], ["cal", L("指示牌定稿", "Sign deadline", "案内板の締切"), L("周五 18:00", "Friday at 18:00", "金曜 18:00"), "cal"]], a: L("把这条消息给你看过收件人再发", "show you the recipient, then send this message", "宛先を確認してもらってから、このメッセージを送る") },
     stuck: { k: 1, o: 1, t: L("桌椅数量问了场地 2 天还没回，印刷厂明天要定稿", "The venue hasn't answered about tables for 2 days, and the printer closes tomorrow", "机と椅子の数を会場に聞いて 2 日、返事がない。印刷の締切は明日"), b: [["chat", L("确认桌椅数量", "Confirm the tables", "机と椅子の数を確認"), L("在等场地回信，2 天前点的「开始处理」", "Waiting for the venue since you pressed Start 2 days ago", "会場の返事待ち。2 日前に「開始する」"), "home"], ["cal", L("印刷厂收稿", "Print deadline", "印刷の締切"), L("明天 18:00", "Tomorrow at 18:00", "明日 18:00"), "cal"]], a: L("这件你已经交给助理了，还没办完。", "You already handed this over, and it isn't finished.", "すでに任せた件で、まだ終わっていません。") }
+  });
+
+  /* ---- 117-8：能先写的那部分已经写好，就放在那条建议里。只在 117-8 这一组的屏里出现（F().p8）。
+     open 展开着哪一份；late 哪一份还没写好；old 哪一份写好以后材料又改过。b 是草稿本身，m 是还缺什么，o 是哪样东西后来改过 ---- */
+  const NAMES8 = () => L("陈雨 林舟 赵宁 何青 孙乐 周岚 吴迪 郑可 冯夏 许言 沈禾 韩松 唐果 曹野 彭湃 邓曦 蒋月 罗安", "Amy Leo Nina Owen Ruth Sam Tess Uma Vic Wren Alba Ben Cleo Dan Elsa Finn Gia Hugo", "青木 石田 上野 江口 岡田 加藤 木村 久保 小林 佐藤 清水 鈴木 高橋 田中 中村 西田 橋本 松本").split(" ");
+  const DRAFT8 = () => ({
+    agenda: { n: L("周三例会议程", "Agenda for Wednesday", "水曜の議題"), b: `<ol>${[L("入口改到东门：指引和提醒谁来改完", "East gate: who finishes the guide and the reminder", "東門への変更：案内と連絡を誰が直すか"), L("夜场快报满：要不要开候补", "Night show nearly full: open a waiting list or not", "夜の回がほぼ満席：キャンセル待ちを設けるか"), L("指示牌周五收稿：尺寸还在等印刷厂", "Sign closes on Friday: still waiting for the size", "案内板は金曜締切：サイズは印刷所の返事待ち"), L("11 月预算", "November budget", "11 月の予算")].map(x => `<li>${x}</li>`).join("")}</ol>`, m: L("11 月预算的数字，项目里没找到", "the November budget figure. It isn't anywhere in the project", "11 月の予算額。プロジェクト内に見つかりませんでした") },
+    ask: { n: L("催问印刷厂的消息", "Message to the printer", "印刷所への確認メッセージ"), b: `<p>${L("您好，周一问过东门指示牌最大能做多大，想再确认一下。我们周五 18:00 要定稿，方便的话请在周四中午前回复，谢谢。", "Hello, on Monday I asked how large the east gate sign can be, and I'd like to check again. We close the artwork on Friday at 18:00, so a reply by Thursday noon would help a lot. Thank you.", "お世話になっております。月曜に東門の案内板の最大サイズを伺った件で、改めて確認のご連絡です。入稿は金曜 18:00 のため、木曜の正午までにご返信いただけると助かります。よろしくお願いいたします。")}</p>` },
+    gate: { n: L("提醒要改的一处", "One change to the reminder", "連絡の修正 1 か所"), b: `<p>${L("17:30 在<del>南门</del> <ins>东门</ins>集合，领胸牌和手电。", "Meet at the <del>south gate</del> <ins>east gate</ins> at 17:30 for badges and torches.", "17:30 に<del>南門</del> <ins>東門</ins>に集合し、名札と懐中電灯を受け取ってください。")}</p>` },
+    sheet: { n: L("走位签到表", "Walk-through sign-in", "会場リハの受付表"), b: `<table class="p8tb"><thead><tr><th>${L("姓名", "Name", "名前")}</th><th>${L("分组", "Team", "担当")}</th><th>${L("到场时间", "Arrived", "到着")}</th><th>${L("签名", "Signature", "署名")}</th></tr></thead><tbody>${NAMES8().map((n, i) => `<tr><td>${n}</td><td>${[L("入口", "Gate", "入口"), L("座位", "Seats", "座席"), L("放映", "Projection", "上映")][Math.floor(i / 6)]}</td><td></td><td></td></tr>`).join("")}</tbody></table>`, o: L("志愿者名单", "Volunteer list", "ボランティア名簿") }
+  });
+  const p8 = () => F().p8, has8 = id => !!p8() && p8().late !== id && !!DRAFT8()[id];
+  /* 没展开时只说有草稿；展开以后草稿就在下面，右边换回类别，一件事不说两遍 */
+  const r8 = id => has8(id) ? `<span class="p8g">${L("有草稿", "Draft", "下書きあり")}</span><span class="p8k">${kindOf(id)}</span>` : kindOf(id);
+  const draft8 = id => {
+    if (!has8(id)) return ""; const d = DRAFT8()[id], on = p8().open === id, old = p8().old === id;
+    return `<div class="p8d ${on ? "open" : ""}" data-p8="${id}"><div class="p8h"><button class="p8t" data-a="p8open" data-v="${id}" aria-expanded="${on}" aria-controls="p8-${id}">${I("edit")}<span class="low">${L("草稿", "Draft", "下書き")}</span><span class="b el">${d.n}</span>${d.m ? `<span class="low sm p8n">${L("还缺 1 项", "1 missing", "不足 1 件")}</span>` : ""}${I("down")}</button></div>
+      ${old ? `<p class="p8o sm">${I("clock")}<span>${L(`写好以后，「${d.o}」又改过`, `“${d.o}” changed after this was written`, `作成後に「${d.o}」が変更されました`)}</span></p>` : ""}
+      <div class="p8b" id="p8-${id}" ${on ? "" : "inert"}><div><div class="p8x">${d.b}${d.m ? `<p class="p8m sm"><b>${L("还缺", "Missing", "不足")}</b>${d.m}</p>` : ""}<div class="p8c">${bt(I("copy") + L("复制", "Copy", "コピー"), "p8copy", id, "q s")}</div></div></div></div></div>`;
+  };
+  const note8 = id => p8()?.old === id ? L("点「开始处理」，助理先按改过的内容更新草稿，再建成表格。", "Start has the assistant update the draft to match, then make the table.", "「開始する」を押すと、アシスタントが変更に合わせて下書きを直し、表を作ります。")
+    : ({ agenda: L("点「开始处理」，助理先核对草稿，再放进周三的例会。", "Start has the assistant check the draft, then add it to Wednesday's meeting.", "「開始する」を押すと、アシスタントが下書きを確認し、水曜の定例に入れます。"), ask: L("点「开始处理」，助理先看有没有回信，再给你看收件人。你点头才发。", "Start has the assistant look for a reply, then show you the recipient. It sends only when you say so.", "「開始する」を押すと、返信の有無を確かめてから宛先を見せます。送るのは、あなたが承認してからです。"), gate: L("点「开始处理」，助理先核对，再改提醒。改完能撤销。", "Start has the assistant check, then change the reminder. You can undo it.", "「開始する」を押すと、アシスタントが確認してから連絡を直します。元に戻せます。"), sheet: L("点「开始处理」，助理先核对名单，再建成表格。", "Start has the assistant check the list, then make the table.", "「開始する」を押すと、アシスタントが名簿を確認し、表を作ります。") })[id];
+  /* 层贴着底边往上长。自己到的草稿（keep）让下面的按钮一步不动：长到顶以后，多出来多少就往下滚多少。本人点开的不用，按钮贴在底边 */
+  const grow8 = (box, show, keep) => {
+    const pop = $("#pop"), over = () => pop.scrollHeight - pop.clientHeight, y = pop.scrollTop, was = keep ?? 0, hold = () => { if (keep != null && pop.isConnected) pop.scrollTop = y + Math.max(0, over() - was); };
+    const h = box.scrollHeight; if (still()) return hold(); const an = box.animate([{ height: (show ? 0 : h) + "px", opacity: show ? 0 : 1 }, { height: (show ? h : 0) + "px", opacity: show ? 1 : 0 }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+    const tick = () => { hold(); if (an.playState === "running") requestAnimationFrame(tick); }; tick(); an.onfinish = hold;
+  };
+  const come8 = id => {
+    if (p8()?.late !== id) return; p8().late = ""; const row = $(`#pop [data-k="p5${id}"]`), pop = $("#pop"); if (!row) return; const over = pop.scrollHeight - pop.clientHeight;
+    $(".c2h .r", row).innerHTML = r8(id); $(".p8w", row).insertAdjacentHTML("beforeend", draft8(id)); $("[data-first]", row).innerHTML = note8(id); if (row.classList.contains("open")) grow8($(".p8w", row), true, over);
+  };
+  Object.assign(A, {
+    p8open: id => {
+      const d = $(`#pop [data-p8="${id}"]`), on = p8().open !== id; if (!d) return; p8().open = on ? id : ""; const b = $(".p8b", d);
+      if (on) d.classList.add("open"); grow8(b.firstElementChild, on); if (!on) still() ? d.classList.remove("open") : setTimeout(() => d.classList.toggle("open", p8()?.open === id), 235);
+      b.inert = !on; $(".p8t", d).setAttribute("aria-expanded", on);
+    },
+    p8copy: async id => {
+      const d = document.createElement("div"); d.innerHTML = DRAFT8()[id].b; $$("del", d).forEach(x => x.remove()); $$("tr", d).forEach(x => x.append("\n")); $$("td,th", d).forEach(x => x.append("\t")); $$("li", d).forEach((x, i) => { x.prepend(`${i + 1}. `); x.append("\n"); });
+      const b = $(`#pop [data-a=p8copy][data-v="${id}"]`), say = (i, t) => { if (b?.isConnected) b.innerHTML = I(i) + t; };
+      try { await navigator.clipboard.writeText(d.textContent.trim()); say("check", L("已复制", "Copied", "コピーしました")); } catch { say("copy", L("没复制上，再试一次", "Couldn't copy. Try again", "コピーできませんでした。もう一度")); }
+      setTimeout(() => say("copy", L("复制", "Copy", "コピー")), 1800);
+    }
   });
 
   /* ---- 圆里「建议」一栏：和别的几件同一种行，展开是两边的原话和点了会做什么 ---- */
   const kindOf = id => KIND()[ITEM5()[id].k][0];
-  A.c2add(Object.fromEntries(["gate", "sheet", "photo", "wait", "habit", "trend", "way", "tool", "back", "stuck"].map(id => ["p5" + id, {
-    g: "sug", i: "spark", t: () => ITEM5()[id].t, r: () => kindOf(id),
-    h: () => `<div class="p5bs">${ITEM5()[id].b.map(([i, n, q, v]) => `<button class="p5b" data-a="open" data-v="${v}">${I(i)}<span class="b">${n}</span><span class="low el">${q}</span></button>`).join("")}</div>${ITEM5()[id].d ? `<p class="sm p5n">${ITEM5()[id].d}</p>` : ""}${ITEM5()[id].u ? `<p class="sm p5n"><span class="b4tg">${L("推测", "Inferred", "推測")}</span>${ITEM5()[id].u}</p>` : ""}<p class="low sm p5n">${ITEM5()[id].o ? ITEM5()[id].a : L(`点「开始处理」，助理会${ITEM5()[id].a}。`, `Start has the assistant ${ITEM5()[id].a}.`, `「開始する」を押すと、アシスタントが${ITEM5()[id].a}。`)}</p>`,
+  A.c2add(Object.fromEntries(["gate", "sheet", "photo", "wait", "habit", "trend", "way", "tool", "back", "stuck", "agenda", "ask"].map(id => ["p5" + id, {
+    g: "sug", i: "spark", t: () => ITEM5()[id].t, r: () => r8(id),
+    h: () => `<div class="p5bs">${ITEM5()[id].b.map(([i, n, q, v]) => `<button class="p5b" data-a="open" data-v="${v}">${I(i)}<span class="b">${n}</span><span class="low el">${q}</span></button>`).join("")}</div>${ITEM5()[id].d ? `<p class="sm p5n">${ITEM5()[id].d}</p>` : ""}${ITEM5()[id].u ? `<p class="sm p5n"><span class="b4tg">${L("推测", "Inferred", "推測")}</span>${ITEM5()[id].u}</p>` : ""}<div class="p8w">${draft8(id)}</div><p class="low sm p5n" data-first>${has8(id) ? note8(id) : ITEM5()[id].o ? ITEM5()[id].a : L(`点「开始处理」，助理会${ITEM5()[id].a}。`, `Start has the assistant ${ITEM5()[id].a}.`, `「開始する」を押すと、アシスタントが${ITEM5()[id].a}。`)}</p>`,
     go: () => [ITEM5()[id].o ? bt(L("回到原对话", "Open original conversation", "元の会話を開く"), "toast", L("回到你点「开始处理」时开的那段对话", "Goes back to the conversation Start opened", "「開始する」で開いた会話に戻ります"), "s") : bt(L("开始处理", "Start", "開始する"), "p5go", id, "s"), bt(L("暂不需要", "Dismiss", "不要"), "c2do", `p5${id}|${L("已忽略，没有变化就不再提", "Dismissed until it changes", "変化があるまで出しません")}|1`, "q s")],
     more: () => bt(L("不再提示此类", "Don't suggest this type", "この種類は提案しない"), "p5mute", id, "q s"),
     /* 忽略以后还有一种答复：明天再说。关掉整类的、已经说过明天的，不再给 */
@@ -52,7 +99,7 @@
     p5mute: id => { p().off.push(ITEM5()[id].k); A.c2do(`p5${id}|${L(`「${kindOf(id)}」关了，设置里能再打开`, `“${kindOf(id)}” is off. Turn it on again in Settings`, `「${kindOf(id)}」を止めました。設定で再開できます`)}|1`); },
     p5go: id => {
       if (p().lost) { p().lost = 0; return A.c2do(`p5${id}|${GONE()}`); }
-      const from = $(`#pop [data-k="p5${id}"]`)?.getBoundingClientRect(); F().p5c = { id, st: "chk", ch: p().ch }; p().ch = 0; if (from) transfer(from, "cap", { n: ITEM5()[id].t, i: "spark" });
+      const from = $(`#pop [data-k="p5${id}"]`)?.getBoundingClientRect(); F().p5c = { id, st: "chk", ch: p().ch, dr: has8(id) }; p().ch = 0; if (from) transfer(from, "cap", { n: ITEM5()[id].t, i: "spark" });
       F().c2.has = F().c2.has.filter(k => k !== "p5" + id); S.pop = null; S.last = S.last || "home"; S.conv = true; pops(); re(); step5();
     },
     p5undo: () => { F().p5c.st = "un"; talk(); toast(L("改回原来的了", "Put back as it was", "元に戻しました"), () => { F().p5c.st = "ok"; talk(); }); }
@@ -107,13 +154,18 @@
     : c.id === "tool" ? [L("搭好了，照你这 4 天的做法，两步。现在是关着的，你看过再打开。", "It's set up the way you did it these four days, in two steps. It is off until you look it over and turn it on.", "この 4 日間のやり方どおり、2 つの手順で組みました。今はオフです。確認してからオンにしてください。"), `<div class="p5d p5wf"><ol><li>${L("报名表里有新报名", "When there is a new signup", "申込一覧に新しい申込が入ったら")}</li><li>${L("把邮箱加进「通知名单」，已经在的跳过", "Add the email to the notice list, skipping ones already there", "メールアドレスを「連絡名簿」に追加。登録済みは飛ばす")}</li></ol><div class="fx wrap">${bt(L("打开看看", "Look it over", "確認する"), "open", "flow", "s")}<span class="low sm">${L("还没启用", "Not on yet", "まだオフ")}</span></div></div>`]
     : c.id === "way" ? [L("三处写的还是同一件事。我先把入口说明单放一处，指引和提醒怎么引用它，你看看再换。", "All three still state the same thing. I've put the entrance in one place. Look at how the guide and reminder would refer to it before I switch them.", "3 か所とも同じ内容のままです。入口の説明を 1 か所に置きました。案内と連絡からどう参照するか、切り替える前に確認してください。"), `<button class="p5b" data-a="toast" data-v="${none()}">${I("doc")}<span class="b">${L("入口与时间", "Entrance and time", "入口と時刻")}</span><span class="low el">${L("新建，还没被引用", "New, not referred to yet", "新規、まだ参照なし")}</span></button>`]
     : [L("场地的信还是东门，提醒第 2 段还是南门。改好了：", "The venue's letter still says east, and the reminder's second paragraph still said south. Now fixed:", "会場の連絡は東門のまま、第 2 段落は南門のままでした。直しました："), `<div class="p5d"><p>${L("17:30 在<del>南门</del> <ins>东门</ins>集合，领胸牌和手电。", "Meet at the <del>south gate</del> <ins>east gate</ins> at 17:30 for badges and torches.", "17:30 に<del>南門</del> <ins>東門</ins>に集合し、名札と懐中電灯を受け取ってください。")}</p><div class="fx wrap">${bt(L("打开提醒", "Open it", "開く"), "open", "doc:vol", "s")}${bt(L("撤销", "Undo", "元に戻す"), "p5undo", "", "s q")}</div></div><p class="low sm" style="margin:10px 0 0">${L("这份还没发。要发给 18 位志愿者，跟我说一声，发之前会再问你。", "It hasn't been sent. Say so if it should go to the 18 volunteers, and I'll check with you first.", "まだ送っていません。18 人に送るなら声をかけてください。送る前に確認します。")}</p>`];
+  /* 带着草稿开始：说清核对出什么、改了草稿哪里，再说放到了哪 */
+  const DONE8 = c => c.id === "sheet" ? [L("核对过了：名单今早多了 1 人，草稿里没有。我把田原补进「放映」组，建成了表格，现在 19 人。", "Checked: one person joined the list this morning and wasn't in the draft. I added Tahara to Projection and made the table. It has 19 people now.", "確認しました。今朝、名簿に 1 人増えていて、下書きにはありませんでした。田原さんを「上映」に加えて表を作りました。全部で 19 人です。"), `<button class="p5b" data-a="toast" data-v="${none()}">${I("table")}<span class="b">${L("走位签到表", "Walk-through sign-in", "会場リハの受付表")}</span><span class="low el">${L("新建的表格，19 人", "New table, 19 people", "新しい表、19 人")}</span></button>`]
+    : c.id === "agenda" ? [L("例会还是周三 10:00，四条都还没定。议程放进去了。11 月预算的数字还是没找到，你知道的话告诉我，我补上。", "The meeting is still Wednesday at 10:00 and all four points are open. The agenda is in. I still can't find the November budget. Tell me the figure and I'll add it.", "定例は水曜 10:00 のまま、4 件とも未決です。議題を入れました。11 月の予算額はまだ見つかりません。わかれば教えてください。書き足します。"), `<button class="p5b" data-a="open" data-v="cal">${I("cal")}<span class="b">${L("周例会", "Weekly meeting", "週次定例")}</span><span class="low el">${L("周三 10:00，写好了议程", "Wednesday at 10:00, agenda added", "水曜 10:00、議題あり")}</span></button>`]
+    : c.id === "ask" ? [L("刚看过，印刷厂还没回。消息按草稿准备好了，收件人是 print@harbor.example。要发吗？", "Just checked: still no reply. The message is ready as drafted, to print@harbor.example. Send it?", "確認しましたが、まだ返事はありません。下書きどおりに用意しました。宛先は print@harbor.example です。送りますか？"), `<div class="p5d">${DRAFT8().ask.b}<div class="fx wrap">${bt(L("发送", "Send", "送信"), "toast", none(), "p s")}${bt(L("先不发", "Not now", "今は送らない"), "toast", none(), "s q")}</div></div>`]
+    : DONE5(c);
   const TALK5 = () => {
     const c = F().p5c, x = ITEM5()[c.id];
-    const body = c.st === "chk" ? says(0, `<span class="low" role="status">${L("先核对现在的情况…", "Checking how things stand now…", "今の状況を確認中…")}</span>`)
+    const body = c.st === "chk" ? says(0, `<span class="low" role="status">${c.dr ? L("正在核对草稿用到的内容…", "Checking what the draft was based on…", "下書きのもとになった内容を確認中…") : L("先核对现在的情况…", "Checking how things stand now…", "今の状況を確認中…")}</span>`)
       : c.ch ? says(0, L("不用改了。你 10 分钟前已经把提醒改成东门，和场地的信一致。", "No change needed. You changed the reminder to the east gate 10 minutes ago, and it matches the venue's letter.", "直す必要はありません。10 分前にあなたが東門に直していて、会場の連絡と一致しています。"), `<button class="p5b" data-a="open" data-v="doc:vol">${I("doc")}<span class="b">${L("志愿者提醒", "Volunteer reminder", "ボランティアへの連絡")}</span><span class="low el">${L("「17:30 在东门集合」", "“Meet at the east gate at 17:30”", "「17:30 に東門に集合」")}</span></button>`)
       : c.st === "un" ? says(0, L("改回南门了。要怎么改，跟我说。", "Back to the south gate. Tell me how you'd like it.", "南門に戻しました。どう直すか教えてください。"))
-      : says(0, ...DONE5(c));
-    return `<div class="p5fr">${I("spark")}<span><span class="low sm">${L("从建议开始", "Started from a suggestion", "提案から開始")}</span><br>${x.t}</span></div>${body}`;
+      : says(0, ...(c.dr ? DONE8 : DONE5)(c));
+    return `<div class="p5fr">${I("spark")}<span><span class="low sm">${L("从建议开始", "Started from a suggestion", "提案から開始")}</span><br>${x.t}${c.dr ? `<span class="p8a low sm">${I("edit")}${L(`带着草稿「${DRAFT8()[c.id].n}」`, `With the draft “${DRAFT8()[c.id].n}”`, `下書き「${DRAFT8()[c.id].n}」つき`)}</span>` : ""}</span></div>${body}`;
   };
   { const c0 = REG.chat.render; REG.chat.render = id => { const x = c0(id); if (!F().p5c) return x; const at = x.indexOf('<div class="th">'); return at < 0 ? x : `${x.slice(0, at)}<div class="th">${TALK5()}${msgs(S.last)}</div></div>`; }; }
 
@@ -122,7 +174,7 @@
   const PER = 32, USED = 64, NS = () => [L("1 件", "1", "1 件"), L("3 件", "3", "3 件"), L("5 件", "5", "5 件")];
   const OFF5 = () => `<div class="p5s"><p class="p5big">${L("打开项目时，助理先看一遍；之后有变化，等改动停下来再看。有值得说的，就放进输入框左边那个圆里。", "The assistant looks when you open a project, and again once changes settle. If something is worth saying, it goes into the circle left of the input.", "プロジェクトを開いたときにアシスタントが一度確認し、その後は変更が落ち着いたところでまた確認します。伝えることがあれば、入力欄の左の丸に入れます。")}</p>
     <div class="p5ex" aria-label="${L("例子", "Example", "例")}" inert><div class="c2z">${L("建议", "Suggestions", "提案")}</div><div class="c2i"><div class="c2h">${I("spark")}<span class="nm">${ITEM5().gate.t}</span><span class="r">${KIND()[2][0]}</span></div><div class="fx p5exa">${bt(L("开始处理", "Start", "開始する"), "", "", "s")}${bt(L("暂不需要", "Dismiss", "不要"), "", "", "q s")}</div></div></div>
-    <ul class="p5l"><li>${L("只看你开着的项目，没打开的不看；也参考长期记忆和工作记录里你的做法", "Only projects you have open, never closed ones, with your habits from memory and work records", "見るのは開いているプロジェクトだけ。記憶と作業記録にあるあなたのやり方も参考にする")}</li><li>${L("只读，也不上网查。你点了「开始处理」，它才动手", "Read-only, with no web searches. It acts only after you press Start", "読むだけで、ウェブ検索もしない。「開始する」を押すまで何もしない")}</li><li>${L("新的来了在输入框上面说一声就收回，没有系统通知和声音；没有要说的，就什么都不出现", "A new one speaks up above the input, then goes back in. No system notifications or sounds. With nothing to say, nothing appears", "新しいものは入力欄の上でひとこと伝えて戻る。システム通知も音もなし。伝えることがなければ何も出ない")}</li><li>${L("会用你的模型，变化多就看得多。默认不设上限，打开后能设", "It uses your model, and looks more when more changes. No limit unless you set one", "お使いのモデルを使用。変化が多いほど確認も増える。上限は初期設定ではなし、あとで設定できる")}</li></ul>
+    <ul class="p5l"><li>${L("只看你开着的项目，没打开的不看；也参考长期记忆和工作记录里你的做法", "Only projects you have open, never closed ones, with your habits from memory and work records", "見るのは開いているプロジェクトだけ。記憶と作業記録にあるあなたのやり方も参考にする")}</li><li>${L("能先写的，会写成草稿放进建议里。你点「开始处理」之前，不改你的任何内容，也不上网查", "What can be written ahead goes into the suggestion as a draft. Until you press Start it changes nothing of yours and never searches the web", "先に書けるものは、下書きにして提案に添える。「開始する」を押すまで、あなたの内容は何も変えず、ウェブ検索もしない")}</li><li>${L("新的来了在输入框上面说一声就收回，没有系统通知和声音；没有要说的，就什么都不出现", "A new one speaks up above the input, then goes back in. No system notifications or sounds. With nothing to say, nothing appears", "新しいものは入力欄の上でひとこと伝えて戻る。システム通知も音もなし。伝えることがなければ何も出ない")}</li><li>${L("会用你的模型，变化多就看得多。默认不设上限，打开后能设", "It uses your model, and looks more when more changes. No limit unless you set one", "お使いのモデルを使用。変化が多いほど確認も増える。上限は初期設定ではなし、あとで設定できる")}</li></ul>
     <div class="fx wrap" style="margin-top:28px">${bt(L("打开主动帮手", "Turn on", "オンにする"), "p5on", "", "p")}</div></div>`;
   const STOP5 = () => {
     const s = p().st, w = {
@@ -168,7 +220,7 @@
   }; }
 
   /* ---- 屏 ---- */
-  { const t0 = A.topic; A.topic = i => { Object.assign(F(), { p5: null, p7l: "", p5r: 0, p5c: null, p5a: "", p5ao: "", p5ids: null }); off5(); t0(i); }; }
+  { const t0 = A.topic; A.topic = i => { Object.assign(F(), { p5: null, p7l: "", p8: null, p5r: 0, p5c: null, p5a: "", p5ao: "", p5ids: null }); off5(); t0(i); }; }
   const set5 = (o = {}) => () => { F().p5 = null; Object.assign(p(), o); one("set:helper"); };
   /* 圆里那一层：在哪一页都一样，这里放在文档上看 */
   const ring5 = (has, o = {}, then) => () => { F().p5 = null; F().p7l = ""; Object.assign(p(), o); Object.assign(F(), { p5r: 1, c2: { has, got: {}, open: o.open || "", later: null, n: 2 }, c2re: "", c2sent: "", cv: "", ask: false, ag: false }); S.msgs = {}; if (o.split) at([[["home", "doc:guide"], "doc:guide"], [["data:signup"]]]); else one(o.m ? "home" : "doc:guide", { m: o.m || "p:river" }); if (!o.open && has[0] && !has[0].startsWith("p5")) F().c2.open = has[0]; if (!o.shut) S.pop = "at|c2"; pops(); foot(); then?.(); };
@@ -213,5 +265,20 @@
     ["p7-why", L("为什么没说话", "Why it stayed quiet", "何も言わなかった理由"), L("设置最上面，每个看过的项目一行：没有要紧的变化、你已经在办，或者依据不够", "At the top of settings, one line per project: no changes that matter, already in hand, or not enough to go on", "設定の先頭に、プロジェクトごとに 1 行。大きな変化なし・対応中・根拠不足"), set5({ why: 1 })],
     ["p7-off", L("打开之前", "Before it is on", "オンにする前"), L("什么时候看、会多用模型，都先说清", "When it looks and that it may use more of your model, said up front", "いつ見るか、モデルの使用が増えることを先に伝える"), set5({ on: 0 })],
     ["p7-auto", L("在「自动」里", "In Schedule", "Schedule での表示"), L("时间写成「有变化时」，展开写清 10 分钟和 1 小时", "Listed as On changes. Opened, it states the 10 minutes and the hour", "「変化したとき」と表示。開くと 10 分と 1 時間の条件がわかる"), () => { F().p5a = "ok"; F().p5ao = 1; one("autos"); }]
+  ] }));
+
+  /* ---- 117-8：建议里带着写好的草稿 ---- */
+  const ring8 = (has, o = {}, then) => () => { ring5(has, o, () => { F().p8 = { open: o.draft || "", late: o.late || "", old: o.old || "" }; pops(); then?.(); })(); };
+  batch("117-8", () => ({ n: L("先写好草稿", "Drafts ready ahead", "先に下書き"), s: [
+    ["p8-one", L("建议里有草稿", "A draft inside", "下書きつきの提案"), L("没展开的写着「有草稿」；展开以后，依据下面多一行草稿，写明还缺几项", "Closed rows say Draft. Opened, the draft sits below the sources, with how much is missing", "閉じた行には「下書きあり」。開くと根拠の下に下書きがあり、不足の件数も示す"), ring8(["send", "p5agenda", "p5ask", "p5photo"], { open: "p5agenda" })],
+    ["p8-miss", L("展开，还缺一项", "Opened, with a gap", "開いた状態・不足あり"), L("原处看全文，能复制；项目里找不到的单列出来，不编", "Read it in place and copy it. What the project doesn't say is listed, never made up", "その場で全文を読み、コピーできる。見つからないものは作らずに示す"), ring8(["send", "p5agenda", "p5ask"], { open: "p5agenda", draft: "agenda" })],
+    ["p8-ask", L("一条短消息", "A short message", "短いメッセージ"), L("只写不发。自己复制走也行；点「开始处理」才准备发送，发之前再问", "Written, not sent. Copy it yourself, or press Start and it asks again before sending", "書くだけで送らない。自分でコピーしてもよい。「開始する」でも送る前に確認する"), ring8(["send", "p5ask", "p5agenda"], { open: "p5ask", draft: "ask" })],
+    ["p8-fix", L("改前改后", "Before and after", "修正前と後"), L("两处写得不一样时，草稿就是要改的那一句", "When two places disagree, the draft is the one line to change", "食い違いなら、下書きは直す 1 文"), ring8(["send", "p5gate", "p5agenda"], { open: "p5gate", draft: "gate" })],
+    ["p8-long", L("草稿很长", "A long draft", "長い下書き"), L("往下读，「开始处理」一直在底下；草稿里不再套一层滚动", "Scroll to read and Start stays at the bottom. The draft has no scroller of its own", "読み進めても「開始する」は下に残る。下書きの中に別のスクロールは作らない"), ring8(["send", "p5sheet", "p5agenda"], { open: "p5sheet", draft: "sheet" })],
+    ["p8-old", L("材料后来改过", "Changed since", "あとで変更あり"), L("写明是哪一样改了，不催、不出声；点「开始处理」先照新的改", "Says what changed, without a sound. Start updates the draft first", "何が変わったかを静かに示す。「開始する」で先に直す"), ring8(["send", "p5sheet", "p5agenda"], { open: "p5sheet", old: "sheet" })],
+    ["p8-late", L("开着时草稿才到", "It arrives while open", "開いている間に届く"), L("两秒后草稿写好：内容往上长，按钮停在原处，不会点错", "The draft arrives after two seconds. Content grows upward and the buttons stay where they are", "2 秒後に下書きが届く。内容は上に伸び、ボタンの位置は動かない"), ring8(["send", "p5agenda", "p5photo"], { open: "p5agenda", late: "agenda" }, () => { const k = p8(); setTimeout(() => { if (p8() === k) come8("agenda"); }, 2000); })],
+    ["p8-start", L("点了开始处理", "After Start", "「開始する」のあと"), L("先说核对出什么、草稿改了哪里，再说放到了哪", "First what the check found and what changed in the draft, then where it went", "確認でわかったことと下書きの変更点、そのあと置き場所"), () => { go5("sheet")(); F().p8 = { open: "", late: "", old: "" }; F().p5c.dr = true; draw(); }],
+    ["p8-send", L("要发出去的", "When it would go out", "送信が必要なとき"), L("草稿带到对话里，收件人给你看过，你点了才发", "The draft comes along, you see the recipient, and it goes only when you press Send", "下書きを会話に引き継ぎ、宛先を確認し、押したときだけ送る"), () => { go5("ask")(); F().p8 = { open: "", late: "", old: "" }; F().p5c.dr = true; draw(); }],
+    ["p8-off", L("设置里的说明", "What Settings says", "設定での説明"), L("打开之前就写明：会先写草稿，不改你的内容", "Said before it is on: it writes drafts ahead and changes nothing of yours", "オンにする前に示す：先に下書きを作るが、内容は変えない"), set5({ on: 0 })]
   ] }));
 }

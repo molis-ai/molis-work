@@ -847,8 +847,8 @@ fn mime_for(filename: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        admit_by_name_with, finish_capture, folder_entries, http_payload,
-        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
+        admit_by_name_with, finish_capture, folder_entries, http_payload, notify_admissions,
+        parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
     };
     use std::fs;
     use std::path::{Path, PathBuf};

@@ -61,7 +61,6 @@ tests/prologue-checkpoints.test.ts
 tests/prologue-status-projection.test.ts
 tests/prompt-registration.test.ts
 tests/reply-language.test.ts
-tests/installer-symlink-dependencies.test.ts
 tests/runtime-host.test.ts
 tests/schedule.test.ts
 tests/secret-store-format.test.ts

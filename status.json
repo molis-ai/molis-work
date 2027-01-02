@@ -1,29 +1,30 @@
 {
-  "revision": "d17cf6ccd5c107fe8b5fe95d09ba92fd8faf967d",
-  "generatedAt": "2027-01-02T06:25:13Z",
+  "revision": "73bb0d6e3bcc80ea99d367b9c5d1cb2c707a2b4a",
+  "generatedAt": "2027-01-02T06:31:18Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 2,
-    "next": 1,
-    "ready": 5,
+    "active": 3,
+    "next": 2,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "117-7",
       "118-6",
       "120-4"
     ],
     "next": [
+      "117-8",
       "118-7"
     ],
     "ready": [
       "57",
       "114-4",
       "115-8",
-      "116-5",
-      "117-7"
+      "116-5"
     ],
     "design": [],
     "check": [],
@@ -7169,15 +7170,19 @@
       "batch": "117",
       "title": "主动发现、持续跟进与周期报告",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "5130"
+      ],
+      "openPrs": [
+        "5130"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#5130 lane/117-7-changes-and-follow",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9004,7 +9009,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-7",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -9255,7 +9260,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d17cf6ccd5c107fe8b5fe95d09ba92fd8faf967d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/73bb0d6e3bcc80ea99d367b9c5d1cb2c707a2b4a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10191,12 +10196,12 @@
       "title": "116-5 · 记忆里没有的，助理先去搜以前的对话"
     },
     {
-      "number": 5126,
-      "title": "测试 · 待办词典核对复用插件页面的全仓扫描"
-    },
-    {
       "number": 5128,
       "title": "文稿：目标读不到时照实说，不再显示成未关联目标"
+    },
+    {
+      "number": 5131,
+      "title": "修复团队成员名册异常导致在职成员工作台被误归档"
     }
   ]
 }

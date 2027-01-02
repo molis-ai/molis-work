@@ -1,4 +1,4 @@
-import { childWork, editedPaths, isTerminalAgentPhase, type AgentCheckRun, type AgentRoundChecks, type AgentSubagentView, type CommandCheck, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { attemptsOf, childWork, editedPaths, isTerminalAgentPhase, type AgentCheckRun, type AgentRoundChecks, type AgentSubagentView, type CommandCheck, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { briefCommand, checkReasonText, format, quoted, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -64,13 +64,14 @@ export const leftOf = ({ end, failed_before }: Pick<HelperCommand, "end" | "fail
 export const helperFacts = ({ end, stale }: Pick<HelperCommand, "end" | "stale">): string => [uiText.text("coding.outcome.helper-ran"), ...(end === 0 ? [] : [endWords(end)]), ...(stale ? [uiText.text("coding.checks.stale")] : [])].join(" · ");
 
 /** What the sub-tasks of a round did in its own folder: of what was done in another one, or in another plugin, only that nothing was done here. */
-export const helpersIn = (folder: string | undefined, children: readonly (Partial<Pick<AgentSubagentView, "child_run" | "works_in" | "workspace_path" | "checks" | "earlier">> & { readonly state?: string; readonly activity?: readonly unknown[] })[]): NonNullable<WorkRound["children"]> =>
-  children.flatMap(child => {
+export const helpersIn = (folder: string | undefined, children: readonly (Partial<Pick<AgentSubagentView, "child_run" | "works_in" | "workspace_path" | "checks" | "earlier" | "started_at" | "ended_at">> & { readonly state?: string; readonly activity?: readonly unknown[] })[]): NonNullable<WorkRound["children"]> =>
+  children.flatMap((child): NonNullable<WorkRound["children"]> => {
     const { child_run, works_in, workspace_path, activity, state } = child;
     if (!child_run || !activity || folder === undefined) return [];
     const { session_id } = child_run, frozen = { directory: { canonical_path: folder } };
     return works_in || workspace_path !== folder ? [{ session_id, run: { activity: [], frozen } }]
-      : [{ session_id, run: { ...childWork({ ...child, activity: activity as WorkRound["run"]["activity"] }), frozen }, ...(state === "running" ? { going: true as const } : {}) }];
+      : [{ session_id, run: { ...childWork({ ...child, activity: activity as WorkRound["run"]["activity"] }), frozen },
+        attempts: attemptsOf({ ...child, activity: activity as WorkRound["run"]["activity"] }), ...(state === "running" ? { going: true as const } : {}) }];
   });
 
 /** The files only its sub-tasks wrote, each with whose it is. */

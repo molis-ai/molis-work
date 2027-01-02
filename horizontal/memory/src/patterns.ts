@@ -26,7 +26,8 @@ const MOST_SHOWN = 50;
 /** Each piece of work a memory came from. One the person wrote by hand came from none and counts as its own. */
 function worksOf({ entry, meta }: LocatedMemory, sources: readonly { event_id: string; version: string }[]): string[] {
   const works = meta.evidence.flatMap(({ ref }) => ref && typeof ref === "object" && ref.kind === "work" ? [ref.id] : []);
-  const sessions = sources.flatMap(source => readMemoryInputSource(source)?.session_id ?? []);
+  // What was said in a call of its own belongs to no conversation: each is a piece of work.
+  const sessions = sources.flatMap(source => { const named = readMemoryInputSource(source); return named ? [named.kind === "call" ? source.event_id : named.session_id] : []; });
   return works.length ? works : sessions.length ? sessions : [entry.memory_id];
 }
 /** What the person said behind the words it has. An account they rewrote keeps the messages it happened in, which may say what they took out of it. */

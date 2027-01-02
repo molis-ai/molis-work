@@ -160,6 +160,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * `led` those whose change set off the work it is for (`services.due.watch`). It grants nothing.
    */
   readonly pieces_of_work?: readonly PieceOfWork[];
+  /**
+   * Whether the request this call answers, which the person set off by a press or a key in the plugin's own page, has exactly these words as one of its
+   * values: how the Host tells what they wrote from what a plugin only says they did (`PromptCall.person_words`). Read from the request itself, and only
+   * where the shell saw the press; no plugin sees it.
+   */
+  readonly sent_by_page?: (words: string) => boolean;
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */
@@ -327,8 +333,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * Additional permissions come from the current consumer's declaration, not from action input.
    * Without a target, retain only the originating call's authority and lifetime (for disabling a binding). */
   readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
-  /** In-process narrowing only. The current source owner synchronously checks every actual formation source. Never persisted. */
-  readonly assert_memory_sources_current?: (sources: readonly Readonly<{ event_id: string; version: string; session_id: string }>[]) => void;
   /** Recheck permissions consumed directly by a judgment's consumer, without pretending it invoked another action. */
   readonly validate_permissions?: (permissions: readonly string[]) => void | Promise<void>;
   readonly signal?: AbortSignal;
@@ -645,9 +649,10 @@ export interface ActionMetadata {
    *
    * `state` is the path to where the object stands now, in the owner's own word for it (`done`, `closed`): whatever waits for the object is told it
    * (`ObjectChange`). A word, never a sentence or anything the person wrote. `made`: the object is there only since this call, new or put back after it
-   * was deleted; an `intake` of this kind says so already.
+   * was deleted; an `intake` of this kind says so already. Where the same request asked again answers with what it made before, `unless` is the path to
+   * the yes-or-no in the output that says so, also beside an `intake`.
    */
-  readonly result_subject?: { readonly kind?: string; readonly id: string; readonly revision?: string; readonly state?: string; readonly made?: true } | false;
+  readonly result_subject?: { readonly kind?: string; readonly id: string; readonly revision?: string; readonly state?: string; readonly made?: true | { readonly unless: string } } | false;
   /**
    * A command that deletes the very object it is asked to: the one its `input_subject` names, or `id` in its input. Whatever waits for that
    * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.

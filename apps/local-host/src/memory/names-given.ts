@@ -1,11 +1,12 @@
-import { type ActionCallContext, type ActionClient, type ActionView, findSubjectReader, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionChangeText, type ActionClient, type ActionSubjectContext, type ActionView, type FileContent, findSubjectReader, isFileContentSource, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMemorySessionBindingAction, type MemoryNameGiven } from "@molis-ai/molis-work-contracts/services/memory";
 import { actionReferenceOf, errorCode, untilAborted } from "@molis-ai/molis-work-plugin-sdk";
-import type { AssistantMemorySourcePort } from "@molis-ai/molis-work-service-memory";
+import { type AssistantMemorySourcePort, LAYOUT_TEXT_CHARS, type TextChange } from "@molis-ai/molis-work-service-memory";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { readerOutcome } from "./memory-upkeep.js";
+import type { AiWrote } from "./named-things.js";
 
 const SHOWN = 5, LOOKED_AT = 20, WAIT_MS = 1_500;
 type Thing = Pick<MemoryNameGiven, "by" | "kind" | "id">;
@@ -60,6 +61,43 @@ export async function calledNow(ports: Pick<NamesPorts, "home" | "localHost">, t
     if (title && session_id !== false) now = { title, ...(session_id ? { session_id } : {}) };
   });
   return now;
+}
+interface ThingText { title: string; text: string; /** What an AI did to it by what it `wrote`, and what it was given to do that. */ did: "all" | readonly TextChange[]; given: readonly string[] }
+/**
+ * The text of one thing as it stands, laid out as its plugin gives it out, and what it is called. Undefined: it is none that is read whole, is a
+ * conversation, is kept from AI, or nobody can tell. `wrote`: what an AI has just done to it, each told by the plugin itself as text before and after.
+ */
+export async function writtenNow(ports: Pick<NamesPorts, "home" | "localHost">, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, within: AbortSignal, wrote: readonly AiWrote[] = []): Promise<ThingText | undefined> {
+  const made = wrote.some(one => one.lines === "all"), did: TextChange[] = [];
+  let now: Pick<ThingText, "title" | "text"> | undefined;
+  await whileOpen(ports, thing.project_id, within, async ({ client, caller, views, until }) => {
+    const own = views.filter(view => view.availability.available && view.provider.plugin_id === thing.by);
+    if (own.some(view => isMemorySessionBindingAction(view) && view.action.subject_kinds.includes(thing.kind))) return;
+    for (const { lines: one } of made ? [] : wrote) if (one !== "all") {
+      const view = own.find(view => view.capability_id === one.reference.capability_id);
+      if (!view) return;
+      did.push(...(await until(client.invoke(caller, actionReferenceOf(view), one.input)) as ActionChangeText).changes);
+    }
+    now = await wholeText(client, caller, own, thing, until);
+  });
+  return now && { ...now, did: made ? "all" : did, given: wrote.flatMap(one => one.given ?? []) };
+}
+async function wholeText(client: ActionClient, caller: ActionCallContext, own: readonly ActionView[], thing: Pick<MemoryNameGiven, "kind" | "id">, until: Open["until"]): Promise<Pick<ThingText, "title" | "text"> | undefined> {
+  // A file has its headings, lists and breaks; what a model is told of an object may leave them out.
+  const file = own.filter(view => isFileContentSource(view.action) && view.action.file_source?.kinds.some(one => one.kind === thing.kind));
+  if (file.length === 1) {
+    const { title, media_type, encoding, data, truncated, sensitive } = await until(client.invoke(caller, actionReferenceOf(file[0]!), { subject: { kind: thing.kind, id: thing.id } })) as FileContent;
+    return encoding === "utf8" && media_type.startsWith("text/") && !truncated && !sensitive ? { title, text: data } : undefined;
+  }
+  const reader = findSubjectReader(own, thing.kind);
+  if (reader.found !== "one") return undefined;
+  for (let text = "", cursor: string | undefined; text.length <= LAYOUT_TEXT_CHARS;) {
+    const page = await until(client.invoke(caller, actionReferenceOf(reader.view), { subject_id: thing.id, ...(cursor ? { cursor } : {}) })) as ActionSubjectContext;
+    text += page.content;
+    if (!page.next_cursor) return page.truncated ? undefined : { title: page.title, text };
+    cursor = page.next_cursor;
+  }
+  return undefined;
 }
 
 /**

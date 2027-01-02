@@ -55,6 +55,7 @@ export {
   parseClockTime,
   pluginRequest,
   readFileAsDataUrl,
+  PRESSED_HEADERS,
   requiredQuery,
   revealDiffFold,
   setContentHtml,

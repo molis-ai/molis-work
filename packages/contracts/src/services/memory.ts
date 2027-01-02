@@ -9,8 +9,6 @@ import type { TextArgs, TextArgValue } from "../platform/ui-surface-types.js";
 import { defineDirectoryListAction } from "../platform/workbench-directory.js";
 
 export { type MemoryPrefs, type MemoryPrefsChange, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
-export { memoryLearningActions } from "./memory-parts.js";
-export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-parts.js";
 export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-parts.js";
 export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-parts.js";
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-parts.js";
@@ -293,7 +291,7 @@ export interface MemoryChange {
 }
 
 /** A change with where its memory is used by now: null once it is gone, absent when that could not be read. */
-export type MemoryKept = MemoryChange & { now?: MemorySpaces | null; /** Added while nobody was there (整理和归纳), and told under this answer. */ night?: true };
+export type MemoryKept = MemoryChange & { now?: MemorySpaces | null; /** Kept where there was no conversation to say so, and told under this answer: by the night (整理和归纳), or from what they wrote for a plugin's AI in a call of its own. */ away?: "night" | "plugin" };
 
 /* ---- memory.recall: the person's memories by card, for who does not open them in a round: a selection's suggestions, an outside tool ---- */
 

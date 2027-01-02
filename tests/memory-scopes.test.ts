@@ -4,7 +4,7 @@ import test from "node:test";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { type MemoryReaderIdentity, MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemorySituation, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, type MemorySituation, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { MEMORY_SETTING_KEYS, memorySettingActions } from "@molis-ai/molis-work-service-memory";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
@@ -140,10 +140,9 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   }
   assert.equal(memoryActions.change.action.audiences.includes("plugin" as never), false, memoryActions.change.capability_id);
   // The settings contract publishes read metadata to agents and plugins. The Memory owner marks it unavailable to both.
-  const learning = ["memory.learning.enqueue", "memory.learning.form"];
   const preferenceRead = memorySettingActions.read.capability_id;
   for (const [views, ordinary] of [
-    [await client.discover(plugin), learning], [await host.inspectActions(plugin, reference), learning],
+    [await client.discover(plugin), []], [await host.inspectActions(plugin, reference), []],
     [await client.discover(agent), ["memory.erase", "memory.list", "memory.recall", "memory.waiting.first", "memory.write"]],
   ] as const) {
     assert.deepEqual(ofMemory(views), [...ordinary, preferenceRead].sort());
@@ -163,9 +162,6 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   await assert.rejects(call(memoryActions.list, {}), forbidden);
   await assert.rejects(call(memoryActions.remove, { memory_id: "m1", expected_version: 1 }), forbidden);
   await assert.rejects(call(memoryActions.erase, { memory_id: "m1", passage: "secret" }), forbidden);
-  // This issued project plugin is not the source owner of a session it does not own; the source-owner gate refuses both commands.
-  await assert.rejects(call(memoryLearningActions.enqueue, { session_id: "not-owned-session", run_id: "not-owned-run" }), { code: "memory.forbidden" });
-  await assert.rejects(call(memoryLearningActions.form, { session_id: "not-owned-session", run_id: "not-owned-run", task_key: "not-owned-task" }), { code: "memory.forbidden" });
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items, []);
   assert.deepEqual((await asPerson.invoke(memoryActions.candidates, {})).candidates, []);
 });

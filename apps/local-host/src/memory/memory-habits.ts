@@ -11,8 +11,8 @@ import { matchingActions } from "../local-host-project-line.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
-import { bindNamedThings } from "./named-things.js";
-import { calledNow, sessionNamed } from "./names-given.js";
+import { type AiWrote, bindNamedThings, type NamedThing, type ThingChange } from "./named-things.js";
+import { calledNow, sessionNamed, writtenNow } from "./names-given.js";
 
 /**
  * What the person said of how they like something named, for a call whose prompt declares the card (`PromptDeclaration.memory_cards`, 116-4). The
@@ -89,7 +89,7 @@ function assistantPlace({ assistantSources }: Pick<HabitsPorts, "assistantSource
 interface HabitsPorts {
   readonly home: string;
   readonly localHost: HostPersonEntry;
-  readonly service: Pick<MemoryService, "habits" | "keeps" | "noteName" | "dropName" | "nameGiven" | "renamed">;
+  readonly service: Pick<MemoryService, "habits" | "keeps" | "noteName" | "dropName" | "nameGiven" | "renamed" | "textWritten" | "wroteText" | "laidOut" | "dropText">;
   readonly assistantSources?: Pick<AssistantMemorySourcePort, "choiceOf">;
   refreshProjects(): Promise<void>;
 }
@@ -112,39 +112,80 @@ async function conversationNamed({ localHost, assistantSources }: HabitsPorts, {
 }
 
 const cardId = (card: MemoryCardRead) => `${card.provider_id}/${card.category_id}/${card.card_id}`;
-/** Read once, this long after the person last changed it: a title is typed a letter at a time. */
-const SETTLED_MS = 20_000, READ_MS = 5_000;
-/**
- * What the person makes of a name an AI gave: what the thing is called once they are done with it, unless it is a conversation that was ever in 无痕.
- * Called otherwise by an AI since, it is no name of theirs to learn from.
- */
-function watchRenames({ home, localHost, service }: HabitsPorts): () => void {
-  const waiting = new Map<string, { timer: NodeJS.Timeout; by: "person" | "ai" }>(), over = new AbortController();
-  const unbind = bindNamedThings(home, {
-    gone: thing => service.dropName(thing),
-    changed: (thing, by) => {
-      if (!service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing)) return;
-      const key = JSON.stringify([thing.project_id, thing.by, thing.kind, thing.id]);
-      const before = waiting.get(key), whose = before?.by === "ai" ? "ai" : by;
+/** Read once, this long after the person last changed it: a title is typed a letter at a time. What an AI wrote is read at once, before anybody goes on with it. */
+const SETTLED_MS = 20_000, AI_SETTLED_MS = 500, READ_MS = 5_000;
+type Watching = Pick<HabitsPorts, "home" | "localHost" | "service"> & { readonly over: AbortSignal; /** Nothing of a conversation that was ever in 无痕 is learned from. */ keeps(projectId: string | null, sessionId: string): boolean };
+const keyOf = (thing: NamedThing) => JSON.stringify([thing.project_id, thing.by, thing.kind, thing.id]);
+
+/** One look at each thing, `after` the last change of it, in the order asked. `take` collects what the changes told until then. */
+function looks<Told>({ localHost, over }: Pick<Watching, "localHost" | "over">, after: number, look: (thing: NamedThing, told: Told, within: AbortSignal) => Promise<void>) {
+  const waiting = new Map<string, { timer: NodeJS.Timeout; told: Told }>();
+  return {
+    drop(thing: NamedThing): void { const key = keyOf(thing); clearTimeout(waiting.get(key)?.timer); waiting.delete(key); },
+    ask(thing: NamedThing, take: (before: Told | undefined) => Told): void {
+      const key = keyOf(thing), before = waiting.get(key), told = take(before?.told);
       clearTimeout(before?.timer);
-      const timer = setTimeout(() => {
+      const run = async () => {
         waiting.delete(key);
-        void localHost.quietly(() => withObservationSource("system_check", async () => {
-          const now = await calledNow({ home, localHost }, thing, AbortSignal.any([over.signal, AbortSignal.timeout(READ_MS)]));
-          if (!now || over.signal.aborted) return;
-          const { title, session_id } = now;
-          if (whose === "person") { if (!session_id || service.keeps({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: thing.project_id, session_id, consumer: "agent" })) service.renamed(LOCAL_PERSON_ACTOR_ID, thing, title); } else if (!service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing, title)) service.dropName(thing);
-        })).catch(error => { if (!over.signal.aborted) hostLog.warn("memory", "rename_not_noted", error); });
-      }, SETTLED_MS);
+        await localHost.quietly(() => withObservationSource("system_check", () => look(thing, told, AbortSignal.any([over, AbortSignal.timeout(READ_MS)]))))
+          .catch(error => { if (!over.aborted) hostLog.warn("memory", "change_not_noted", error); });
+      };
+      const timer = setTimeout(() => void run(), after);
       timer.unref();
-      waiting.set(key, { timer, by: whose });
+      waiting.set(key, { timer, told });
+    },
+    stop() { for (const { timer } of waiting.values()) clearTimeout(timer); waiting.clear(); },
+  };
+}
+
+/** What a thing an AI named is called once the person is done with it, unless it is a conversation that was ever in 无痕. Called otherwise by an AI since, it is no name of theirs to learn from. */
+function watchNames({ home, localHost, service, over, keeps }: Watching) {
+  const actor_id = LOCAL_PERSON_ACTOR_ID;
+  return looks<ThingChange["by"]>({ localHost, over }, SETTLED_MS, async (thing, by, within) => {
+    const now = await calledNow({ home, localHost }, thing, within);
+    if (!now || over.aborted) return;
+    const { title, session_id } = now;
+    if (by === "person") { if (!session_id || keeps(thing.project_id, session_id)) service.renamed(actor_id, thing, title); } else if (!service.nameGiven(actor_id, thing, title)) service.dropName(thing);
+  });
+}
+
+/** How the lines an AI wrote are laid out once the person is done with them (`horizontal/memory/src/layouts.ts`). What they keep from AI is not read at all. */
+function watchTexts({ home, localHost, service, over }: Watching) {
+  const actor_id = LOCAL_PERSON_ACTOR_ID, kept = (thing: NamedThing) => !!thing.project_id && localHost.search?.keptFromAi(thing.project_id, { kind: thing.kind, id: thing.id }) === true;
+  const mine = looks<true>({ localHost, over }, SETTLED_MS, async (thing, _told, within) => {
+    if (kept(thing)) return service.dropText(thing);
+    const now = service.textWritten(actor_id, thing) ? await writtenNow({ home, localHost }, thing, within) : undefined;
+    if (now && !over.aborted) service.laidOut(actor_id, thing, now);
+  });
+  const ais = looks<readonly AiWrote[]>({ localHost, over }, AI_SETTLED_MS, async (thing, wrote, within) => {
+    if (kept(thing)) return service.dropText(thing);
+    const now = await writtenNow({ home, localHost }, thing, within, wrote);
+    if (!over.aborted) service.wroteText(actor_id, thing, now?.text, now?.did ?? [], now?.given);
+  });
+  return { mine, ais };
+}
+
+function watchThings({ home, localHost, service }: HabitsPorts): () => void {
+  const closing = new AbortController(), over = closing.signal, actor_id = LOCAL_PERSON_ACTOR_ID;
+  const keeps: Watching["keeps"] = (project_id, session_id) => service.keeps({ actor_id, project_id, session_id, consumer: "agent" });
+  const names = watchNames({ home, localHost, service, over, keeps }), { mine, ais } = watchTexts({ home, localHost, service, over, keeps });
+  const unbind = bindNamedThings(home, {
+    gone: thing => { service.dropName(thing); service.dropText(thing); },
+    synced: thing => { mine.drop(thing); if (service.textWritten(actor_id, thing)) ais.ask(thing, before => before ?? []); },
+    changed: (thing, { by, text, session_id }) => {
+      if (service.nameGiven(actor_id, thing)) names.ask(thing, before => before === "ai" ? "ai" : by);
+      const told = text === "person" || text === "untold" || session_id && !keeps(thing.project_id, session_id) ? [] : [text];
+      // Whatever an AI did, of its lines only those that stand after it are still held: what it laid out anew itself is not the person's doing.
+      // What the person did just before can no longer be told from what the AI did, so it is not looked at.
+      if (text !== "person") { mine.drop(thing); if (told.length || service.textWritten(actor_id, thing)) ais.ask(thing, before => [...before ?? [], ...told]); }
+      else if (service.textWritten(actor_id, thing)) mine.ask(thing, () => true);
     },
   });
-  return () => { unbind(); over.abort(); for (const { timer } of waiting.values()) clearTimeout(timer); };
+  return () => { unbind(); closing.abort(); for (const one of [names, mine, ais]) one.stop(); };
 }
 
 export function bindHabits(ports: HabitsPorts): () => void {
-  const unwatch = watchRenames(ports), unbind = readers.bind(ports.home, async asked => {
+  const unwatch = watchThings(ports), unbind = readers.bind(ports.home, async asked => {
     const { plugin_id, project_id, cards, names, call, signal } = asked;
     // A team's space sends to the team's model: what the person keeps for themselves does not go there.
     if (readStorageSpace(ports.home)?.kind === "team" || call?.audience === "mcp" || call?.principal?.kind === "mcp_client") return NONE;

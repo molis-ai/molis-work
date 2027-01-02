@@ -93,6 +93,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
     /** The optional configuration file could not be read/validated; the symbol tool reports it instead of starting. */
     readonly problem?: string;
   };
+  /** Told of each round that did what it was asked, whoever's conversation it is, while its caller was still current. */
+  roundCompleted?(run: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef): void;
   /** Told when a write that lets another conversation or step go on did not go through: without it a wait that never ends has no trace. */
   unwoken?: import("./prologue-wakes.js").UnwokenReport;
   /** App identity Prologue records against this Runtime's work. */

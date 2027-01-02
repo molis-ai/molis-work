@@ -579,8 +579,6 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.evaluation/evaluation.samples.remove": { title: { key: "workbench.capability-library.system-evaluation--evaluation-samples-remove.title" } },
   "system.home/contextual.draft_reference.issue": { title: { key: "workbench.capability-library.system-home--contextual-draft_reference-issue.title" } },
   "system.home/contextual.draft_reference.take": { title: { key: "workbench.capability-library.system-home--contextual-draft_reference-take.title" } },
-  "system.memory/memory.learning.enqueue": { title: { key: "workbench.capability-library.system-memory--memory-learning-enqueue.title" } },
-  "system.memory/memory.learning.form": { title: { key: "workbench.capability-library.system-memory--memory-learning-form.title" } },
   "system.memory/memory.preferences.write": { title: { key: "workbench.capability-library.system-memory--memory-preferences-write.title" } },
   "system.observation/observation.preferences.write": { title: { key: "workbench.capability-library.system-observation--observation-preferences-write.title" } },
   "system.onboarding/onboarding.context.adopt": { title: { key: "workbench.capability-library.system-onboarding--onboarding-context-adopt.title" } },

@@ -251,7 +251,7 @@ function executorClient(f: Awaited<ReturnType<typeof codingProductHost>>) {
 test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same settings, its supplement's receipt, its stop", { timeout: 90_000 }, async t => {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
-  const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); });
+  const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); }, { memoryExtractAside: true });
   t.after(() => release());
   const { project, owner, client, invoke } = executorClient(f);
   const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string }; pictures?: unknown; frozen: { provider_id?: string; model_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
@@ -373,7 +373,7 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
       return cogniaScriptedResponse({ name: "read-round-text", input: { id: material.material_id, offset: 0, length: 1024 } });
     }
     return cogniaModelResponse("Reviewed.");
-  });
+  }, { memoryExtractAside: true });
   // Without this ceiling the project's automatically supplied knowledge catalog would select its own notice.
   const characters = openCharacters(f.home, "web-user");
   try {

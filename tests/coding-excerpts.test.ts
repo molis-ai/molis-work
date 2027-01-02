@@ -68,7 +68,7 @@ test("S-13 a passage sent into a round under way is named to the model, which re
     if (turn === 1) await release.promise;
     else if (!read) { read = true; return codingToolResponse("read-capability", { capability_id: "knowledge.read", provider_id: "system.knowledge", input: { subject: kept!.ref.subject } }); }
     return cogniaModelResponse("已采用。");
-  });
+  }, { memoryExtractAside: true });
   const project = f.project.project_id, { session } = (await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", { title: "核对摘录" })).body, path = `${prefix}/sessions/${session.session_id}`;
   const { run } = (await f.call<{ run: { ref: AgentRunRef } }>(project, path + "/runs", { task: "改入场指引", original_input: { input_id: randomUUID(), text: "改入场指引" }, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).body;
   await untilSetup(async () => f.requests.length || undefined, "the round is under way");

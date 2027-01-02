@@ -6,7 +6,7 @@ import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { handTo, text, type ScheduleHand } from "./shared.js";
 
 export const schedulePrompts: readonly PromptDeclaration[] = [
-  { prompt_id: "schedule.sentence.read", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "schedule.sentence.read", kind: "instruction", class: "editable", reply_language: "follow", person_words: true,
     title: { key: "schedule.agent-prompt.sentence-read.title" }, purpose: { key: "schedule.agent-prompt.sentence-read.purpose" }, used_by: [{ key: "schedule.agent-prompt.sentence-read.used-by-1" }] },
 ];
 
@@ -43,7 +43,7 @@ export function scheduleSentenceHandler(ports: { readonly complete?: ScheduleMod
     // A list that cannot be read only leaves the plugin for the person to choose.
     const takers = (await ports.takers(caller).catch(() => [])).filter(one => !one.problem);
     const prompt: PromptCall = { prompt_id: "schedule.sentence.read", data: "", materials: { source: "schedule.sentence", now: `${named(today)} ${time}`,
-      days: Array.from({ length: 21 }, (_, ahead) => named(addLocalDays(today, ahead))).join("\n"), takers: takers.map(({ plugin_id, title }) => `${plugin_id} ${title}`).join("\n") || "none", text: input.text } };
+      days: Array.from({ length: 21 }, (_, ahead) => named(addLocalDays(today, ahead))).join("\n"), takers: takers.map(({ plugin_id, title }) => `${plugin_id} ${title}`).join("\n") || "none", text: input.text }, person_words: [input.text] };
     const answer = await ports.complete(prompt, { signal: caller.signal, output: { schema: reply, name: "schedule_sentence" } });
     await caller.beforeEffect();
     const unread: ScheduleSentence = { title: "", instructions: input.text, once: null, repeat: null, hand_to: null, unclear: null };

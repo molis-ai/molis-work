@@ -1,10 +1,10 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionInputSubject, actionResultStanding, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionInputSubject, declaredChangeView, actionResultStanding, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contributionPolicies, HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
+import { MATERIAL_PASTED_FIELD_HEADER, PLUGIN_PAGE_PRESS_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_SELECTION_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
 import { assertActionInput, type CallDescription, type CallObservation } from "@molis-ai/molis-work-kernel";
@@ -14,7 +14,7 @@ import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { recordedCallIdField } from "./native-plugin-http.js";
 import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
 import { offeredOriginalFile } from "./material-entry.js";
-import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
+import { commandFromPluginPage, offerRoutedBody, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { withPluginInteraction } from "./plugin-callers.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
 import { namedThingChanged } from "./memory/named-things.js";
@@ -71,6 +71,8 @@ function settledSubject(manifest: PluginManifest, capability_id: string, input: 
   return (action.result_subject === false ? undefined : actionResultSubject(action, input, output)?.subject) ?? actionInputSubject(action, input) ?? undefined;
 }
 
+const textsIn = (value: unknown): string[] => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(textsIn) : [];
+
 export function settledPluginRefresh(home: string, pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
   if (!action.plugin || !observation.outcome.ok) return;
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
@@ -84,7 +86,11 @@ export function settledPluginRefresh(home: string, pages: PluginPageAuthority, c
     partitionObjectsChanged(home, action.plugin.partition, action.plugin.uuid, [subject], caller, became);
   }
   // It is asked what it is called now, so that it need not say what was changed.
-  if (about) namedThingChanged(home, { by: action.plugin.uuid, project_id: action.plugin.partition, ...about }, caller);
+  const command = about && settledCommand(live.manifest, action.capability_id);
+  if (command) {
+    const by_model = command.permissions.includes("model:invoke"), lines = changed?.made ? "all" as const : declaredChangeView({ action: command, operation: "command", provider: { provider_id: live.owner.provider_id, title: "", kind: "plugin" } }, observation.result);
+    namedThingChanged(home, { by: action.plugin.uuid, project_id: action.plugin.partition, ...about }, caller, { ...(lines ? { wrote: { lines, ...(by_model ? { given: textsIn(observation.input) } : {}) } } : {}), by_model });
+  }
 }
 
 /**
@@ -435,6 +441,7 @@ export async function answerPluginRoute(target: RoutedInstallation, request: Inc
         if (typeof text === "string") offerRoutedMaterialLink(controls.execution, installId, text.trim());
       }
       body = takeNamedSkills(takeOriginalInput(body, installId, controls.execution), installId, controls.execution);
+      if (installId && controls.execution) offerRoutedBody(controls.execution, body, request.headers[PLUGIN_PAGE_PRESS_HEADER] === "1");
     }
     catch (error) {
       sendLocalWebRefusal(response, error);

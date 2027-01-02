@@ -200,7 +200,9 @@ test("a result object is read from places the output declares", () => {
   assert.deepEqual(problems(subject({ id: "note.id", revision: 3 })), ["Action notes.save: result subject positions must be written as paths in the output"]);
   assert.deepEqual(problems(subject({ id: "note.id", state: "note.version", made: true })), []);
   assert.deepEqual(problems(subject({ id: "note.id", state: "note.status" })), ["Action notes.save: result subject position note.status is not in the output contract"]);
-  assert.deepEqual(problems(subject({ id: "note.id", made: false })), ["Action notes.save: result subject made must be true or left out"]);
+  assert.deepEqual(problems(subject({ id: "note.id", made: { unless: "note.version" } })), []);
+  assert.deepEqual(problems(subject({ id: "note.id", made: { unless: "note.again" } })), ["Action notes.save: result subject position note.again is not in the output contract"]);
+  assert.deepEqual(problems(subject({ id: "note.id", made: false })), ["Action notes.save: result subject made must be true, { unless } or left out"]);
 });
 
 test("CORE-14 input_subject is validated against input_schema just like result_subject", () => {

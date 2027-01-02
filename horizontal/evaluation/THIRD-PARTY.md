@@ -25,11 +25,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-## LoCoMo
-
-**Non-commercial use only.** `src/bank/locomo-questions.ts` holds twelve questions of [LoCoMo](https://github.com/snap-research/locomo), taken from `data/locomo10.json`, licensed under [Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/) ([the licence as published there](https://github.com/snap-research/locomo/blob/main/LICENSE.txt)). Neither this package's licence nor any agreement about Molis Work gives a right to use it commercially.
-
-Adyasha Maharana, Dong-Ho Lee, Sergey Tulyakov, Mohit Bansal, Francesco Barbieri and Yuwei Fang, "Evaluating Very Long-Term Conversational Memory of LLM Agents", ACL 2024.
-
-Changed from the original: only twelve questions are kept; of each conversation only what one of the two people said, without the photos; each question is preceded by a sentence that says who is asking. The words themselves are unchanged. The material comes without warranty of any kind.

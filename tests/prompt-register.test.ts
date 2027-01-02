@@ -16,7 +16,7 @@ import type { PromptOwnerRegistration } from "@molis-ai/molis-work-contracts/ser
 import { REPLY_LANGUAGE, PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 
 const PLUGIN = "11111111-1111-4111-8111-111111111111", ACTOR = "web-user";
-const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({ prompt_id, kind: "instruction", class: "editable", reply_language: "follow",
+const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({ prompt_id, kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
   title: { key: `x.${prompt_id}.title` }, purpose: { key: `x.${prompt_id}.purpose` }, body: `Do ${prompt_id}.`, ...extra });
 const owner = (prompts: PromptDefinition[], state: "enabled" | "disabled" = "enabled"): PromptOwnerRegistration =>
   ({ owner_id: PLUGIN, source: { kind: "plugin", plugin_id: PLUGIN, title: "Sample", state }, prompts });
@@ -223,7 +223,7 @@ test("only someone who may change a prompt saves, resets or brings in an edit of
 
 test("what is not registered is refused, and an installation sends only what it declares itself", () => {
   const { register } = open();
-  register.register(owner([prompt("write"), prompt("role", { kind: "agent" })]));
+  register.register(owner([prompt("write"), prompt("role", { kind: "agent", person_words: undefined })]));
   assert.throws(() => register.prepare(call("missing")), code("prompts.not_found"));
   assert.throws(() => register.prepare(call("role")), code("prompts.invalid"), "a role's prompt is not a direct call's instruction");
   assert.throws(() => register.prepare(call("write", "", { declared: [prompt("other")] })), code("prompts.not_found"));

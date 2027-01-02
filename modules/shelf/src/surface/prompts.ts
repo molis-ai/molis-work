@@ -5,8 +5,9 @@ import { methodBody } from "../native-markdown.js";
 
 export const SHELF_PREAMBLE = "shelf.preamble";
 
+/** The request is fixed, or an action the person wrote down before: nothing is said to the AI with the call (`person_words`). */
 const internal = (prompt_id: string, reply_language: PromptDeclaration["reply_language"], title: string, purpose: string): PromptDeclaration =>
-  ({ prompt_id, kind: "instruction", class: "internal", reply_language, title: { literal: title }, purpose: { literal: purpose } });
+  ({ prompt_id, kind: "instruction", class: "internal", reply_language, person_words: false, title: { literal: title }, purpose: { literal: purpose } });
 
 /**
  * None of these is edited in Settings > Prompts: they only join a request to a method. What an action does is changed as a whole in Settings >

@@ -419,6 +419,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
       prompt_id: "pages.generate-from-materials",
       data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
       materials: { source: "pages.generate-from-materials", title: request.title, inputs: request.inputs },
+      person_words: request.instructions ? [request.instructions] : [],
     };
     signal?.throwIfAborted();
     result = await complete(prompt);

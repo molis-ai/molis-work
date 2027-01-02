@@ -17,17 +17,19 @@ export const first = [overview, balance, plans, ledger];
 const unrelatedBundles = ["/assets/molis-work-capabilities.js", "/assets/molis-work-kit.js"];
 const sync = "https://sync.example.test";
 const epoch = () => performance.timeOrigin + performance.now();
+// A refresh of the same offer must keep the original service and credit dates.
+const startsAt = Date.now() - 86_400_000;
 
 export function payload(version: number, ownerId = "alice") {
   const subject = { ownerId, ownerKind: "USER", product: "WORK" };
   const plan = {
-    ...subject, planId: "pro", planVersion: 1, name: "Pro", currency: "CNY", monthlyPriceMinor: "800",
+    ...subject, planId: "pro", planVersion: 1, tierRank: 2, name: "Pro", currency: "CNY", monthlyPriceMinor: "800",
     yearlyPriceMinor: "8000", monthlyCredits: "5000000000",
     entitlements: { syncEnabled: false, storageLimitBytes: "1073741824", historyRetentionDays: "30", seatLimit: null },
   };
   const period = {
     ...plan, planName: ownerId + "-" + version, interval: "MONTH",
-    startsAt: Date.UTC(2026, 4, 1), endsAt: Date.UTC(2026, 5, 1),
+    startsAt, endsAt: startsAt + 30 * 86_400_000,
   };
   const row = (prefix: string) => ({
     id: prefix + version, kind: "GRANT", occurredAt: period.startsAt,
@@ -36,7 +38,8 @@ export function payload(version: number, ownerId = "alice") {
   return {
     status: { available_credits: version + "25000000" },
     [overview]: { ...subject, currentPeriod: period, futurePeriod: null },
-    [balance]: { ...subject, available: String(10 + version) + "00000000", granted: "5000000000" },
+    [balance]: { ...subject, available: String(10 + version) + "00000000", granted: "5000000000",
+      reserved: "0", currentCreditPeriod: { startsAt, expiresAt: period.endsAt } },
     [plans]: { items: [plan] },
     [ledger]: { items: [row("first")], nextCursor: "more" },
     [next]: { items: [row("last")], nextCursor: null },

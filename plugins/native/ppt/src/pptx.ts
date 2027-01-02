@@ -83,16 +83,16 @@ function slideXml(deck: Deck, index: number, named: () => ChartWords): string {
   const { primary, background, text } = palette(deck), words = slide.bullets.length > 0 || index === 0 && Boolean(deck.description);
   const boxes = slideBoxes(slide, words), seen = Boolean(boxes.image || boxes.chart);
   const title = slide.title || (index === 0 ? deck.title : "");
-  const bullets = slide.bullets.length ? slide.bullets.map(bullet => `<a:p><a:pPr marL="342900" indent="-342900"><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${run(bullet, 2400, text)}</a:p>`).join("")
+  const bullets = slide.bullets.length ? slide.bullets.map(bullet => `<a:p><a:pPr marL="285750" indent="-285750"><a:lnSpc><a:spcPct val="130000"/></a:lnSpc><a:spcBef><a:spcPts val="1010"/></a:spcBef><a:spcAft><a:spcPts val="1010"/></a:spcAft><a:buClr><a:srgbClr val="${primary}"/></a:buClr><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${run(bullet, 2250, text)}</a:p>`).join("")
     : index === 0 && deck.description ? `<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>${run(deck.description, 2400, text)}</a:p>` : `<a:p><a:endParaRPr${lang()} sz="2400"/></a:p>`;
   return XML + `<p:sld xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"><p:cSld>`
     + `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="${background}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`
     + `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`
-    + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Accent"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(W * 0.006)}" cy="${H}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${primary}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody></p:sp>`
-    + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Title ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="457200"/><a:ext cx="10515600" cy="1143000"/></a:xfrm></p:spPr>`
-    + `<p:txBody><a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p>${title ? run(title, 4000, text, true) : `<a:endParaRPr${lang()} sz="4000"/>`}</a:p></p:txBody></p:sp>`
+    + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Accent"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr>${frame({ x: 66, y: 124, width: 51, height: 3.5 })}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${primary}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody></p:sp>`
+    + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Title ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr>${frame({ x: 66, y: 45, width: 828, height: 74 })}</p:spPr>`
+    + `<p:txBody><a:bodyPr anchor="t" lIns="0" tIns="0" rIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p>${title ? run(title, 4450, primary, true) : `<a:endParaRPr${lang()} sz="4000"/>`}</a:p></p:txBody></p:sp>`
     + (seen && !words ? "" : `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Content ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr>`
-      + `<p:spPr>${seen ? frame(boxes.words) : '<a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm>'}</p:spPr><p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp>`)
+      + `<p:spPr>${frame(boxes.words)}</p:spPr><p:txBody><a:bodyPr anchor="ctr" lIns="0" tIns="0" rIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp>`)
     + (slide.image && boxes.image ? pictureXml(slide.image, boxes.image) : "") + (slide.chart && boxes.chart ? chartXml(deck, slide.chart, boxes.chart, named()) : "")
     + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 }

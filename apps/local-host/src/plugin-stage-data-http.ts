@@ -208,13 +208,16 @@ export function stageRequest(url: URL): { plugin: string; object?: { id: string;
   return { plugin: object[1]!, object: { id, surface: surfaces[0]! } };
 }
 
+/** Whether the Host finds this surface of a page: declared once, on the main stage, as HTML. */
+export const isMainStage = (view: UiPageContribution, surface: string): boolean => {
+  const [found, ...more] = (view.descriptor.surfaces ?? []).filter(item => item.surface_id === surface);
+  return found !== undefined && !more.length && found.target_slot_id === "workbench.main" && found.format === "declarative-html";
+};
+
 /** The input of one stage or object read: the declared main surface it is for and the parameters the Manifest names, each at most once. */
 export function stageReadInput(manifest: PluginManifest, view: UiPageContribution, url: URL, object?: { readonly surface: string }): Record<string, string> {
   const surface = object?.surface ?? "workbench", query = stageOpeningView(manifest)?.stage_data;
-  const declared = (view.descriptor.surfaces ?? []).filter(item => item.surface_id === surface);
-  if (declared.length !== 1 || declared[0]!.target_slot_id !== "workbench.main" || declared[0]!.format !== "declarative-html") {
-    throw new ActionError("actions.input_invalid", "Expected a single HTML surface on the main stage", { text_key: "common.error.invalid" });
-  }
+  if (!isMainStage(view, surface)) throw new ActionError("actions.input_invalid", "Expected a single HTML surface on the main stage", { text_key: "common.error.invalid" });
   const input: Record<string, string> = {};
   const allowed = new Set([...(query?.input ?? []), ...(query?.read_input ?? [])]);
   for (const [key, value] of url.searchParams) {

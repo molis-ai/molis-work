@@ -105,6 +105,19 @@ export function createMemoryCandidates(ports: {
     return out;
   };
 
+  const cardOf = (caller: MemoryCaller, record: MemoryCandidateRecord) => record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, record.candidate_id) : ports.cards.chosen(caller, record.card_id);
+  /** Where it is used once the person accepts it: its card says. */
+  const acceptedIn = (caller: MemoryCaller, record: MemoryCandidateRecord, meta: AgentMemoryMeta | undefined, card: { everywhere: boolean } | undefined): MemorySpaces => {
+    const pluginOrigin = Boolean(record.from_plugin || meta?.namespace || meta?.classification?.scenes?.some(isPluginSceneName));
+    return record.spaces.length === 1 ? cardMemorySpaces(pluginOrigin ? { plugin_id: meta?.namespace ?? "plugin" } : caller, record.kind, record.spaces[0]!, card?.everywhere === true)
+      : card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces;
+  };
+  /** `replaces`: where the memory it puts right is used, and stays used. */
+  const waitingView = (actor_id: string, record: MemoryCandidateRecord, meta: AgentMemoryMeta, replaces?: MemorySpaces): MemoryCandidate => {
+    const person: MemoryCaller = { actor_id, project_id: null, consumer: "ui", person: true };
+    return { ...candidateView(record), ...(!record.spaces.includes(MEMORY_EVERYWHERE) && (record.supersedes ? replaces ?? [] : acceptedIn(person, record, meta, cardOf(person, record))).includes(MEMORY_EVERYWHERE) ? { everywhere: true as const } : {}) };
+  };
+
   const settle = async (caller: MemoryCaller, record: MemoryCandidateRecord, state: "discarded" | "expired"): Promise<MemoryCandidateRecord> => {
     caller = ports.operations.caller(caller);
     const where = { candidate_id: record.candidate_id, ...ports.operations.candidate(caller, record, state) };
@@ -197,7 +210,7 @@ export function createMemoryCandidates(ports: {
       ports.ledger.saveCandidate(record);
       ports.operations.committed(caller, mark, { candidate_id: held.candidate_id, version: held.version });
     });
-    return candidateView(record);
+    return waitingView(caller.actor_id, record, classified, target?.meta.spaces);
   };
 
   return {
@@ -227,13 +240,15 @@ export function createMemoryCandidates(ports: {
       if (!caller.person && caller.purpose === "task") caller = { ...caller, purpose: "management", source_use: undefined };
       const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : [spaceOf(caller)];
       if (!caller.person && !ports.scopes.boundSpaces(caller).includes(spaceOf(caller))) return [];
-      const out: MemoryCandidate[] = [], canonical = new Map<string, MemoryBackendCandidate>();
+      const out: MemoryCandidate[] = [], canonical = new Map<string, MemoryBackendCandidate>(), kept = ports.scopes.located, who = caller;
+      let places: Map<string, MemorySpaces> | undefined;
+      const placesOf = async (id: string) => (places ??= new Map((await (who.person ? kept(who) : refusedAsNothing(kept(who)))).map(({ entry, meta }) => [entry.memory_id, meta.spaces]))).get(id);
       for (const record of await records(caller, canonical)) {
         if (record.state !== "pending" || filter.work_id && record.work?.work_id !== filter.work_id || !usedIn(record.spaces, wanted)) continue;
         const live = canonical.get(record.candidate_id), facts = live && fromEntryMeta({ ...live, memory_id: live.candidate_id, updated_at_ms: live.created_at_ms });
         if (!live || !facts || candidateExpired(live, ports.now().getTime())) continue;
         if (!caller.person && (!sameSpaces(facts.spaces, [spaceOf(caller)]) || !readableBy(caller, facts))) continue;
-        const view = candidateView(record);
+        const view = waitingView(caller.actor_id, record, live.meta, record.supersedes ? await placesOf(record.supersedes) : undefined);
         if (caller.person && live.replacement) view.fixed_target_version = live.replacement.expected_version;
         out.push(view);
       }
@@ -317,10 +332,7 @@ export function createMemoryCandidates(ports: {
         ? target?.meta.expires_at ?? null : record.formal_expires_at;
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
       const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
-      const pluginOrigin = Boolean(record.from_plugin || held?.namespace || held?.classification?.scenes?.some(isPluginSceneName));
-      const spaces = target?.meta.spaces ?? (record.spaces.length === 1
-        ? cardMemorySpaces(pluginOrigin ? { plugin_id: held?.namespace ?? "plugin" } : caller, record.kind, record.spaces[0]!, card?.everywhere === true)
-        : (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces));
+      const spaces = target?.meta.spaces ?? acceptedIn(caller, record, held, card);
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
         evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
         applies: limits?.applies ?? record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,

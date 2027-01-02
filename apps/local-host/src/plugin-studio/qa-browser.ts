@@ -13,7 +13,7 @@ import { type StudioQaBrowserPort, type StudioQaChange, type StudioQaStep, type 
 import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
 import { isWebLocale, WEB_LOCALES } from "../web-locale.js";
-import { comes, measureLayout, pageSays } from "./qa-layout.js";
+import { comes, measureLayout, pageSays, passageOn } from "./qa-layout.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
 /**
@@ -153,8 +153,8 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
   }
 
   async act(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<string> {
-    const shown = await this.#open(sandbox, address, call);
-    for (const action of actionsOf(step, shown.page.snapshot().viewport)) {
+    const shown = await this.#open(sandbox, address, call), current = () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); };
+    for (const action of step.action === "drag" ? [await dragOf(step, shown.page, current)] : actionsOf(step, shown.page.snapshot().viewport)) {
       call.signal?.throwIfAborted();
       await shown.driver.perform(action, shown.context, await target(shown));
     }
@@ -166,10 +166,12 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     const current = () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); };
     // What is told outside the page goes by itself after a while, so it is no sign that something went from the page.
     const beside = async () => !goes && (await outside(shown.page)).told.some(told => plain(told) === plain(words));
+    // A scroll only brings on the screen what may have been on the page all along, and looking for it may scroll no further.
+    const [anywhere, readable] = step.action === "scroll" ? ["seen", "seen"] as const : ["says", "shows"] as const;
     // Use the token from the last observation. Another look would retire it before the press.
-    if ((await pageSays(shown.page, "says", words, current) || await beside()) !== goes) return "already";
+    if ((await pageSays(shown.page, anywhere, words, current) || await beside()) !== goes) return "already";
     await this.act(sandbox, address, step, call);
-    const so = async () => goes ? !await pageSays(shown.page, "says", words, current) : await pageSays(shown.page, "shows", words, current) || await beside();
+    const so = async () => goes ? !await pageSays(shown.page, anywhere, words, current) : await pageSays(shown.page, readable, words, current) || await beside();
     return await comes(so, current, DRAWS_WITHIN_MS, goes ? GONE_FOR_MS : 0) ? "met" : "unmet";
   }
 
@@ -369,16 +371,28 @@ async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: 
   return result?.value ?? { ready: false, error: "", said: "", told: [] };
 }
 
+const needs = (action: string, field: string) => new ActionError("actions.input_invalid", `${action} needs ${field}`, { kind: "invalid", text_key: "common.error.invalid" });
+
+/** A drag with the mouse: a control is taken hold of in its middle, and a passage gone over from its first letter to its last, or taken hold of at its first. */
+async function dragOf({ node, text, by }: StudioQaStep, page: ReturnType<BrowserHost["page"]>, current: () => void): Promise<HostSurfaceAction> {
+  const way = by && { x: by.right ?? 0, y: by.down ?? 0 };
+  if (way && !way.x && !way.y) throw unavailable("drag needs a way to go: right or down in by, other than 0");
+  if (node !== undefined) { if (!way) throw unavailable("drag with a node needs by, how far the control goes"); return { what: "drag", x: 0, y: 0, to_x: way.x, to_y: way.y, node }; }
+  if (!text?.trim()) throw unavailable("drag needs the node of a control, or the text of a passage on the screen");
+  const at = await passageOn(page, text, current);
+  if (!at) throw unavailable(`"${text}" is not on the screen from its beginning to its end: take the words as the page has them, and scroll until all of them are there`);
+  return { what: "drag", ...at.from, to_x: way ? at.from.x + way.x : at.to.x, to_y: way ? at.from.y + way.y : at.to.y };
+}
+
 /** One step of QA's as the browser's own: a control is pressed where it is now, and typing replaces what a field holds. */
 function actionsOf({ action, node, text, keys, to }: StudioQaStep, { width, height }: { readonly width: number; readonly height: number }): HostSurfaceAction[] {
   // Most of a screen, so that a line is never lost between two looks; over the middle, whatever scrolls there.
   if (action === "scroll") return [{ what: "scroll", x: width / 2, y: height / 2, dx: 0, dy: Math.round(height * (to === "up" ? -0.8 : 0.8)) }];
   const press = (clicks: number): HostSurfaceAction => ({ what: "pointer", x: 0, y: 0, button: "left", clicks, ...(node ? { node } : {}) });
-  const missing = (field: string) => new ActionError("actions.input_invalid", `${action} needs ${field}`, { kind: "invalid", text_key: "common.error.invalid" });
-  if (action !== "press" && !node) throw missing("node");
+  if (action !== "press" && !node) throw needs(action, "node");
   if (action === "click") return [press(1)];
-  if (action === "press") { if (!keys?.length) throw missing("keys"); return [{ what: "key", keys }]; }
-  if (text === undefined) throw missing("text");
+  if (action === "press") { if (!keys?.length) throw needs(action, "keys"); return [{ what: "key", keys }]; }
+  if (text === undefined) throw needs(action, "text");
   return [press(1), { what: "key", keys: [process.platform === "darwin" ? "Meta" : "Control", "a"] }, ...(text ? [{ what: "text" as const, text }] : [{ what: "key" as const, keys: ["Backspace"] }])];
 }
 

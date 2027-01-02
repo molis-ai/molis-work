@@ -85,11 +85,11 @@ async function refreshDirectory(page: PptPage, { signal, target }: RefreshEvent)
     if (s.editorSeq === editor && !page.unsaved()) page.closeEditor();
   } else if (s.read === opened && !page.unsaved() && !s.saveRun && !s.outline && fresh.version !== opened.version) {
     const scroll = el.workspace.scrollTop;
-    const slideScroll = el.slideList.scrollTop, previewScroll = el.previewEl.scrollTop;
+    const slideScroll = el.slideList.scrollTop, stripScroll = el.slideList.scrollLeft;
     page.fillEditor(fresh);
     el.workspace.scrollTop = scroll;
     el.slideList.scrollTop = slideScroll;
-    el.previewEl.scrollTop = previewScroll;
+    el.slideList.scrollLeft = stripScroll;
   }
 }
 
@@ -199,7 +199,7 @@ function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   s.selected = next;
   if (!shown || !typed || !sameSlide(shown, typed)) page.fillSlideFields(shown ?? next.slides[0]);
   page.remember(next);
-  const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
+  const listed = (deck: Ppt) => JSON.stringify([deck.title, deck.description, deck.color_background, deck.color_primary, deck.color_text, deck.slides.map(slide => [slide.id, slide.title, slide.bullets, slide.image, slide.chart, slide.copy_of])]);
   if (listed(next) !== listed(before)) page.renderSlideList(next);
   if (s.saveNote) page.showNote("", false);
   // Taken off elsewhere while the person was writing on that slide: the words stay, and what is gone is said.
@@ -320,12 +320,13 @@ export function installEditor(page: PptPage): void {
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
     el.bench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
+    el.descriptionInput.closest<HTMLElement>(".ppt-meta")!.hidden = true;
+    for (const menu of el.workspace.querySelectorAll("details[open]:not(.ppt-notes)")) menu.removeAttribute("open");
     watchSave();
     el.titleEl.textContent = deckTitle(record.title);
     page.paintStatus(record);
     el.titleInput.value = record.title;
     el.descriptionInput.value = record.description || "";
-    window.molisFit?.(el.descriptionInput);
     applyColors(page, record);
     page.fillSlideFields(page.currentSlide());
     page.renderSlideList(record);

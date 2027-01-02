@@ -30,9 +30,9 @@ import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { movedProblems, type MovedProblem } from "./moved.js";
-import { exercise, verificationRoute, type Verified, verify, wrongWith, type LayoutSample, type Observation } from "./verification.js";
-import { studioQaVerdict } from "./progress.js";
-import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, type StudioQaState } from "./qa.js";
+import { exercise, gesture, nameable, verificationRoute, type Verified, verify, wrongWith, type LayoutSample, type Observation } from "./verification.js";
+import { studioQaVerdict, studioTeamCheck } from "./progress.js";
+import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, type StudioQaState, type StudioRequirement } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 import { PLUGIN_STUDIO_QA_ROLE_ID } from "./team.js";
 
@@ -187,12 +187,15 @@ export interface StudioSandboxPort {
 
 /** One step of QA's on a page: a control by its token from the last look. Typing replaces what the field holds. */
 export interface StudioQaStep {
-  readonly action: "click" | "type" | "press" | "scroll";
+  readonly action: "click" | "type" | "press" | "scroll" | "drag";
   readonly node?: string;
+  /** What is typed; with drag, the passage on the screen the mouse goes over or takes hold of. */
   readonly text?: string;
   readonly keys?: readonly string[];
   /** Which way it scrolls; down unless said. */
   readonly to?: "down" | "up";
+  /** How far a drag goes. Without it, it goes over the passage. */
+  readonly by?: { readonly right?: number; readonly down?: number };
 }
 
 /** What QA is told of one finding beside the verdicts: what a step ran into, or why it was not recorded. */
@@ -268,7 +271,7 @@ const removedList = { type: "array", items: { type: "object", properties: { ...p
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } },
   moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, removed: removedList, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
-    result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
+    result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" }, stuck: { type: "integer" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
 
 /** What the person is asked about, as their page shows it. */
@@ -378,12 +381,12 @@ export const pluginStudioActions = {
       pending_id: idString, subagent_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
     }, required: ["kind"] } }, required: ["build_uuid", "run_id", "control"] }, okOutput),
   requirementsSave: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.requirements.save", "local_write", "Save the requirement list",
-    "Replace the draft's list of what the plugin must do. Specify how each requirement is verified. Keeping the wording, expectation, route and action preserves the id and prior findings. Changing any of those requires verification again. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
+    "Replace the draft's list of what the plugin must do. Specify how each requirement is verified. Keeping the wording, expectation, route and action preserves the id and prior findings. Changing any of those requires verification again. Saving the list sets what this conversation works towards. Only the creation assistant can save it: the first list in any of its turns, and a change to one that stands only in a turn that began with a message. Where that one names an action the latest build does not have, any turn can put the right name there: send the whole list as it stands, in the same order, with that capability_id alone put right.",
     { type: "object", properties: { build_uuid: idString, title: planContent.title, requirements: { type: "array", minItems: 1, items: { type: "object", properties: {
       via: verificationRoute, capability_id: { ...idString, description: "The draft action that must be exercised, when agreed. For saved and page_saved name the command that writes, for refused the action that turns the input down, for table the final query." }, statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected", "via"] } },
       look: { type: ["string", "null"], minLength: 1, pattern: "\\S", description: "Only when the person asked for a look of the plugin's own, in words, with a picture or by drawing: what they asked for, in their words. Left out, it stays as it is; null goes back to the workbench's component board. Without one every control, list and table on its pages is a part of the board." } }, required: ["build_uuid", "requirements"] }, qaState),
   requirementsGet: define<StudioQaState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.requirements.get", "query", "Read the requirement list",
-    "Read what the draft must do and what QA recorded for each requirement on the latest build. For the person, previous means the last working build is shown after a failed edit. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it. `moved`, once the plugin is installed, names what that build gets wrong with the tables the installed version keeps the person's data in. The work is not done while there is any of either.", buildUuid, qaState),
+    "Read what the draft must do and what QA recorded for each requirement on the latest build. For the person, previous means the last working build is shown after a failed edit. A null result means nobody has checked it on that build. `stuck`: in so many checks since the person last wrote it did not pass, so it is theirs to settle: nobody of the team changes or checks anything more for it. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it. `moved`, once the plugin is installed, names what that build gets wrong with the tables the installed version keeps the person's data in. The work is not done while there is any of either.", buildUuid, qaState),
   planSave: define<StudioPlanState & { not_offered?: string[] }>(TEAM, STUDIO_WRITE)("plugin_builder.plan.save", "local_write", "Save the plan",
     "Replace the draft's plan: what the person does by hand now and whose each step is afterwards, up to four ways to have it done, its pages, its rules and what it would use of the platform and of other plugins, each with a reason in the person's words. In a rule, put the part that can be another way in braces and list what it can be, your own pick first. An entry kept word for word keeps its id and what the person picked; a reworded one is another entry. Never write what the person chose. If uses names something nobody offers, nothing is saved and not_offered lists it: look it up with plugin_builder.capabilities.find or leave it out. Only the creation assistant can save it, in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, ...planContent }, required: ["build_uuid", "steps", "options", "pages", "rules", "uses"] }, { ...planState, properties: { ...planState.properties, not_offered: { type: "array", items: { type: "string" } } } }),
@@ -427,7 +430,7 @@ export const pluginStudioActions = {
     "Record what the person saw on the trial they opened, with its installed content and matching build version. This never counts as QA verification.",
     { type: "object", properties: { build_uuid: idString, version: idString, content: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "version", "content", "requirement_id", "result"] }, qaState),
   qaRecord: define<StudioQaState & { problems?: StudioQaProblem[] }>(TEAM, [...STUDIO_WRITE, ...STUDIO_RUN], { scheduling: "concurrent" })("plugin_builder.qa.record", "local_write", "Record what QA found",
-    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with an invoke and checks on its output. Only a requirement checked by refused takes a call that is turned down for a pass: give refused, the error code, in place of checks. Anywhere else such a call has failed. For a page, use click or press with shows, the words that come, or hides, the words that go. For page_saved, name the write capability_id on the control step. For persistence, reopen then read: what the read expects must not hold before the write already, and for refused it must. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. carried_from is only for a direct API pass unaffected by a page-only edit. `problems` tells, requirement by requirement, what a step ran into (`recorded` true: the verdict stands), or why the finding was not recorded (`recorded` false): put that right and send it again. The other findings of the call are not held up by it.",
+    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with an invoke and checks on its output. Only a requirement checked by refused takes a call that is turned down for a pass: give refused, the error code, in place of checks. Anywhere else such a call has failed. For a page, use click, press, drag or scroll with shows, the words that come, or hides, the words that go. For page_saved, name the write capability_id on that step. For persistence, reopen then read: what the read expects must not hold before the write already, and for refused it must. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. carried_from is only for a direct API pass unaffected by a page-only edit. `problems` tells, requirement by requirement, what a step ran into (`recorded` true: the verdict stands), or why the finding was not recorded (`recorded` false): put that right and send it again. The other findings of the call are not held up by it. A requirement with `stuck` is the person's to settle: check it no more.",
     { type: "object", properties: { build_uuid: idString, version: idString, findings: { type: "array", minItems: 1, items: { type: "object", properties: {
       requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString, run: exercise }, required: ["requirement_id", "result", "evidence"] } } },
     required: ["build_uuid", "version", "findings"] }, { ...qaState, properties: { ...qaState.properties, problems: { type: "array", items: { type: "object", properties: { requirement_id: { type: "string" }, recorded: { type: "boolean" }, problem: { type: "string" } }, required: ["requirement_id", "recorded", "problem"] } } } }),
@@ -435,8 +438,8 @@ export const pluginStudioActions = {
     "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the text and controls on its screen with a token for each control; what is above or below comes with a scroll. It returns no picture, so how something looks cannot be judged from it. `kept` lists what the draft would have sent or told the person; nothing goes out. `problem`: there is no page, and why. Look once more before you count on that; a page that does not open is a failure of the draft, not something that cannot be checked. `language` (`en`, `zh` or `ja`) shows the page to a person who reads that language, and it stays so until a look names another; unsaid at first, it is the person's own.",
     { type: "object", properties: { build_uuid: idString, language: idString }, required: ["build_uuid"] }, qaPageOutput),
   qaAct: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.act", "local_write", "Use the sandbox page",
-    "Click a control, type into a field (replacing what it holds), press keys or scroll most of a screen (`to`, down unless said) on the draft's sandbox page, then return the page as it is afterwards. Take node from the last look: every look and step gives new tokens. Only sandbox data changes.",
-    { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press", "scroll"] }, node: idString, text: { type: "string" }, keys: { type: "array", items: idString, minItems: 1 }, to: { enum: ["down", "up"] } }, required: ["build_uuid", "action"] },
+    "Click a control, type into a field (replacing what it holds), press keys, scroll most of a screen (`to`) or drag with the mouse on the draft's sandbox page, then return the page as it is afterwards. Take node from the last look: every look and step gives new tokens. drag with `node` and `by` moves a control. With `text` it goes over that passage, as a person selects a sentence, or with `by` as well takes hold of it there and moves it. Only sandbox data changes.",
+    { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press", "scroll", "drag"] }, ...gesture, text: { type: "string", description: "What type writes (a day as 2026-11-10, a time as 14:30), or the passage drag goes over or takes hold of." } }, required: ["build_uuid", "action"] },
     qaPageOutput),
   qaWatch: define<{ view_url: string | null }>(PERSON_ONLY, STUDIO_READ)("plugin_builder.qa.watch", "query", "Watch QA at work",
     "Give the address the person can watch QA's page of this draft at while QA uses it, or null while QA has none open. The picture is for the person alone: no model is given it and it is not kept.",
@@ -761,13 +764,32 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     return !gone.length ? result : { ...result, warnings: [...result.warnings, { code: "part_removed", file: PLUGIN_PACKAGE_FILES.manifest, text: `The installed version has what this build has not: ${gone.map(({ kind, id, of, state }) => `${kind} ${of ? `${of} ` : ""}${id} (${state})`).join(", ")}. Bring back what nobody asked to remove. About the rest the creation assistant asks the person, with plugin_builder.removals.ask` }] };
   };
   const changed = (build_uuid: string) => studioErrors.package_changed("The version being reviewed has changed", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
-  /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
-  const leadInTurn = (buildId: string, what: string) => {
+  /** The creation assistant's own round, begun with a message; `undefined` for every other. */
+  const turnOfLead = (buildId: string) => {
     const speaker = speakerIn(buildId) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
-    if (!speaker || speaker.member || speaker.words === null || speaker.mayEditRequirements === false) {
-      throw studioErrors.requirements_locked(`${what} changes only in a turn that began with a message, by the creation assistant`, { key: "workbench.plugin-studio.error.requirements-locked" });
-    }
-    return { session_id: speaker.session_id, words: speaker.words };
+    return !speaker || speaker.member || speaker.words === null || speaker.mayEditRequirements === false ? undefined : { session_id: speaker.session_id, words: speaker.words };
+  };
+  /** A list that stands is changed in the person's own turn alone. While there is none nothing can be lowered, and without one nothing is ever done: any turn of the creation assistant's writes the first. */
+  const turnOfFirstList = (buildId: string) => {
+    const speaker = speakerIn(buildId), words = agent().lastSaid(buildId);
+    return !speaker || speaker.member || words === null || qa.requirements(buildId).length ? undefined : { session_id: speaker.session_id, words };
+  };
+  /** A list written before the plugin was may name an action that came to be called otherwise. Its right name is no other bar: any turn of the creation assistant's puts it there, and nothing else. */
+  const onlyNamesRight = (buildId: string, { requirements, title, look }: { requirements: readonly Omit<StudioRequirement, "requirement_id">[]; title?: string; look?: string | null }) => {
+    const speaker = speakerIn(buildId), stands = qa.state(buildId, null), declared = drafts.description(buildId, "work")?.manifest;
+    return speaker !== undefined && !speaker.member && declared !== undefined && requirements.length === stands.requirements.length
+      && (title === undefined || title === drafts.get(buildId).title) && (look === undefined || look === stands.look)
+      && requirements.every((one, at) => {
+        const was = stands.requirements[at]!, [before, now] = [was.capability_id, one.capability_id];
+        return one.statement === was.statement && one.expected === was.expected && one.via === was.via
+          && (now === before || now !== undefined && before !== undefined && !nameable(was, before, declared) && nameable(was, now, declared));
+      });
+  };
+  /** The team never moves its own goal, nor the plan it works to. */
+  const leadInTurn = (buildId: string, what: string) => {
+    const turn = turnOfLead(buildId);
+    if (!turn) throw studioErrors.requirements_locked(`${what} changes only in a turn that began with a message, by the creation assistant`, { key: "workbench.plugin-studio.error.requirements-locked" });
+    return turn;
   };
   const workOn = (item: StudioDraft): StudioDraftWork => ({
     build_uuid: item.build_uuid, title: item.title, directory: realpathSync(drafts.folders(item.build_uuid).draft),
@@ -778,7 +800,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     if (speakerIn(buildId)?.member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA uses this browser", { key: "workbench.plugin-studio.error.qa-only" });
     const own = sandboxed(caller, buildId), preview = await sandbox().preview(own, caller.signal);
     if (!preview.ok || !preview.preview_url || !preview.has_client) {
-      throw studioErrors.qa_browser_page(preview.problems.map(({ text }) => text).join("\n") || "The draft has no page: src/client.ts is missing", { key: "workbench.plugin-studio.error.qa-browser-page" }, { problems: preview.problems });
+      throw studioErrors.qa_browser_page(preview.problems.map(({ text, detail }) => detail ? `${text} ${detail}` : text).join("\n") || "The draft has no page: src/client.ts is missing", { key: "workbench.plugin-studio.error.qa-browser-page" }, { problems: preview.problems });
     }
     return { own, address: preview.preview_url, call: { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) } };
   };
@@ -920,6 +942,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     })),
     defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
+      // Building is work, whether or not the list was saved first: from here on the round is held to both.
+      const lead = qa.requirements(input.build_uuid).length ? undefined : turnOfLead(input.build_uuid);
+      if (lead) { await caller.beforeEffect(); await agent().setGoal(lead.session_id, lead.words); }
       const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: ports.agent?.()?.lastSaid(input.build_uuid) ?? null,
         own: (speakerIn(input.build_uuid) !== undefined || isDirectPerson(caller)) && drafts.elsewhere(input.build_uuid) === null });
       return answered(input.build_uuid, result, caller.locale ?? null);
@@ -1016,6 +1041,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         await port.control(started, { kind: "cancel" }).catch(() => undefined);
         throw error;
       }
+      qa.anew(item.build_uuid);
       drafts.rememberSession(item.build_uuid, started.session_id);
       return started;
     })),
@@ -1059,11 +1085,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid), plans.state(speaker.build_uuid), drafts.rewritten(speaker.build_uuid)) };
     }),
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), speaker = leadInTurn(build_uuid, "The requirement list");
+      const { build_uuid } = drafts.get(input.build_uuid), theirs = turnOfFirstList(build_uuid) ?? turnOfLead(build_uuid);
+      const speaker = theirs ?? (onlyNamesRight(build_uuid, input) ? undefined : leadInTurn(build_uuid, "The requirement list"));
       await caller.beforeEffect();
       qa.save(build_uuid, input.requirements, callGuard(caller).assertCurrent, input.look);
       if (input.title !== undefined) drafts.rename(build_uuid, input.title);
-      await agent().setGoal(speaker.session_id, speaker.words);
+      if (speaker) await agent().setGoal(speaker.session_id, speaker.words);
       return stateOf(build_uuid);
     }),
     defineAction(pluginStudioActions.requirementsGet, async (caller, input) => {
@@ -1080,13 +1107,14 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const current = (started = instance !== null) => {
         callGuard(caller).assertCurrent();
         const now = speakerIn(build_uuid)?.member;
-        if (now?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID || now.session_id !== member.session_id || drafts.version(build_uuid) !== version
+        if (drafts.version(build_uuid) !== version) throw studioErrors.qa_unfounded("The draft has another build", { key: "workbench.plugin-studio.error.qa-not-latest" }, { version });
+        if (now?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID || now.session_id !== member.session_id
           || started && (service.instance(own) !== instance || service.running(own) !== version)
           || !isDeepStrictEqual(qa.requirements(build_uuid), requirements)
-          || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw studioErrors.qa_unfounded("The build, requirement, table or sandbox changed during verification", { key: "workbench.plugin-studio.error.qa-unfounded" }, { version });
+          || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw studioErrors.qa_unfounded("The requirement, table or sandbox changed during verification", { key: "workbench.plugin-studio.error.qa-changed" }, { version });
       };
       current();
-      const prior = qa.state(build_uuid, version).requirements, manifest = drafts.description(build_uuid, "work")?.manifest, actions = manifest?.actions ?? [];
+      const prior = qa.state(build_uuid, version).requirements, manifest = drafts.description(build_uuid, "work")?.manifest, declared = manifest ?? {};
       /** Why a finding can be neither run nor recorded as it is written. A receipt the caller supplies is never copied into the record. */
       const wrong = ({ requirement_id, result, carried_from, run }: typeof findings[number]): string | undefined => {
         const need = requirements.find(item => item.requirement_id === requirement_id), last = prior.find(item => item.requirement_id === requirement_id);
@@ -1098,7 +1126,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
           ? "That pass does not carry over: only one the host measured by action alone does, over a change of the page alone, in a draft without tables or other plugins. Run it" : undefined;
         if (result !== "passed") return undefined;
         if (!run) return "A pass needs a run, the steps the host is to carry out now";
-        return wrongWith(need, run, actions, own.tables !== undefined) ?? (instance === null ? "Your sandbox does not run this build: start it with plugin_builder.sandbox.test, set up what the run needs and send it again" : undefined);
+        return wrongWith(need, run, declared, own.tables !== undefined) ?? (instance === null ? "Your sandbox does not run this build: start it with plugin_builder.sandbox.test, set up what the run needs and send it again" : undefined);
       };
       await caller.beforeEffect();
       let over = false;
@@ -1127,7 +1155,14 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         under.keep({ instance, steps }, { result: passed ? "passed" : "failed", evidence: passed ? evidence : "" });
         if (problem !== undefined) problems.push({ requirement_id, recorded: true, problem });
       }
-      return { ...stateOf(build_uuid), ...(problems.length ? { problems } : {}) };
+      const state = stateOf(build_uuid);
+      for (const { requirement_id, stuck } of state.requirements) {
+        const at = problems.findIndex(one => one.requirement_id === requirement_id), told = problems[at];
+        if (!stuck || !seen.has(requirement_id) || told?.recorded === false) continue;
+        const problem = `${told ? `${told.problem}\n` : ""}It failed in ${stuck} checks since the person last wrote or answered. It is theirs to settle now: tell the lead what was tried and what stands in its way, and check it no more`;
+        problems.splice(told ? at : problems.length, 1, { requirement_id, recorded: true, problem });
+      }
+      return { ...state, ...(problems.length ? { problems } : {}) };
     })),
     defineAction(pluginStudioActions.qaLook, (caller, input) => checking(input.build_uuid, () => pageOr(caller, async () => {
       const { own, address, call } = await qaPage(caller, drafts.get(input.build_uuid).build_uuid);
@@ -1193,7 +1228,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.qaCheck, () => {
       const speaker = agent().speaker();
-      return { status: speaker ? studioQaVerdict(stateOf(speaker.build_uuid)) : "continue" as const };
+      return { status: speaker ? studioTeamCheck(stateOf(speaker.build_uuid)) : "continue" as const };
     }),
     defineAction(pluginStudioActions.sessionGet, async (_caller, input) => {
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
@@ -1230,6 +1265,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const perform = act();
       await caller.beforeEffect();
       await perform();
+      if (kind === "answer" || kind === "take-up") qa.anew(item.build_uuid);
       return { ok: true as const };
     }),
     defineAction(pluginStudioActions.sandboxTest, async (caller, input) => {

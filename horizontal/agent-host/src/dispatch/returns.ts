@@ -19,6 +19,7 @@ export const handedTo = (told: readonly AgentHandedBack[]) => new Set(told.flatM
 export const givenUp = (handouts: AgentConversationBoardPort["handouts"], of: Pick<DispatchConversation, "session_id">): string => (of.session_id ? handouts.session(of.session_id)?.rounds.at(-1)?.given_up : undefined) ?? "";
 
 export const unsupportedFact = () => agentErrors.handout_scope("Use an exact fact from the assignment or ask the person for the missing information", { key: "common.error.forbidden" }, { reason: "delegateFacts" });
+const unfitAnswer = () => agentErrors.answer_invalid("The answer does not fit what was asked", { key: "common.error.invalid" }, { reason: "delegateAnswer" });
 
 export const questionGone = () => agentErrors.handout_changed("Original assignment or question changed", { key: "workbench.agent-host.error.handout-question" });
 
@@ -338,11 +339,14 @@ export class DispatchReturns {
     await inHandoutEffect(adapter, checked(check), () => boards.goOn(parent.board!, step.node_id, check));
   }
 
-  /** A missing fact is quoted from what the part was already entrusted with, or from the person's own instruction: never a new source, an approval, or a word of another space. */
+  /**
+   * A missing fact is quoted from what the part was already entrusted with, or from the person's own instruction: never a new source, an approval, or a word of another space.
+   * Where the scene lets its conversations settle it (`decides`), what neither says is the conversation's own answer, and kept as that.
+   */
   async supply(parent: DispatchConversation, part: DispatchConversation, pendingId: string, facts: readonly string[], guard: () => void) {
     const original = await this.question(parent, part), sender = await this.latest(parent), { boards } = await boardsOf(this.scene), handout = handoutOf(boards, parent, part);
     if (!original || original.pending.pending_id !== pendingId || !handout || sender?.phase !== "running") throw questionGone();
-    const { run, pending } = original, { basis, answer } = verifiedAnswer(pending, facts, await this.scene.words(parent, handout), unsupportedFact);
+    const { run, pending } = original, { basis, answer } = verifiedAnswer(pending, facts, await this.scene.words(parent, handout), this.scene.decides ? unfitAnswer : unsupportedFact, this.scene.decides);
     const assertCurrent = () => {
       guard();
       if (this.scene.latestRun(parent) !== sender.ref.run_id || this.scene.latestRun(part) !== run.ref.run_id) throw questionGone();

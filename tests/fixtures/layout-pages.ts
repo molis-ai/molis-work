@@ -23,7 +23,7 @@ const reader = (words: string) => `<span class="mw-sr-only">${words}</span>`;
 export const LAYOUT_PAGES: Readonly<Record<string, LayoutPage>> = {
   // What a look gives for these is the whole of an element, or a line of several.
   "the board's own parts": { html: head + parts, says: ["Expenses9", "November", "Shanghai, 3 days", "9 entries", "Remind me on the 25th", "No invoices yet", "Only mine"] },
-  "a figure and a board of stages": { html: padded(renderFigure({ value: "2,956", unit: "yuan" }) + renderKanban({ label: "Stages", columns: ["Quoted", "Signed", "Paid", "Lost"].map(label => ({ id: label, label, note: "18,000", cards: [{ id: label, title: `${label} client`, hint: "Li Min" }] })) })), says: ["2,956yuan", "Quoted · 1 · 18,000", "Signed client Li Min"] },
+  "a figure and a board of stages": { html: padded(renderFigure({ value: "2,956", unit: "yuan" }) + renderKanban({ label: "Stages", columns: ["Quoted", "Signed", "Paid", "Lost"].map(label => ({ id: label, label, note: "18,000", cards: [{ id: label, title: `${label} client`, hint: "Li Min" }] })) })), says: ["2,956 yuan", "Quoted · 1 · 18,000", "Signed client Li Min"] },
   "words in several pieces": { html: head + `<p>Total <strong>2,956</strong> yuan</p><div>Owed <b>38</b></div><div>Kept <button type="button">Undo</button></div>`, says: ["Total 2,956 yuan", "Owed 38", "Owed · 38", "Kept"] },
   "a page longer than its pane": { html: head + rows(40) + form, says: ["Entry 1", "Entry 40"] },
   "a list of its own height over a form": { html: head + `<div style="max-height:260px;overflow:auto">${rows(20)}</div>${form}`, says: ["Entry 1", "Entry 19", "Name"] },

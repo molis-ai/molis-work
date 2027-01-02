@@ -88,6 +88,7 @@ test("what did not pass at a step is left until it passes, and a later failure o
   assert.equal(await mended.left(0, T), false);
   mended.add([wrote(), ran(T, 1)]);
   assert.deepEqual([await mended.left(0, T), await mended.left(2, T)], [false, true]);
+  assert.equal(await conversation([wrote(), ran(T, 0), ran(T, 1)]).left(0, T), true, "it had passed after the change, so it was not so before");
   // Steps of one round are told apart by when each was over.
   const at = (second: number) => new Date(second * 1_000).toISOString(), one = conversation([wrote(), ran(T, 1, at(1)), ran(T, 0, at(3)), wrote(), ran(T, 1, at(5))]);
   assert.deepEqual([await one.left(0, T, { until: 2_000 }), await one.left(0, T, { until: 6_000 })], [false, true]);

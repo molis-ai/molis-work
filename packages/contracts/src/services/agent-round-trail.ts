@@ -85,7 +85,7 @@ export interface CommandCheck {
   readonly end: CommandEnd;
   /** Files changed after it ran, and it did not run again. */
   readonly stale: boolean;
-  /** It has not passed since before the work changed anything (`CommandStand`), so nothing says that the work brought it about. */
+  /** It was not passing when this piece of work first changed anything, and nothing says that the work before had brought that about (`CommandStand`). */
   readonly failed_before: boolean;
 }
 
@@ -335,6 +335,8 @@ export class WorkStanding {
     this.passed.delete(command);
   }
   of(command: string): CommandStand | undefined { const failing = this.failing.get(command); return failing ? failing.own ? "own" : "before" : this.passed.has(command) ? "passed" : undefined; }
+  /** It was not passing already before this point, and that is none of the work's doing. One that passed after it and then did not is not that, though nothing changed in between. */
+  stoodSo(command: string, point: number): boolean { const failing = this.failing.get(command); return failing !== undefined && !failing.own && failing.since < point; }
 }
 
 /** A command that came to a result since the first change, by its newest run, and how that stands to the changes. */
@@ -350,7 +352,7 @@ function resultsOf(rounds: readonly WorkRound[], told: readonly Told[], apart = 
     // What the work had come to before a round is on its record, where that is known.
     if (one.round !== round) { round = one.round; const known = rounds[round]!.run.before; if (known) standing = new WorkStanding(known); }
     if (one.step.kind === "change") standing.change();
-    else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end); before.set(one.at, standing.of(one.step.command || one.step.key) === "before"); }
+    else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end, one.at); before.set(one.at, standing.stoodSo(one.step.command || one.step.key, first)); }
   }
   const since = new Map<string, { readonly records: Set<string>; readonly keys: Set<string | number> }>(), newest: Result[] = [];
   for (const one of ofKind(told, "command").filter(one => one.at > first && cameToResult(one.step)).reverse()) {

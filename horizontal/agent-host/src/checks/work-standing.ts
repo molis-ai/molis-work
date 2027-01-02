@@ -128,9 +128,9 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
       const last = steps.map(one => counts(same(one)) && one.by === by && (by !== undefined || !(Date.parse(round.run.activity[one.index]?.at ?? "") > until))).lastIndexOf(true);
       // Not among what the round has on record: its own receipt stands.
       if (last < 0) return true;
-      const standing = new WorkStanding(await this.before(ref, [command]));
-      for (const { step } of steps.slice(0, last + 1)) if (step.kind === "change") standing.change(); else if (step.kind === "command") standing.ran(step.command, step.end);
-      if (standing.of(command) !== "own" || steps.slice(last + 1).some(one => same(one) === 0)) return false;
+      const standing = new WorkStanding(await this.before(ref, [command])), done = steps.slice(0, last + 1), first = done.findIndex(({ step }) => step.kind === "change");
+      done.forEach(({ step }, place) => { if (step.kind === "change") standing.change(); else if (step.kind === "command") standing.ran(step.command, step.end, place); });
+      if (standing.stoodSo(command, first < 0 ? Infinity : first) || steps.slice(last + 1).some(one => same(one) === 0)) return false;
       const now = await upTo(ref.session_id), at = now?.attempts.findIndex(one => one.run_id === ref.run_id) ?? -1;
       if (!now || at < 0) return true;
       const failing = now.standings.get(folderOf(now.attempts[at]!))?.failing.get(markOf(command));

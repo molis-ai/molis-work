@@ -384,6 +384,7 @@ test("whose a failure is turns on what the work had come to before the round: wh
   assert.deepEqual([of({ changed: true, commands: { "pnpm test": "own" } }), of({ changed: true })], [left, left], "also where it had not been run since the change");
   // Broken again after it had been put right in between, it is no failure from before.
   assert.deepEqual(of({}, [command("a", "pnpm test", 1), wrote("w"), command("b", "pnpm test", 0), wrote("x"), command("c", "pnpm test", 1)]), left);
+  assert.deepEqual(of({}, [wrote("w"), command("a", "pnpm test", 0), command("b", "pnpm test", 1)]), left, "nor is one that had passed after the change");
   const helpers = [{ session_id: "c", run: { activity: [command("y", "pnpm test", 1)] } }], run = ended([wrote("w"), step("s", "subagent", "测", "completed", { child_run: { session_id: "c", run_id: "c1" } } as never)], { before: { commands: { "pnpm test": "before" } } });
   assert.deepEqual(ending(run, { helpers }).left, [], "whoever ran it");
 });

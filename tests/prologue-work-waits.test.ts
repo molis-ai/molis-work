@@ -386,7 +386,7 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     const scope = { kind: "board-step", board: "b", node: "n", generation: 1 };
     const wait = { state: "waiting", run: { id: "r" }, session: { id: "s" }, scope };
     const runtime = { hooks: { register() {} }, waits: { get: () => wait, list: () => [wait], subscribe(fn: () => void) { prune = fn; return () => {}; } } };
-    const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => undefined, owner: async () => undefined });
+    const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => undefined, owner: async () => undefined, round: async () => undefined });
     checks.open();
     let authorized = 0;
     checks.remember("r", { session_id: "s", beforeDispatch: () => { authorized++; } }, { subscribe(fn) { emit = fn; return () => {}; } });
@@ -406,7 +406,7 @@ test("a wait a round asks for before its start has answered is judged once the r
   type Hook = (context: unknown) => Promise<{ kind: string }>;
   let hook!: Hook;
   const runtime = { hooks: { register(entry: { handler: Hook }) { hook = entry.handler; } }, waits: { get: () => undefined, list: () => [], subscribe: () => () => {} } };
-  const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => "p", owner: async () => undefined, ports: { directoryAuthorized: async () => true } });
+  const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => "p", owner: async () => undefined, round: async () => undefined, ports: { directoryAuthorized: async () => true } });
   checks.open();
   const asks = (run: string) => hook({ toolName: "board-wait", origin: { session: "s", run }, input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "a" } }] } });
   const known = Promise.withResolvers<void>();

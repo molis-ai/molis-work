@@ -37,7 +37,7 @@ export async function until<T>(what: string, read: () => T | Promise<T>, stands:
  * `helper`: what a helper or a part sent off with HELPER_TASK in its instruction answers or calls; its calls are not the conversation's. `judge`: what the one short judgment of
  * what came while it waits answers, given all that was sent for it. `plugins`: what is in the project.
  */
-export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [] }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[] } = {}) {
+export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [], own_location = false }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[]; /** The project works in its own default location and not in `work`. */ own_location?: boolean } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
   t.after(() => rm(home, { recursive: true, force: true }));
   const seen: string[] = [];
@@ -54,11 +54,14 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
     return typeof reply === "string" ? cogniaModelResponse(reply) : cogniaScriptedResponse(reply);
   });
   await mkdir(folder);
-  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined } });
-  const { agentHost, ready } = ensureSystemAgentService(f.host, home);
-  await ready;
+  const opened = async () => {
+    const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined } }), { agentHost, ready } = ensureSystemAgentService(f.host, home);
+    await ready;
+    return { f, agentHost };
+  };
+  let { f, agentHost } = await opened();
   const project = await f.createProject("Reports", plugins), at = `/projects/${project.project_id}/api/assistant`;
-  await setProjectDefaultFolder(f.web, project.project_id, folder);
+  if (!own_location) await setProjectDefaultFolder(f.web, project.project_id, folder);
   let work_id: string | undefined;
   const read = () => f.web.get<AssistantWorkView>(`${at}/works/${work_id}`);
   const state = async () => { const view = await read(); return { state: view.work.state, rounds: view.rounds.map(round => round.phase), left: script.length }; };
@@ -72,10 +75,14 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
     const [view] = await agentHost.adapter("prologue").collaboration!.read(project.project_id, (await read()).work.session_id!);
     return openWaits(view).map(({ wait }) => ({ id: wait.wait_id, for: wait.reason, state: wait.state }));
   };
+  /** What the latest look at the first thing it waits for came to. */
+  const look = async () => (await agentHost.adapter("prologue").collaboration!.read(project.project_id, (await read()).work.session_id!))[0]?.wait?.conditions[0]?.last;
   /** The helper the conversation sent off first. */
   const helperId = async () => {
     const { work, rounds } = await read();
     return (await agentHost.adapter("prologue").subagents!.list({ session_id: work.session_id!, run_id: rounds[0]!.run_id }))[0]!.subagent_id;
   };
-  return { f, project, at, agentHost, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
+  /** Everything of the platform is closed and started again on the same Home, with no page open. Answers the new one. */
+  const restarts = async (meanwhile?: (home: string) => void) => { await f.close(); await f.host.close(); meanwhile?.(home); ({ f, agentHost } = await opened()); return f; };
+  return { f, project, at, agentHost, restarts, look, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
 }

@@ -1,4 +1,4 @@
-import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, mayWait, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
 import { partitionHeldUntil } from "../partition-platform-services.js";
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
@@ -121,8 +121,7 @@ async function withConnectionActions<T>(home: string, localHost: HostActionClien
 /** Whose conversation a look is for, as the Assistant's own record has it: one that is put away, stopped or not its own waits for nothing. */
 function scopedWork(store: AssistantStore, scope: ConnectorSetupCheckScope): StoredWork {
   const work = store.list(scope.actor_id, { limit: Number.MAX_SAFE_INTEGER }).find(row => row.session_id === scope.session_id);
-  if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
-    || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
+  if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || !mayWait(work) || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
   return work;
 }
 

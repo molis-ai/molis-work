@@ -137,6 +137,29 @@ test("a reply the person stops leaves the wait: the conversation says it still w
   await c.stands(3, "completed");
 });
 
+test("120-4 words the person wrote that no turn has read come first also where a file is waited for: nothing begins, and their next message takes both", { timeout: 120_000 }, async t => {
+  const busy = Promise.withResolvers<void>();
+  t.after(() => busy.resolve());
+  let next = "";
+  const c = await conversation(t, [waitFor("report.txt"), "Waiting.", async () => { await busy.promise; return "Too late."; }, said => { next = said; return "In French, then."; }]);
+  await c.say("Read report.txt once it is there.");
+  await c.stands(1, "waiting");
+  await c.say("Tell me a long story.");
+  await until("the round to be at the model", () => c.seen.length === 3);
+  await c.say("Write the summary in French.");
+  await c.stopReply();
+  busy.resolve();
+  await until("the words to be left unread", async () => (await c.read()).queued_inputs?.length === 1);
+  await c.arrives("report.txt");
+  await until("the person to be asked", async () => (await c.read()).work.state === "needs-check", undefined, 90_000);
+  const asks = await c.read();
+  assert.deepEqual([asks.rounds.length, asks.queued_inputs?.map(({ text }) => text)], [2, ["Write the summary in French."]]);
+  await c.say("Go on.");
+  await until("the person's turn", async () => (await c.read()).rounds[2]?.phase === "completed");
+  assert.match(next, /Write the summary in French\./u);
+  assert.match(next, /is over; go on from here\.[^{}]*The file report\.txt[^{}]*satisfied/u, "what came is not lost to the words that came first");
+});
+
 test("a helper of the work's own step is not called back by a round that does not hold it, whether that step still waits or was just let go: nothing would bring back what it finds", { timeout: 180_000 }, async t => {
   const refused: string[] = [], callBack = async (): Promise<Call> => ({ name: "follow-up-delegated-work", input: { work_id: await c.helperId(), text: "Check April too." } });
   const hears = (said: string) => { refused.push(said.slice(-2_000)); return "I will send another one."; };

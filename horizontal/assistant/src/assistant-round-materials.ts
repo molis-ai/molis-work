@@ -174,7 +174,7 @@ export class AssistantRoundMaterials {
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[],
     /** What this conversation waits for, and what of it was over and held for the person until they spoke. */
-    waits: { readonly open: readonly OwnWait[]; readonly over: readonly OwnWait[] },
+    waits: { readonly open: readonly OwnWait[]; readonly over: readonly OwnWait[]; /** It is for the person, or goes on from what came: it is told of that. */ readonly here: boolean },
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
     autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }, named?: readonly AssistantNamed[],
     /** The one plugin the round may hand work to (`chosenAt`): only its roles are listed. */
@@ -219,7 +219,8 @@ export class AssistantRoundMaterials {
     if (setup) dynamic.push(setup);
     const waiting = waitsMaterial(waits);
     if (waiting) dynamic.push(planTextMaterial(waiting, budgets.untrustedChars));
-    const here = this.link.changeWaits.arrivedMaterial(work);
+    // A round that began for something else, with nobody there, leaves it to the one that goes on from it: that may be held back for the person.
+    const here = waits.here && this.link.changeWaits.arrivedMaterial(work);
     if (here) dynamic.push(planTextMaterial(here, budgets.untrustedChars));
     if (this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);

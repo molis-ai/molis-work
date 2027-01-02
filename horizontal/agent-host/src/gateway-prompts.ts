@@ -279,6 +279,8 @@ export const TOOL_PROMPTS = {
     "This run has no authorized directory for a file check."),
   waitStep: internalPrompt("system:agent-host", "tool.wait.step",
     "This round holds no step to wait on, so nothing was registered. List a step with board-plan, take it up with board-open and its id as node, then register the wait again."),
+  waitLater: internalPrompt("system:agent-host", "tool.wait.later",
+    "Whether this run may check that could not be read just now, so nothing was registered. Register the wait again."),
   waitAuthority: internalPrompt("system:agent-host", "tool.wait.authority",
     "The run no longer has permission to check this condition."),
   childDispatch: internalPrompt("system:agent-host", "tool.child.dispatch",
@@ -419,7 +421,7 @@ export const WAIT_CHANGE = {
 
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "A file written since the run started, by its path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
+    "A file written since the run started, by its relative path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
     "The file."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",

@@ -61,7 +61,7 @@ export const studioMember = (role_id: string): StudioMember | undefined => STUDI
 /** What the creation assistant itself may use: a part it hands out never holds a tool it does not. */
 export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"> = {
   host_tools: WRITES.host_tools,
-  actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.plan.save", "plugin_builder.build", "plugin_builder.tables.place", ...SANDBOX],
+  actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.plan.save", "plugin_builder.removals.ask", "plugin_builder.build", "plugin_builder.tables.place", ...SANDBOX],
   skills: ["plugin-overview", "plugin-manifest", "plugin-authoring", "plugin-parts", "plugin-views", "plugin-text-and-appearance", "plugin-examples"],
 };
 

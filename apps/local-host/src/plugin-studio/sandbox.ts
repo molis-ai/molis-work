@@ -32,9 +32,10 @@ import { settledInvalidation } from "../plugin-route-operations.js";
 import { isMainStage, stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { onSpacesChanged } from "../team-project-scope.js";
 import { reachesComputer, rehearseOn, startOn, type StartOnCopy, wantedMore } from "./rehearsal.js";
-import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
+import { keptCopy, type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
+import { spaceName } from "../personal-space.js";
 import { mayOpen, nameOf, type OpenSpace, openSpaces, SpaceCopy } from "./space-copy.js";
 
 /**
@@ -112,11 +113,11 @@ export interface StudioSandboxPreviewHandle {
   /** The draft's `stage_data` read, as `GET /api/stage/<plugin_uuid>` answers it for an installed page; `address` is that address. */
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null>;
   /** What the last try of the draft's build in the installed one's place told, as the person may read it; null when there is none. */
-  readRehearsal(buildUuid: string): StudioRehearsalView | null;
+  /** The spaces a version would be tried for now: another answer, and the last try tells of others than it should. */
+  triedFor(pluginUuid: string): string;
+  readRehearsal(buildUuid: string, locale: string | null): StudioRehearsalView | null;
   /** What the installed version was found to say otherwise from one time to the next on the copy of this space (`RehearsedSpace.otherwise`). */
   saidOtherwise(buildUuid: string, partitionId: string): ReadonlySet<string>;
-  /** Shows that build on a copy of one of the spaces, made for it: only the person's own page asks for it (`copy-http.ts`). */
-  lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null>;
   /** The projects, by name, that have a plugin on trial again once it is kept and hold something of it that it does not start on: for the sheet that asks the person whether to keep it. */
   shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]>;
   /** The changes this sandbox announces, until `stop` or the sandbox's own end (`ended`). */
@@ -128,7 +129,7 @@ interface DraftQueue { tail: Promise<unknown> }
 /** A try under way and how many wait for it. */
 interface Rehearsing { readonly versions: string; readonly stand: string; readonly control: AbortController; readonly tried: Promise<StudioRehearsalView>; waiting: number }
 /** What the last try of a draft told, until it is tried again. */
-interface Rehearsed { readonly draft: SandboxDraftRef; readonly versions: string; readonly view: StudioRehearsalView; readonly otherwise: ReadonlyMap<string, ReadonlySet<string>> }
+interface Rehearsed { readonly view: StudioRehearsalView; readonly otherwise: ReadonlyMap<string, ReadonlySet<string>> }
 
 interface Running {
   /** Which sandbox this is (`sandboxKey`); of one on a copy, the draft and the space. */
@@ -336,11 +337,28 @@ function neededActions(draft: SandboxDraftRef, manifest: PluginManifest): Readon
 const installedPackages = (home: string, needed: ReadonlySet<string>): InstalledPackageRef[] => [...homeInstallationDirectory(home).values()].flatMap(({ manifest, record }) =>
   record?.package_digest && isAvailableInstallState(record) && manifest?.actions?.some(({ capability_id }) => needed.has(capability_id)) ? [{ manifest, package_digest: record.package_digest }] : []);
 
-/** The copy of the draft's plugin the Home has installed. */
+/** The copy of the draft's plugin the Home has installed, or that wrote the data which was kept as it was uninstalled; none where that is gone. */
 function installedCopy(home: string, pluginUuid: string): InstalledRelease | undefined {
   const { record } = homeInstallationDirectory(home).get(pluginUuid) ?? {};
-  return record?.package_digest && record.state !== "uninstalled" ? new PluginPackageStore(home).installed(record) : undefined;
+  if (!record?.package_digest) return undefined;
+  return record.state !== "uninstalled" ? new PluginPackageStore(home).installed(record) : keptCopy(home, record);
 }
+
+/** Each thing found in a space as the person reads it, before they let the version in. */
+const FOUND_WORDS: Readonly<Record<Exclude<StudioRehearsalFinding["code"], "read-unanswered" | "no-room">, string>> = {
+  "rows-left": "workbench.plugin-update.found.rows-left", "start-failed": "workbench.plugin-update.found.start-failed", "row-came-back": "workbench.plugin-update.found.row-came-back",
+  "restart-changed": "workbench.plugin-update.found.restart-changed", "not-tried": "workbench.plugin-update.found.not-tried",
+  "entries-gone": "workbench.plugin-update.found.entries-gone", "entries-added": "workbench.plugin-update.found.entries-added", "entries-changed": "workbench.plugin-update.found.entries-changed",
+  "figures-changed": "workbench.plugin-update.found.figures-changed", "read-failed": "workbench.plugin-update.found.read-failed", "read-gone": "workbench.plugin-update.found.read-gone",
+  "entry-came-back": "workbench.plugin-update.found.entry-came-back", "old-table-written": "workbench.plugin-update.found.old-table-written", "columns-undone": "workbench.plugin-update.found.columns-undone",
+  "row-refused": "workbench.plugin-update.found.row-refused", "reminder-refused": "workbench.plugin-update.found.reminder-refused", "import-refused": "workbench.plugin-update.found.import-refused",
+  "import-forgotten": "workbench.plugin-studio.error.rehearsal-import-forgotten", "no-way-back": "workbench.plugin-update.found.no-way-back",
+  "read-not-compared": "workbench.plugin-update.found.read-not-compared", "read-unfinished": "workbench.plugin-update.found.read-unfinished", "nothing-to-compare": "workbench.plugin-update.found.nothing-to-compare",
+  "import-untold": "workbench.plugin-update.found.import-untold", "installed-unreadable": "workbench.plugin-update.found.installed-unreadable", "installed-does-not-start": "workbench.plugin-update.found.installed-does-not-start",
+  "start-untold": "workbench.plugin-update.found.start-untold", "deletion-untold": "workbench.plugin-update.found.deletion-untold", "files-left-out": "workbench.plugin-update.found.files-left-out",
+};
+const foundWords = (finding: StudioRehearsalFinding, locale: string | null): string => finding.code === "no-room" ? rehearsalProblem(finding, locale).text
+  : readWorkbenchText(FOUND_WORDS[finding.code as keyof typeof FOUND_WORDS], locale, textArgs({ count: finding.count ?? 1 }));
 
 /** What is said of a try in one sentence, by the gravest thing it found. */
 function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null): StudioSandboxProblem {
@@ -430,7 +448,6 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #room: SandboxRoom;
   #dataRoot: string | undefined;
   readonly #running = new Map<string, Running>();
-  readonly #copies = new Map<string, Running>();
   readonly #rehearsals = new Map<string, Rehearsing>();
   readonly #told = new Map<string, Rehearsed>();
   /** What looks where a plugin would not start, each until it has let go of its copies. */
@@ -532,7 +549,7 @@ class StudioSandbox implements StudioSandboxPort {
     if (!parsed.ok) return { ok: false, alike: false, problems: parsed.report.problems, spaces: [] };
     const versions = `${parsed.version} ${installed.digest}`;
     // Kept while one is under way, it runs where it was held back (`spacesCopied`).
-    const stand = `${Boolean(homeInstallationDirectory(this.#home).get(draft.plugin_uuid)?.record?.trial)} ${draft.tables?.stand ?? ""}`;
+    const stand = `${Boolean(homeInstallationDirectory(this.#home).get(draft.plugin_uuid)?.record?.trial)} ${draft.tables?.stand ?? ""} ${this.triedFor(draft.plugin_uuid)}`;
     let going: Rehearsing | undefined;
     while (!going) {
       const one = this.#rehearsals.get(draft.build_uuid);
@@ -544,7 +561,7 @@ class StudioSandbox implements StudioSandboxPort {
         if (this.#rehearsals.get(draft.build_uuid) === one) this.#rehearsals.delete(draft.build_uuid);
         if (this.#closed) throw stopped();
       } else {
-        const control = new AbortController(), begun = going = { versions, stand, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, versions, control.signal)) };
+        const control = new AbortController(), begun = going = { versions, stand, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, control.signal)) };
         this.#rehearsals.set(draft.build_uuid, begun);
         void begun.tried.catch(() => undefined).finally(() => { if (this.#rehearsals.get(draft.build_uuid) === begun) this.#rehearsals.delete(draft.build_uuid); });
       }
@@ -554,11 +571,10 @@ class StudioSandbox implements StudioSandboxPort {
     finally { if (--going.waiting === 0) going.control.abort(cancelled()); }
   }
 
-  async #rehearse(draft: SandboxDraftRef, manifest: PluginManifest, release: InstalledRelease, versions: string, signal: AbortSignal): Promise<StudioRehearsalView> {
+  async #rehearse(draft: SandboxDraftRef, manifest: PluginManifest, release: InstalledRelease, signal: AbortSignal): Promise<StudioRehearsalView> {
     const { build_uuid, plugin_uuid, locale } = draft, plugin = { plugin_uuid, install_id: installIdentity({ plugin_uuid }) };
-    // What stood for the person to look at was of another version, or is about to be told anew.
+    // What was told was of another version, or is about to be told anew.
     this.#told.delete(build_uuid);
-    await this.#dropCopies(build_uuid);
     const own = this.#folders(build_uuid), { code } = own, folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true });
     const ports = this.#onCopies, letGo = this.#holdCopies();
     try {
@@ -578,50 +594,20 @@ class StudioSandbox implements StudioSandboxPort {
         } finally { discard(into); }
       }
       const view: StudioRehearsalView = { spaces };
-      this.#told.set(build_uuid, { draft, versions, view, otherwise });
+      this.#told.set(build_uuid, { view, otherwise });
       return view;
     } finally { discardSandboxDirs(own); await letGo(); }
   }
 
-  readRehearsal(buildUuid: string): StudioRehearsalView | null { return this.#told.get(buildUuid)?.view ?? null; }
+  readRehearsal(buildUuid: string, locale: string | null): StudioRehearsalView | null {
+    const view = this.#told.get(buildUuid)?.view;
+    // Theirs to open when it was tried, it may not be now.
+    return view ? { spaces: view.spaces.filter(({ partition_id }) => mayOpen(this.#home, partition_id)).map(space => ({ ...space, name: spaceName({ project_id: space.partition_id, display_name: space.name }), findings: space.findings.map(finding => isNote(finding) ? finding : { ...finding, text: foundWords(finding, locale) }) })) } : null;
+  }
+
+  triedFor(pluginUuid: string): string { return spacesCopied(this.#home, { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }).map(({ partition_id }) => partition_id).join(" "); }
 
   saidOtherwise(buildUuid: string, partitionId: string): ReadonlySet<string> { return this.#told.get(buildUuid)?.otherwise.get(partitionId) ?? new Set(); }
-
-  /** The build that was tried, on a copy made now of one of the spaces, for the person to use and look at. Null once another build stands there. */
-  async lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null> {
-    const told = this.#told.get(buildUuid), space = told?.view.spaces.find(({ partition_id }) => partition_id === partitionId);
-    if (!told || !space) return null;
-    const { draft, versions } = told, key = `copy ${buildUuid}/${partitionId}`;
-    return raced(this.#onQueue(key, async () => {
-      signal?.throwIfAborted();
-      const parsed = parseDraftBuildManifest(draft), release = installedCopy(this.#home, draft.plugin_uuid);
-      if (!parsed.ok || !release || this.#told.get(buildUuid) !== told || versions !== `${parsed.version} ${release.digest}`) return null;
-      const before = this.#copies.get(key);
-      if (before) await this.#remove(before);
-      const own = this.#folders(buildUuid), plugin = { plugin_uuid: draft.plugin_uuid, install_id: installIdentity(draft) };
-      const letGo = this.#holdCopies(), stale = () => this.#closed || this.#told.get(buildUuid) !== told;
-      let current: Running | undefined;
-      try {
-        await copyPlugin(this.#home, plugin, space, own.data, signal);
-        // Tried again, or gone with its draft, meanwhile: this copy is of what no longer stands.
-        if (stale()) { discardSandboxDirs(own); await letGo(); return null; }
-        const { definition, files } = stageDraftDefinition(draft.build, own.code, parsed.manifest, this.#onCopies);
-        const running: Running = { key, copy: true, buildUuid, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest: stagedBuildDigest(draft.build), version: parsed.version, files, title: parsed.manifest.name || draft.plugin_uuid, ...own,
-          definition, beside: [], leaveRoom: () => { void letGo().catch(error => hostLog.warn("plugin-studio", "sandbox_copies_end_failed", error)); }, followers: new Set(), ended: new AbortController(), active: true,
-          space: new SandboxSpace({ data: own.data, buildUuid, copyOf: { partition_id: partitionId, install_id: plugin.install_id }, changed: (pluginUuid, target) => announceChange(running, pluginUuid, target) }) };
-        current = running;
-        this.#copies.set(key, running);
-        running.plugin = await running.space.start(definition);
-        if (stale() || this.#copies.get(key) !== running) { await this.#remove(running); return null; }
-        this.#unseen(running);
-        return this.#previewOf(running, draft);
-      } catch (error) {
-        if (current) await this.#remove(current); else { discardSandboxDirs(own); await letGo(); }
-        signal?.throwIfAborted();
-        return failedSandboxPreview(draft, [problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale)]);
-      }
-    }), signal);
-  }
 
   /**
    * Each is found out on a copy. What could not be, for want of room, of time or of what no copy has, is not said: nobody waits long for the sheet,
@@ -828,10 +814,6 @@ class StudioSandbox implements StudioSandboxPort {
     setTimeout(() => { if (running.active && !running.followers.size) void (running === this.#space?.running ? this.#dropSpace() : this.#remove(running)).catch(error => hostLog.warn("plugin-studio", "sandbox_copy_close_failed", error)); }, COPY_UNSEEN_MS).unref();
   }
 
-  async #dropCopies(buildUuid: string): Promise<void> {
-    await Promise.all([...this.#copies.values()].filter(running => running.buildUuid === buildUuid).map(running => this.#remove(running)));
-  }
-
   readPreviewFile(file: SandboxPageFile, buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
     if (!isUuid(buildUuid) || !instanceId || !version || !key) return null;
     const running = this.#instance(buildUuid, instanceId);
@@ -845,7 +827,7 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** An address names a draft and one instance of it, whichever of the draft's sandboxes that runs in. */
   #instance(buildUuid: string, instanceId: string): Running | undefined {
-    return [...this.#running.values(), ...this.#copies.values(), ...this.#space ? [this.#space.running] : []].find(running => running.buildUuid === buildUuid && running.instanceId === instanceId);
+    return [...this.#running.values(), ...this.#space ? [this.#space.running] : []].find(running => running.buildUuid === buildUuid && running.instanceId === instanceId);
   }
 
   /** The running instance a preview address was signed for; a reset or a new start leaves none (C-09). */
@@ -961,7 +943,7 @@ class StudioSandbox implements StudioSandboxPort {
     this.#told.delete(buildUuid);
     const going = this.#rehearsals.get(buildUuid);
     going?.control.abort(stopped());
-    await Promise.all([going?.tried.catch(() => undefined), this.#dropCopies(buildUuid), this.leaveSpace(buildUuid)]);
+    await Promise.all([going?.tried.catch(() => undefined), this.leaveSpace(buildUuid)]);
     const ofDraft = (key: string) => key === buildUuid || key.startsWith(`${buildUuid}/`);
     await Promise.all([...new Set([...this.#running.keys(), ...this.#queues.keys()])].filter(ofDraft).map(key => this.#drop(key)));
   }
@@ -973,8 +955,7 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   async #remove(running: Running): Promise<void> {
-    const all = running.copy ? this.#copies : this.#running;
-    if (all.get(running.key) === running) all.delete(running.key);
+    if (this.#running.get(running.key) === running) this.#running.delete(running.key);
     const stopping = stopRunningSandbox(running);
     this.#stopping.add(stopping);
     try { await stopping; } finally { this.#stopping.delete(stopping); }
@@ -989,7 +970,7 @@ class StudioSandbox implements StudioSandboxPort {
     this.#told.clear();
     this.#stopLooking();
     for (const control of [...Array.from(this.#rehearsals.values(), one => one.control), ...this.#shutOuts.keys()]) control.abort(stopped());
-    await Promise.allSettled([this.#dropSpace(), ...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...this.#shutOuts.values(), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
+    await Promise.allSettled([this.#dropSpace(), ...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...this.#shutOuts.values(), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
     await this.#room.close();
     this.clearLeftovers();
   }

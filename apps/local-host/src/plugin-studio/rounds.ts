@@ -494,7 +494,7 @@ export class PluginStudioRounds implements StudioAgentPort {
         const { member } = opened, mayEditRequirements = opened.mayEditRequirements === true && !member && opened.words !== undefined;
         const speaker = bound.session_id === null ? undefined
           : { build_uuid: draft.build_uuid, session_id: bound.session_id, member: member ? { role_id: member.role.role_id, session_id: member.session_id } : null,
-            words: mayEditRequirements ? opened.words! : null, mayEditRequirements };
+            words: mayEditRequirements ? opened.words! : null, theirs: opened.person === true, mayEditRequirements };
         return this.#actions(bound, speaker, (role ?? STUDIO_LEAD).actions, skills, this.#context(call_id, locale, runtimeId, round.session), round);
       },
     };

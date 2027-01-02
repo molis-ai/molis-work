@@ -9,6 +9,7 @@ import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
 import { against, asked, connected, doesSomething, done, foundWrong, latestRound, leavesBehind, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
+import { afterView, type ChangeFacts, type ChangeState, cutView, updateView } from "./change.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -259,7 +260,7 @@ export const turnsView = (at: number, all: number): string => {
   return `${step(at - 1, "chevron-left", t("plugin-builder.page.turns.before"))}<span>${esc(t("plugin-builder.page.turns.of", { at: at + 1, all }))}</span>${step(at + 1, "chevron-right", t("plugin-builder.page.turns.after"))}`;
 };
 
-export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null; /** The project the person tried it on a copy of last, which does not have it yet, or has by now. */ readonly join?: { readonly name: string; readonly joined: boolean } | null }
+export interface PanelState { /** A plugin in use that is being changed. */ readonly change: ChangeFacts & Pick<ChangeState, "stays" | "trying" | "shown">; readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null; /** The project the person tried it on a copy of last, which does not have it yet, or has by now. */ readonly join?: { readonly name: string; readonly joined: boolean } | null }
 
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));
@@ -316,10 +317,24 @@ function standing(facts: StudioFacts, state: PanelState): string {
         + (unchecked ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unchecked }))}</p>` : "")
         + change + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
     }
-    case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
-    case "kept": return now + change + joinView(state, busy) + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
+    case "trial": return now + change + (busy === "sheet" ? "" : cutOf(state)) + waitingView(facts, state) + tablesView(facts, state) + lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+    case "kept": {
+      const { removals, update, after } = state.change, newer = !!facts.installed && !facts.installed.current && !state.working && facts.builds.length > 0;
+      if (busy === "sheet") return now + place;
+      const cut = removals ? cutOf(state) : "", back = after?.earlier?.went_back === true, unfinished = !done(facts);
+      // While they are asked what may go, that is what the screen is about. Then how the new version did with what they keep, and else what they use.
+      const main = cut ? "" : !newer ? lead(...inUse(facts, after?.earlier?.previous !== undefined && !back)) + (after && !state.working ? afterView(after, state) : "")
+        : state.change.trying ? nowView(t("plugin-builder.page.update.trying"), t("plugin-builder.page.update.trying-note"))
+          : updateView(update, { busy, ...state.change, unfinished: unfinished ? newerWords(facts, state) : null, resumes: unfinished && state.stopped === null && !working(facts), gone: facts.qa.removed?.filter(({ gone }) => gone) ?? [] }, back);
+      return now + change + cut + joinView(state, busy) + main + tablesView(facts, state) + place;
+    }
   }
 }
+
+const cutOf = (state: PanelState): string => state.change.removals ? cutView(state.change.removals, state) : "";
+/** What they use, by how it got there: kept after a trial, a version put in the place of another, or one whose source is written anew. */
+const inUse = ({ builds }: StudioFacts, switched: boolean): [string, string] => !builds.length ? [t("plugin-builder.page.rewrite.title"), t("plugin-builder.page.rewrite.note")]
+  : switched ? [t("plugin-builder.page.after.title"), t("plugin-builder.page.after.note")] : [t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")];
 
 /** Below the conversation: what else is known of the draft now. */
 export function panelView(facts: StudioFacts, state: PanelState): string {

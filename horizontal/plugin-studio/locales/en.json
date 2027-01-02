@@ -193,23 +193,23 @@
     "plugin-builder.page.trial.note": "Describe any changes you want in conversation, or select an element or draw annotations on the preview to the right. Verified updates apply automatically while keeping your data intact.",
     "plugin-builder.page.trial.keep": "Make permanent",
     "plugin-builder.page.kept.title": "Now a permanent plugin.",
-    "plugin-builder.page.kept.note": "Ask for changes anytime. New versions wait for your confirmation before replacing the current one, which keeps running uninterrupted.",
-    "plugin-builder.page.update.renewing": "Applying the new version…",
-    "plugin-builder.page.update.waits": "A new version is ready and waiting to be applied.",
-    "plugin-builder.page.update.unfinished": "There’s a newer version, but it isn’t finished yet.",
-    "plugin-builder.page.update.newer": "There’s a newer version that hasn’t been applied yet.",
-    "plugin-builder.page.update.previous": "The latest working version hasn’t been applied yet.",
-    "plugin-builder.page.update.misfits": "There’s a newer version, but it doesn’t fit some of your existing data. If you update, some content may not show.",
-    "plugin-builder.page.update.try-first": "Update to try it",
-    "plugin-builder.page.update.asks-more": "The new version requires additional permissions. Review them before updating.",
-    "plugin-builder.page.update.kept": "Couldn’t apply the new version: {reason} The current version keeps working.",
+    "plugin-builder.page.kept.note": "Ask for changes anytime. A new version is only used once you say so, and the current one keeps working until then.",
+    "plugin-builder.page.update.renewing": "Switching to the new version…",
+    "plugin-builder.page.update.waits": "The new version is ready and not in use yet.",
+    "plugin-builder.page.update.unfinished": "The new version isn’t finished yet.",
+    "plugin-builder.page.update.newer": "There’s a newer version that isn’t in use yet.",
+    "plugin-builder.page.update.previous": "The latest working version isn’t in use yet.",
+    "plugin-builder.page.update.misfits": "There’s a newer version, but it doesn’t fit some of your existing data. If you switch, some content may not show.",
+    "plugin-builder.page.update.try-first": "Switch to try it",
+    "plugin-builder.page.update.asks-more": "The new version asks for more permissions. Review them before switching.",
+    "plugin-builder.page.update.kept": "Couldn’t switch to the new version: {reason} The one you’re using keeps working.",
     "plugin-builder.page.update.found": "There’s a new version. Trying it on a copy showed: {reason}",
-    "plugin-builder.page.update.found.said": "There’s a new version that hasn’t been applied yet. Trying it on a copy showed: {reason} Please find out why. If the new version is at fault, fix it and make sure my existing data remains usable.",
-    "plugin-builder.page.update.lost": "Couldn’t apply the new version. {reason}",
+    "plugin-builder.page.update.found.said": "There’s a new version that isn’t in use yet. Trying it on a copy showed: {reason} Please find out why. If the new version is at fault, fix it and make sure my existing data remains usable.",
+    "plugin-builder.page.update.lost": "Couldn’t switch to the new version. {reason}",
     "plugin-builder.page.update.mend": "Ask Assistant to fix",
-    "plugin-builder.page.update.mend.said": "The new version couldn’t be applied: {reason} Please fix this and make sure my existing data remains usable.",
-    "plugin-builder.page.update.swap": "Update now",
-    "plugin-builder.page.update.try-anyway": "Update anyway",
+    "plugin-builder.page.update.mend.said": "I couldn’t switch to the new version: {reason} Please fix this and make sure my existing data remains usable.",
+    "plugin-builder.page.update.swap": "Use new version",
+    "plugin-builder.page.update.try-anyway": "Switch anyway",
     "plugin-builder.page.tables.waiting": {
       "plural_arg": "count",
       "forms": {
@@ -281,7 +281,7 @@
     "plugin-builder.page.settings": "Advanced settings",
     "plugin-builder.page.delete": "Delete this draft",
     "plugin-builder.page.delete.note": "Permanently deletes the conversation, source files, and saved builds for “{title}”. This can’t be undone.",
-    "plugin-builder.page.delete.note-installed": "Permanently deletes the conversation, source files, and saved builds for “{title}”. This can’t be undone. The installed plugin keeps working; uninstall it in Settings › Plugins if needed.",
+    "plugin-builder.page.delete.note-installed": "Permanently deletes the conversation, source files, and saved builds for “{title}”. This can’t be undone. The installed plugin keeps working, but changing it later means rewriting it from what’s installed, and details may differ. To uninstall it, go to Settings › Plugins.",
     "plugin-builder.page.delete.note-trial": "Permanently deletes the conversation, source files, and saved builds for “{title}”. This can’t be undone. Because this plugin is still on trial, the installed copy keeps working, but you won’t be able to make it permanent afterward. Make it permanent first if you want to keep it.",
     "plugin-builder.page.tool.trying": "Verifying the page automatically",
     "plugin-builder.page.tool.on-trial": "On trial, using the real data in My Workbench",
@@ -379,6 +379,114 @@
     "plugin-builder.settings.standard.assistant-can-use": "Let {assistant} do what you can do with the plugin",
     "plugin-builder.settings.standard.ai-by-declaration": "Use platform declarations for AI capabilities",
     "plugin-builder.settings.standard.refresh-discipline": "Refresh views automatically when data changes",
-    "plugin-builder.settings.standard.pagination-and-streaming": "Page long lists and stream large content"
+    "plugin-builder.settings.standard.pagination-and-streaming": "Page long lists and stream large content",
+    "plugin-builder.page.cut.title": "Really remove {names}?",
+    "plugin-builder.page.cut.note": "The assistant plans to leave this out of the new version. It’s your call, and the work isn’t finished until you decide.",
+    "plugin-builder.page.cut.of": "{name} in {of}",
+    "plugin-builder.page.cut.remove": "Remove it",
+    "plugin-builder.page.cut.remove-all": "Remove all",
+    "plugin-builder.page.cut.keep": "Keep it",
+    "plugin-builder.page.cut.keep-all": "Keep all",
+    "plugin-builder.page.cut.times": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Used {count} time in the last 30 days: {person} by you, {by_assistant} by {assistant}",
+        "other": "Used {count} times in the last 30 days: {person} by you, {by_assistant} by {assistant}"
+      }
+    },
+    "plugin-builder.page.cut.not-used": "Not used in the last 30 days",
+    "plugin-builder.page.cut.no-record": "No usage on record, so it’s unknown how often it was used",
+    "plugin-builder.page.cut.used": "Uses it: {place}",
+    "plugin-builder.page.cut.used-note": "Without it, that stops there until you change it",
+    "plugin-builder.page.cut.closed": "{places} can’t be checked while closed",
+    "plugin-builder.page.cut.said": "Remove {names}.",
+    "plugin-builder.page.cut.keep.said": "Keep {names} in the new version.",
+    "plugin-builder.page.told.in-place": "{place}: {text}",
+    "plugin-builder.page.told.look": "Show which",
+    "plugin-builder.page.told.before": "Now: {entry}",
+    "plugin-builder.page.told.after": "After: {entry}",
+    "plugin-builder.page.told.nothing": "nothing",
+    "plugin-builder.page.told.show": "Show the assistant",
+    "plugin-builder.page.told.show-note": "Only this entry is shown. It stays in this conversation.",
+    "plugin-builder.page.told.shown": "Shown to the assistant",
+    "plugin-builder.page.told.show.said": "Here is the entry in question. Please see what went wrong.",
+    "plugin-builder.page.told.show.file": "One entry to look at",
+    "plugin-builder.page.told.unseen": "The assistant knows only how many there are and what went wrong, not what they say.",
+    "plugin-builder.page.counts.place": "Items",
+    "plugin-builder.page.counts.now": "Now",
+    "plugin-builder.page.counts.after": "After",
+    "plugin-builder.page.counts.held-back": "In use there once you keep it",
+    "plugin-builder.page.counts.look": "Look",
+    "plugin-builder.page.counts.look-named": "See how {name} would look",
+    "plugin-builder.page.counts.mine": "See the one in use",
+    "plugin-builder.page.update.trying": "Trying the new version on a copy of your data",
+    "plugin-builder.page.update.trying-note": "Yours isn’t affected. The assistant sees only how many items came across and where it got stuck, never what they say.",
+    "plugin-builder.page.update.tried": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Tried with your own {count} item.",
+        "other": "Tried with your own {count} items."
+      }
+    },
+    "plugin-builder.page.update.tried-note": "It was tried on a copy, and yours is untouched. Press “Look” to see how it would be.",
+    "plugin-builder.page.update.ready": "The new version is ready but not in use yet.",
+    "plugin-builder.page.update.ready-note": "Until you switch, keep using the one you have.",
+    "plugin-builder.page.update.review": "Review and switch",
+    "plugin-builder.page.update.stops": "Can’t switch to the new version yet.",
+    "plugin-builder.page.update.stops-note": "Yours is untouched. Keep using it.",
+    "plugin-builder.page.update.have-fixed": "Have it fixed",
+    "plugin-builder.page.update.try-once-more": "Try again",
+    "plugin-builder.page.stay": "Not now",
+    "plugin-builder.page.stay.title": "Nothing changed. Keep using yours.",
+    "plugin-builder.page.stay.note": "The new version waits here. Switch when you’re ready, or say what else to change.",
+    "plugin-builder.page.stay.look": "Look at the new one",
+    "plugin-builder.page.back.title": "You’re on the version you went back to.",
+    "plugin-builder.page.back.note": "The new version and its data are kept, and return if you switch again.",
+    "plugin-builder.page.back.again": "Use new version again",
+    "plugin-builder.page.after.title": "Switched. You’re on the new version.",
+    "plugin-builder.page.after.note": "It’s still the same plugin, and your old data is kept. To change more, just say so.",
+    "plugin-builder.page.after.left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{place}: {count} item didn’t come along",
+        "other": "{place}: {count} items didn’t come along"
+      }
+    },
+    "plugin-builder.page.after.left-note": "Still in the old copy",
+    "plugin-builder.page.after.follow": "Needs changing: {place}",
+    "plugin-builder.page.after.follow-note": "It uses something that is gone, and stops there",
+    "plugin-builder.page.after.follow-go": "Change it",
+    "plugin-builder.page.after.later": "Carry their data over when next opened: {places}",
+    "plugin-builder.page.after.before": "The previous version is kept",
+    "plugin-builder.page.after.before-note": "Go back to it, or delete the old copy of your data",
+    "plugin-builder.page.after.before-look": "Look",
+    "plugin-builder.page.after.mend.said": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "After switching, {count} item didn’t come along: {at}. Please fix this so that it comes along too, without doubling what already did.",
+        "other": "After switching, {count} items didn’t come along: {at}. Please fix this so that they come along too, without doubling what already did."
+      }
+    },
+    "plugin-builder.page.rewrite.title": "Ready to change.",
+    "plugin-builder.page.rewrite.note": "Its source was deleted, so it is rewritten from the installed one, and details may differ. It stays the same plugin with all its data. Say what to change.",
+    "plugin-builder.page.update.without": "Not in the new version: {names}",
+    "plugin-builder.page.after.moved": "All data came along: {places}",
+    "plugin-builder.page.update.use-new": "Use new version",
+    "plugin-builder.page.cut.times-others": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Used {count} time in the last 30 days: {person} by you, {by_assistant} by {assistant}, {others} elsewhere",
+        "other": "Used {count} times in the last 30 days: {person} by you, {by_assistant} by {assistant}, {others} elsewhere"
+      }
+    },
+    "plugin-builder.page.after.unreadable": "{place}: the data here can’t be read",
+    "plugin-builder.page.after.unopened": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} other place you can’t open right now wasn’t checked",
+        "other": "{count} other places you can’t open right now weren’t checked"
+      }
+    },
+    "plugin-builder.page.after.old-data": "The old copy of your data is still kept"
   }
 }

@@ -7,6 +7,7 @@ import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/
 import { headView, mendWords, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { t as said } from "../horizontal/plugin-studio/src/browser/page.js";
 import { against, asked, connected, doingNow, done, notDone, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, unseen, working } from "../horizontal/plugin-studio/src/browser/facts.js";
+import { afterView, foundIn } from "../horizontal/plugin-studio/src/browser/change.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
@@ -145,7 +146,7 @@ test("the first screen distinguishes untested, needs a person and passed, and on
   const render = (results: (string | null)[], installed: object | null = null, onTrial: string | null = null, previous = false) => {
     const requirements = results.map((result, i) => requirement({ requirement_id: `r${i}`, result, expected: `Check row ${i}`, evidence: "No data" }));
     const f = facts({ builds: [build("B")], installed, qa: { requirements, version: "B", drawn: [], look: null, previous } });
-    return headView(f, { stage: stageOf(f), working: false, onTrial, busy: null, stopped: null, now: "", drawing: false, picking: { later: new Set(), rules: {} } });
+    return headView(f, { change, stage: stageOf(f), working: false, onTrial, busy: null, stopped: null, now: "", drawing: false, picking: { later: new Set(), rules: {} } });
   };
   const done = "[plugin-builder.page.ready.title]", ask = "[plugin-builder.page.ready.check]", button = "[plugin-builder.page.look.right]";
   assert.ok(render(["passed"]).includes(done));
@@ -179,7 +180,8 @@ test("why a turn is over is said by its kind: only the person's own stop is thei
     provider_failed: "model-away", unreachable: "model-away", timed_out: "model-away", response_invalid: "model-away", context_overflow: "model-room", content_refused: "model-refused", output_truncated: "model-cut" });
 });
 
-const shown = { onTrial: "one", working: false, busy: null, stopped: null, now: "", drawing: false, picking: { later: new Set<string>(), rules: {} } };
+const change = { stays: false, trying: false, shown: new Set<string>() };
+const shown = { change, onTrial: "one", working: false, busy: null, stopped: null, now: "", drawing: false, picking: { later: new Set<string>(), rules: {} } };
 test("what they found wrong in what they try stays in sight with the way to have it changed, until another version is there", t => {
   t.after(installTextForTest({ locale: "en", packs: [] }));
   const head = (version: string, more: object = {}) => {
@@ -237,24 +239,30 @@ function everyStand(): { readonly name: string; readonly given: StudioFacts; rea
   ])));
 }
 const screen = (given: StudioFacts) => {
-  const state = { ...shown, stage: stageOf(given), working: working(given) && !asked(given).length, stopped: stoppedWhy(given) };
+  const { installed } = given, tried = installed && !installed.trial && !installed.current;
+  // What they keep was tried with the new version before it is offered: what was found is in what that try says, for each of their places.
+  const update = tried ? { of: "2", told: { spaces: installed.found ? [{ partition_id: "own", name: "Mine", held_back: false, entries: { before: 3, after: 2 }, findings: [{ code: "rows-left", text: installed.found }] }] : [] } } : undefined;
+  const state = { ...shown, change: { ...change, ...(update ? { update } : {}) } as never, stage: stageOf(given), working: working(given) && !asked(given).length, stopped: stoppedWhy(given) };
   return headView(given, state) + panelView(given, state);
 };
 
 test("however a draft stands: a version is said to be made better only when it is done, and what was cut off is said on every screen with the way to go on", t => {
   t.after(installTextForTest({ locale: "en", packs: [] }));
-  const word = (key: string) => `[plugin-builder.page.update.${key}]`, newer = ["waits", "unfinished", "newer", "previous", "misfits", "found"].map(word), wrong: string[] = [];
+  const word = (key: string) => `[plugin-builder.page.update.${key}]`, newer = ["waits", "unfinished", "newer", "previous", "misfits", "found", "ready", "stops"].map(word), wrong: string[] = [];
   const stands = everyStand();
   for (const { name, given, cut, asks, under, short, lost, behind } of stands) {
-    const html = screen(given), { found } = given.installed ?? {}, says = newer.filter(one => html.includes(one)), presses = acts(html), fail = (what: string) => wrong.push(`${what}: ${name}`), done = !cut && !under && !short;
+    const html = screen(given), { found } = given.installed ?? {}, kept = given.installed?.trial === false, says = newer.filter(one => html.includes(one)), presses = acts(html), fail = (what: string) => wrong.push(`${what}: ${name}`), done = !cut && !under && !short;
     if (says.length !== (behind && (!under || asks) ? 1 : 0)) fail(`says ${says.length} things of the version that is not in use`);
-    if (says.includes(word("waits")) && !done) fail("calls it better though it is not done");
-    if (behind && done && !found && !says.includes(word("waits"))) fail("does not say that it is done");
-    if (says.length && says.includes(word("found")) !== !!found) fail("does not say what was found as it was tried, or says so where nothing was");
-    if (says.length && found ? !presses.includes("mend") || !html.includes(word("try-anyway")) : presses.includes("mend")) fail("does not offer to have that mended, or does where nothing is wrong");
+    const ready = word(kept ? "ready" : "waits"), wrongly = word(kept ? "stops" : "found");
+    if ((says.includes(word("waits")) || says.includes(word("ready"))) && !done) fail("calls it better though it is not done");
+    if (behind && done && !found && !says.includes(ready)) fail("does not say that it is done");
+    if (says.length && (says.includes(wrongly) !== !!found || found && !html.includes(TRIED))) fail("does not say what was found as it was tried, or says so where nothing was");
+    if (says.length && found ? !presses.includes("mend") || !html.includes(word(kept ? "have-fixed" : "try-anyway")) : presses.includes("mend")) fail("does not offer to have that mended, or does where nothing is wrong");
     if (says.length && !found && says.includes(word("misfits")) !== lost) fail("says what would not be seen where nothing is lost, or does not where it is");
     if (/costs|by_day/u.test(html)) fail("names what only the plugin's code does");
-    if (says.length && html.includes(done || found ? word("try-first") : word("swap"))) fail("names the press for the other");
+    if (says.length && !kept && html.includes(done || found ? word("try-first") : word("swap"))) fail("names the press for the other");
+    // What they keep: nothing puts a version in that leaves something of theirs behind.
+    if (says.length && kept && presses.includes("swap") === !!found) fail("offers to put in what would leave something behind, or does not where nothing would");
     if (cut && !html.includes("[plugin-builder.page.stopped.")) fail("does not say why it is not going on");
     const goesOn = cut || stageOf(given) === "halted" || behind && !done && !under && !found;
     if (goesOn !== presses.includes("go-on")) fail("offers to go on where it should not, or does not where it should");
@@ -271,6 +279,20 @@ test("however a draft stands: a version is said to be made better only when it i
   const moment = headView(on, { ...shown, stage: stageOf(on, ended), working: working(on, ended), stopped: stoppedWhy(on, ended), live: ended });
   assert.deepEqual(newer.filter(one => moment.includes(one)), []);
   assert.ok(screen({ ...on, session: session(round("completed")) } as never).includes(word("unfinished")));
+});
+
+test("a version for what they keep is said to be tried only while it is, is offered where that came to nothing, and is mended by what the try found", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const given = facts({ session: session(round("completed")), builds: [build("2")], installed: { trial: false, current: false, content: "one", version: null, renewal: null, found: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] } });
+  const head = (more: object) => headView(given, { ...shown, stage: "kept", change: { ...change, ...more } as never }), trying = "[plugin-builder.page.update.trying]";
+  assert.ok(head({ trying: true }).includes(trying) && !acts(head({ trying: true })).includes("swap"));
+  const untold = head({});
+  assert.ok(!untold.includes(trying) && acts(untold).includes("swap") && untold.includes("[plugin-builder.page.update.review]"), "the sheet tries it then");
+  const space = (findings: object[], more: object = {}) => ({ partition_id: "own", name: "Mine", held_back: false, findings, ...more }), told = (...spaces: object[]) => ({ spaces }) as never;
+  assert.deepEqual([foundIn(null), foundIn(told(space([{ code: "entries-changed", text: "otherwise" }, { code: "rows-left", text: "left behind" }]))), foundIn(told(space([{ code: "rows-left", text: "not there" }], { held_back: true })))], [null, "left behind", null]);
+  // What could not be read is not passed over where the rest came along.
+  const after = afterView({ earlier: { spaces: [{ project_id: "a", name: "Here", state: "moved", tables: [] }, { project_id: "b", name: "There", state: "unreadable", tables: [] }], unopened: 1, held: [], clears: false }, follow: [] } as never, { busy: null });
+  for (const key of ["moved", "unreadable", "unopened"]) assert.ok(after.includes(`[plugin-builder.page.after.${key}]`), key);
 });
 
 test("having a version mended that was only tried on a copy is not said of one that could not go in, and the other way round", () => {
@@ -304,7 +326,10 @@ test("names are read as they were written, on the screen and in what is said for
       installed: { trial: true, content: "c", current: false, version: null, renewal: { state: "kept", reason: name }, found: null, tables_waiting: 0, tables_replacing: [name], tables_untaken: [name] },
       qa: { version: "1", look: name, drawn: [], requirements: [requirement({ result: "failed", statement: name, verification: { instance: "i", steps: [{ kind: "invoke", ok: false, completed: false, action: name }] } })] },
       uses: { from: "installed", uses: [], made: { pages: [name], does: [name] }, offers: [] } });
-    const html = screen(given) + panelView({ ...given, uses: { ...given.uses!, offers: [{ at: "assistant", names: [name] }] } }, { ...shown, stage: "kept" }) + startView([given.draft], false);
+    const told = headView({ ...given, installed: { ...given.installed!, trial: false, renewal: null } }, { ...shown, stage: "kept", change: { ...change, update: { of: "1", told: { spaces: [
+      { partition_id: "own", name, held_back: false, entries: { before: 2, after: 2 }, findings: [{ code: "entries-changed", text: name, told: [{ before: { id: "1", title: name }, after: { id: "1", title: name } }] }] }, { partition_id: "trip", name, held_back: false, findings: [] }] } } } as never });
+    assert.ok(told.split(shownAs).length > 5, "what the person's own entries say as well");
+    const html = told + screen(given) + panelView({ ...given, uses: { ...given.uses!, offers: [{ at: "assistant", names: [name] }] } }, { ...shown, stage: "kept" }) + startView([given.draft], false);
     assert.ok(html.split(shownAs).length > 10, "each place it stands in");
     for (const twice of ["&amp;amp;", "&amp;quot;", "&amp;lt;", "&amp;#039;"]) assert.ok(!html.includes(twice), twice);
     assert.ok(!html.includes("<b>'s"), "and none of it is markup");

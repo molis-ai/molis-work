@@ -36,7 +36,7 @@ export class SearchService {
   private readonly budgetMs: number;
   private readonly refreshDelayMs: number;
   private readonly inflight = new Map<string, Promise<void>>();
-  private readonly queuedSync = new Map<string, { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice | undefined; promise: Promise<void> }>();
+  private readonly queuedSync = new Map<string, { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice; promise: Promise<void> }>();
   private changeSeq = 0;
   private readonly changed = new Map<string, number>();
   private readonly cleared = new Map<string, number>();
@@ -111,10 +111,14 @@ export class SearchService {
       next_cursor: found.next_cursor, sources, ...projects };
   }
 
-  /** What a search does before it looks: the caller's sources are brought current, and each says how it stands. Nothing is looked up. */
-  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse> {
+  /**
+   * What a search does before it looks: the caller's sources are brought current, and each says how it stands. Nothing is looked up.
+   * `unfinished`: the passes of the sources that took longer than a search waits for them. None rejects.
+   */
+  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse & { unfinished: Promise<void>[] }> {
     const { before } = await this.bringCurrent(access, searchScope(access.caller, input.scope));
-    return { sources: searchStatuses(this.options, before.all) };
+    return { sources: searchStatuses(this.options, before.all),
+      unfinished: before.visible.flatMap(({ key }) => this.queuedSync.get(key)?.promise ?? this.inflight.get(key) ?? []) };
   }
 
   private async bringCurrent(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {
@@ -300,19 +304,22 @@ export class SearchService {
   }
 
   private sync(source: SourceView, owner: () => Promise<Owner>, notice?: RefreshNotice, force = false): Promise<void> {
-    if (notice && (this.closed || registrationAfter(this.registrations, source.project_id, source.reference.provider_id, notice.observedAt))) return Promise.resolve();
-    const running = this.inflight.get(source.key);
-    const wanted = Math.max(notice?.sequence ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
+    if (this.closed || notice && registrationAfter(this.registrations, source.project_id, source.reference.provider_id, notice.observedAt)) return Promise.resolve();
+    const running = this.inflight.get(source.key), changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
+    // A pass that began before the latest change may have read its list without it: whoever wants the source current waits for the next one.
+    const wanted = Math.max(notice?.sequence ?? changed ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
     if (running) {
       if (!wanted || (this.syncedSeq.get(source.key) ?? 0) >= wanted) return running;
+      // By its turn the source may be registered anew: what it was told by now is then not what it is.
+      notice ??= { sequence: wanted, observedAt: this.changeSeq };
       const queued = this.queuedSync.get(source.key);
       if (queued) {
-        if (!queued.notice || (notice && notice.sequence > queued.notice.sequence)) {
+        if (notice.sequence > queued.notice.sequence) {
           queued.source = source; queued.owner = owner; queued.notice = notice;
         }
         return queued.promise;
       }
-      const entry: { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice | undefined; promise: Promise<void> } = { source, owner, notice, promise: Promise.resolve() };
+      const entry: { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice; promise: Promise<void> } = { source, owner, notice, promise: Promise.resolve() };
       entry.promise = running.catch(() => undefined).then(() => {
         if (this.queuedSync.get(source.key) === entry) this.queuedSync.delete(source.key);
         return this.sync(entry.source, entry.owner, entry.notice);
@@ -320,7 +327,6 @@ export class SearchService {
       this.queuedSync.set(source.key, entry);
       return entry.promise;
     }
-    const changed = this.changed.get(`${source.project_id ?? ""}|${source.reference.provider_id}`);
     const retryPendingNow = force || Boolean(notice) || (changed !== undefined && changed > (this.syncedSeq.get(source.key) ?? 0));
     const task = this.runSync(source, owner, retryPendingNow).catch(error => this.options.onError?.(error, "search.sync")).finally(() => {
       if (this.inflight.get(source.key) === task) this.inflight.delete(source.key);

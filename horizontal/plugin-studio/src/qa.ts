@@ -2,6 +2,7 @@ import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { Verification, VerificationRoute } from "./verification.js";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 import type { MovedProblem } from "./moved.js";
+import type { StudioRemoved } from "./removed.js";
 
 // What a draft is to do and what QA found (114-1). They stand beside the draft and are deleted with it: the platform's own acceptance record
 // is append-only and synced, so it could not go with a draft the person deletes. Whether the work is done is read from these rows alone,
@@ -60,6 +61,8 @@ export interface StudioQaState {
   readonly drawn: readonly string[];
   /** What this version gets wrong with the tables the installed one keeps the person's data in, where there is any (`moved.ts`). The work is not done while there is. */
   readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string }[];
+  /** What this version has no more of the installed one, and what the person was asked about that (`removed.ts`). The work is not done while they have not agreed. */
+  readonly removed?: readonly StudioRemoved[];
   readonly requirements: readonly StudioRequirementState[];
 }
 

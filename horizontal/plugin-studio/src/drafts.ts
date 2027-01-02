@@ -8,7 +8,7 @@ import { codePackageFiles, parseJson, parsePluginManifest, parsePluginPackageMan
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
-import { listDraftFiles } from "./files.js";
+import { listDraftFiles, STUDIO_REFERENCE } from "./files.js";
 
 // Drafts belong to the person, not a project (113 K-line look-ahead ④, decision 71). A draft is one future plugin: its `plugin_uuid` is
 // fixed when it is created, so installing the same draft again replaces the same plugin. Deleting a draft is the person's call and is never
@@ -95,7 +95,13 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS plugin_studio_builds (
     kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, own INTEGER NOT NULL, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS plugin_studio_builds_of ON plugin_studio_builds (build_uuid, kept_id)`,
+  CREATE INDEX IF NOT EXISTS plugin_studio_builds_of ON plugin_studio_builds (build_uuid, kept_id);
+  CREATE TABLE IF NOT EXISTS plugin_studio_installs (
+    plugin_uuid TEXT NOT NULL, package_digest TEXT NOT NULL, build_uuid TEXT NOT NULL, version TEXT, at TEXT NOT NULL, PRIMARY KEY (plugin_uuid, package_digest)
+  );
+  CREATE TABLE IF NOT EXISTS plugin_studio_removals (
+    build_uuid TEXT NOT NULL, content TEXT NOT NULL, part TEXT NOT NULL, decided TEXT, at TEXT NOT NULL, PRIMARY KEY (build_uuid, content, part)
+  )`,
 };
 
 export function withStudioDatabase<T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2]): T {
@@ -147,9 +153,22 @@ const beforeWrite = async (call?: WriteCall) => {
   checkCall(call);
 };
 
-/** The plugin one of the person's drafts makes, by the draft's ID; null for anything that is no draft of theirs. */
-export const studioDraftPlugin = (home: string, buildUuid: string): string | null => (withStudioDatabase(home, db =>
-  db.reader.prepare("SELECT plugin_uuid FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) as { plugin_uuid: string } | undefined)?.plugin_uuid ?? null;
+/** The draft that makes this plugin, where there is one. */
+export const studioDraftOf = (home: string, pluginUuid: string): string | null => (withStudioDatabase(home, db =>
+  db.reader.prepare("SELECT build_uuid FROM plugin_studio_drafts WHERE plugin_uuid = ?").get(pluginUuid)) as { build_uuid: string } | undefined)?.build_uuid ?? null;
+
+/** Whether the person made this plugin in the Studio of this computer: its draft is there, or was when they installed it. */
+export const madeInStudio = (home: string, pluginUuid: string): boolean => withStudioDatabase(home, db =>
+  db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE plugin_uuid = ?1 UNION ALL SELECT 1 FROM plugin_studio_installs WHERE plugin_uuid = ?1 LIMIT 1").get(pluginUuid)) !== undefined;
+
+/** A draft's package was installed, for the first time or once more: which build it came from is known for as long as the plugin or its data is there, also once the draft is deleted. */
+export function recordStudioInstall(home: string, pluginUuid: string, packageDigest: string, at = new Date()): void {
+  withStudioDatabase(home, ({ writer }) => writer.prepare(`INSERT INTO plugin_studio_installs (plugin_uuid, package_digest, build_uuid, version, at)
+    SELECT ?1, ?2, build_uuid, (SELECT version FROM plugin_studio_builds WHERE build_uuid = plugin_studio_drafts.build_uuid ORDER BY kept_id DESC LIMIT 1), ?3 FROM plugin_studio_drafts WHERE plugin_uuid = ?1
+    ON CONFLICT(plugin_uuid, package_digest) DO UPDATE SET at = excluded.at, version = CASE WHEN build_uuid = excluded.build_uuid THEN version ELSE excluded.version END, build_uuid = excluded.build_uuid`).run(pluginUuid, packageDigest, at.toISOString()));
+}
+/** The plugin went with its data: nothing is left of it that the person could go on with. */
+export const forgetStudioInstalls = (home: string, pluginUuid: string): void => { withStudioDatabase(home, ({ writer }) => writer.prepare("DELETE FROM plugin_studio_installs WHERE plugin_uuid = ?").run(pluginUuid)); };
 
 /** Whether two folders hold the same files with the same in them. What is moved away while it is read is not the same. */
 async function sameSource(one: string, other: string): Promise<boolean> {
@@ -181,16 +200,24 @@ export class StudioDrafts {
     return folders;
   }
 
-  async create(title: string, call?: WriteCall): Promise<StudioDraft> {
+  /** `again`: the plugin is there and its source is not. The draft makes the same plugin, and its package is laid beside the new source to be read. */
+  async create(title: string, call?: WriteCall, again?: { readonly plugin_uuid: string; readonly bundle: PluginPackageBundle }): Promise<StudioDraft> {
     await beforeWrite(call);
     const at = this.now().toISOString();
-    const draft: StudioDraft = { build_uuid: randomUUID(), plugin_uuid: randomUUID(), title, created_at: at, updated_at: at };
+    const draft: StudioDraft = { build_uuid: randomUUID(), plugin_uuid: again?.plugin_uuid ?? randomUUID(), title, created_at: at, updated_at: at };
     const { draft: root } = this.folders(draft.build_uuid);
     try {
       for (const [path, content] of Object.entries(skeleton(draft.plugin_uuid, title))) {
         checkCall(call);
         await mkdir(dirname(join(root, path)), { recursive: true, mode: 0o700 });
         await writeFile(join(root, path), content, { mode: 0o600, flag: "wx" });
+      }
+      // A package's own paths are checked as it is read: each stays inside it.
+      for (const { path, content_base64 } of again?.bundle.payload.files ?? []) {
+        checkCall(call);
+        const at = join(root, STUDIO_REFERENCE, path);
+        await mkdir(dirname(at), { recursive: true, mode: 0o700 });
+        await writeFile(at, Buffer.from(content_base64, "base64"), { mode: 0o400, flag: "wx" });
       }
       checkCall(call);
       await call?.beforeEffect?.();
@@ -214,6 +241,15 @@ export class StudioDrafts {
   list(): StudioDraft[] {
     return withStudioDatabase(this.home, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
   }
+
+  /** The draft that makes this plugin; null where it was deleted or there never was one. */
+  of(pluginUuid: string): StudioDraft | null {
+    const buildUuid = studioDraftOf(this.home, pluginUuid);
+    return buildUuid === null ? null : this.get(buildUuid);
+  }
+
+  /** It is written anew from the package the plugin runs from. */
+  rewritten(buildUuid: string): boolean { return lstatSync(join(this.folders(buildUuid).draft, STUDIO_REFERENCE), { throwIfNoEntry: false })?.isDirectory() === true; }
 
   get(buildUuid: string): StudioDraft {
     const found = withStudioDatabase(this.home, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
@@ -334,6 +370,14 @@ export class StudioDrafts {
       .map(({ views, actions, kept_id, version, words, own, created_at }) => ({ kept_id, version, words, own: own === 1, created_at, views: JSON.parse(views) as string[], actions: JSON.parse(actions) as string[] }));
   }
 
+  /** What the person said as the builds since the one that is installed were made, the latest first; all of it goes in with the latest. */
+  saidSince(buildUuid: string, packageDigest: string): string[] {
+    const { build_uuid, plugin_uuid } = this.get(buildUuid), kept = this.builds(build_uuid);
+    const row = withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT version FROM plugin_studio_installs WHERE plugin_uuid = ? AND package_digest = ? AND build_uuid = ?").get(plugin_uuid, packageDigest, build_uuid)) as { version: string | null } | undefined;
+    const at = kept.findIndex(({ version }) => version === row?.version);
+    return [...new Set(kept.slice(0, at < 0 ? 1 : at).flatMap(({ words, own }) => own && words !== null ? [words] : []))];
+  }
+
   /** What one of its builds that worked was made from and what came of it. */
   keptBuild(buildUuid: string, version: string): { source: string; build: string } {
     const { build_uuid } = this.get(buildUuid);
@@ -354,6 +398,7 @@ export class StudioDrafts {
     const staged = `${draft}.restoring-${randomUUID()}`, previous = `${draft}.previous-${randomUUID()}`;
     try {
       await cp(source, staged, { recursive: true, verbatimSymlinks: true });
+      if (this.rewritten(buildUuid)) await cp(join(draft, STUDIO_REFERENCE), join(staged, STUDIO_REFERENCE), { recursive: true, verbatimSymlinks: true });
       await beforeWrite(call);
       if (!this.exists(buildUuid)) throw studioErrors.draft_missing("Draft deleted while going back", { key: "workbench.plugin-studio.error.draft-deleted" }, { build_uuid: buildUuid });
       await rename(draft, previous);
@@ -460,7 +505,7 @@ export class StudioDrafts {
     await call?.beforeEffect?.();
     const result = withStudioDatabase(this.home, db => {
       checkCall(call);
-      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_tries", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
+      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_tries", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds", "plugin_studio_removals"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {

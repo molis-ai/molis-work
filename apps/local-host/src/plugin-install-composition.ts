@@ -1,12 +1,15 @@
 import { homedir } from "node:os";
-import { type ActionCallContext, type ActionDefinition, ActionError, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { declaresOnly, pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
-import { BUILDER_PLUGIN_ID, studioDraftPlugin } from "@molis-ai/molis-work-plugin-studio";
+import { BUILDER_PLUGIN_ID, forgetStudioInstalls, madeInStudio, recordStudioInstall } from "@molis-ai/molis-work-plugin-studio";
+import { mayKnow, onSpacesChanged } from "./team-project-scope.js";
+import { replaceEffects } from "./plugin-replace-effects.js";
+import { pluginUsedBy } from "./plugin-studio/installed.js";
 import { installIdentity, offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
@@ -29,7 +32,7 @@ import { activePermissionService, agreePluginPermissions, recordReplacementConse
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
-import { clearEarlier, earlierKept } from "./plugin-earlier.js";
+import { clearEarlier, earlierKept, rowsBehind } from "./plugin-earlier.js";
 import { libraryOf, libraryStamp, rowsOf, tableLeft } from "./plugin-rows.js";
 import { trialConsent } from "./plugin-trial.js";
 import { closedInRoom } from "./room-reach.js";
@@ -183,6 +186,14 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
     handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
 }
 
+/** What listens for as long as a preview is held, and no longer than the Host that holds it. */
+const looks = homeSlot("plugin-install-previews", () => new Set<() => void>(), { release: held => { for (const end of held) end(); } });
+function heldLook(home: string, look: () => void): () => void {
+  const held = homeTable(home, looks), off = onSpacesChanged(home, look), end = () => { held.delete(end); off(); };
+  held.add(end);
+  return end;
+}
+
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService): PluginInstallService {
   const packages = new PluginPackageStore(home);
   return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: homeConsentLedger(home), packages,
@@ -201,7 +212,11 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete, beforeInstall, trial, undoes) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial, undoes),
     trials: trialConsent(permissions),
-    ownWork: ({ plugin_id, ref }, pluginId) => plugin_id === BUILDER_PLUGIN_ID && studioDraftPlugin(home, ref) === pluginId,
+    madeHere: pluginId => madeInStudio(home, pluginId) ? { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}&openRecord=${pluginId}` } : undefined,
+    settled: (pluginId, digest) => { if (digest === null) forgetStudioInstalls(home, pluginId); else recordStudioInstall(home, pluginId, digest); },
+    effects: async (next, call) => source.localHost ? replaceEffects(home, next, call, () => pluginUsedBy(source.localHost!, next.plugin_uuid, call)) : undefined,
+    access: { may: projectId => mayKnow(home, projectId), changed: look => heldLook(home, look) },
+    workOf: sessionId => { const works = source.localHost?.assistantStore?.(); return (works?.ofSession(LOCAL_PERSON_ACTOR_ID, sessionId) ?? works?.carriedIn(LOCAL_PERSON_ACTOR_ID, sessionId))?.work_id; },
     underWay: pluginId => pluginCallUnderWay(home, pluginId),
     kept: projectId => {
       const library = (plugin_uuid: string) => libraryOf(home, projectId, { plugin_uuid, install_id: installIdentity({ plugin_uuid }) });
@@ -217,6 +232,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       kept: (record, manifest) => earlierKept(home, record, manifest),
       forget: (projectId, record, what, check) => settleInProject(source, projectId, record, runtime => runtime.forgetEarlier(record.install_id, record, what, check)),
       empty: (record, manifest, check) => clearEarlier(home, record, manifest, check),
+      rows: (record, manifest, projectId) => rowsBehind(home, record, manifest, projectId),
     },
     trialOver: pluginId => trialOverInProjects(source, pluginId),
     reloadInstalled: async (projectId, pluginId, everywhere) => {

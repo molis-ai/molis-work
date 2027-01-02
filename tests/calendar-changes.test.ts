@@ -131,6 +131,14 @@ test("S-97 120-4 a day that is called off is told beside another place for all o
   const last = world.day("daily", 20);
   world.put(50, { id: "daily", times: 20 });
   assert.deepEqual(await hear(52), [[last, "changed", "off"]]);
+  // The last days in view that are called off one by one are no end of it, nor are single days of what is not there.
+  world.put(-9_000, { id: "monthly", summary: "月会", ...meets(10 * DAY), every: 28, ...theirs });
+  const days = [12, 19].map(after => ({ id: `sync_2027010${after === 12 ? 1 : 8}T010000Z`, summary: "别人的周会", ...meets(after * DAY), ...theirs, recurringEventId: "sync", originalStartTime: { dateTime: at(after * DAY) } }));
+  for (const one of days) world.put(54, one);
+  await hear(56);
+  const off = [world.day("monthly", 0), world.day("monthly", 1), ...days.map(({ id }) => id)];
+  for (const id of off) world.callOff(60, id);
+  assert.deepEqual((await hear(62)).sort(), off.map(id => [id, "changed", "off"]).sort());
 });
 
 test("S-97 120-4 what happened between the start of the round and the first look is told too, whatever this computer's clock says, and also what is brought forward from far ahead", async t => {

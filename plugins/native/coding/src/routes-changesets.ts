@@ -16,7 +16,7 @@ import { text } from "./run-inputs.js";
 import { sessionTitleFor, codingErrors, codingText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, roundChecks, type AgentRunView, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -45,10 +45,7 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
   }));
   const childrenOf = async (of: typeof run) => of.frozen.host_tools.includes("dispatch-subagent") ? await codingActions(context, beforeWrite).invoke(agent.listSubagents, [session, of.ref]).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }) : [];
   const children = await childrenOf(run), helpers = children && helpersIn(run.frozen.directory?.canonical_path, children), earlier: WorkRound[] = [];
-  // Read back while what it came to still turns on the round before: it goes on with that one by itself, or a command had not passed before it changed anything.
-  for (let at = snapshot.runs.indexOf(ref) - 1; at >= 0; at--) {
-    const { failed, helped } = roundChecks(run, helpers, earlier);
-    if ((earlier[0]?.run ?? run).frozen?.goes_on !== "wait" && ![...failed, ...helped].some(one => one.failed_before)) break;
+  for (let at = snapshot.runs.indexOf(ref) - 1; at >= 0 && (earlier[0]?.run ?? run).frozen?.goes_on === "wait"; at--) {
     const before = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, snapshot.runs[at]!]);
     earlier.unshift({ run: before, children: helpersIn(before.frozen.directory?.canonical_path, await childrenOf(before) ?? []) });
   }

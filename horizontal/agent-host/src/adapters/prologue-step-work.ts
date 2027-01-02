@@ -1,8 +1,9 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { WORKSPACE_COMMAND_RECEIPT_KIND } from "@prologue/sdk";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
-import { AGENT_CHECK_LIMITS, didNotPass, type AgentBoardStepWork, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { brokenBefore, type WorkPorts } from "../checks/work-rounds.js";
+import { AGENT_CHECK_LIMITS, didNotPass, type AgentBoardStepWork, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { WorkPorts } from "../checks/work-rounds.js";
+import type { WorkStandings } from "../checks/work-standing.js";
 import { agentErrors } from "../errors.js";
 import { commandEndOf, commandLine } from "./prologue-common.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
@@ -22,30 +23,27 @@ const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? `…${t
  * What was done at one step of a conversation's board, from the runtime's own receipts on it; what the model reported stands beside that, as its words (115-2A, 115-7).
  * Every try at the step counts. A try another owner's conversation made keeps its receipts to that owner, and only that there was one is said;
  * a receipt that can no longer be read is counted. So the page never shows the rest as all of it. Whether what did not pass there is still left is judged
- * by all of the conversation's rounds, as the page judges each of them: a step that only ran the tests has the changes of the steps before it to answer
- * for, and what a later one put right is left no more.
+ * by the whole of the conversation it ran in, as the page judges each of its rounds: a step that only ran the tests has the changes of the steps before it
+ * to answer for, and what has passed since is left no more.
  */
-export function stepWorkReader({ runtime, index, boards, rounds }: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly boards: ConversationBoards; readonly rounds: WorkPorts }) {
+export function stepWorkReader({ runtime, index, boards, rounds, standings }: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly boards: ConversationBoards;
+  readonly rounds: Pick<WorkPorts, "read">; readonly standings: Pick<WorkStandings, "left"> }) {
   type Attempt = Awaited<ReturnType<ConversationBoards["read"]>>["nodes"][number]["attempts"][number];
-  /** What a try at a step did, as its round's own record or the one that handed it out has it. */
-  const activityOf = async ({ session: { id }, run, origin }: Attempt, session: string): Promise<readonly AgentToolActivity[]> => !run ? [] : id === session ? (await rounds.read({ session_id: id, run_id: run.id })).activity
-    : origin ? (await rounds.children({ session_id: origin.session.id, run_id: origin.run.id })).find(child => child.child_run?.session_id === id)?.activity ?? [] : [];
-  /** Which of these commands the work of the conversation has left not passing as it now stands. A round names a long line by its beginning. */
-  const leftNow = async (session: string, run_id: string, commands: readonly string[]): Promise<ReadonlySet<string>> => {
-    const all = (await rounds.rounds(session)).filter(one => !one.refused), { frozen } = await rounds.read({ session_id: session, run_id });
-    const broken = await brokenBefore(rounds, session, all, all.length, commands.map(clipStreamText), frozen.directory?.canonical_path);
-    return new Set(commands.filter(command => broken.has(clipStreamText(command))));
+  /** The round whose record has what a try at the step did: the one that handed it out for a sub-task, else its own, in this conversation or in the one a part of it is. */
+  const roundOf = ({ session, run }: Attempt): { readonly ref: AgentRunRef; readonly by?: string } | undefined => {
+    const child = runtime.subagents.list().find(one => one.session.id === session.id);
+    return child ? { ref: { session_id: child.parentSession.id, run_id: child.parentRun.id }, by: session.id } : run && { ref: { session_id: session.id, run_id: run.id } };
   };
   const read = async <T>(ref: ExactRef<"resource"> | undefined) => ref && await readResource(runtime, ref).catch(() => undefined) as T | undefined;
   return async (session: string, id: string): Promise<AgentBoardStepWork> => {
     const owner = (await index.read(session))?.owner, node = (await boards.read(session)).nodes.find(one => one.id === id);
     if (!owner || !node) throw agentErrors.plan_step_unknown("Step not found", { key: "workbench.agent-host.error.step-missing" });
-    const files = new Map<string, { before: string; after: string; helper: boolean }>(), commands = new Map<string, AgentBoardStepWork["commands"][number]>();
-    const ran = (command: string, more: Omit<AgentBoardStepWork["commands"][number], "command">, helper: boolean) => {
+    const files = new Map<string, { before: string; after: string; helper: boolean }>(), commands = new Map<string, AgentBoardStepWork["commands"][number] & { readonly attempt: Attempt }>();
+    const ran = (attempt: Attempt, command: string, more: Omit<AgentBoardStepWork["commands"][number], "command">, helper: boolean) => {
       const before = commands.get(command)?.end;
       // Run again and cancelled, it says nothing new: what it came to before still stands, here as in the round.
       if (more.end === "cancelled" && before !== undefined && before !== "cancelled") return;
-      commands.delete(command); commands.set(command, { command, ...more, ...(helper ? { helper: true as const } : {}) });
+      commands.delete(command); commands.set(command, { command, ...more, ...(helper ? { helper: true as const } : {}), attempt });
     };
     let unreadable = 0, elsewhere = false;
     for (const attempt of node.attempts) {
@@ -64,26 +62,29 @@ export function stepWorkReader({ runtime, index, boards, rounds }: { readonly ru
         const kept = await read<CommandRecord>(receipt.receiptRef);
         if (kept?.kind === WORKSPACE_COMMAND_RECEIPT_KIND && kept.receipt?.commandId === receipt.commandId && typeof kept.executable === "string") {
           const { exitCode, timedOut, cancelled, stopReason, stdout, stderr } = kept.receipt, output = tail([stderr, stdout].flatMap(text => typeof text === "string" && text.trim() ? [text.trim()] : []).join("\n"));
-          ran(commandLine(kept.executable, kept.argv), { end: commandEndOf({ exit_code: exitCode ?? null, timed_out: timedOut === true, cancelled: cancelled === true, ...(stopReason ? { stop_reason: stopReason } : {}) }), ...(output ? { output } : {}) }, helper);
+          ran(attempt, commandLine(kept.executable, kept.argv), { end: commandEndOf({ exit_code: exitCode ?? null, timed_out: timedOut === true, cancelled: cancelled === true, ...(stopReason ? { stop_reason: stopReason } : {}) }), ...(output ? { output } : {}) }, helper);
         } else unreadable++;
       }
       // A command left in the background leaves no receipt on the step: it is known by the round, and by when it was started.
-      const left = runtime.background.list({ session: attempt.session.id }).filter(task => task.run?.id === attempt.run?.id && task.startedAtMs >= attempt.startedAtMs && task.startedAtMs <= (attempt.settledAtMs ?? Infinity));
-      const did = left.length ? await activityOf(attempt, session).catch(() => undefined) ?? (unreadable += left.length, []) : [];
+      const left = attempt.run ? runtime.background.list({ session: attempt.session.id }).filter(task => task.run?.id === attempt.run!.id && task.startedAtMs >= attempt.startedAtMs && task.startedAtMs <= (attempt.settledAtMs ?? Infinity)) : [];
+      const did = left.length ? await rounds.read({ session_id: attempt.session.id, run_id: attempt.run!.id }).then(({ activity }) => activity, () => undefined) : [];
+      if (!did) { unreadable += left.length; continue; }
       did.forEach((item, at) => {
         if (item.name !== "start-command" || !left.some(task => item.output?.includes(task.id))) return;
         // The same line waited for since then says more.
-        if (!(commands.has(item.target) && did.slice(at + 1).some(later => later.name !== "start-command" && later.activity_kind === "command" && later.target === item.target))) ran(item.target, item.command_end === undefined ? {} : { end: item.command_end }, helper);
+        if (!(commands.has(item.target) && did.slice(at + 1).some(later => later.name !== "start-command" && later.activity_kind === "command" && later.target === item.target)))
+          ran(attempt, item.target, item.cut_off ? { cut_off: true } : item.command_end === undefined ? {} : { end: item.command_end }, helper);
       });
     }
-    const newest = [...commands.values()], amiss = newest.flatMap(({ command, end }) => end !== undefined && didNotPass(end) ? [command] : []);
-    const by = node.attempts.flatMap(({ session: { id }, run, origin }) => id === session ? run ? [run.id] : [] : origin?.session.id === session ? [origin.run.id] : []).at(-1);
-    // Where the rounds cannot be read, what the step's own receipts say stands.
-    const unpassed = new Set(amiss.length && by ? await leftNow(session, by, amiss).catch(() => amiss) : amiss);
+    const newest = [...commands.values()], unpassed = new Set((await Promise.all(newest.map(async ({ command, end, attempt }) => {
+      const at = end !== undefined && didNotPass(end) ? roundOf(attempt) : undefined;
+      // A round names a long line by its beginning. Where it cannot be read, what the step's own receipt says stands.
+      return at && await standings.left(at.ref, clipStreamText(command), { ...(at.by ? { by: at.by } : {}), until: attempt.settledAtMs }).catch(() => true) ? [command] : [];
+    }))).flat());
     // Only a round's own report carries the round it was made in. What the Host writes to close a step for somebody is no word of theirs.
     const said = node.reports.filter(report => report.madeIn && !report.handover && report.note.trim()).at(-1)?.note.trim(), run = node.attempts.filter(attempt => attempt.session.id === session).at(-1)?.run?.id;
     return { generation: node.generation, ...(ENDED.has(node.state) ? { ended: node.state as NonNullable<AgentBoardStepWork["ended"]> } : {}), ...(run ? { run_id: run } : {}), ...(said ? { said } : {}),
-      commands: newest.map(({ output, ...one }, index) => ({ ...one, ...(output && newest.length - index <= AGENT_CHECK_LIMITS.outputs ? { output } : {}), ...(unpassed.has(one.command) ? { unpassed: true as const } : {}) })),
+      commands: newest.map(({ output, attempt: _attempt, ...one }, index) => ({ ...one, ...(output && newest.length - index <= AGENT_CHECK_LIMITS.outputs ? { output } : {}), ...(unpassed.has(one.command) ? { unpassed: true as const } : {}) })),
       ...(unreadable ? { unreadable } : {}), ...(elsewhere ? { elsewhere: true as const } : {}), files: [...files].map(([path, { before, after, helper }]) => {
         const { ops } = compareTexts(before, after), count = (kind: "insert" | "delete") => ops.filter(op => op.kind === kind).length;
         return { path, added_lines: count("insert"), removed_lines: count("delete"), ...(helper ? { helper: true as const } : {}) };

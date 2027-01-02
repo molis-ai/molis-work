@@ -33,6 +33,8 @@ import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
 import { unsettledNow, type Unsettled } from "../checks/before-stopping.js";
 import type { WorkPorts } from "../checks/work-rounds.js";
+import { createWorkStandings } from "../checks/work-standing.js";
+import { backgroundEndOf } from "./prologue-common.js";
 import { createChecksDesk } from "../checks/desk.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
@@ -598,9 +600,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
-  const workRounds: WorkPorts = { rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
-    stopped: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.stopped_by_person === true, ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls) };
-  const port: ReturnType<typeof createNodePort> = createNodePort({ runtime, workRounds, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
+  const workRounds: WorkPorts = { rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.readAlone(run), children: async run => await port.subagents?.list(run) ?? [],
+    stopped: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.stopped_by_person === true, ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls),
+    background: session => runtime.background.list({ session }).map(task => { const end = backgroundEndOf(task); return { id: task.id, run_id: task.run?.id, going: end === undefined, ...(end === undefined || end === "unknown" ? {} : { end }) }; }) };
+  const workStandings = createWorkStandings(index, workRounds);
+  const port: ReturnType<typeof createNodePort> = createNodePort({ runtime, workRounds, workStandings, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();
@@ -642,7 +646,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       if (!active?.live() || !active.selectPrompt || !able.length) return false;
       const told = await roundChecks.looked(run_id).catch(() => false);
       // A look that cannot be made leaves the round to end as it would have: what it did is worth more than the reminder.
-      const found = await unsettledNow(workRounds, { session_id, run_id }).catch((): Unsettled => ({ items: [] }));
+      const found = await unsettledNow(workRounds, workStandings, { session_id, run_id }).catch((): Unsettled => ({ items: [] }));
       // One that runs no commands can still put right what a check of the person's found.
       const said = able.includes("commands") ? found : { items: found.items.filter(({ what }) => what === "check") };
       return said.items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", ...said }), UNSETTLED, { reminder: { kind: "unsettled", ...said } }).then(() => true, () => false) || told;

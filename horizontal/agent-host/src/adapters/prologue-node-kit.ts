@@ -600,12 +600,14 @@ export interface PrologueRuntimePort {
   /** Hears that a command a run left in the background ended. */
   listenBackgroundEnds?(listen: (run: string) => void): () => void;
   /** How the commands a run left in the background ended, by the calls that started them (`backgroundEnds`). */
-  backgroundEnds?(run: AgentRunRef, activity: readonly import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity[]): Readonly<Record<string, import("./prologue-run-store.js").CommandEnd>>;
+  backgroundEnds?(run: AgentRunRef, activity: readonly import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity[]): Readonly<Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").CommandEnd>>;
   /** One of a round's pictures, for the person. */
   readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
   /** Hears that the person said what became of a run's write nobody knew the outcome of. */
   listenSettledRuns?(listen: (run: string, step?: SettledStep) => void): () => void;
 
+  /** What the conversation's work had come to before this round (`AgentRunView.before`). */
+  workBefore?(run: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunView): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").WorkBefore | undefined>;
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
   /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */
   readToolFailures?(run: AgentRunRef): Promise<import("./prologue-stream-helpers.js").ToolFailureRecords>;

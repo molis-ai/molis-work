@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentBoardChange, AgentConversationBoardView, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { stepWorkReader } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createWorkStandings, stepWorkReader, type WorkPorts } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -201,10 +201,11 @@ test("a command that failed and was run again only to be stopped still says what
     const kept = (id: string) => new TextEncoder().encode(JSON.stringify(id === "patch" ? { kind: "workspace-patch", path: "a.ts", baseExists: false, nextText: "1\n" }
       : { kind: "workspace-command-receipt", executable: "pnpm", argv: ["test"], receipt: { commandId: id, ...(typeof ends[Number(id)] === "number" ? { exitCode: ends[Number(id)] } : { cancelled: true }) } }));
     const activity = [{ call_id: "w", name: "write", activity_kind: "file-change", target: "a.ts", state: "completed" }, ...ends.map((end, id) => ({ call_id: `c${id}`, name: end === "running" ? "start-command" : "run-command", activity_kind: "command", target: "pnpm test", state: "completed", output: `started bg-${id}`, ...endOf(end) }))];
+    const index = { owner, attempts: [{ run_id: "r", frozen: {} }] }, rounds: WorkPorts = { rounds: async () => index.attempts as never, read: async () => ({ ref: { session_id: "s", run_id: "r" }, phase: "completed", frozen: {}, activity, turns: [] }) as never, children: async () => [], stopped: async () => false, ends: async () => ({}), background: () => [] };
     return stepWorkReader({
       runtime: { effects: { get: () => ({ proposal: { reviewRef: { id: "patch" } } }) }, resources: { inspect: (ref: { id: string }) => ({ ref, byteLength: kept(ref.id).byteLength }), readChunk: async (ref: { id: string }) => ({ offset: 0, bytes: kept(ref.id), done: true }) },
-        background: { list: () => ends.flatMap((end, id) => end === "running" ? [{ id: `bg-${id}`, run: { id: "r" }, startedAtMs: 1 }] : []) } },
-      index: { read: async () => ({ owner }) }, rounds: { rounds: async () => [{ run_id: "r" }], read: async () => ({ ref: { session_id: "s", run_id: "r" }, frozen: {}, activity, turns: [] }), children: async () => [], stopped: async () => false, ends: async () => ({}) },
+        subagents: { list: () => [] }, background: { list: () => ends.flatMap((end, id) => end === "running" ? [{ id: `bg-${id}`, run: { id: "r" }, startedAtMs: 1 }] : []) } },
+      index: { read: async () => index }, rounds, standings: createWorkStandings({ read: async () => structuredClone(index) as never, update: async () => {} }, rounds),
       boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports, attempts: [{ session: { id: "s" }, run: { id: "r" }, startedAtMs: 0, receipts: [{ kind: "file" }, ...ends.flatMap((end, id) => end === "running" ? [] : [{ kind: "command", commandId: String(id), receiptRef: { id: String(id) } }])] }] }] }) },
     } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix");
   }, work = async (...ends: End[]) => (await read(...ends)).commands;

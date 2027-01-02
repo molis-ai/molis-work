@@ -72,6 +72,9 @@ export const helpersIn = (folder: string | undefined, children: readonly (Partia
       : [{ session_id, run: { activity: activity as WorkRound["run"]["activity"], frozen, ...(checks ? { checks } : {}) }, ...(state === "running" ? { going: true as const } : {}) }];
   });
 
+/** What is known of a command left in the background of which nothing has come. */
+export const pendingWords = ({ cut_off }: NonNullable<RoundChecks["pending"]>): string => uiText.text(cut_off ? "coding.timeline.end.unknown" : "coding.outcome.in-background");
+
 /** Text of somebody else's, marked off from the words around it whatever it has in it. */
 export function quoted(value: string): string {
   const fence = "`".repeat(Math.max(3, ...(value.match(/`+/g) ?? []).map(item => item.length + 1)));

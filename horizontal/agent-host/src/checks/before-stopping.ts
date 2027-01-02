@@ -1,6 +1,7 @@
 import { AGENT_UNSETTLED_COMMANDS_TOLD, type AgentUnsettledItem } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { unsettledKey, unsettledWork, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { brokenBefore, pieceFrom, readPiece, type WorkPorts } from "./work-rounds.js";
+import { pieceFrom, readPiece, type WorkPorts } from "./work-rounds.js";
+import { commandsOf, type WorkStandings } from "./work-standing.js";
 
 /**
  * The look before a conversation's round ends (115-7): what the records still show of the files changed since the person last wrote. It is told to the
@@ -14,17 +15,19 @@ const asksForOne = (item: AgentUnsettledItem) => item.what !== "command" || !ite
 export interface Unsettled { readonly items: readonly AgentUnsettledItem[]; readonly more?: number }
 
 /** What is to be said now, and none of what was said already in this piece of work. No items: the round may end. */
-export async function unsettledNow(ports: WorkPorts, { session_id, run_id }: AgentRunRef): Promise<Unsettled> {
+export async function unsettledNow(ports: WorkPorts, standings: Pick<WorkStandings, "before">, { session_id, run_id }: AgentRunRef): Promise<Unsettled> {
   const rounds = (await ports.rounds(session_id)).filter(one => !one.refused), at = rounds.findIndex(one => one.run_id === run_id);
   if (at < 0) return { items: [] };
-  const from = pieceFrom(rounds, at), work = await readPiece(ports, session_id, rounds.slice(from, at + 1)), stopped = work.some(one => one.stopped);
-  const said = work.flatMap(({ run }) => run.turns.flatMap(({ reminder }) => reminder?.kind === "unsettled" ? [reminder] : [])), told = new Set(said.flatMap(({ items }) => items.map(unsettledKey)));
-  // Looking at the changes may be what they stopped, so nothing is asked to be run after it, as after a command they declined. Once there were too many
-  // commands to name, the model goes by its own steps for them: naming the next few each time it ends would keep it from ending.
-  const left = unsettledWork(work).filter(item => !told.has(unsettledKey(item)) && !(stopped && item.what === "unchecked") && !(item.what === "command" && said.some(one => one.more)));
-  const known = left.flatMap(item => item.what === "command" && item.failed_before ? [item.command] : []);
-  const broken = known.length ? await brokenBefore(ports, session_id, rounds, from, known, work.at(-1)?.run.frozen.directory?.canonical_path) : undefined;
-  const items = left.map((item): AgentUnsettledItem => { if (item.what !== "command" || !broken?.has(item.command)) return item; const { failed_before: _theirs, ...own } = item; return own; });
+  const from = pieceFrom(rounds, at), read = await readPiece(ports, session_id, rounds.slice(from, at + 1)), stopped = read.some(one => one.stopped), [first, ...later] = read;
+  if (!first) return { items: [] };
+  const before = await standings.before(first.run.ref, read.flatMap(commandsOf)), work = [{ ...first, run: { ...first.run, ...(before ? { before } : {}) } }, ...later];
+  const said = work.flatMap(({ run }, round) => run.turns.flatMap(({ reminder, sequence }) => reminder?.kind === "unsettled" ? [{ ...reminder, round, sequence: sequence ?? Infinity }] : [])), told = new Set(said.flatMap(({ items }) => items.map(unsettledKey)));
+  // Once there were too many commands to name, the model goes by its own steps for those it had run by then: naming the next few each time it ends would
+  // keep it from ending. One it has run since is news.
+  const counted = said.filter(one => one.more).at(-1), since = (command: string) => !counted || work.some(({ run, children = [] }, round) => round > counted.round && [run, ...children.map(child => child.run)].some(({ activity }) => activity.some(item => item.target === command))
+    || round === counted.round && run.activity.some(item => item.target === command && (item.sequence ?? -1) > counted.sequence));
+  // Looking at the changes may be what they stopped, so nothing is asked to be run after it, as after a command they declined.
+  const items = unsettledWork(work).filter(item => !told.has(unsettledKey(item)) && !(stopped && item.what === "unchecked") && !(item.what === "command" && !since(item.command)));
   if (!items.some(asksForOne)) return { items: [] };
   // The newest matter most, and those that had failed before least.
   const commands = items.filter(item => item.what === "command"), named = new Set([...commands].reverse().sort((one, other) => Number(asksForOne(other)) - Number(asksForOne(one))).slice(0, AGENT_UNSETTLED_COMMANDS_TOLD));

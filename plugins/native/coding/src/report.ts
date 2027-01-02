@@ -4,7 +4,7 @@ import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sd
 import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { isCheckReceipt, capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView } from "./rounds.js";
-import { checkWords, ownCheckLines, quoted as literal, uncheckedLines } from "./round-checks.js";
+import { checkWords, ownCheckLines, pendingWords, quoted as literal, uncheckedLines } from "./round-checks.js";
 import { setAside } from "./round-reminded.js";
 import { activeLeafSteps, doneAgain, stepOfTask, verdictStands, type StepVerdict } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -93,7 +93,7 @@ export function createCodingExecutionReport(input: {
   goal_source_error?: CodingExecutionReport["goal_source_error"];
   /** What its sub-tasks did in the same folder (`helpersIn`). */
   helpers?: WorkRound["children"] | "unreadable";
-  /** The conversation's rounds before it, as far back as what it came to turns on them. */
+  /** The rounds the platform went on from by itself to this one, oldest first: what they left is this one's to say. */
   earlier?: readonly WorkRound[];
   /** The Skills in use now, in the reader's language: what the round froze is the model's own copy of their names. */
   skills?: Parameters<typeof catalogLabels>[0];
@@ -128,7 +128,7 @@ export function createCodingExecutionReport(input: {
     return end === undefined || end === null ? item : { ...item, command_end: end };
   }) }, input.helpers === "unreadable" ? [] : input.helpers, input.earlier);
   const changedFiles = checks.edited;
-  const writeLines = [...ownCheckLines(checks), ...uncheckedLines(run.checks), ...(checks.running === undefined ? [] : [{ name: checks.running, meta: codingText("coding.outcome.in-background") }])].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
+  const writeLines = [...ownCheckLines(checks), ...uncheckedLines(run.checks), ...(checks.pending ? [{ name: checks.pending.command, meta: pendingWords(checks.pending) }] : [])].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`)
     .concat(checks.helped.map(one => `${one.command || codingText("coding.round.command")} · ${[checkWords(one), codingText("coding.outcome.helper-ran")].join(" · ")}`), writeLines, input.helpers === "unreadable" ? [codingText("coding.server.subtasks-unreadable")] : []);
   const shellCommands = input.commands.filter(({ call_id }) => !isCheckReceipt(call_id));

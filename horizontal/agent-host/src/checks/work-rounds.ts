@@ -1,7 +1,7 @@
-import { leftBroken, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** A conversation's round as its record lists it. `by_itself`: the platform started it, going on with the one before; `telling`: to pass something on. */
-export interface ListedRound { readonly run_id?: string | undefined; readonly by_itself?: true | undefined; readonly telling?: true | undefined; readonly refused?: unknown }
+export interface ListedRound { readonly run_id?: string | undefined; readonly by_itself?: true | undefined; readonly telling?: true | undefined; readonly refused?: unknown; readonly frozen?: { readonly goes_on?: "wait" | "answer" | undefined } }
 /** What a conversation's rounds did is read from (115-7). */
 export interface WorkPorts {
   /** The conversation's rounds, oldest first. */
@@ -13,6 +13,8 @@ export interface WorkPorts {
   stopped(run: AgentRunRef): Promise<boolean>;
   /** How these commands of a round ended, by their own receipts: the steps of a sub-task that goes on do not say. */
   ends(run: AgentRunRef, calls: Set<string>): Promise<Readonly<Record<string, CommandEnd>>>;
+  /** The commands a session's rounds left in the background. `going`: it still runs; gone without an `end`, how it ended is not known. */
+  background(session: string): readonly { readonly id: string; readonly run_id?: string | undefined; readonly going: boolean; readonly end?: CommandEnd | undefined }[];
 }
 export type ReadRound = WorkRound & { readonly run: AgentRunView; /** The person stopped a sub-task of it. */ readonly stopped?: true };
 
@@ -27,7 +29,7 @@ export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: Agent
     if (child.state === "cancelled" && await ports.stopped(of)) { stopped = true; return []; }
     const ends = await ports.ends(of, new Set(steps.flatMap(step => step.activity_kind === "command" && step.command_end === undefined ? [step.call_id] : [])));
     const activity = steps.map(step => { const end = ends[step.call_id]; return end === undefined || end === "unknown" || step.command_end !== undefined ? step : { ...step, command_end: end }; });
-    return [{ session_id: of.session_id, run: { activity, ...(folder ? { frozen: { directory: folder } } : {}), ...(child.checks ? { checks: child.checks } : {}) } }];
+    return [{ session_id: of.session_id, run: { activity, ...(folder ? { frozen: { directory: folder } } : {}), ...(child.checks ? { checks: child.checks } : {}) }, ...(child.state === "running" ? { going: true as const } : {}) }];
   }))).flat();
   return { run, children, ...(stopped ? { stopped: true as const } : {}) };
 }
@@ -35,23 +37,9 @@ export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: Agent
 /** Where the piece of work that the round at `at` belongs to begins: nothing of the person's stands between its rounds. */
 export function pieceFrom(rounds: readonly ListedRound[], at: number): number {
   let from = at;
-  while (from > 0 && (rounds[from]!.by_itself || rounds[from]!.telling)) from--;
+  // As the page tells it (`goes_on`), also where the person had it go on sooner: they said nothing new to it.
+  while (from > 0 && (rounds[from]!.by_itself || rounds[from]!.telling || rounds[from]!.frozen?.goes_on === "wait")) from--;
   return from;
 }
 export const readPiece = (ports: WorkPorts, session_id: string, rounds: readonly ListedRound[]): Promise<ReadRound[]> =>
   Promise.all(rounds.flatMap(one => one.run_id ? [readWorkRound(ports, { session_id, run_id: one.run_id })] : []));
-
-/** Which of these commands the work before `to` left not passing. Read back from there one piece of work at a time, only as far as it takes to know. */
-export async function brokenBefore(ports: WorkPorts, session_id: string, rounds: readonly ListedRound[], to: number, commands: readonly string[], folder: string | undefined): Promise<ReadonlySet<string>> {
-  const broken = new Set<string>(), asked = new Map(commands.map(command => [command, leftBroken(command)]));
-  for (let end = to; end > 0 && asked.size;) {
-    const from = pieceFrom(rounds, end - 1), piece = (await readPiece(ports, session_id, rounds.slice(from, end))).filter(({ run }) => run.frozen.directory?.canonical_path === folder);
-    for (const [command, ask] of asked) {
-      const known = ask(piece);
-      if (known !== undefined) asked.delete(command);
-      if (known) broken.add(command);
-    }
-    end = from;
-  }
-  return broken;
-}

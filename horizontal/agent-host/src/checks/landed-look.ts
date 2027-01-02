@@ -57,10 +57,10 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
       if (!found || over || going !== mine || replies !== of) return;
       seen = of;
       const errors = found.flatMap(({ path, diagnostics }) => diagnostics.state === "errors" ? diagnostics.errors.map(one => ({ path, ...one })) : []);
-      const looked = found.flatMap(({ path, diagnostics }) => diagnostics.state === "unchecked" ? [] : [path]), was = await before!;
-      if (errors.length || shown || looked.some(path => was.has(path))) await deps.keep({ files: looked, errors: listed(errors) });
+      const looked = found.flatMap(({ path, diagnostics }) => diagnostics.state === "unchecked" ? [] : [path]), was = await before!, mended = looked.some(path => was.has(path));
+      if (errors.length || shown || mended) await deps.keep({ files: looked, errors: listed(errors) });
       // A server that says nothing of a file is no news to a round it has found nothing wrong in so far: the card of that change says so already.
-      if (!errors.length && !shown) return;
+      if (!errors.length && !shown && !mended) return;
       shown = true;
       const silent = found.some(({ diagnostics }) => diagnostics.state === "unchecked"), kept = listed(errors);
       const more = errors.length - kept.length + found.reduce((sum, { diagnostics }) => sum + (diagnostics.state === "errors" ? diagnostics.more : 0), 0);

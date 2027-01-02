@@ -8,7 +8,7 @@ import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
 import { applyRunEvent, runStreamState, ACTIVITY_PREVIEW_CHARS, POST_TERMINAL_EVENTS, prologuePhaseOf, withRunFacts, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-values.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
-import { backgroundEnds, commandEndOf } from "./prologue-common.js";
+import { backgroundEnds, commandEndOf, endedAs } from "./prologue-common.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
@@ -464,8 +464,8 @@ export class PrologueRunStore {
 
   /** Takes in how what the round left in the background ended. Whether there was anything new. */
   #backgroundEnded({ view: { ref }, state: { activity } }: RunRecord): boolean {
-    const ends = this.#runtime.backgroundEnds?.(ref, activity) ?? {}, over = activity.filter(item => item.command_end === undefined && Object.hasOwn(ends, item.call_id));
-    for (const item of over) replaceActivity(activity, item, { command_end: ends[item.call_id]! });
+    const ends = this.#runtime.backgroundEnds?.(ref, activity) ?? {}, over = activity.filter(item => item.command_end === undefined && !item.cut_off && Object.hasOwn(ends, item.call_id));
+    for (const item of over) replaceActivity(activity, item, endedAs(ends[item.call_id]!));
     return over.length > 0;
   }
 
@@ -716,7 +716,8 @@ export async function readCommandEnds(deps: Pick<RunDeps, "runtime" | "index" | 
   if (![...ids].some(id => !Object.hasOwn(ends, id)) || !deps.runtime.background.list({ session: run.session_id }).some(task => task.run?.id === run.run_id)) return ends;
   const saved = await deps.index.read(run.session_id), session = saved && await deps.runtime.sessions.open(saved.ref).catch(() => undefined), events = session && await readSdkRunEvents(session, run.run_id, await session.terminalRuns()).catch(() => undefined);
   const starts = (events ?? []).flatMap(event => event.type === "tool-result" && event.outcome === "returned" && ids.has(event.callId) && !Object.hasOwn(ends, event.callId) ? [{ call_id: event.callId, name: event.name, output: event.text }] : []);
-  return { ...ends, ...backgroundEnds(deps.runtime, run, starts) };
+  for (const [id, end] of Object.entries(backgroundEnds(deps.runtime, run, starts))) if (end !== "unknown") ends[id] = end;
+  return ends;
 }
 
 /** A single read and a batch verify exactly the same resource, authorized root, command and effect. */

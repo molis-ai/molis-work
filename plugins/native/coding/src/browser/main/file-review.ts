@@ -1,5 +1,5 @@
 import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { checkWords, ownCheckLines, ownCheckName, uncheckedLines } from "../../round-checks.js";
+import { checkWords, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../../round-checks.js";
 import { checkOutput } from "../../page/round-reading.js";
 import type { FileReview } from "../../rounds.js";
 import type { ChangeData } from "../change-view.js";
@@ -27,8 +27,8 @@ function automaticChecks(run: RunView, checks: ReturnType<typeof checksOf>): str
   for (const { name, meta } of [...ownCheckLines(checks), ...uncheckedLines(run.checks)]) {
     lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
   }
-  if (!lines.length && !checks.failed.length && !checks.passed && !checks.helped.length) lines.push(`<li>${checks.running === undefined ? escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))
-    : `<code translate="no">${escapeHtml(checks.running)}</code> ${escapeHtml(t.text("coding.outcome.in-background"))}`}</li>`);
+  if (!lines.length && !checks.failed.length && !checks.passed && !checks.helped.length) lines.push(`<li>${!checks.pending ? escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))
+    : `<code translate="no">${escapeHtml(checks.pending.command)}</code> ${escapeHtml(pendingWords(checks.pending))}`}</li>`);
   return lines.join("");
 }
 

@@ -403,6 +403,8 @@ export interface AgentToolActivity {
   failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
   /** The verified command receipt's end; absent means no readable receipt. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
+  /** A command left in the background that has gone since, with the Host that ran it: how it ended is not known. */
+  cut_off?: true;
   /** Original answers or selected labels grouped by question (decision 91). Only from a successful ask-user receipt. */
   answered_by_parent?: true;
   answers?: readonly { question_id?: string; values: readonly string[] }[];
@@ -637,6 +639,8 @@ export interface AgentRunView {
   no_browser?: AgentNoBrowser;
   /** What the person's checks came to in this round. Absent while none ran and none waits to be looked at. */
   checks?: import("./agent-host-checks.js").AgentRoundChecks;
+  /** What the conversation's work had come to before this round, as far as it bears on the commands of this one: whose a failure is turns on it. Absent: not known. */
+  before?: import("./agent-round-trail.js").WorkBefore;
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;

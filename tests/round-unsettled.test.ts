@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { agentHostNoticeText, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { unsettledNow } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createWorkStandings, unsettledNow, type WorkPorts } from "@molis-ai/molis-work-service-agent-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingWithChild } from "./fixtures/coding-child.js";
@@ -139,12 +139,13 @@ const wrote = (path: string, second: number): TrailActivity => ({ call_id: `w${s
 const ran = (target: string, end: number, second: number): TrailActivity => ({ call_id: `c${second}`, name: "run-command", activity_kind: "command", target, state: "completed", command_end: end, at: at(second) });
 type Round = { readonly activity: readonly TrailActivity[]; readonly by_itself?: true; readonly telling?: true; readonly turns?: readonly object[]; readonly children?: readonly Partial<AgentSubagentView>[]; readonly checks?: readonly Partial<AgentCheckRun>[] };
 /** What the last of these rounds would be told. `childChecks`: what the person's checks came to in the sub-tasks' rounds. */
-const unsettledOf = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckRun>[] = []) => unsettledNow({
-  rounds: async () => rounds.map((one, n) => ({ run_id: `r${n}`, ...(one.by_itself ? { by_itself: true as const } : {}), ...(one.telling ? { telling: true as const } : {}) })),
-  read: async ref => { const one = rounds[Number(ref.run_id.slice(1))]!; return { ref, frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
-  children: async ref => (rounds[Number(ref.run_id.slice(1))]!.children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...(childChecks.length ? { checks: { runs: childChecks } } : {}), ...child }) as AgentSubagentView),
-  stopped: async () => false, ends: async () => ({}),
-}, { session_id: "talk", run_id: `r${rounds.length - 1}` });
+const unsettledOf = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckRun>[] = []) => {
+  const index = { attempts: rounds.map((one, n) => ({ run_id: `r${n}`, frozen: { directory: { canonical_path: "/app" } }, ...(one.by_itself ? { by_itself: true as const } : {}), ...(one.telling ? { telling: true as const } : {}) })) }, of = ({ run_id }: { readonly run_id: string }) => rounds[Number(run_id.slice(1))]!;
+  const ports: WorkPorts = { rounds: async () => index.attempts, stopped: async () => false, ends: async () => ({}), background: () => [],
+    read: async ref => { const one = of(ref); return { ref, phase: "completed", frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
+    children: async ref => (of(ref).children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...(childChecks.length ? { checks: { runs: childChecks } } : {}), ...child }) as AgentSubagentView) };
+  return unsettledNow(ports, createWorkStandings({ read: async () => structuredClone(index) as never, update: async (_id, change) => { await change(index as never); } }, ports), { session_id: "talk", run_id: `r${rounds.length - 1}` });
+};
 const now = async (...of: Parameters<typeof unsettledOf>) => (await unsettledOf(...of)).items;
 
 test("what the platform goes on with is one piece of work: changed in one round and looked at in the next, and said in one is said for all", async () => {
@@ -181,6 +182,7 @@ test("what a round of the person's goes on to repair and leaves as it was is tol
   assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, { by_itself: true, activity: [ran("pnpm test", 1, 2)] }, again]), left, "changed in one round and seen to fail in the one that went on from it");
   assert.deepEqual(await now([broke, { activity: [ran("pnpm test", 0, 3)] }, again]), []);
   assert.deepEqual(await now([again, again]), [], "it had failed before the first of them too");
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, again]), left, "written in one round, and first tested in the next");
 });
 
 test("a round started only to pass something on does not part a piece of work", async () => {
@@ -190,9 +192,12 @@ test("a round started only to pass something on does not part a piece of work", 
 test("more commands than can be named are counted, the newest named, and the next end is not held up by the rest", async () => {
   const many = Array.from({ length: 20 }, (_, n) => ran(`grep ${n}`, 1, n + 2)), { items, more } = await unsettledOf([{ activity: [wrote("a.ts", 1), ...many] }]);
   assert.deepEqual([items.length, more, items[0], items.at(-1)], [12, 8, { what: "command", command: "grep 8", end: 1 }, { what: "command", command: "grep 19", end: 1 }]);
-  const turns = [{ kind: "notice", reminder: { kind: "unsettled", items, more } }];
+  const turns = [{ kind: "notice", sequence: 30, reminder: { kind: "unsettled", items, more } }], later = { ...ran("pnpm test", 1, 41), sequence: 41 };
   assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...many], turns }]), []);
   assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...many, wrote("b.ts", 40)], turns }]), [unchecked(1)], "what is no command is still told");
+  const seen = many.map((one, n) => ({ ...one, sequence: n + 2 })), fails = [{ what: "command", command: "pnpm test", end: 1 }];
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...seen, later], turns }]), fails, "and so is one it has run since");
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...seen], turns }, { by_itself: true, activity: [later] }]), fails);
   assert.match(agentHostNoticeText({ notice: "execution-reminder", reminder: turns[0]!.reminder } as never, (key, args) => `${key} ${args?.count ?? ""}`)!, /unsettled-more 8$/);
 });
 

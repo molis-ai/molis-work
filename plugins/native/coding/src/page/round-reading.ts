@@ -4,7 +4,7 @@ import { briefCommand, checkReasonText, dateArg, escapeHtml, renderButton, rende
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { childStepLabel, codingText, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
-import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, ownCheckLines, ownCheckName, uncheckedLines } from "../round-checks.js";
+import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
@@ -56,7 +56,7 @@ export interface ReadContext {
   readonly answers: ReadonlyMap<string, StepAnswer>;
   /** What its sub-tasks did in the same folder, as far as their records are at hand. */
   readonly helpers?: WorkRound["children"];
-  /** The conversation's rounds before it, oldest first, as far as they are at hand without a gap. */
+  /** The conversation's rounds before it, oldest first, as far as they are at hand without a gap: what one the platform went on with left is still this one's to say. */
   readonly earlier?: readonly WorkRound[];
   /** What its checks came to, where the page has judged that already: by the round's own record, which its steps as drawn here are filled in from. */
   readonly checks?: ReturnType<typeof roundChecks>;
@@ -296,7 +296,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   };
 
   const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): RoundRow[] => {
-    const { failed, passed, helped: theirs, rerun, own, broke, clear, none, running } = checks, acts = !context.passive, told = new Set((run.turns ?? []).flatMap(({ reminder }) => reminder?.kind === "unsettled" ? reminder.items.flatMap(item => item.what === "command" ? [item.command] : []) : []));
+    const { failed, passed, helped: theirs, rerun, own, broke, clear, none, pending } = checks, acts = !context.passive, told = new Set((run.turns ?? []).flatMap(({ reminder }) => reminder?.kind === "unsettled" ? reminder.items.flatMap(item => item.what === "command" ? [item.command] : []) : []));
     const note = (text: string) => `<p>${escapeHtml(text)}</p>`;
     const row = (check: CommandCheck, more: Partial<RoundRow>): RoundRow => {
       // One the round goes on with from before stands in the record of the round that ran it.
@@ -316,7 +316,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const offer: Partial<RoundRow> = acts && (rerun || none && context.goesOn) ? { behind: note(uiText.text("coding.round.card.read-project")), foot: [{ label: uiText.text("coding.round.card.rerun-check"),
       attrs: { "data-coding-read-check": run.ref.run_id, ...(rerun ? { "data-coding-check-call": rerun } : {}) } }] } : {};
     const helper = (one: HelperCommand, at: number): RoundRow => {
-      const output = acts ? checkOutput(context.helpers?.find(child => child.session_id === one.session_id)?.run.activity.filter(item => item.target === one.command).at(-1) as RoundStep | undefined) : "", name = briefCommand(one.command) || uiText.text("coding.round.command"), good = one.end === 0;
+      const output = acts ? checkOutput((one.run_id === undefined ? context.helpers : context.earlier?.find(round => round.run.ref?.run_id === one.run_id)?.children)?.find(child => child.session_id === one.session_id)?.run.activity.filter(item => item.target === one.command).at(-1) as RoundStep | undefined) : "", name = briefCommand(one.command) || uiText.text("coding.round.command"), good = one.end === 0;
       return { name, meta: helperFacts(one), mark: one.stale ? "stale" : good ? "done" : "failed", told: true, ...(acts ? { behind: (good || one.failed_before ? note(helperFacts(one)) : "") + output } : {}), ...(good ? { brief: { name, value: uiText.text(one.stale ? "coding.reading.check-stale" : "coding.reading.check-passed") } }
         : one.failed_before ? { brief: { name, value: uiText.text("coding.reading.check-failed-before") } } : { attention: true, missed: true as const, left: { name: failedName(one), meta: helperFacts(one) } }), ...rowKey(run, `helper-check:${at}`) };
     };
@@ -326,7 +326,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true, ...(told.has(check.command) ? { told: true as const } : {}),
       ...(check.failed_before ? { brief: { name: briefCommand(check.command) || uiText.text("coding.round.command"), value: uiText.text("coding.reading.check-failed-before") } } : { missed: true as const, left: { name: failedName(check), meta: [endWords(check.end), check.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ") } }) })),
       ...helped.filter(row => row.attention), ...mine.filter(row => row.attention), ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true, ...offer } : {}), brief: { name: briefCommand(passed.command) || uiText.text("coding.round.command"), value: checkWords(passed) } })] : []), ...helped.filter(row => !row.attention), ...mine.filter(row => !row.attention), ...unlooked,
-      ...(running === undefined ? [] : [{ name: briefCommand(running) || uiText.text("coding.round.command"), meta: uiText.text("coding.outcome.in-background"), mark: "idle" as const, ...rowKey(run, "check:running") }]),
+      ...(pending ? [{ name: briefCommand(pending.command) || uiText.text("coding.round.command"), meta: pendingWords(pending), mark: "idle" as const, ...rowKey(run, "check:pending") }] : []),
       ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn ? offer : {}), ...rowKey(run, "check:none") }] : []),
       ...(inspected ? [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle" as const, ...rowKey(run, "read-only-check") }] : [])];
   };

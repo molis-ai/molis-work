@@ -360,6 +360,11 @@ test("a command left in the background counts by how it ended, and what its star
   assert.deepEqual([left, act], [["pnpm test 未通过 退出码 1"], ["让它接着修"]]);
   assert.doesNotMatch(html, /cmd-1/);
   assert.deepEqual(ending(ended([wrote("w"), started({ command_end: 0 })])).line, ["a.ts", "pnpm test 通过"]);
+  assert.deepEqual(ending(ended([wrote("w"), started({ command_end: "cancelled" })])).line, ["a.ts", "修改后未运行检查"], "stopped there, it looked at nothing");
+  assert.deepEqual(ending(ended([wrote("w"), started({ cut_off: true })])).line, ["a.ts", "pnpm test 结果未确认"], "a restart took it away: it runs no more");
+  // While it runs, what passed is not everything.
+  const check = { checks: { runs: [ran("passed", { call_id: "w" })] } }, names = (run: RunView) => readRound(run).results.map(row => row.name);
+  assert.deepEqual([names(ended([wrote("w")], check)), names(ended([wrote("w"), started({})], check))], [["全部检查已通过"], ["「类型检查」已通过"]]);
 });
 
 test("a check of the person's that did not pass over what a sub-task changed did not pass, whatever it said of the round's own change before", () => {
@@ -372,22 +377,19 @@ test("a check of the person's that did not pass over what a sub-task changed did
   assert.deepEqual(ending(run, { helpers: helpers("passed") }).line, ["2 个文件", "类型检查 通过"]);
 });
 
-const named = (run_id: string, activity: Parameters<typeof ended>[0], more: object = {}) => ({ run: { ...ended(activity, more), ref: { run_id } } });
-test("what the work before this round broke is not said to have failed before the change: it is left, and can be handed over again", () => {
-  const again = ended([command("a", "pnpm test", 1), wrote("w"), command("b", "pnpm test", 1)]), broke = named("r0", [wrote("w"), command("t", "pnpm test", 1)]), talk = named("rt", []);
-  const before = ending(again), after = (...earlier: ReturnType<typeof named>[]) => { const { left, act } = ending(again, { earlier }); return [left, act]; };
-  assert.deepEqual([before.left, before.line], [[], ["a.ts", "pnpm test 改动前即未通过"]]);
-  const left = [["pnpm test 未通过 退出码 1"], ["让它接着修"]], not = [[], []];
-  assert.deepEqual([after(broke), after(broke, talk), after(broke, named("r1", again.activity))], [left, left, left]);
-  assert.deepEqual(after(broke, named("r1", [command("t", "pnpm test", 0)])), not, "it had passed since: this is another failure");
-  assert.deepEqual([after(talk), after(named("r0", [wrote("w")])), after(named("r0", again.activity))], [not, not, not], "nor is one of which nothing says that the work before brought it about");
-  assert.deepEqual(after(named("r0", [wrote("w")]), named("r1", [command("t", "pnpm test", 1)])), left, "a round that only looked saw what the one before it had changed");
-  assert.deepEqual(after({ run: { ...broke.run, frozen: { directory: { canonical_path: "/elsewhere" } } } as never }), not);
+test("whose a failure is turns on what the work had come to before the round: what it broke is left, and can be handed over again", () => {
+  const again = [command("a", "pnpm test", 1), wrote("w"), command("b", "pnpm test", 1)], of = (before?: object, activity = again) => { const { left, act, line } = ending(ended(activity, before ? { before } : {})); return [left, act, line.includes("pnpm test 改动前即未通过")]; };
+  const left = [["pnpm test 未通过 退出码 1"], ["让它接着修"], false], not = [[], [], true];
+  assert.deepEqual([of(), of({}), of({ changed: true, commands: { "pnpm test": "before" } }), of({ changed: true, commands: { "pnpm test": "passed" } })], [not, not, not, not]);
+  assert.deepEqual([of({ changed: true, commands: { "pnpm test": "own" } }), of({ changed: true })], [left, left], "also where it had not been run since the change");
   // Broken again after it had been put right in between, it is no failure from before.
-  assert.deepEqual(ending(ended([command("a", "pnpm test", 1), wrote("w"), command("b", "pnpm test", 0), wrote("x"), command("c", "pnpm test", 1)])).left, left[0]);
+  assert.deepEqual(of({}, [command("a", "pnpm test", 1), wrote("w"), command("b", "pnpm test", 0), wrote("x"), command("c", "pnpm test", 1)]), left);
+  const helpers = [{ session_id: "c", run: { activity: [command("y", "pnpm test", 1)] } }], run = ended([wrote("w"), step("s", "subagent", "测", "completed", { child_run: { session_id: "c", run_id: "c1" } } as never)], { before: { commands: { "pnpm test": "before" } } });
+  assert.deepEqual(ending(run, { helpers }).left, [], "whoever ran it");
 });
 
 test("a round the platform went on with by itself is one piece of work with the one before: what that left is left here, until it is put right", () => {
+  const named = (run_id: string, activity: Parameters<typeof ended>[0], more: object = {}) => ({ run: { ...ended(activity, more), ref: { run_id } } });
   const itself = { frozen: { goes_on: "wait" } }, before = named("r0", [wrote("w"), step("s", "start-command", "pnpm test", "completed", { command_end: 1 }), command("l", "pnpm lint", 1, { output: "lint says no" })], { checks: { runs: [ran("failed", { call_id: "w", exit_code: 2 })] } });
   const { left, act, html } = ending(ended([], itself), { earlier: [before] });
   assert.deepEqual([left, act], [["pnpm test 未通过 退出码 1", "pnpm lint 未通过 退出码 1", "「类型检查」未通过 退出码 2"], ["让它接着修"]]);

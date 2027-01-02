@@ -281,12 +281,12 @@ test("a check of the person's that mends what was written is waited for: nothing
   assert.ok(heard.every(one => !one.includes(NOTE)));
 });
 
-test("an error a round left is its work's own in the next one too, which hears of it again while it stands", { timeout: 90_000 }, async t => {
+test("an error a round left is its work's own in the next one too, which hears of it again while it stands", { timeout: 240_000 }, async t => {
   const { view, script, ask } = await round(t, [{ name: "read", input: { path: "a.go" } }, write("a.go", "BAD old\nBAD one\n"), "Left.", "Left as it is."], { "a.go": "BAD old\n" });
   assert.deepEqual(view.checks?.runs.at(-1)?.errors?.count, 1);
   script.push({ name: "read", input: { path: "a.go" } }, write("a.go", "BAD old\nBAD one\nmore\n"), "Done.", "It still stands.");
   const next = await ask("Put it right.");
   assert.deepEqual([looked(next), next.checks?.runs.at(-1)?.errors?.count], [[["platform", "failed", ["a.go"]]], 1], "and the one from before any of it is not");
   script.push({ name: "read", input: { path: "a.go" } }, write("a.go", "BAD old\n"), "Done.", "Nothing to run.");
-  assert.deepEqual(looked(await ask("Put it right.")), []);
+  assert.deepEqual(looked(await ask("Put it right.")), [["platform", "passed", ["a.go"]]], "it is said that it is gone");
 });

@@ -25,6 +25,14 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__guard{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.8}
 .install-sheet__main{min-height:0;overflow:auto;overscroll-behavior:contain}
 .install-sheet__main[data-keep]{display:grid;align-content:start;gap:6px;padding:16px 20px 14px}.install-sheet__ask{margin:0 0 4px;font-size:15px;line-height:24px;font-weight:var(--weight-strong,600)}
+.install-sheet__main[data-update]{display:grid;align-content:start;gap:8px;padding:16px 20px 14px}.install-sheet__main[data-update]>*{min-width:0}
+.install-sheet__main[data-update] .install-sheet__ask{margin:0}.install-sheet__main[data-update]>h4{margin:4px 0 0;color:var(--ink-soft);font-size:12px;line-height:18px;font-weight:var(--weight-strong,600)}.install-sheet__main[data-update] .install-sheet__news{margin-inline:0;margin-bottom:0}
+.install-sheet__way{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere;text-wrap:pretty}
+.install-sheet__same>summary{cursor:pointer;list-style:none;padding-inline:1px}.install-sheet__same>summary::-webkit-details-marker{display:none}.install-sheet__same>summary:focus-visible{outline:var(--focus-stroke);outline-offset:2px;border-radius:4px}
+.install-sheet__same>summary>span::after{content:"";display:inline-block;width:5px;height:5px;margin:0 0 3px 8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg}.install-sheet__same[open]>summary>span::after{rotate:225deg;margin-bottom:0}
+.install-sheet__same>div{display:grid;gap:8px;padding-top:8px}
+.install-sheet__question{padding:10px 12px;border-radius:10px;background:var(--amber-soft)}.install-sheet__question:focus{outline:none}.install-sheet__question p{margin:0;font-size:13px;line-height:20px;overflow-wrap:anywhere}
+.install-sheet__result .replace-lines{width:min(440px,100%);text-align:left}
 .install-sheet__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 20px 12px}
 .install-sheet__app{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
 .install-sheet__app svg{width:22px;height:22px}
@@ -105,6 +113,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__result[data-tone=ok] .install-sheet__ring{background:var(--green-soft)}.install-sheet__result[data-tone=bad] .install-sheet__ring{background:var(--red-soft)}.install-sheet__result[data-tone=warn] .install-sheet__ring{background:var(--amber-soft)}
 .install-sheet__result h3{margin:0;font-size:17px;line-height:24px;font-weight:var(--weight-strong,600)}
 .install-sheet__result p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;max-width:440px;margin:0;overflow:hidden;color:var(--ink-soft);line-height:20px;overflow-wrap:anywhere;text-wrap:pretty}
+.install-sheet[data-stage=waiting] .install-sheet__result p{display:block;font-size:13px}
 .install-sheet__result p.install-sheet__note{color:var(--ink);font-size:12px}.install-sheet__note:empty{display:none}
 .install-sheet__result .install-sheet__acts{flex-wrap:wrap;justify-content:center;margin-top:8px}
 .install-sheet[data-stage=line]{grid-template-rows:1fr;padding:0 14px;animation:none}
@@ -112,6 +121,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__line p{flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.install-sheet__line p:focus{outline:none}
 @container (max-width:479.98px){
 .install-sheet__guard{display:none}
+.install-sheet__main:is([data-update],[data-keep]){padding:12px}
 .install-sheet__head{column-gap:10px;padding:12px 12px 8px}
 .install-sheet__author{flex-basis:100%}
 .install-sheet__app{width:36px;height:36px;border-radius:10px}.install-sheet__app svg{width:18px;height:18px}
@@ -122,6 +132,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__foot{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;height:96px;padding:0 12px}
 .install-sheet__sum{text-align:center}
 .install-sheet__foot .install-sheet__acts{display:grid;grid-template-columns:auto minmax(0,1fr)}
+.install-sheet[data-stage=earlier] .install-sheet__acts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.install-sheet[data-stage=earlier] .mw-btn--primary{order:-1;grid-column:1/-1}
 .install-steps li{gap:4px}
 .install-steps li+li::before{width:8px;margin:0 2px}
 .install-tile__addresses [data-address-more]>button{height:44px;margin:-14px 0}

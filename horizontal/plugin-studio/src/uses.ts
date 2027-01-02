@@ -1,5 +1,6 @@
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StudioPlan, StudioPlanUse } from "./plan.js";
+import type { StudioNamedPart } from "./removed.js";
 
 // What a draft uses of the platform and of other plugins, as one list the person can go through (batch 114-2). Nobody writes it down for them:
 // before a build it is what the plan names, checked against the catalog when the plan was saved; after one, what the package declares; and once
@@ -46,6 +47,12 @@ export interface StudioCatalogPort {
   offers(pluginUuid: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioOffer[]>;
   /** What the package with this Manifest is; `read` answers the text of one of its files. Nothing of it is run. */
   made(manifest: PluginManifest, read: (path: string) => string | null, call: { readonly locale: string | null }): StudioMade;
+  /** All the installed copy declares that somebody may miss, by what it goes by to the person; none when it is not installed. */
+  parts(pluginUuid: string, call: { readonly locale: string | null }): readonly StudioNamedPart[];
+  /** The package it runs from, for a draft whose source is gone. */
+  package(pluginUuid: string): { readonly name: string; readonly bundle: PluginPackageBundle } | undefined;
+  /** What was uninstalled with its data kept, by the package that wrote it. */
+  left(pluginUuid: string): { readonly content: string; readonly trial: boolean } | undefined;
   /** The installed copy of this plugin, whether it is on trial and which of its permissions the person has turned off; none when it is not installed. */
   installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly trial: boolean; readonly content: string; readonly off: readonly string[] } | undefined;
 }

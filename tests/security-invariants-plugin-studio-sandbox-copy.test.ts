@@ -9,11 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { capability, permissionScopeForProject, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { handlePluginStudioSandboxPreviewHttp } from "@molis-ai/molis-work-app-local-host/testing";
-import type { StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, type StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
 import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-space.js";
 import { hostTextProblems } from "../apps/local-host/dist/ui-text-provider.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { person } from "./fixtures/home-sandbox.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { until } from "./fixtures/studio-world.js";
 import { found, library, money, rowsIn, SPENT, using } from "./fixtures/studio-money.js";
@@ -58,7 +60,7 @@ test("S-studio-sandbox-contained: the copy has all the plugin keeps in that spac
   assert.deepEqual(tried.spaces.map(({ place, findings }) => [place, findings.map(({ code, count }) => [code, count])]), [[1, [["entries-changed", 5], ["figures-changed", 4]]], [2, [["entries-changed", 1], ["figures-changed", 4]]]]);
   assert.doesNotMatch(JSON.stringify(tried), /plum|quince|River|Boat|Train/u);
   // The person's own page reads the same with what it says, each space by its name.
-  const view = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}/told`, { method: "POST", body: {} })).json() as StudioRehearsalView;
+  const { told: view } = await h.studio<{ told: StudioRehearsalView }>("update.told", { build_uuid: h.draft.build_uuid });
   // A setting is the person's own, the same in every space; the rest is each space's.
   const told = view.spaces.map(({ partition_id, findings }) => [partition_id, findings.flatMap(({ code, told }) => code === "figures-changed" ? told!.map(({ before }) => before) : [])]);
   assert.deepEqual(new Map(told as [string, unknown[]][]), new Map([["personal", ["plum", "quince", "plum", "word"]], [trip.project_id, ["quince", "quince", "quince", "word"]]]));
@@ -92,8 +94,8 @@ test("S-studio-sandbox-contained: a version on a copy has no model, no account, 
   t.mock.method(process.stderr, "write", (line: string | Uint8Array) => { logged.push(String(line)); return true; });
   // What it could do is read through the copy the person looks at: the same sandbox, on the same terms.
   await h.next({ ...asks, start: tries });
-  const look = await h.f.request(`/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}/look`, { method: "POST", body: { partition_id: "personal" } }), shown = await look.json() as { ok: boolean; preview_url: string; instance_id: string; problems: unknown };
-  assert.deepEqual([look.status, shown.ok], [200, true], JSON.stringify(shown.problems));
+  const shown = await h.studio<{ ok: boolean; preview_url: string; problems: unknown }>("spaces.try", { build_uuid: h.draft.build_uuid, space: "personal" });
+  assert.equal(shown.ok, true, JSON.stringify(shown.problems));
   const { searchParams } = new URL(shown.preview_url, h.f.origin), asked = await h.f.request(`/api/plugin-studio/sandbox-preview/${h.draft.build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "money.tried", input: {} } });
   const { output } = await asked.json() as { output: Record<string, string> };
   assert.deepEqual(output, Object.fromEntries(["network", "write", "read", "program", "model", "agents", "connections", "action", "notice"].map(name => [name, "refused"])));
@@ -128,7 +130,7 @@ test("S-studio-sandbox-contained: what runs on a copy has a process of its own, 
   const started = () => { const ps = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }); assert.equal(ps.status, 0, ps.stderr); return ps.stdout.trim().split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(([pid, parent]) => parent === process.pid && pid !== ps.pid).map(([pid]) => pid!); };
   await h.next({ ...where, shown: "id, title, amount, note, 1 AS more" });
   const team = (await h.run(h.draft, "money.where")).output as { began: number }, use = await h.installed(plugin_uuid, "money.where") as { began: number }, before = started();
-  const shown = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${build_uuid}/look`, { method: "POST", body: { partition_id: "personal" } })).json() as { preview_url: string }, { searchParams } = new URL(shown.preview_url, h.f.origin);
+  const shown = await h.studio<{ preview_url: string }>("spaces.try", { build_uuid, space: "personal" }), { searchParams } = new URL(shown.preview_url, h.f.origin);
   const ask = async () => (await (await h.f.request(`/api/plugin-studio/sandbox-preview/${build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "money.where", input: {} } })).json() as { output: { began: number } }).output;
   const copy = await ask(), own = started().filter(pid => !before.includes(pid));
   assert.ok(one(copy, await ask()), "one process tells the same each time");
@@ -178,56 +180,33 @@ test("S-studio-sandbox-contained: a plugin that is stopped stays stopped for the
   assert.equal(may("money:read"), "allow");
   await h.f.host.closeProject(trip.reference);
   assert.deepEqual([may("money:read"), may("files:read")], ["deny", "deny"]);
-  assert.equal((await h.f.request(`/api/plugin-studio/sandbox-copy/${build_uuid}/look`, { method: "POST", body: { partition_id: trip.project_id } })).status, 200);
+  assert.equal((await h.studio<{ ok: boolean }>("spaces.try", { build_uuid, space: trip.project_id })).ok, true);
   assert.deepEqual([may("money:read"), may("files:read")], ["deny", "deny"], "the copy is named after the space and is not at work in it");
 });
 
-test("S-studio-sandbox-contained: only the person's own page is told what is in the copy or shown it, and it goes with the page, with another build and with the draft", { timeout: 180_000 }, async t => {
-  const h = await using(t), address = `/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}`, body = { partition_id: "personal" }, look = async () => await (await h.f.request(`${address}/look`, { method: "POST", body })).json() as { preview_url: string; instance_id: string };
-  const told = async (authorized = true) => (await h.f.request(`${address}/told`, { method: "POST", body: {}, authorized })).status;
-  assert.equal(await told(), 404, "nothing was tried yet");
+test("S-studio-sandbox-contained: what the entries say is told to the person at the Studio's own page and to nobody who acts for them, and no record keeps it", { timeout: 180_000 }, async t => {
+  const h = await using(t), { build_uuid } = h.draft, told = () => h.studio<{ told: StudioRehearsalView | null }>("update.told", { build_uuid });
   await h.next({ shown: "id, upper(title) AS title, amount, note" });
-  assert.equal((await h.f.request(`${address}/look`, { method: "POST", body, authorized: false })).status, 403);
-  assert.deepEqual([await told(), await told(false), (await h.f.request(`${address}/told`)).status], [200, 403, 400], "a program that only knows the address is told nothing");
-  assert.equal((await h.f.request(`${address}/look`, { method: "POST", body: { partition_id: "elsewhere" } })).status, 404);
-
-  const shown = await look(), { searchParams } = new URL(shown.preview_url, h.f.origin), invoke = () => h.f.request(`/api/plugin-studio/sandbox-preview/${h.draft.build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "money.list", input: {} } });
-  assert.match(JSON.stringify(await (await invoke()).json()), /TRAIN/);
-  // No action knows of it: the team's sandbox is another, and starts empty.
-  assert.deepEqual((await h.run(h.draft, "money.list")).output && ((await h.run(h.draft, "money.list")).output as { items: unknown[] }).items, []);
-  assert.doesNotMatch(JSON.stringify(await h.studio("sandbox.preview", { build_uuid: h.draft.build_uuid }, true)), new RegExp(shown.instance_id));
-  // The listener QA's browser looks at answers for the team's sandbox and not for this one.
-  const qa = async (url: string) => {
-    const server = http.createServer((request, response) => { void handlePluginStudioSandboxPreviewHttp(request, response, new URL(request.url!, "http://127.0.0.1"), h.f.home, "http://127.0.0.1").then(served => { if (!served) { response.writeHead(599); response.end(); } }); });
-    await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
-    try { return (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${url}`)).status; } finally { server.closeAllConnections(); server.close(); }
+  const others = {
+    agent: { audience: "agent", principal: simulatedPrincipal("agent") }, workflow: { audience: "workflow", principal: simulatedPrincipal("workflow") }, mcp: { audience: "mcp", principal: simulatedPrincipal("mcp") },
+    "another plugin": { audience: "plugin", principal: simulatedPrincipal("plugin") }, "another plugin's page": { calling_plugin_uuid: "a51de7f5-0c6b-4f5d-8f43-0fb7a3c1d001" }, "a judgment": { judgment_use: "x" }, "a program in their name": { principal: { kind: "human", entry: "cli" } },
   };
-  const team = await h.studio<{ preview_url: string }>("sandbox.preview", { build_uuid: h.draft.build_uuid }, true);
-  assert.deepEqual([await qa(team.preview_url), await qa(shown.preview_url)], [200, 404]);
-
-  // Shown again it is another copy, and the one before is gone.
-  const second = await look();
-  assert.notEqual(second.instance_id, shown.instance_id);
-  assert.equal((await invoke()).status, 404);
-  // Built again with nothing changed but the lines it stands on, it is the version that was tried.
-  const same = money({ shown: "id, upper(title) AS title, amount, note" });
-  await h.built("Money", `\n\n${same.code}`, same.manifest, same.prompts, h.draft);
-  const rebuilt = await look();
-  assert.equal((await h.f.request(rebuilt.preview_url)).status, 200);
-  const untried = money({ shown: "id, lower(title) AS title, amount, note" });
-  await h.built("Money", untried.code, untried.manifest, untried.prompts, h.draft);
-  assert.equal((await h.f.request(`${address}/look`, { method: "POST", body })).status, 404, "another build that was not tried");
-  await h.next({});
-  assert.equal((await h.f.request(rebuilt.preview_url)).status, 404, "another build");
-  const third = await look();
-  assert.equal((await h.f.request(third.preview_url)).status, 200);
-  // One that is on its way as the build is tried again is of what no longer stands.
-  const late = look(), again = h.next({ shown: "id, lower(title) AS title, amount, note" }), given = await late;
-  await again;
-  if (given.preview_url) assert.equal((await h.f.request(given.preview_url)).status, 404);
-  await h.studio("drafts.delete", { build_uuid: h.draft.build_uuid });
-  assert.deepEqual([(await h.f.request(third.preview_url)).status, await told()], [404, 404]);
-  assert.equal(existsSync(library(h.f.home, h.draft.plugin_uuid)), true);
+  for (const [who, change] of Object.entries(others)) {
+    const error = await h.f.host.homeActionClient().invoke({ ...person(null), user_action: undefined, permissions: [...PLUGIN_STUDIO_PERMISSIONS], ...change } as never, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.update.told" }, { build_uuid }).then(() => assert.fail(who), (reason: Error) => reason);
+    assert.doesNotMatch(JSON.stringify([error.message, error]), /train|dinner/iu, who);
+  }
+  assert.match(JSON.stringify(await told()), /TRAIN/u);
+  // Whoever makes it reads the draft, the requirements and its own sandbox: by count and place.
+  for (const name of ["drafts.get", "requirements.get", "sandbox.test"]) assert.doesNotMatch(JSON.stringify(await h.studio(name, { build_uuid }, true)), /train|dinner/iu, name);
+  const records = await h.f.host.homeActionClient().invoke(person(null), observationActions.recordsQuery, { project_id: null, fact: "action.call", limit: 200 });
+  assert.match(JSON.stringify(records), /plugin_builder\.update\.told/u);
+  assert.doesNotMatch(JSON.stringify(records), /train|dinner/iu, "the work records have that it was asked, and nothing of the answer");
+  // Another build is another question, and nobody is told the one before.
+  const same = money({});
+  await h.built("Money", same.code, same.manifest, same.prompts, h.draft);
+  assert.doesNotMatch(JSON.stringify(await told()), /TRAIN/u);
+  await h.studio("drafts.delete", { build_uuid });
+  await assert.rejects(told(), { code: "plugin_builder.draft_missing" });
 });
 
 test("S-studio-sandbox-contained: a try is made once for all who ask for it, ends when nobody waits for it any more, and leaves nothing behind", { timeout: 120_000 }, async t => {

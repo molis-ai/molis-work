@@ -6,6 +6,14 @@ import test from "node:test";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { passageOf } from "@molis-ai/molis-work-plugin-sdk";
+import { readWork, sendBarrier } from "./fixtures/assistant-send-journey.js";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { foldConversation } from "./fixtures/workbench-bar.js";
 import { openedMatters } from "./fixtures/matters-page.js";
 
 /** What the Assistant says by itself, in a real page (117-5, docs/design/whole-product `helper-117`): it speaks up once above the input, stands under 「建议」 and is answered there. */
@@ -58,6 +66,55 @@ test("117-5 a new suggestion waits for the person to stop writing, says its line
   assert.ok(await evaluate("document.querySelector('[data-assistant-panel]').innerText.includes('从建议开始')"), "the conversation says where it began");
   assert.equal(await evaluate("document.querySelector('[data-work-pop]').hidden"), true);
   await waitFor("!document.querySelector('[data-work-state]').title.includes('条建议')");
+});
+
+test("117-5 reopening a bound suggestion before refresh and receiving its late receipt in place both offer only the original conversation", { timeout: 150_000 }, async t => {
+  const f = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["pages"] });
+  if (!f) return;
+  const { databasePath, localHost, command, sessionId, evaluate, waitFor, click } = f, projectId = f.projectId!;
+  const ref = molisWorkHostProjectReference({ databasePath, projectId }), client = typedActionClient(localHost!.actionClient(ref)), me = await localHost!.localPersonContext(ref);
+  const { document } = await client.invoke(me, pagesActions.create, { title: "提醒", markdown: "在南门集合。" });
+  const { skills } = await client.invoke(me, skillCatalogActions.list, { applies_to: "assistant" }), skill = skills.find(s => s.ref.skill_id === "reconcile-facts")!;
+  const store = localHost!.assistantStore!(), actor = me.actor_id, gate = store.proactiveGate(actor, () => "Asia/Shanghai");
+  const on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false };
+  store.preferences.set(actor, "proactive", JSON.stringify(on));
+  const answer = await gate.begin({ project_id: projectId, preference: on, skills: true, held_until: null, changedSince: async () => true });
+  assert.ok("look" in answer);
+  const quote = "在南门集合。";
+  const [one] = gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "核对入口", first_step: "核对集合地点", occasions: [],
+    sources: [{ subject: { kind: "pages_document", id: document.id }, title: "提醒", passage: passageOf(quote, { quote, mark: quote }) }] }], on);
+  gate.end(answer.look.look_id, "done");
+  const { work_id } = store.create({ actor_id: actor, title: "原对话", origin: null, scope: projectId, project_ref: ref });
+  await f.navigate(() => command("Page.navigate", { url: f.origin + "/projects/" + projectId + "/" }, sessionId));
+  const circle = "[data-work-state]", start = `${GROUP} [data-suggestion=start]`, about = "document.querySelector('[data-assistant-head]')?.dataset.about";
+  await waitFor(`document.querySelector('${circle}')?.title.includes('1 条建议')`);
+  await click(circle);
+  await waitFor(`document.querySelector('${GROUP} .work-stack-head')?.checkVisibility()`);
+  await click(`${GROUP} .work-stack-head`);
+  await waitFor(`document.querySelector('${GROUP} .suggestion-source')?.checkVisibility()`);
+  // Another window bound it after the list was read. Hold the refresh so the immediate reopen must use the answer to Start.
+  const request = "suggestion-" + one!.suggestion_id, barrier = await sendBarrier(f, [{ urlPattern: "*/api/assistant/proactive*", requestStage: "Response" }], "GET");
+  try {
+    store.requests.claimRequest(actor, request);
+    store.requests.bindWork(actor, request, work_id);
+    await click(start);
+    await waitFor(`${about} === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+    await foldConversation(f);
+    await click(circle);
+    await waitFor(`document.querySelector('${start}')?.checkVisibility()`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${GROUP} [data-suggestion]'), b => b.innerText.trim())`), ["回到原对话"]);
+    assert.ok(await evaluate(`!!document.querySelector('${GROUP} .suggestion-note')`));
+    await barrier.release(await barrier.next());
+  } finally { await barrier.close(); }
+  const { work } = await readWork(f, work_id);
+  store.requests.finishRequest(actor, request, { work, outcome: "started" });
+  await evaluate("document.dispatchEvent(new Event('molis-work:attention'))");
+  await waitFor(`document.querySelector('${start}')?.checkVisibility() && !document.querySelector('${GROUP} .suggestion-note')`);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${GROUP} [data-suggestion]'), b => b.innerText.trim())`), ["回到原对话"]);
+  await click(start);
+  await waitFor(`${about} === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+  assert.equal(gate.suggestion(projectId, one!.suggestion_id)!.answer, "started");
+  assert.deepEqual(store.list(actor).map(w => w.work_id), [work_id]);
 });
 
 test("117-5 turned on in the settings over an open project, it looks as they are closed, and its conversation opens from what names it, in no list", { timeout: 240_000 }, async t => {

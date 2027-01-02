@@ -139,8 +139,8 @@ export const suggestionRequest = (id: string): string => `suggestion-${id}`;
 export interface ProactiveLooks {
   /** The person opened the project's page, or came back to it: looks it over when the gate lets it. */
   arrive(project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<ProactiveAnswer>;
-  /** Which stand there for the person by the records alone, no source read: of the kinds that are on, and none where they switched it off or left the project out. */
-  standing(project: LocalHostProjectReference): Promise<string[]>;
+  /** Which stand there and where each leads, without reading sources. A binding or a late receipt changes the card but not its id. */
+  standing(project: LocalHostProjectReference): Promise<{ id: string; start: ProactiveStart["state"] | undefined }[]>;
   /** Those as the person is shown them. One whose source says something else since is withdrawn. */
   read(project: LocalHostProjectReference, reads: LookReads): Promise<ProactiveSuggestion[]>;
   /** A request that reached a conversation is never sent again, even when its evidence has changed. */
@@ -323,7 +323,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       }
     },
 
-    standing: async project => (await standing(project)).map(({ one }) => one.suggestion_id),
+    standing: async project => (await standing(project)).map(({ one }) => ({ id: one.suggestion_id, start: previousStart(one)?.state })),
     async read(project, reads) {
       const kept = await standing(project);
       if (!kept.length) return [];

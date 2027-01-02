@@ -189,10 +189,22 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   assert.equal(gate.suggestion(project.project_id, sound)!.answer, null, "it can be pressed again");
   assert.deepEqual(((await (await f.request(api + "/works")).json()) as { items: unknown[] }).items, []);
   // Whether the model has it was never heard: that conversation stays for the person to look into, and pressing again leads there.
+  const open = await (await f.request(api + "/proactive")).json() as ProactiveStanding;
+  assert.deepEqual(open.suggestions.map(one => [one.suggestion_id, one.sources.length]), [[sound, 1]]);
   const begun = store.create({ actor_id: person.actor_id, title: "w", scope: project.project_id, project_ref: project.reference } as never);
   store.requests.claimRequest(person.actor_id, `suggestion-${sound}`); store.requests.bindWork(person.actor_id, `suggestion-${sound}`, begun.work_id);
   assert.deepEqual(await (await post("/proactive/start", { suggestion_id: sound })).json(), { state: "unconfirmed", work_id: begun.work_id });
   assert.deepEqual([store.get(person.actor_id, begun.work_id).work_id, gate.suggestion(project.project_id, sound)!.answer], [begun.work_id, null]);
+  const refresh = async (known: string) => (await (await f.request(api + "/proactive?known=" + known)).json()) as ProactiveStanding | { same: true };
+  const pending = await refresh(open.known);
+  assert.ok("suggestions" in pending, "binding changes an open card even though the suggestion id stays the same");
+  assert.deepEqual(pending.suggestions.map(one => [one.suggestion_id, one.resume, one.sources.length]), [[sound, "unconfirmed", 0]]);
+  for (const action of ["decline", "mute"]) {
+    const stalePress = await post("/proactive/change", { do: action, suggestion_id: sound });
+    assert.equal(stalePress.status, 409);
+    assert.equal(gate.suggestion(project.project_id, sound)!.answer, null);
+  }
+  assert.deepEqual(await refresh(pending.known), { same: true }, "the kind is still on and the conversation still available");
   // The other window queued a banner while the evidence still held.
   const queued = say("在南门集合。");
   const before = await (await f.request(api + "/proactive")).json() as ProactiveStanding;
@@ -207,6 +219,9 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   // A late receipt can arrive after the original page closed. Opening that conversation settles the suggestion.
   const { work } = await (await f.request(api + "/works/" + begun.work_id)).json() as { work: AssistantWork };
   store.requests.finishRequest(person.actor_id, `suggestion-${sound}`, { work, outcome: "started" });
+  const received = await refresh(after.known);
+  assert.ok("suggestions" in received);
+  assert.deepEqual(received.suggestions.map(one => [one.suggestion_id, one.resume]), [[sound, "started"]]);
   assert.deepEqual(await (await post("/proactive/start", { suggestion_id: sound })).json(), { state: "started", work_id: begun.work_id });
   assert.equal(gate.suggestion(project.project_id, sound)!.answer, "started");
   assert.deepEqual((await (await f.request(api + "/proactive")).json() as ProactiveStanding).suggestions, []);

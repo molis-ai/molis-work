@@ -61,17 +61,22 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
 
   const settle = (one: ProactiveSuggestion, now: Settled) => { settled.set(one.suggestion_id, now); told(); };
   const act = async (one: ProactiveSuggestion, body: ProactiveChange, now: Settled): Promise<void> => {
-    try { await change(body); settle(one, now); } catch (error) { host.toast(error, true); }
+    try { await change(body); settle(one, now); } catch (error) { host.toast(error, true); void read(); }
   };
+  const suggestion = (id: string) => list.find(one => one.suggestion_id === id);
   const program = () => loading ??= (import(settingsPath("suggestions")) as Promise<typeof import("./entry.js")>).then(entry => entry.createSuggestionProgram({
     kinds: () => molisWorkRequest<{ glyphs: Record<string, string> }>(host.route("/api/assistant/surface-kinds")).then(({ glyphs }) => glyphs, () => ({})),
-    openObject: host.openObject,
+    openObject: host.openObject, suggestion,
     async start(one) {
       try {
         const answer = await post<ProactiveStart>("/start", { suggestion_id: one.suggestion_id });
-        if (answer.state === "started") { list = list.filter(({ suggestion_id }) => suggestion_id !== one.suggestion_id); stage?.close(); host.openWork(answer.work_id); }
-        else if (answer.state === "unconfirmed") { stage?.close(); host.openWork(answer.work_id); host.toast(t.text("workbench.assistant.error.pending-request"), true); }
-        else settle(one, { words: t.text("workbench.suggestions.gone") });
+        if (answer.state === "gone") { settle(one, { words: t.text("workbench.suggestions.gone") }); return; }
+        // The circle can reopen before the next read. It already knows where this one leads.
+        known = "";
+        list = answer.state === "started" ? list.filter(item => item.suggestion_id !== one.suggestion_id)
+          : list.map(item => item.suggestion_id === one.suggestion_id ? { ...item, resume: "unconfirmed", unspoken: false, sources: [], occasions: [] } : item);
+        stage?.close(); host.openWork(answer.work_id);
+        if (answer.state === "unconfirmed") host.toast(t.text("workbench.assistant.error.pending-request"), true);
       } catch (error) { host.toast(error, true); }
     },
     skip: one => act(one, { do: "decline", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.skipped"), undo: { do: "reopen", suggestion_id: one.suggestion_id } }),
@@ -109,7 +114,9 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       do {
         stale = false; readAt = Date.now();
         try {
+          const before = list;
           const now = await molisWorkRequest<ProactiveStanding | { same: true }>(at(known && `?known=${known}`));
+          if (before !== list) { stale = true; continue; } // Start overtook this read.
           if (!("same" in now)) ({ suggestions: list, project, known } = now);
           failed = false;
         } catch { failed = true; }
@@ -167,10 +174,14 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       return [...unread, ...over, ...standing, ...offer];
     },
     mount(slot, id) {
-      const one = list.find(({ suggestion_id }) => suggestion_id === id) ?? (project?.card_id === id ? project : undefined);
       let card: StackObject | undefined, over = false;
-      if (one) void program().then(now => { if (!over) card = now.mount(slot, one); }).catch(error => host.toast(error, true));
-      return { update: () => card?.update(), destroy() { over = true; card?.destroy(); } };
+      const update = () => card?.update();
+      void program().then(now => {
+        if (over) return;
+        const one = suggestion(id) ?? (project?.card_id === id ? project : undefined);
+        if (one) { card = now.mount(slot, one); listeners.add(update); }
+      }).catch(error => host.toast(error, true));
+      return { update, destroy() { over = true; listeners.delete(update); card?.destroy(); } };
     },
     stand(now) { stage = now; speakUp(); },
     opened() { open = true; void read(); void loading?.then(now => now.quiet(), () => { /* It never came, so it says nothing. */ }); speakUp(); },

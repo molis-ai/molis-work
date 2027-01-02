@@ -63,13 +63,21 @@ async function switchKind(ports: AssistantHttpPorts, project: LocalHostProjectRe
 export async function changeProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, change: ProactiveChange, caller: ActionExecutionContext, control: Control): Promise<object> {
   const { gate, looks } = service, one = "suggestion_id" in change ? gate.suggestion<KeptSuggestion>(project.project_id, String(change.suggestion_id)) : undefined;
   if ("suggestion_id" in change && !one) throw assistantErrors.not_found("No such suggestion", { key: "common.error.not-found" });
-  await caller.beforeEffect(); control.assertCurrent();
+  // A card still open in another window cannot dismiss a request that already has a conversation.
+  const assertCurrent = () => {
+    control.assertCurrent();
+    if (one && (change.do === "decline" || change.do === "mute") && looks.previousStart(one)) {
+      throw assistantErrors.stale("Suggestion already has a conversation", { key: "common.error.conflict" });
+    }
+  };
+  await caller.beforeEffect(); assertCurrent();
   switch (change.do) {
     case "decline": gate.answer(one!.suggestion_id, "declined"); break;
     case "reopen": gate.reopen(one!.suggestion_id); break;
     case "mute": case "unmute": {
       const { install_id, skill_id } = one!.body.kind.skill, on = change.do === "unmute";
-      await switchKind(ports, project, { install_id, skill_id }, on, caller, control);
+      await switchKind(ports, project, { install_id, skill_id }, on, caller, { ...control, assertCurrent });
+      assertCurrent();
       if (on) gate.reopen(one!.suggestion_id); else gate.answer(one!.suggestion_id, "declined");
       break;
     }
@@ -112,7 +120,7 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   // The first window can close between delivery and recording the answer. A late receipt settles it on the next press.
   const finish = (result: ProactiveStart): ProactiveStart => {
     control.assertCurrent();
-    if (result.state === "started" && one.answer === null && service.gate.answer(id, "started")) attentionChanged(project.project_id);
+    if (result.state === "unconfirmed" || result.state === "started" && one.answer === null && service.gate.answer(id, "started")) attentionChanged(project.project_id);
     return result;
   };
   const previous = service.looks.previousStart(one);

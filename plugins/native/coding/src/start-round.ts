@@ -270,7 +270,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const plan = pinnedPlan(context, record.session_id, asked) ?? (asked.plan_revision === undefined ? null : await planToStart(a, execution, record, asked.plan_revision, beforeWrite));
   // A plan runs where it was written, whatever folder the composer shows: that is the code it names.
   const planning = plan && await planningRound(a, record, plan, beforeWrite);
-  const body = planning ? { ...asked, worktree_id: undefined, ...planPlace(planning) } : asked;
+  const place = planning && planPlace(planning), body = place ? { ...asked, worktree_id: undefined, ...place } : asked;
   // Planning again, the AI starts from the plan as the person left it: what they changed, settled and wrote beside its steps.
   const draft = asked.intent === "plan" ? await planToReviseNow(a, execution, record, beforeWrite) : null;
   if (asked.revise_plan !== undefined && (!draft || draft.revision !== asked.revise_plan)) throw codingErrors.invalid("Plan changed before it was sent back", { key: "coding.server.plan-changed-view" });

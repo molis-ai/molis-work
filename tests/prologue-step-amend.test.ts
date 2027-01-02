@@ -74,8 +74,6 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.equal(current.nodes[1]!.title, "核对结论", "confirmed steps carry the plan's own titles");
 
     // A change applies to the graph as it is now (decision 88 D6); the step's own state still guards it.
-    current = await change(started.ref, { kind: "estimate", node: "plan-1.step-2", story_points: 2, reason: "核对工作量" });
-    assert.equal(current.nodes.find(node => node.id === "step-2")?.story_points, 2);
     await assert.rejects(change(started.ref, { kind: "skip", node: "plan-1.step-1", reason: "x" }), { code: "agent.board_step_started", text_key: "workbench.agent-host.error.step-running" }, "a running step is not skipped from under the model");
     await assert.rejects(change(started.ref, { kind: "unblock", node: "plan-1.step-2", note: "x" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-not-blocked" });
 
@@ -220,12 +218,12 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion small and rising,
     const afterReconcile = await change(started.ref, { kind: "reconcile", node: "plan-1.step-1", action: "confirm-done", note: "人工核对通过" });
     const v1 = afterReconcile.version;
     assert.ok(v1 > v0 && v1 < 1_000_000, `expected small monotonic version after reconcile, got v0=${v0}, v1=${v1}`);
-    const afterEstimate = await change(started.ref, { kind: "estimate", node: "plan-1.step-2", story_points: 3, reason: "重估" });
-    const v2 = afterEstimate.version;
+    const afterAssign = await change(started.ref, { kind: "assign", node: "plan-1.step-2", to: "me" });
+    const v2 = afterAssign.version;
     assert.ok(v2 > v1, `expected subsequent board mutation to advance planVersion, got v1=${v1}, v2=${v2}`);
-    const afterLater = await change(started.ref, { kind: "estimate", node: "plan-1.step-2", story_points: 5, reason: "后续更新估算" });
+    const afterLater = await change(started.ref, { kind: "assign", node: "plan-1.step-2", to: "session" });
     assert.ok(afterLater.version > v2, `expected the later change to advance planVersion, got v2=${v2}, v3=${afterLater.version}`);
-    assert.equal(afterLater.nodes.find(node => node.id === "step-2")?.story_points, 5);
+    assert.equal(afterLater.nodes.find(node => node.id === "step-2")?.owner?.kind, "session");
     release();
     const until = Date.now() + 20_000;
     let view = await adapter.read(started.ref);

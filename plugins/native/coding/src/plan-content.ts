@@ -181,6 +181,7 @@ export function proposedPlan(run: PlanSubmission, current?: CodingPlanContent): 
     return { id, title, ...(acceptance ? { acceptance } : {}), ...(after ? { after } : {}), ...(code.length ? { code } : {}), ...(questions.length ? { questions } : {}),
       ...(was?.skipped ? { skipped: true as const } : {}), ...(was?.by ? { by: was.by } : {}), ...(was?.edited && !changed ? { edited: true as const } : {}), ...(Object.keys(revised).length ? { revised } : {}) };
   });
+  if (!steps.length) throw invalid();
   const summary = maybe(plan.summary), removed = [...before.values()].map(step => step.title);
   return { title: words(plan.title), ...(summary ? { summary } : {}), steps, ...(removed.length ? { removed } : {}), given };
 }

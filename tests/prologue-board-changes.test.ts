@@ -13,7 +13,7 @@ type Deps = Parameters<typeof createBoardChanges>[0];
 type Boards = Deps["runtime"]["boards"];
 type Proposal = Parameters<Boards["add"]>[0]["nodes"][number];
 const session = { kind: "session" as const, id: "s1", revision: 1 }, other = { kind: "session" as const, id: "other", revision: 1 }, sub = { kind: "session" as const, id: "sub", revision: 1 };
-const steps = [{ id: "step-1", title: "One", acceptance: "a", story_points: 5, estimate_reason: "two files" }, { id: "step-2", title: "Two", acceptance: "b" }];
+const steps = [{ id: "step-1", title: "One", acceptance: "a" }, { id: "step-2", title: "Two", acceptance: "b" }];
 
 async function board(t: TestContext, nodes: readonly (Pick<Proposal, "id"> & Partial<Proposal>)[], planned = false) {
   const runtime = await createRuntime({ app: { appId: "molis.board-changes", appVersion: "1.0.0" }, host: createMemoryHost(), preset: "local-agent" }) as Deps["runtime"];
@@ -213,20 +213,14 @@ test("a new step waits for the last things still to be done, which a heading its
   assert.equal(b.all().at(-1), "After that not-started after Last");
 });
 
-test("other words for a plan's step keep what counts as done and what it was estimated at", async t => {
+test("other words for a plan's step keep what counts as done", async t => {
   const b = await board(t, [{ id: "plan-1.step-1", title: "One" }, { id: "plan-1.step-2", title: "Two", dependsOn: ["plan-1.step-1"] }], true);
   await b.change({ kind: "rename", node: "plan-1.step-1", title: "One, reworded" });
   const reworded = b.plan().nodes.find(node => node.title === "One, reworded")!;
-  assert.deepEqual([reworded.story_points, reworded.estimate_source, reworded.estimate_reason, reworded.inserted?.acceptance], [5, "agent", "two files", "a"]);
-  assert.equal(b.plan().progress_summary?.total_points, 5);
-  // New words the board did not keep are no step of the plan: they are not shown in it, nor counted, and their number is not used again.
+  assert.equal(reworded.inserted?.acceptance, "a");
+  // New words the board did not keep are no step of the plan: they are not shown in it, and their number is not used again.
   b.between.report = async () => { throw new Error("the disk is full"); };
   const before = b.plan();
   await assert.rejects(b.change({ kind: "rename", node: "plan-1.step-2", title: "Two, reworded" }), /disk is full/);
-  assert.deepEqual([b.plan().nodes.map(node => node.title), b.plan().progress_summary], [before.nodes.map(node => node.title), before.progress_summary]);
-  // The person's own estimate goes along as theirs.
-  await b.change({ kind: "estimate", node: "plan-1.user-1", story_points: 3 });
-  await b.change({ kind: "rename", node: "plan-1.user-1", title: "One again" });
-  const again = b.plan().nodes.find(node => node.title === "One again")!;
-  assert.deepEqual([again.story_points, again.estimate_source], [3, "human"]);
+  assert.deepEqual(b.plan().nodes.map(node => node.title), before.nodes.map(node => node.title));
 });

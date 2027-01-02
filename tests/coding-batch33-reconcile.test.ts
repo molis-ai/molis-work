@@ -31,7 +31,7 @@ async function acceptStep(call: (path: string, body?: object) => Promise<{ statu
   return call(`/steps/${task}/verdict`, { action: "accepted", generation });
 }
 
-test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deducts progress, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 120_000 }, async t => {
+test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome does not count as done, blocks acceptance, resets on rerun without closing plan, and settles on confirm-done", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec" | "probe" = "plan";
   let execTurn = 0;
   let boardId = "";
@@ -39,13 +39,11 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   let probeText = "";
   // Each scenario plans in a new session, so each gets its own planner turn that submits the plan once.
   const plannerTurn = () => planningResponse({
-    title: "后台命令对账计划",
+    title: "后台命令对账计划", summary: "先构建，再联调。",
     steps: [
-      { title: "启动后台构建并核对产物", acceptance: "拿到退出码 0 且产物齐备", story_points: 3, estimate_reason: "涉及构建命令" },
-      { title: "联调下游导出", acceptance: "导出端到端通过", after: [1], story_points: 5, estimate_reason: "依赖构建完成" },
+      { title: "启动后台构建并核对产物", acceptance: "拿到退出码 0 且产物齐备" },
+      { title: "联调下游导出", acceptance: "导出端到端通过", after: [1] },
     ],
-    blockers: [],
-    change_reason: "",
   });
   let submitPlan = plannerTurn();
 
@@ -122,17 +120,12 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       task: "制定后台命令对账计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
     });
     assert.equal((await settle(planRun.body.run.ref)).phase, "completed");
-    const saved = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
-      expected_revision: 0, run_id: planRun.body.run.ref.run_id,
-    });
-    const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
-      expected_revision: saved.body.plan.revision,
-    });
+    const plan = await call<{ revision: number }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, { run_id: planRun.body.run.ref.run_id });
 
     phase = "exec";
     execTurn = 0;
     const execRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-      task: "执行计划", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
+      task: "执行计划", intent: "execute", plan_revision: plan.body.revision,
       workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
     });
     const ended = await settle(execRun.body.run.ref);
@@ -141,7 +134,6 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     const step1Before = initialBoard.nodes.find(n => n.id === "step-1")!;
     assert.equal(step1Before.state, "succeeded");
     assert.equal(step1Before.unknown_outcome, true, "succeeded step with unawaited background start-command must carry unknown_outcome");
-    assert.equal(initialBoard.progress_summary?.completed_points, 0, "unknown_outcome step is deducted from completed_points");
     assert.equal(initialBoard.terminal, false, "board with unknown_outcome cannot be terminal");
 
     phase = "probe";
@@ -162,22 +154,20 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       const step1FromAmend = reconciled.body.board.nodes.find(n => n.id === "step-1")!;
       assert.equal(step1FromAmend.state, "ready", "rerun must move step-1 back to ready instead of leaving it succeeded");
       assert.equal(step1FromAmend.unknown_outcome, undefined);
-      assert.equal(reconciled.body.board.progress_summary?.completed_points, 0, "rerun must keep completed_points at 0");
       assert.equal(reconciled.body.board.terminal, false, "rerun must NOT close the plan");
       assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-2")?.state, "not-started", "downstream step-2 stays gated on rerun");
 
       const reread = await getAdapter().read(ended.ref);
       assert.equal(reread.step_board?.nodes.find(n => n.id === "step-1")?.state, "ready");
-      assert.equal(reread.step_board?.progress_summary?.completed_points, 0);
 
       const next = await call<{ continue_plan_of: string; plan_revision: number; plan_version_uuid: string }>(
         project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/continuation`);
       assert.equal(next.status, 200, JSON.stringify(next.body));
       assert.deepEqual([next.body.continue_plan_of, next.body.plan_revision, next.body.plan_version_uuid],
-        [runId, confirmed.body.plan.revision, confirmed.body.plan.confirmed.version_uuid]);
+        [runId, plan.body.revision, ended.frozen.execution_plan!.source.version_uuid]);
       probeText = "";
       const continuedRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-        task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
+        task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: plan.body.revision, plan_version_uuid: next.body.plan_version_uuid,
         workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
       });
       assert.equal(continuedRun.status, 200, JSON.stringify(continuedRun.body));
@@ -196,7 +186,6 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.equal(step1Confirmed.state, "succeeded");
       assert.equal(step1Confirmed.unknown_outcome, undefined);
       assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skipped boolean survives board reload");
-      assert.equal(reconciled.body.board.progress_summary?.completed_points, 3);
 
       const accepted = await accept();
       assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
@@ -311,18 +300,16 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   assert.ok(retryModels.length >= 1 && retryModels.every(m => m === "fixture-model"), `expected frozen_model fixture-model when model_selection omitted, got ${JSON.stringify(retryModels)}`);
 });
 
-test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) settles to 100% and terminal after clean re-execution", { timeout: 120_000 }, async t => {
+test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) settles to terminal after clean re-execution", { timeout: 120_000 }, async t => {
   let phase: "plan" | "exec1" | "exec2" = "plan";
   let turn = 0;
   let boardId = "";
   let planPrefix = "";
   const submitPlan = planningResponse({
-    title: "原节点就地重跑结项计划",
+    title: "原节点就地重跑结项计划", summary: "只有一步。",
     steps: [
-      { title: "执行回归脚本", acceptance: "拿到退出码 0", story_points: 5, estimate_reason: "单步验证" },
+      { title: "执行回归脚本", acceptance: "拿到退出码 0" },
     ],
-    blockers: [],
-    change_reason: "",
   });
 
   const { host, home, project, workspaceId, call, onPage } = await codingProductHost(t, (req) => {
@@ -405,17 +392,12 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     task: "制定单步重跑结项计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal((await settle(planRun.body.run.ref)).phase, "completed");
-  const saved = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
-    expected_revision: 0, run_id: planRun.body.run.ref.run_id,
-  });
-  const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
-    expected_revision: saved.body.plan.revision,
-  });
+  const plan = await call<{ revision: number }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, { run_id: planRun.body.run.ref.run_id });
 
   phase = "exec1";
   turn = 0;
   const exec1 = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "第一轮执行", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
+    task: "第一轮执行", intent: "execute", plan_revision: plan.body.revision,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const ended1 = await settle(exec1.body.run.ref);
@@ -430,11 +412,11 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-1")?.state, "ready");
   assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-1")?.unknown_outcome, undefined);
 
-  // Clean re-execution on the same node (`chain.length === 1`) must settle to `succeeded`, 100%, `terminal: true`, and allow step acceptance!
+  // Clean re-execution on the same node (`chain.length === 1`) must settle to `succeeded`, `terminal: true`, and allow step acceptance!
   phase = "exec2";
   turn = 0;
   const exec2 = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "继续重跑", intent: "execute", continue_plan_of: runId1, plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
+    task: "继续重跑", intent: "execute", continue_plan_of: runId1, plan_revision: plan.body.revision, plan_version_uuid: ended1.frozen.execution_plan!.source.version_uuid,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const ended2 = await settle(exec2.body.run.ref);
@@ -442,8 +424,6 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   const step1AfterExec2 = board2.nodes.find(n => n.id === "step-1")!;
   assert.equal(step1AfterExec2.state, "succeeded");
   assert.equal(step1AfterExec2.unknown_outcome, undefined, "post-rerun succeeded step must NOT revert to unknown_outcome");
-  assert.equal(board2.progress_summary?.completed_points, 5);
-  assert.equal(board2.progress_summary?.weighted_percent, 100);
   assert.equal(board2.terminal, true, "plan reaches terminal once in-place rerun succeeds cleanly");
 
   const accepted = await acceptStep((path, body) => call(project.project_id, `${CODING_PREFIX}/sessions/${sid}${path}`, body), "plan-1.step-1");
@@ -457,21 +437,9 @@ test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED 
     plan: 1,
     version: 3,
     terminal: true,
-    progress_summary: {
-      weighted_percent: 100,
-      completed_points: 3,
-      total_points: 3,
-      estimated_leaves: 1,
-      unestimated_leaves: 0,
-      completed_unestimated_leaves: 0,
-      removed_scope_leaves: 0,
-      removed_scope_points: 0,
-    },
     nodes: [{
       id: "step-1",
       state: "succeeded",
-      story_points: 3,
-      progress: 1,
       reports: [{ note: "执行构建命令", at_ms: Date.parse(at) }],
     }],
   });
@@ -495,7 +463,6 @@ test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED 
   );
   assert.equal(reconciledBoard.nodes[0]?.unknown_outcome, true, "EFFECT_RECONCILE_REQUIRED command must flag unknown_outcome: true");
   assert.equal(reconciledBoard.terminal, false, "board with EFFECT_RECONCILE_REQUIRED command cannot remain terminal");
-  assert.equal(reconciledBoard.progress_summary?.completed_points, 0, "unknown_outcome deducts completed_points");
 
   // Negative case: SDK emits TOOL_INTERRUPTED only when a command never ran; must stay "failed" and never flag unknown_outcome.
   const interruptedState = emptyPrologueStreamState();
@@ -516,7 +483,6 @@ test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED 
   );
   assert.equal(interruptedBoard.nodes[0]?.unknown_outcome, undefined, "TOOL_INTERRUPTED unexecuted command must NOT flag unknown_outcome");
   assert.equal(interruptedBoard.terminal, true);
-  assert.equal(interruptedBoard.progress_summary?.completed_points, 3);
 
   // Only the person's recorded decision settles an unknown outcome; a later note that merely reads like one does not.
   const later = Date.parse(at) + 1_000;
@@ -578,21 +544,9 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
     plan: 1,
     version: 4,
     terminal: true,
-    progress_summary: {
-      weighted_percent: 100,
-      completed_points: 3,
-      total_points: 3,
-      estimated_leaves: 1,
-      unestimated_leaves: 0,
-      completed_unestimated_leaves: 0,
-      removed_scope_leaves: 0,
-      removed_scope_points: 0,
-    },
     nodes: [{
       id: "step-1",
       state: "succeeded",
-      story_points: 3,
-      progress: 1,
       reports: [{ note: "真实工具执行构建命令", at_ms: Date.parse(at) }],
     }],
   });
@@ -709,7 +663,6 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
   );
   assert.equal(reconciledBoard.nodes[0]?.unknown_outcome, true, "real EFFECT_RECONCILE_REQUIRED must mark step unknown_outcome to block acceptance");
   assert.equal(reconciledBoard.terminal, false, "step board with unknown_outcome must not remain terminal");
-  assert.equal(reconciledBoard.progress_summary?.completed_points, 0, "step board with unknown_outcome must deduct completed_points");
 
   // Real read-only tool interrupted by cancellation -> SDK emits TOOL_INTERRUPTED,
   // prologue-stream keeps all entries "failed", and step board does NOT flag unknown_outcome.
@@ -727,5 +680,4 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
   );
   assert.equal(interruptedBoard.nodes[0]?.unknown_outcome, undefined, "read-only TOOL_INTERRUPTED must never flag unknown_outcome");
   assert.equal(interruptedBoard.terminal, true);
-  assert.equal(interruptedBoard.progress_summary?.completed_points, 3);
 });

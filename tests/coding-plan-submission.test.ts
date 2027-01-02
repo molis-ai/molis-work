@@ -6,7 +6,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { manifestProblems } from "./fixtures/declaration-manifest.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 
-const proposal = { title: "Submitted plan", steps: [{ title: "Check", acceptance: "x < 10", story_points: 4 }], blockers: ["Need input", "  ", "Check price"] };
+const proposal = { title: "Submitted plan", summary: "Two checks are missing.", steps: [{ title: "Check", acceptance: "x < 10", questions: [{ question: "Which price?", options: [{ label: "Net" }, { label: "Gross" }] }] }] };
 const prose = ["Quoted examples", "```json", JSON.stringify({ ...proposal, title: "Example in prose" }), "```", "```json", "{ unfinished", "```"].join("\n");
 
 test("planner registration refuses a missing tool or an unsupported result field rule", () => {
@@ -53,7 +53,7 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
     const seen = sent.some(messages => messages.includes(`"${feedback.body}"`));
     assert.equal(seen, view.activity.some(call => call.name === "submit-result" && call.state === "completed"), id);
     assert.equal(fixture.prompts.uses(received).length, earlier + Number(seen));
-    return { view, path, save: (expected_revision = 0) => fixture.call(path + "/plan", { run_id: ref.run_id, expected_revision }) };
+    return { view, path, save: () => fixture.call(path + "/plan", { run_id: ref.run_id }) };
   };
 
   await fixture.create("valid");
@@ -64,25 +64,21 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
   assert.deepEqual((await fixture.adapter.read(valid.view.ref)).submitted_result, proposal);
   const saved = await valid.save();
   assert.equal(saved?.status, 200, JSON.stringify(saved?.body));
-  const { content } = (saved!.body as { plan: { content: { title: string; blockers: string; steps: { story_points: number; estimate_source: string }[] } } }).plan;
-  assert.equal(content.title, proposal.title);
-  assert.equal(content.blockers, "Need input\nCheck price");
-  assert.deepEqual([content.steps[0]!.story_points, content.steps[0]!.estimate_source], [4, "agent"]);
+  assert.deepEqual(saved!.body, { revision: 1, content: { title: proposal.title, summary: proposal.summary, given: { step: 1, ask: 1 },
+    steps: [{ id: "step-1", title: "Check", acceptance: "x < 10", questions: [{ id: "ask-1", text: "Which price?", options: [{ label: "Net" }, { label: "Gross" }] }] }] } });
 
   for (const [id, submissions, errorKey] of [
     ["only-prose", [], "coding.server.plan-answer-invalid"],
-    ["bad-schema", [proposal, { ...proposal, blockers: "none" }], "coding.server.plan-answer-invalid"],
-    ["bad-dependency", [proposal, { ...proposal, steps: [{ title: "Loop", acceptance: "Run", after: [1] }] }], "coding.server.plan-after"],
-    ["bad-points", [{ ...proposal, steps: [{ title: "Check", acceptance: "Record", story_points: 0 }] }], "coding.server.plan-points-positive"],
+    ["bad-schema", [proposal, { ...proposal, summary: 5 }], "coding.server.plan-answer-invalid"],
+    ["no-title", [{ ...proposal, steps: [{ title: " " }] }], "common.error.invalid"],
   ] as const) {
     await fixture.create(id);
     const rejected = await run(id, [...submissions]);
     if (id === "only-prose" || id === "bad-schema") assert.equal(rejected.view.submitted_result, undefined, id);
     const refused = await rejected.save();
     assert.equal(refused?.status, 400, id);
-    const failure = refused.body as { code: string; text_key: string; text_args?: { step: number } };
+    const failure = refused.body as { code: string; text_key: string };
     assert.deepEqual([failure.code, failure.text_key], ["coding.invalid", errorKey], id);
-    if (id === "bad-dependency") assert.deepEqual(failure.text_args, { step: 1 });
     assert.equal(((await fixture.call(rejected.path + "/plan"))?.body as { plan: unknown }).plan, null, id);
   }
   await fixture.create("long-plan");
@@ -90,9 +86,9 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
   const long = await run("long-plan", [{ ...proposal, steps }]);
   const adopted = await long.save();
   assert.equal(adopted?.status, 200, JSON.stringify(adopted?.body));
-  assert.deepEqual((adopted.body as { plan: { content: { steps: unknown[] } } }).plan.content.steps, steps);
+  assert.deepEqual((adopted.body as { content: { steps: unknown[] } }).content.steps, steps.map((step, i) => ({ id: `step-${i + 1}`, ...step })));
   const later = await run("valid", [{ ...proposal, steps: [] }]);
-  assert.equal((await later.save(1))?.status, 400);
-  const current = (await fixture.call(valid.path + "/plan"))?.body as { plan: unknown };
-  assert.deepEqual(current.plan, (saved!.body as { plan: unknown }).plan, "the malformed later round preserves the adopted draft");
+  assert.equal((await later.save())?.status, 400);
+  const current = (await fixture.call(valid.path + "/plan"))?.body as { plan: { revision: number; content: unknown } };
+  assert.deepEqual({ revision: current.plan.revision, content: current.plan.content }, saved!.body, "the malformed later round preserves the adopted draft");
 });

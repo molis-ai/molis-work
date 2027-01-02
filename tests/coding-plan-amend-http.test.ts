@@ -11,7 +11,7 @@ import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/servic
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 
-test("a step of the conversation is changed and read through the Host's own actions, as the person typed it, and only Coding's scale of points is checked here", async () => {
+test("a step of the conversation is changed and read through the Host's own actions, as the person typed it", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-plan-amend-")), path = join(root, "board.db"); seedDemoBoard(path);
   const store = new LocalProjectDatabase(path), sessions = codingSessions(root, DEMO_PROJECT_ID);
   for (const session_id of ["app", "fresh"]) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id, title: session_id, runtime_id: "prologue", at: new Date().toISOString() });
@@ -35,15 +35,13 @@ test("a step of the conversation is changed and read through the Host's own acti
   };
   try {
     for (const change of [{ kind: "rename", node: "a" }, { kind: "remove", node: "a", reason: 12 }, { kind: "nudge", node: "a" }, null]) assert.equal((await call("/sessions/app/steps", change)).status, 400, JSON.stringify(change));
-    assert.equal((await call("/sessions/app/steps", { kind: "estimate", node: "plan-1.step-3", story_points: 4 })).status, 400, "CHO-29 only the plan's own scale");
     assert.equal((await call("/sessions/fresh/steps", { kind: "add", title: "t" })).status, 400, "a conversation that never ran has no board");
     assert.deepEqual(changes, []);
 
     const typed = { kind: "add", title: " 补闰年测试，\n覆盖 2024-02-29 🟢" };
     const added = await call("/sessions/app/steps", typed);
     assert.deepEqual([added.status, added.body], [200, { node: "user-1", told: true }]);
-    await call("/sessions/app/steps", { kind: "estimate", node: "plan-1.step-3", story_points: null });
-    assert.deepEqual(changes, [{ runtime_id: "prologue", session_id: "sdk", change: typed }, { runtime_id: "prologue", session_id: "sdk", change: { kind: "estimate", node: "plan-1.step-3", story_points: null } }]);
+    assert.deepEqual(changes, [{ runtime_id: "prologue", session_id: "sdk", change: typed }]);
     // The page tells a step that has begun by this code, and offers a new one in its place.
     const begun = await call("/sessions/app/steps", { kind: "remove", node: "a" });
     assert.deepEqual([begun.status, begun.body.code], [409, "agent.board_step_started"]);

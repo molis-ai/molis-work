@@ -34,109 +34,58 @@ const boardAdapter = (root: string, endpoint: string) => createPrologueNodeAdapt
   resolveCredential: () => "test-only",
 });
 
-test("only step-progress from the current holder changes confirmed-plan progress, and only success completes the step", { timeout: 45_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-held-step-"));
-  const home = await mkdtemp(join(tmpdir(), "molis-plan-register-"));
+test("a step the plan leaves to the person is theirs from the start: the round works around it, cannot take it up, and goes on once they have answered", { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-person-step-")), home = await mkdtemp(join(tmpdir(), "molis-plan-register-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const run = Promise.withResolvers<AgentRunRef>();
-  const note = "Review notes\nProgress (50%): draft checked";
-  const basis = "Checked the draft\nand its references.";
-  const progress = (step_id: string, percent: number, basis: string) => response("", { name: "step-progress", input: { step_id, percent, basis } });
-  let afterNote: AgentStepBoard, afterRefusals: AgentStepBoard, afterHalf: AgentStepBoard, afterFull: AgentStepBoard;
-  const sent: string[] = [];
-  let offered: { description: string; input_schema: { properties: Record<string, { description: string }> } } | undefined;
-  let turn = 0, boardVersion: number | undefined;
+  const seen: string[] = [];
+  let turn = 0, taken = "", told = "";
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
     const snapshot = compactionAnswer(body);
     if (snapshot !== undefined) return response(snapshot);
-    const ref = await run.promise;
-    const board = (await adapter.read(ref)).step_board!;
-    const [first, second] = board.nodes;
-    const messages = JSON.stringify(body.messages);
-    sent.push(messages);
-    const cell = `plan-${board.plan}.${first!.id}`;
-    // Keep the version shown by board-open and board-report. Step progress must not advance it.
-    if (turn === 1 || turn === 2) {
-      assert.ok(JSON.stringify(body.messages.at(-1)).includes(`version ${board.version}`));
-      boardVersion = board.version;
-    }
-    const report = (state: string, text: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, version: boardVersion, state, note: text } });
+    const board = (await adapter.read(await run.promise)).step_board!, last = JSON.stringify(body.messages.at(-1)), cell = (id: string) => `plan-${board.plan}.${id}`;
+    const open = (id: string) => response("", { name: "board-open", input: { node: cell(id) } });
+    const report = (id: string, state: string, note: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell(id), version: Number(/at version (\d+)/.exec(last)?.[1]), state, note } });
     switch (++turn) {
-      case 1:
-        offered = body.tools.find((tool: { name: string }) => tool.name === "step-progress");
-        return response("", { name: "board-open", input: { node: cell } });
-      case 2: return report("running", note);
-      case 3:
-        afterNote = board;
-        return progress("missing", 50, "Unknown step");
-      case 4: return progress(second!.id, 50, "Assigned to this session, but not held");
-      case 5: return progress(first!.id, 101, basis);
-      case 6: return progress(first!.id, 25, " ");
-      case 7:
-        afterRefusals = board;
-        return progress(first!.id, 50, basis);
-      case 8:
-        afterHalf = board;
-        return progress(cell, 100, "All checks passed");
-      case 9:
-        afterFull = board;
-        return report("succeeded", "Verified");
-      // The round is kept to its plan: the second step waits for the person, and it says so before it ends.
-      case 10: return response("", { name: "board-open", input: { node: `plan-${board.plan}.${second!.id}` } });
-      case 11: return response("", { name: "board-report", input: { board: board.taskboard_id, node: `plan-${board.plan}.${second!.id}`, version: Number(/at version (\d+)/.exec(JSON.stringify(body.messages.at(-1)))?.[1]), state: "blocked", note: "Waiting for someone to take the draft" } });
-      default: return response("Verified the draft.");
+      case 1: seen.push(JSON.stringify(body.messages)); return open("ask-2");
+      case 2: taken = last; return open("step-1");
+      case 3: return report("step-1", "succeeded", "Read both");
+      case 4: return open("step-7");
+      case 5: told = last; return response("The next step waits for your answer.");
+      // The round after they answered.
+      case 6: seen.push(JSON.stringify(body.messages)); return open("step-7");
+      case 7: return report("step-7", "succeeded", "Kept the old addresses");
+      default: return response("Done.");
     }
   });
-  let adapter = await boardAdapter(root, endpoint);
+  const adapter = await boardAdapter(root, endpoint);
   try {
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
-    const prompts = await registeredCodingPrompts(home, owner.plugin_id);
-    const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
-    const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Progress" });
-    const plan = { source: { version_uuid: randomUUID() }, title: "Check draft",
-      steps: [{ id: "step-1", title: "Check", acceptance: "Verified draft" }, { id: "step-2", title: "Hand back", acceptance: "Draft returned" }] };
-    const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Verify the draft.", execution_plan: plan,
-      text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
-      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
-    run.resolve(started.ref);
-    const done = await until(async () => {
-      const view = await adapter.read(started.ref);
-      return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
-    });
-    assert.equal(done.phase, "completed", done.stop_reason);
-    assert.ok(offered, "the model was offered the progress tool");
-    const fields = offered.input_schema.properties;
-    const base = prompts.uses("system:agent-host/taskboard");
-    assert.equal(base.length, 1);
-    for (const [id, description] of [["tool.progress", offered.description], ["tool.progress.step", fields.step_id!.description],
-      ["tool.progress.basis", fields.basis!.description]] as const) {
-      assert.deepEqual(prompts.uses(`system:agent-host/${id}`).map(row => row.call_id), [base[0]!.call_id], id);
-      assert.equal(description, prompts.inForce("system:agent-host", id).body);
-    }
-    assert.equal(prompts.uses("system:agent-host/tool.submit-result").length, 0);
-    for (const why of ["recorded", "missing", "unheld", "invalid", "session"]) {
-      const id = "tool.progress." + why;
-      const text = prompts.inForce("system:agent-host", id).body;
-      const seen = sent.some(messages => messages.includes(text));
-      if (why === "recorded" || why === "unheld") assert.ok(seen, id);
-      assert.deepEqual(prompts.uses(`system:agent-host/${id}`).map(row => row.call_id), seen ? [base[0]!.call_id] : [], id);
-    }
-    assert.equal(afterNote!.nodes[0]!.reports.at(-1)?.note, note);
-    assert.equal(afterNote!.nodes[0]!.progress, undefined);
-    assert.deepEqual(afterRefusals!, afterNote!);
-    assert.deepEqual(done.activity.filter(call => call.name === "step-progress" && call.state === "failed").map(call => call.error_code),
-      ["TASKBOARD_NOT_FOUND", "TASKBOARD_NOT_BOUND", "TOOL_ARGUMENTS_INVALID", "TOOL_ARGUMENTS_INVALID"]);
-    assert.equal(afterHalf!.nodes[0]!.progress, 0.5);
-    assert.equal(afterHalf!.nodes[0]!.progress_basis, basis);
-    assert.equal(afterFull!.nodes[0]!.state, "running");
-    assert.equal(afterFull!.nodes[0]!.progress, 0.99);
-    assert.equal(done.step_board!.nodes[0]!.progress, 1);
-    assert.equal(done.step_board!.nodes[0]!.progress_basis, "All checks passed");
-    await adapter.close();
-    adapter = await boardAdapter(root, endpoint);
-    assert.deepEqual((await adapter.read(started.ref)).step_board, done.step_board);
+    const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService() }); host.register(adapter);
+    const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Answer" });
+    // Names, not positions: what was taken out or moved leaves the others theirs.
+    const plan = { source: { version_uuid: randomUUID() }, title: "Replace the page", steps: [
+      { id: "step-1", title: "Read the old page", depends_on: [] }, { id: "ask-2", title: "Keep old addresses?", depends_on: [], held_by: "person" as const },
+      { id: "step-7", title: "Move the addresses", acceptance: "They still open", depends_on: ["step-1", "ask-2"] }] };
+    const start = (execution_plan: unknown, more: object = {}) => host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Replace it.", execution_plan, ...more,
+      text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] } as never, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    const [first, ask, last] = plan.steps;
+    for (const steps of [[first, { ...ask, id: "step-1" }, last], [{ ...first, id: "user-1" }, ask, last], [{ ...first, id: "1" }, ask, last], [first, { ...ask, held_by: "assistant" }, last], [{ ...first, acceptance: " " }, ask, last]])
+      await assert.rejects(start({ ...plan, steps }), { code: "agent.plan_not_admitted" }, JSON.stringify(steps[0]));
+    assert.equal(turn, 0);
+    const ended = (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined; });
+    const started = await start(plan); run.resolve(started.ref);
+    const done = await ended(started.ref);
+    assert.match(seen[0]!, /Keep old addresses\?.{0,40}owner: user/u, "it is the person's, and the round is told so");
+    assert.match(taken, /TASKBOARD_/, taken);
+    assert.match(told, /TASKBOARD_/, told);
+    assert.deepEqual(done.step_board!.nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["ask-2", "ready", "person"], ["step-7", "not-started", "session"]]);
+    assert.equal(done.step_board!.terminal, false);
+    await adapter.collaboration!.revise(session.session_id, { kind: "resolve", node: "plan-1.ask-2", state: "succeeded", note: "Yes, for a year" }, "user");
+    const next = await start(plan, { continue_plan_of: started.ref.run_id }), finished = await ended(next.ref);
+    assert.match(seen[1]!, /Yes, for a year/, "what they answered is where the round starts from");
+    assert.equal(finished.step_board!.terminal, true, JSON.stringify(finished.step_board));
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -234,7 +183,6 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     if (stage === "ordinary") {
       assert.equal(board, undefined);
       const tools = body.tools.map((tool: { name: string }) => tool.name);
-      assert.ok(!tools.includes("step-progress"), "no confirmed-plan progress tool");
       assert.ok(tools.includes("board-read") && tools.includes("board-report"), "the conversation still owns its board");
       if (turn === 1) return response("", { name: "board-report", input: {
         board: firstBoard, node: `${firstPrefix}.step-1`, version: 1, state: "running", note: "must not change another conversation",

@@ -57,9 +57,10 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   // Which words a step came of is the runtime's record (120-3), never the caller's to state: said beside the change, it is dropped.
   assert.deepEqual(assertActionInput(action.input_schema, { ...input, change: { kind: "add", title: "t", origin: "in-read" } }), { ...input, change: { kind: "add", title: "t" } });
   refused({ kind: "add", title: "t", after: "a" });
+  refused({ kind: "estimate", node: "a", story_points: 3 });
   for (const change of [input.change, { kind: "add", title: "补测试" }, { kind: "rename", node: "anything the AI named it", title: "换个说法" },
     { kind: "order", node: "a", after: "b" }, { kind: "order", node: "a", after: null }, { kind: "assign", node: "a", to: "me" }, { kind: "resolve", node: "a", state: "failed" }, { kind: "resolve", node: "a", state: "failed", note: "" },
-    { kind: "unblock", node: "a" }, { kind: "skip", node: "a", reason: "   " }, { kind: "reconcile", node: "a", action: "rerun" }, { kind: "estimate", node: "a", story_points: null }, { kind: "progress", node: "a", progress: 0.5 }])
+    { kind: "unblock", node: "a" }, { kind: "skip", node: "a", reason: "   " }, { kind: "reconcile", node: "a", action: "rerun" }])
     assert.deepEqual(assertActionInput(action.input_schema, { ...input, change }), { ...input, change });
 });
 

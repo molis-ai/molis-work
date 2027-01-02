@@ -5,7 +5,6 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
-import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { artifactReferenceOf, workspaceFileReader } from "./materials.js";
 import { changePlan, liveSteps, type CodingPlanChange, type CodingPlanCode, type CodingPlanContent } from "./plan-content.js";
 import { confirmedPlan, PLAN_DRAFT_MATERIAL, planFromRun, planLine, portableCodingPlan, type CodingFixedPlan, type CodingPlanDraft } from "./plans.js";
@@ -20,6 +19,7 @@ import { codingErrors } from "./words.js";
 /** Coding's plan: taking in what a planning round wrote, what the person changes of it, the code it names, and the version a round runs. */
 
 const planErrors = defineErrorCodes("coding", { plan_origin_unavailable: "unavailable", plan_started: "conflict" });
+const alreadyStarted = () => planErrors.plan_started("The plan has been started", { key: "coding.plan.started" });
 const sessionOf = (record: CodingSessionRecord) => {
   if (!record.runtime_session_id) throw planErrors.plan_origin_unavailable("Original planning run is unavailable on this device", { key: "coding.error.plan-origin-unavailable" });
   return { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
@@ -53,10 +53,10 @@ export async function planningRound(a: CodingActivation, record: CodingSessionRe
     throw planErrors.plan_origin_unavailable("Original planning run is unavailable on this device", { key: "coding.error.plan-origin-unavailable" });
   return run;
 }
-/** Where a planning round worked: the folder of the project, or a worktree of it. */
-export function planPlace({ frozen: { directories } }: AgentRunView): { workspace_id: string; worktree_id?: string } {
+/** Where a planning round worked: a folder of the project, or a worktree of its output. Its record may not say which, only the folder itself (`frozen.directory`). */
+export function planPlace({ frozen: { directories } }: AgentRunView): { workspace_id: string; worktree_id?: string } | undefined {
   const at = directories?.execution;
-  return at?.kind === "folder" ? { workspace_id: at.workspace_id } : { workspace_id: directories?.default ?? "", ...(at?.kind === "worktree" ? { worktree_id: at.worktree_id } : {}) };
+  return at && (at.kind === "folder" ? { workspace_id: at.workspace_id } : { workspace_id: directories.default, worktree_id: at.worktree_id });
 }
 
 // ── The code a plan names ──
@@ -72,12 +72,12 @@ const segmentsOf = (path: string, directory: string): string[] | undefined => {
 
 /** Reads each file the plan names once, where the planning round read it. The AI named these paths, so they are read as it may read them, whoever is looking. */
 function planReader(a: CodingActivation, run: AgentRunView, beforeWrite: CodingBeforeWrite) {
-  const read = workspaceFileReader(a.context, codingActionControl(beforeWrite)), place = planPlace(run), directory = run.frozen.directory!.canonical_path;
+  const read = workspaceFileReader(a.context, codingActionControl(beforeWrite)), place = planPlace(run), directory = run.frozen.directory?.canonical_path ?? "";
   const files = new Map<string, Promise<readonly string[] | "missing" | "unread">>();
   return (path: string) => {
     const segments = segmentsOf(path, directory), key = segments?.join("/") ?? path;
     const found = files.get(key) ?? (async () => {
-      if (!segments) return "unread" as const;
+      if (!segments || !place) return "unread" as const;
       try {
         const file = await read({ ...place, path: segments, kind: "text", named_by: "model" });
         return file.outcome === "text" ? file.text.split(/\r?\n/u) : file.outcome === "missing" ? "missing" as const : "unread" as const;
@@ -202,7 +202,7 @@ async function planOfRound(a: CodingActivation, record: CodingSessionRecord, run
 async function openToChange(a: CodingActivation, record: CodingSessionRecord, plan: CodingPlanDraft, beforeWrite: CodingBeforeWrite): Promise<void> {
   const { latest_run } = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [sessionOf(record)]);
   if (latest_run?.frozen.role_id === "planner" && !agentRoundOver(latest_run)) throw codingErrors.invalid("The plan is being written", { key: "coding.server.busy-plan-adjust" });
-  if (plan.confirmed && record.state === "queued" || await roundOfPlan(a, record, plan, beforeWrite)) throw planErrors.plan_started("The plan has been started", { key: "coding.plan.started" });
+  if (plan.confirmed && record.state === "queued" || await roundOfPlan(a, record, plan, beforeWrite)) throw alreadyStarted();
   await planningRound(a, record, plan, beforeWrite);
 }
 
@@ -244,11 +244,13 @@ export const planRoutes = (a: CodingActivation): PluginRouteBinding[] => [
     const replaced = () => codingErrors.invalid("Another plan took its place", { key: "coding.server.plan-changed-view" });
     if (!plan || plan.source.run_id !== runId) throw replaced();
     if (!change) return { revision: plan.revision, content: plan.content };
-    await openToChange(a, record, plan, beforeWrite).catch(error => { rethrowIfCancelledOrDenied(error); throw error; });
+    await openToChange(a, record, plan, beforeWrite);
     await beforeWrite(); beforeWrite.assert_current();
     // Made on the plan as it is inside the write, so changes that come close together all land; a round started meanwhile is still refused.
     const next = await execution.sessions.writePlan(beforeWrite, a.projectId, record.session_id, now => {
       if (now?.source.run_id !== runId) throw replaced();
+      const started = a.context.services!.storage!.get(planStartKey(now));
+      if (started && started !== PLAN_STARTING) throw alreadyStarted();
       return { content: changePlan(now.content, change), source: now.source };
     }, notStarting);
     return { revision: next!.revision, content: next!.content };

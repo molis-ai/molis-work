@@ -17705,7 +17705,7 @@
     "workbench.action-usages.grant.mcp-client": "MCP client “{client}”",
     "workbench.action-usages.grant.enabled": "Allowed",
     "workbench.action-usages.grant.disabled": "Turned off",
-    "workbench.action-usages.grant.gone": "It can no longer call this plugin",
+    "workbench.action-usages.grant.gone": "It can no longer call what goes away",
     "workbench.action-usages.issue.not-running": "{plugin} isn’t running here, so its usage couldn’t be checked",
     "workbench.action-usages.issue.not-readable": "{plugin} can’t be read right now, so its usage couldn’t be checked",
     "workbench.action-usages.issue.not-open": "Some locations aren’t accessible to you and weren’t checked",
@@ -19241,8 +19241,9 @@
     "workbench.plugin-update.uses-other": "{places} can’t be checked while closed",
     "workbench.plugin-update.uses-none": "Nothing was found using it here",
     "workbench.plugin-update.uses-off": "Turning it off changes only what’s here. Turn it back on and these work again.",
-    "workbench.plugin-update.uses-timed": "It has reminders or timed tasks set. Turning it off cancels them. After turning it back on, check that they’re still there.",
+    "workbench.plugin-update.uses-timed": "It has reminders or timed tasks set. Turning it off cancels them. After turning it back on, check whether they came back.",
     "workbench.plugin-update.uses-elsewhere": "It’s used in other places too. Turning it off here doesn’t affect them, but uninstalling does:",
+    "workbench.plugin-update.uses-elsewhere-timed": "Reminders and timed tasks it set in {places} are canceled",
     "workbench.plugin-update.found.rows-left": {
       "plural_arg": "count",
       "forms": {

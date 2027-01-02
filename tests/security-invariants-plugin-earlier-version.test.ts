@@ -286,6 +286,18 @@ test("S-plugin-earlier-version the version gone back to changes and deletes as i
   assert.deepEqual([h.rows("trips"), h.rows("entries_2")], [[], ["r5"]]);
 });
 
+test("S-plugin-earlier-version S-112 a version gone back to writes where the later one had the platform follow changes, and one that would not get through there is told before it goes in", slow, async t => {
+  const h = await inUse(t), follows = { sync: { protocol_version: 1, collections: [{ id: "entries", title: "Entries", schema_version: 1, requires: [], aggregates: [{ kind: "entry", table: "entries", columns: ["id", "title", "amount", "note"], children: [] }] }] } };
+  await h.replace({ declared: follows, size: 3 });
+  await h.add("r6");
+  await h.back();
+  await h.add("r7");
+  assert.deepEqual(h.rows("entries"), [...ALL, "r6", "r7"]);
+  // Nobody vouches for what follows the changes once the version that declared it is no longer the one before.
+  const { ok, alike, spaces } = await h.next({ size: 4 });
+  assert.deepEqual([ok, alike, spaces[0]!.findings.filter(({ code }) => code === "row-refused").map(({ table }) => table)], [true, false, ["entries"]]);
+});
+
 /** The first version on trial, put in from the Studio's page, and a later one that goes in with nobody pressing. */
 async function onTrial(t: TestContext) {
   const h = await studioHome(t), draft = await h.built("Money", money().code, money().manifest), { build_uuid, plugin_uuid } = draft, base = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/host`;

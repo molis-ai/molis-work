@@ -56,7 +56,8 @@ export function usedBy(page: PluginPage, plugin: Plugin, told: (places: number) 
     catch { box.append(el("p", "settings-muted", read("workbench.plugin-update.uses-unread"))); box.hidden = false; return; }
     const { everywhere, spaces, not_open } = found, ours = spaces.filter(one => one.project_id === page.root.dataset.project), others = spaces.filter(one => !ours.includes(one));
     told(spaces.length + not_open.length);
-    const here = [...ours, everywhere].flatMap(one => places(one)), elsewhere = others.flatMap(one => places(one, one.title));
+    const here = [...ours, everywhere].flatMap(one => places(one)), timed = others.filter(one => one.timed).map(one => one.title),
+      elsewhere = [...others.flatMap(one => places(one, one.title)), ...(timed.length ? [{ part: "timed", icon: "clock", text: read("workbench.plugin-update.uses-elsewhere-timed", { places: globalThis.listArg(timed) }), warn: true as const }] : [])];
     const say = (lines: readonly ReplaceLine[]) => box.insertAdjacentHTML("beforeend", replaceLinesHtml(lines));
     box.append(el("strong", "", read(here.length ? "workbench.plugin-update.uses-here" : "workbench.plugin-update.uses-none")));
     say([...here, ...[...ours, everywhere].flatMap(one => unsure(one)), ...(plugin.state === "running" && ours.some(one => one.timed) ? [{ part: "timed", icon: "clock", text: read("workbench.plugin-update.uses-timed"), warn: true as const }] : [])]);

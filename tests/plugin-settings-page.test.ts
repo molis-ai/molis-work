@@ -79,6 +79,7 @@ test("what is said before a plugin is turned off is of this space, with the remi
   assert.deepEqual(here.parts, [word(P + "uses-here"), block(word, "This month"), `timed: ${word(P + "uses-timed")}`, word(P + "uses-off"), word(P + "uses-elsewhere"), block(word, "On the way", "River night")]);
   const there = await shown(trip.project_id);
   assert.deepEqual(there.parts.slice(0, 4), [word(P + "uses-here"), block(word, "On the way"), word(P + "uses-off"), word(P + "uses-elsewhere")], "no reminder of it is set there");
+  assert.ok(there.parts.slice(4).includes(`timed: ${word(P + "uses-elsewhere-timed", { places: word("workbench.chooser.personal-space") })}`), "taken off, it loses the one it set elsewhere: " + JSON.stringify(there.parts));
 
   here.page.press(here.page.button(word(S + "deactivate"))!);
   await here.page.until("switched off", () => here.page.button(word(S + "enable")));

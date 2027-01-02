@@ -179,7 +179,7 @@ function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean
 
 type Had = Awaited<ReturnType<StudioSandboxTables["had"]>>;
 /** `short`: reads it may answer otherwise outside a copy. `had`: how far it is with each of the tables the person handed over. */
-interface ToldOnCopy extends Told { readonly short: ReadonlySet<string>; readonly had: Had; /** The tables in which it cannot change a row. */ readonly stiff: ReadonlySet<string> }
+interface ToldOnCopy extends Told { readonly short: ReadonlySet<string>; readonly had: Had; /** Its tables, and those in which it cannot change a row. */ readonly tables: ReadonlySet<string>; readonly stiff: ReadonlySet<string> }
 /** The platform's services that a copy has. Of all others, and of this computer, it has none (S-studio-sandbox-contained). */
 const ON_A_COPY: ReadonlySet<string> = new Set(["storage:private", "notifications:write"]);
 const missingOnCopy = (permission: string): boolean => !ON_A_COPY.has(permission) && (hostServiceEffect(permission) !== undefined || DECLARED_SERVICES.has(permission) || leavesRoom(permission));
@@ -303,7 +303,7 @@ const resized = (before: Answers, now: Answers): string[] => { const again = siz
 
 /** What the installed version says of what is there, asked on a copy of its own; undefined where it does not start on it. */
 async function saysNow(copy: PluginCopy, options: OnCopyOptions): Promise<ToldOnCopy | undefined> {
-  const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
+  const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options), declared = options.installed.manifest.databases?.partition;
   try {
     try { await here.start(options.installed, undefined, options.leftBy); } catch { options.signal?.throwIfAborted(); return undefined; }
     const answers = await here.answers(), { ids } = rowsOf({ file: copy.library });
@@ -311,7 +311,7 @@ async function saysNow(copy: PluginCopy, options: OnCopyOptions): Promise<ToldOn
     const unsteady = unsteadyIn(answers, await here.answers(), ids);
     let restless: ReadonlySet<string> = new Set();
     try { await here.start(options.installed, undefined, options.leftBy); restless = new Set(resized(answers, await here.answers())); } catch { options.signal?.throwIfAborted(); }
-    return { answers, ids, unsteady, restless, reminders: await here.reminders(), short: here.short, had: await here.had(), stiff: await here.stiff() };
+    return { answers, ids, unsteady, restless, reminders: await here.reminders(), short: here.short, had: await here.had(), stiff: await here.stiff(), tables: new Set(declared ? Object.keys(describeSqliteBaseline(declared).tables).map(fold) : []) };
   } finally { await here.close(); options.discard(own.home); }
 }
 
@@ -395,6 +395,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       }
       for (const id of untold) if (!findings.some(({ code, capability_id }) => code === "read-not-compared" && capability_id === id)) findings.push({ code: "read-not-compared", capability_id: id });
     }
+    // A table both have may not be changed any more though the version reads it as before: what an earlier one left there can be in the way.
+    if (before) for (const table of await here.stiff()) if (before.tables.has(fold(table)) && !before.stiff.has(table)) findings.push({ code: "row-refused", table });
     if (kepts) findings.push(...rowsBehind(library, kept, hops), ...oldTablesWritten(library, kept, hops), ...columnsUndone(library, next.manifest));
 
     // Started again, it has what it had. What the installed one does at each start as well is no news.

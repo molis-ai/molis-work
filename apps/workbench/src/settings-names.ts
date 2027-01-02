@@ -1,5 +1,5 @@
 import {
-  ASSISTANT_COLORS, ASSISTANT_MANNERS, ASSISTANT_NAME_CHARS, ASSISTANT_SHAPES, type AssistantColor, type AssistantIdentity, type AssistantManner, type AssistantShape,
+  ASSISTANT_COLORS, ASSISTANT_MANNERS, ASSISTANT_SHAPES, type AssistantColor, type AssistantIdentity, type AssistantManner, type AssistantShape,
 } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { escapeHtml, icon, renderSettingsSection, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTint, renderAssistantFace, renderAssistantOutline } from "./assistant-face.js";
@@ -42,7 +42,7 @@ export const renderNamesSettings = (memoryHref: string): string => `<section cla
   </section>`;
 
 const nameField = (field: "name" | "call", value: string, label: string, placeholder: string) =>
-  `<input class="names-field names-field--${field}" data-mw-plain-input data-names="${field}" maxlength="${ASSISTANT_NAME_CHARS}" autocomplete="off" spellcheck="false" value="${escapeHtml(value)}" aria-label="${label}" placeholder="${placeholder}">`;
+  `<input class="names-field names-field--${field}" data-mw-plain-input data-names="${field}" autocomplete="off" spellcheck="false" value="${escapeHtml(value)}" aria-label="${label}" placeholder="${placeholder}">`;
 
 /** `about`: what the person said of themselves, as memories keep it. None while that cannot be read. */
 export function renderNamesBody(identity: AssistantIdentity, about: readonly { readonly memory_id: string; readonly text: string }[] | null, memoryHref: string): string {

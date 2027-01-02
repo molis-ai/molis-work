@@ -2,6 +2,10 @@ import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginEarlierKept, PluginInUseBy, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { installOnceFree } from "../install-once-free.js";
+import { talkOf } from "../../replace-details.js";
+import { openTalk } from "../open-talk.js";
 import { offerPackage } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { needsInstallHandoff, PACKAGE_INSTALL_HEIGHTS, packageInstallHeight, packageInstallHtml, type PackageInstallSheet, type PackageInstallView } from "../../package-install-card.js";
@@ -11,9 +15,12 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
-type Confirmed = { plugin_id: string; open_surface?: string };
+type Confirmed = { plugin_id: string; open_surface?: string; in_use?: readonly PluginInUseBy[] };
+/** What the Host says is kept of the version before an installed one. `target`: the very installation it was read of. */
+type Before = { readonly name: string; readonly target: PluginUninstallTarget; readonly kept: PluginEarlierKept };
 const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", transfer: "workbench.kit.package-not-retained" } as const;
-const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed", trying: "workbench.package-install-card.still-trying", kept: "workbench.package-install-card.kept" } as const;
+const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed", trying: "workbench.package-install-card.still-trying", kept: "workbench.package-install-card.kept",
+  unchanged: "workbench.plugin-update.unchanged", closed: "workbench.plugin-update.nothing-changed", cleared: "workbench.plugin-update.cleared" } as const;
 interface Entry extends PackageInstallView {
   note: keyof typeof NOTE | "";
   line?: keyof typeof LINE;
@@ -21,6 +28,12 @@ interface Entry extends PackageInstallView {
   readonly bundle?: object;
   readonly trial?: { readonly ref: string };
   readonly keep?: string;
+  readonly earlier?: string;
+  before?: Before;
+  clearing?: boolean;
+  in_use?: readonly PluginInUseBy[];
+  /** The press that waits for whoever is using it: to have it done now, or to leave it. */
+  waits?: { now(): void; leave(): void };
   kept?: { readonly name: string; readonly target: unknown; readonly shut_out?: readonly string[] };
   readonly area: FramedArea;
   width: number;
@@ -29,10 +42,11 @@ interface Entry extends PackageInstallView {
   surface?: string;
 }
 
-type Offered = { readonly bundle: object; readonly trial?: { readonly ref: string } } | { readonly keep: string };
+type Offered = { readonly bundle: object; readonly trial?: { readonly ref: string } } | { readonly keep: string } | { readonly earlier: string };
 const offeredOf = (value: unknown): Offered | null => {
-  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, { bundle, trial, keep } = target;
+  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, { bundle, trial, keep, earlier } = target;
   if (keep !== undefined) return isPluginUuid(keep) && Object.keys(target).length === 1 ? { keep } : null;
+  if (earlier !== undefined) return isPluginUuid(earlier) && Object.keys(target).length === 1 ? { earlier } : null;
   if (!isRecord(bundle) || !Object.keys(target).every(key => key === "bundle" || key === "trial")) return null;
   if (trial === undefined) return { bundle };
   return isRecord(trial) && Object.keys(trial).join() === "ref" && typeof trial.ref === "string" && trial.ref ? { bundle, trial: { ref: trial.ref } } : null;
@@ -62,6 +76,8 @@ function drawInstallSheet(translate: Translate, owner: string, entry: Entry, isL
     : entry.code === "plugin.upgrade_required" && bodyTextKey === "workbench.installed.error.same-package" ? "workbench.installed.error.same-package"
     : Object.hasOwn(FAILURE_WORD, entry.code) ? FAILURE_WORD[entry.code as keyof typeof FAILURE_WORD]
     // Nothing was being installed. What they try is as it was, if that was known at all.
+    : entry.before && entry.sheet?.replacing ? "workbench.plugin-update.failed"
+    : entry.earlier !== undefined ? "common.error.unavailable"
     : entry.keep !== undefined ? entry.kept ? "workbench.package-install-card.still-on-trial" : "common.error.unavailable"
     : "common.package-install.could-not-install-try-again";
   const failureText = entry.stage === "failed" ? translate(failureKey) : undefined;
@@ -92,12 +108,15 @@ function recordInstallFailure(entry: Entry, error: unknown): void {
   entry.stage = "failed";
 }
 
+/** How often it is looked how far a long copy is. */
+const COPIED_MS = 2_000;
+
 function createInstallFlow(
   scope: FrameScope, pageId: string, route: (path: string) => string, translate: Translate,
-  owner: () => string, open: (surface: string) => void, settings: () => void,
+  owner: () => string, open: (surface: string) => void, manage: () => void,
   send: (kind: string, id: number, more?: object) => void, isLive: (entry: Entry) => boolean,
 ) {
-  const ask = <T>(body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-install"), { body, headers: { "x-molis-context-page": pageId }, scope });
+  const ask = <T>(body: Record<string, unknown>, signal?: AbortSignal) => molisWorkRequest<T>(route("/api/host/plugin-page-install"), { body, headers: { "x-molis-context-page": pageId }, scope, ...(signal ? { signal } : {}) });
   const draw = (entry: Entry, focus = false) => drawInstallSheet(translate, owner(), entry, isLive(entry), focus);
   const answer = (entry: Entry, outcome: UiPackageInstallOutcome) => {
     if (!entry.answered) { entry.answered = true; send("done", entry.id, { outcome }); }
@@ -105,10 +124,17 @@ function createInstallFlow(
   const fold = (entry: Entry, line: keyof typeof LINE, outcome: UiPackageInstallOutcome) => {
     answer(entry, outcome); entry.stage = "line"; entry.line = line; entry.busy = false; entry.note = ""; draw(entry, true);
   };
+  const settings = <T>(path: string, body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/plugin-trust/" + path), { body, scope });
+  const readBefore = (plugin_id: string) => ask<Before>({ operation: "earlier", plugin_id });
   const read = async (entry: Entry) => {
-    Object.assign(entry, { stage: "loading", sheet: null, note: "", code: "unknown", error: undefined, busy: true });
+    Object.assign(entry, { stage: "loading", sheet: null, note: "", code: "unknown", error: undefined, busy: true, clearing: false });
     draw(entry, true);
     try {
+      if (entry.earlier !== undefined) {
+        const before = await readBefore(entry.earlier);
+        if (isLive(entry)) { entry.before = before; entry.stage = "earlier"; entry.busy = false; draw(entry, true); }
+        return;
+      }
       if (entry.keep !== undefined) {
         const kept = await ask<NonNullable<Entry["kept"]>>({ operation: "trial", plugin_id: entry.keep });
         if (isLive(entry)) { entry.kept = kept; entry.stage = "keep"; entry.busy = false; draw(entry, true); }
@@ -125,19 +151,74 @@ function createInstallFlow(
     }
     entry.busy = false; draw(entry, true);
   };
+  /** What going back does is shown on the sheet before it is done, like any version that takes another's place. */
+  const back = async (entry: Entry) => {
+    const { target } = entry.before!;
+    Object.assign(entry, { stage: "loading", busy: true, note: "" });
+    draw(entry, true);
+    try {
+      const sheet = await ask<PackageInstallSheet>({ operation: "back", plugin_id: entry.earlier, target });
+      if (!isLive(entry)) return;
+      entry.sheet = sheet; entry.stage = "review";
+    } catch (error) {
+      if (!isLive(entry) || isAbortError(error)) return;
+      recordInstallFailure(entry, error);
+    }
+    entry.busy = false; draw(entry, true);
+  };
+  const clear = async (entry: Entry) => {
+    entry.busy = true;
+    try {
+      await settings("installed/earlier/clear", { plugin_id: entry.earlier, target: entry.before!.target });
+      if (isLive(entry)) fold(entry, "cleared", { status: "cleared", plugin_id: entry.earlier! });
+    } catch (error) {
+      if (!isLive(entry) || isAbortError(error)) return;
+      recordInstallFailure(entry, error);
+      entry.busy = false; draw(entry, true);
+    }
+  };
+  const following = async (entry: Entry) => {
+    for (let pause = COPIED_MS; isLive(entry) && (entry.stage === "working" || entry.stage === "waiting");) {
+      await new Promise(done => setTimeout(done, pause));
+      if (!isLive(entry) || entry.stage !== "working") continue;
+      const began = performance.now();
+      // Between the one version and the other there is nothing to read.
+      const before = await readBefore(entry.sheet!.plugin_id).catch(() => undefined), tables = before?.kept.spaces.find(({ project_id }) => project_id === entry.sheet!.project_id)?.tables ?? [];
+      // Large tables take their time to count: that is not to be what the computer is busy with.
+      pause = Math.max(COPIED_MS, 10 * (performance.now() - began));
+      const count = tables.reduce((sum, { rows }) => sum + rows, 0), done = count - tables.reduce((sum, { left }) => sum + left, 0);
+      if (!isLive(entry) || entry.stage !== "working" || !count) continue;
+      entry.sheet = { ...entry.sheet!, copied: { done, count } };
+      draw(entry);
+    }
+  };
   const install = async (entry: Entry) => {
     const inheritPredecessorGrants = Boolean(entry.area.surface?.querySelector<HTMLInputElement>("[data-inherit-predecessor-grants]")?.checked);
     Object.assign(entry, { stage: "working", step: 1, code: "unknown", error: undefined, busy: true, note: "" });
     draw(entry, true);
     try {
-      const done = await ask<Confirmed>({ operation: "confirm", preview_id: entry.sheet!.preview_id, ...(inheritPredecessorGrants ? { inherit_predecessor_grants: true } : {}) });
+      const { preview_id } = entry.sheet!, went_back = entry.sheet!.goes_back !== undefined;
+      const press = installOnceFree<Confirmed>({
+        confirm: now => ask<Confirmed>({ operation: "confirm", preview_id, ...(now ? { now: true } : {}), ...(inheritPredecessorGrants ? { inherit_predecessor_grants: true } : {}) }),
+        wait: signal => ask({ operation: "wait", preview_id }, signal),
+        stands: () => isLive(entry),
+        waiting: by => { if (isLive(entry)) { const first = entry.stage !== "waiting"; Object.assign(entry, { stage: "waiting", in_use: by, busy: false }); draw(entry, first); } },
+      });
+      entry.waits = press;
+      // Long enough to be said before, it says how far it is.
+      if (entry.sheet!.tried?.minutes) void following(entry);
+      const done = await press.done;
+      if (!isLive(entry)) return;
+      if (!done) { fold(entry, "unchanged", { status: "cancelled" }); return; }
+      // What came along is the platform's count; where it cannot be had now, the sheet promises nothing of it.
+      if (entry.sheet!.replacing) entry.before = await readBefore(String(done.plugin_id)).catch(() => undefined);
       if (!isLive(entry)) return;
       entry.stage = "done"; entry.surface = done.open_surface; entry.openable = typeof done.open_surface === "string";
-      answer(entry, { status: "installed", plugin_id: String(done.plugin_id) });
+      answer(entry, { status: went_back ? "went_back" : "installed", plugin_id: String(done.plugin_id) });
     } catch (error) {
       if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);
-    }
+    } finally { entry.waits = undefined; }
     entry.busy = false; draw(entry);
     const surface = entry.area.surface;
     if (surface && (document.activeElement === document.body || surface.contains(document.activeElement)))
@@ -155,7 +236,15 @@ function createInstallFlow(
     }
   };
   const steps: Record<string, (entry: Entry) => void> = {
-    later: entry => fold(entry, entry.keep === undefined ? "later" : "trying", { status: "cancelled" }),
+    later: entry => fold(entry, entry.keep !== undefined ? "trying" : entry.stage === "earlier" ? "closed" : entry.sheet?.replacing ? "unchanged" : "later", { status: "cancelled" }),
+    back: entry => { if (entry.stage === "earlier") void back(entry); },
+    "ask-clear": entry => { if (entry.stage === "earlier" && entry.before?.kept.clears) { entry.clearing = true; draw(entry, true); } },
+    unclear: entry => { entry.clearing = false; draw(entry, true); },
+    clear: entry => { if (entry.stage === "earlier" && entry.clearing) void clear(entry); },
+    now: entry => { if (entry.stage === "waiting") { entry.waits?.now(); Object.assign(entry, { stage: "working", busy: true }); draw(entry, true); } },
+    leave: entry => { if (entry.stage === "waiting") entry.waits?.leave(); },
+    // Beside the page, which stays: going away from it would be leaving the version where it is.
+    talk: entry => { const work_id = entry.stage === "waiting" ? talkOf(entry.in_use ?? []) : undefined; if (work_id !== undefined) openTalk(work_id); },
     keep: entry => { if (entry.stage === "keep") void keep(entry); },
     dismiss: entry => fold(entry, "dismiss", { status: "failed", code: entry.code }),
     confirm: entry => { if (entry.stage === "review" && entry.sheet && !needsInstallHandoff(entry.sheet)) void install(entry); },
@@ -169,7 +258,7 @@ function createInstallFlow(
       else { entry.note = "transfer"; draw(entry); }
     },
     retry: entry => { if (entry.stage === "failed") void read(entry); },
-    manage: () => settings(),
+    manage: () => manage(),
     open: entry => { if (entry.stage === "done" && entry.surface) open(entry.surface); },
   };
   const press = (entry: Entry, event: MouseEvent) => {
@@ -190,7 +279,7 @@ export function pagePackageInstall(
   const send = (kind: string, id: number, more: object = {}) => {
     if (scope.alive) port.postMessage({ type: "package-install-" + kind, id, ...more } as PackageInstallDown);
   };
-  const close = () => { const entry = current; if (!entry) return; current = null; entry.area.close(); };
+  const close = () => { const entry = current; if (!entry) return; current = null; entry.waits?.leave(); entry.area.close(); };
   scope.own(close);
   const flow = createInstallFlow(scope, pageId, route, translate, owner, open, settings, send, entry => scope.alive && current === entry);
   const start = (message: Extract<PackageInstallUp, { type: "package-install-open" }>) => {
@@ -235,14 +324,14 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
   if (made) return made;
   const ask = childFramedAreaRequest<UiPackageInstallTarget, UiPackageInstallOutcome, PackageInstallUp, PackageInstallDown>(port, scope, {
     prefix: "package-install-", unavailable: PACKAGE_INSTALL_UNAVAILABLE, closedMessage: "Sheet closed", replaceAll: true,
-    makeOpen: (id, target) => ({ type: "package-install-open", id, target: target && "keep" in target ? { keep: target.keep } : { bundle: target?.bundle, ...(target?.trial ? { trial: { ref: target.trial.ref } } : {}) } }),
+    makeOpen: (id, target) => ({ type: "package-install-open", id, target: target && "keep" in target ? { keep: target.keep } : target && "earlier" in target ? { earlier: target.earlier } : { bundle: target?.bundle, ...(target?.trial ? { trial: { ref: target.trial.ref } } : {}) } }),
     makeLayout: (id, box) => ({ type: "package-install-layout", id, box }),
     makeClose: id => ({ type: "package-install-close", id }),
     onShown: element => {
       element.setAttribute("role", "note");
       element.setAttribute("aria-label", uiText.text("common.package-install.install-confirmation-is-on-the-page"));
     },
-    normalizeOutcome: outcome => outcome.status === "installed" ? { status: "installed", plugin_id: String(outcome.plugin_id) }
+    normalizeOutcome: outcome => outcome.status === "installed" || outcome.status === "went_back" || outcome.status === "cleared" ? { status: outcome.status, plugin_id: String(outcome.plugin_id) }
       : outcome.status === "failed" ? { status: "failed", code: String(outcome.code) } : { status: "cancelled" },
   });
   childInstalls.set(port, ask);

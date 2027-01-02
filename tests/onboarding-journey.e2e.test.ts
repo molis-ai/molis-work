@@ -166,8 +166,7 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await command("Input.insertText", { text: "林禾" }, sessionId); await everyWidth("meet-you");
   await press("Escape"); await waitFor(act("voice"));
   assert.equal(await evaluate("document.querySelector('[data-meet^=manner][aria-checked=true]').dataset.meet"), "manner:gentle", "going back keeps what was chosen");
-  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
-  await command("Input.insertText", { text: "林禾" }, sessionId);
+  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call' && document.activeElement.value === '林禾'`, 30_000);
   await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
   await command("Input.insertText", { text: "我在做社区放映会。\n<b>周六</b>有一场。" }, sessionId); await everyWidth("meet-about");
   await press("Enter"); await waitFor(`${act("keep")} && !!document.querySelector('.meet-noted button')`); await everyWidth("meet-keep");
@@ -478,6 +477,68 @@ async function installScene({ web }: JourneyPage, scene: { uuid: string; name: s
   await web.post(`${trust}/confirm`, { preview_id, consent: true });
 }
 const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
+
+test("117-6 in Settings and in the meeting nothing the person wrote is lost: a sentence not sent, a name too long, an introduction passed over", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, command, sessionId } = page;
+  const type = (words: string) => command("Input.insertText", { text: words }, sessionId), act = (name: string) => `document.querySelector('.meet')?.dataset.act === '${name}'`;
+  const identity = `fetch("/api/assistant/preferences").then(one => one.json()).then(({ values }) => values.find(one => one.key === ${JSON.stringify(ASSISTANT_IDENTITY_SETTING)}))`;
+  const kept = async () => (await evaluate(`${identity}.then(one => one.value)`)) as AssistantIdentity, LONG = "一个特别特别长的名字".repeat(5), SAID = "我养了一只猫，叫筹筹", INTRO = "我在做社区放映会，这周六有一场。";
+  await go("/settings/names"); await waitFor("!!document.querySelector('[data-names=name]')");
+
+  const refusing = (path: string, method: string) => evaluate(`(() => { window.__fetch ??= window.fetch; window.fetch = (at, init) => String(at?.url ?? at).includes(${JSON.stringify(path)}) && (init?.method ?? "GET") === ${JSON.stringify(method)} ? Promise.reject(new TypeError("offline")) : window.__fetch(at, init); })()`), answering = () => evaluate("(() => { window.fetch = window.__fetch; })()");
+  await refusing("/api/assistant/preferences", "POST");
+  await click("[data-names=name]"); await type("阿笺"); await press("Enter"); await waitFor("!!document.querySelector('.mw-toast--host.is-visible')");
+  assert.equal(await evaluate("document.querySelector('[data-names=name]').value"), "阿笺", "what could not be kept is still there to try again");
+  await answering(); await evaluate("document.querySelector('[data-names=name]').select()");
+
+  await type(LONG); await press("Enter");
+  await waitFor("document.querySelector('[data-names=name]').ariaInvalid === 'true'");
+  await click("[data-names-add] input"); await type(SAID);
+  await click('[data-look="color:blue"]'); await waitFor("document.querySelector('[data-look=\"color:blue\"]').getAttribute('aria-checked') === 'true'");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('input.names-field')].map(one => one.value)"), [LONG, "", SAID], "pressing a colour draws the page anew, and what is written stays");
+  assert.equal((await kept()).name, "", "a name too long is not kept, and not cut either");
+  await click("[data-names-add] input"); await press("Enter");
+  await waitFor(`document.querySelector('.names-you').textContent.includes('${SAID}') && document.querySelector('[data-names-add] input').value === ''`);
+
+  // It has a look and no day they met: the meeting goes on from the manner.
+  await click("[data-names-meet]"); await waitFor(act("voice"));
+  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await type(LONG); await press("Enter");
+  await waitFor("document.querySelector('.meet-refused').hidden === false");
+  assert.deepEqual(await evaluate("[document.querySelector('.meet').dataset.act, document.querySelector('#meet-call').value]"), ["you", LONG]);
+  await evaluate("document.querySelector('#meet-call').select()"); await type("林禾"); await waitFor("document.querySelector('.meet-refused').hidden");
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
+  assert.deepEqual(await evaluate("(({ borderTopWidth, paddingTop, fontSize }) => [borderTopWidth, paddingTop, parseFloat(fontSize) > 20])(getComputedStyle(document.querySelector('#meet-about')))"), ["0px", "0px", true], "over Settings too it is written on the plain ground");
+  // Passed over while it cannot be kept: it is told, and passed over again it goes.
+  await type("这句没存上"); await refusing("/api/memory/items", "POST");
+  await click(".meet [data-meet=skip]"); await waitFor("document.querySelector('.meet-refused').hidden === false");
+  assert.equal(await evaluate("document.querySelector('#meet-about').value"), "这句没存上");
+  // Enter tries again, and is not the same button once more: the keyboard is back where they wrote.
+  await waitFor("document.activeElement?.id === 'meet-about'"); await press("Enter"); await waitFor("document.querySelector('.meet-refused').hidden === false"); assert.equal(await evaluate(act("about")), true);
+  await type("，改一改"); await click(".meet [data-meet=skip]"); await waitFor("document.querySelector('.meet-go').disabled === false && document.querySelector('.meet-refused').hidden === false");
+  await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')"); await answering();
+
+  assert.ok((await kept()).met_on, "what could not be kept of them holds the day back no longer");
+
+  // Gone back from, what they wrote is there again; taken away, it is not kept.
+  const through = async (...acts: string[]) => { await click("[data-names-meet]"); await waitFor(act("name")); for (const next of acts) { await press("Enter"); await waitFor(act(next)); } };
+  await through("form", "voice", "you", "about");
+  await type("这句不要了"); await press("Escape"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.value === '这句不要了'`);
+  await evaluate("document.activeElement.select()"); await press("Backspace"); await press("Escape"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.value === ''`);
+  await type(INTRO); await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')");
+  await waitFor(`document.querySelector('.names-you').textContent.includes('${INTRO}')`);
+  assert.doesNotMatch(await evaluate("document.querySelector('.names-you').textContent") as string, /这句/u);
+  assert.equal((await kept()).call, "林禾");
+
+  // Gone through again, the day is still the one they first met.
+  await evaluate(`${identity}.then(one => molisWorkRequest("/api/assistant/preferences", { body: { key: one.key, layer: "personal", expected_revision: one.revision, change: { set: { ...one.value, met_on: "2020-03-04" } }, request_id: crypto.randomUUID() } }))`);
+  await through("form", "voice", "you", "about", "end");
+  assert.match(await evaluate("document.querySelector('.meet-credits > div:last-child span').textContent") as string, /2020.*3.*4/u);
+});
 
 test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });

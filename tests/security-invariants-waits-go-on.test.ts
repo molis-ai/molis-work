@@ -202,8 +202,9 @@ test("R-46 120-4 what a conversation waits for is in the list of what runs by it
   // To an AI that reads the list what the person keeps from AI has no name, also not in what the conversation called it.
   const listed = async () => (await c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.followups.running", provider_id: RULES }, {}) as SelfRunningCollection).items.find(({ id }) => id === row!.id)!;
   assert.equal((await listed()).title, "投影仪确认好");
-  // Its card is made a moment after the to-do.
-  await until("the to-do to be kept from AI", () => c.call("system.knowledge", "knowledge.card.exclude", { subject: { kind: "todo_item", id: c.item() }, excluded: true }).then(() => true, () => false));
+  // Its card is made a moment after the to-do; no other refusal is waited out.
+  await until("the to-do's card, to keep it from AI", () => c.call("system.knowledge", "knowledge.card.exclude", { subject: { kind: "todo_item", id: c.item() }, excluded: true })
+    .then(() => true, (error: { code?: string }) => { if (error.code !== "knowledge.unknown") throw error; return false; }));
   const hidden = await listed();
   assert.ok(!/投影仪/u.test(hidden.title) && "awaits" in hidden.when && !/投影仪/u.test(hidden.when.awaits));
   await assert.rejects(c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.waits.stop", provider_id: RULES }, row!.stop!.input), { code: "actions.forbidden" });

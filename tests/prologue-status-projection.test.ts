@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   applyUnknownCommandOutcomes,
+  commandReceipts,
   PrologueAgentAdapter,
   type PrologueRuntimePort,
   type PrologueEvent,
@@ -40,6 +41,96 @@ test("command receipt fields survive restored reads and printed exit text cannot
     assert.equal(unknown.nodes[0]?.unknown_outcome, true);
     const known = applyUnknownCommandOutcomes({ ...run, activity: run.activity.slice(0, 2) }, board);
     assert.equal(known.nodes[0]?.unknown_outcome, undefined);
+  } finally { await adapter.close(); }
+});
+
+test("a round read back after a restart takes each receipt once, and tries one it could not read again", async () => {
+  const ids = ["passed", "failed", "late"];
+  const events: PrologueEvent[] = [...ids.flatMap((id): PrologueEvent[] => [
+    { type: "tool-call", call: { id, name: "run-command" } },
+    { type: "command-receipt", callId: id },
+    { type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0\nprinted by the process" },
+  ]), { type: "completed" }];
+  const saved = { ref: { session_id: ref.session_id, run_id: "read-back" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  let readable = false, asked: string[] = [];
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Read back", owner, runs: [saved] }) },
+    readCommandOutput: async (_session, command) => {
+      asked.push(command.call_id);
+      if (command.call_id === "late" && !readable) throw new Error("unreadable original receipt");
+      return { ref: command, command: "test", exit_code: command.call_id === "passed" ? 0 : 7, timed_out: false, stdout: "", stderr: "", truncated: false };
+    }, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  const read = async () => { asked = []; const view = await adapter.read(saved.ref); return { view, ends: view.activity.map(item => item.command_end), asked }; };
+  try {
+    const first = await read();
+    assert.deepEqual([first.ends, first.asked], [[0, 7, undefined], ids]);
+    const heard: unknown[][] = [];
+    adapter.observe(saved.ref, view => heard.push(view.activity.map(item => item.command_end)));
+    const second = await read();
+    assert.deepEqual(second.asked, ["late"], "only the one that could not be read is read again");
+    assert.deepEqual(second.view, first.view, "a later read says what the first one did");
+    readable = true;
+    assert.deepEqual((await read()).ends, [0, 7, 7]);
+    const last = await read();
+    assert.deepEqual([last.ends, last.asked], [[0, 7, 7], []]);
+    assert.deepEqual(heard, [[0, 7, undefined], [0, 7, 7]], "who follows the round hears what a read learned, once");
+  } finally { await adapter.close(); }
+});
+
+test("a read of a round finds every receipt in one pass through it, and one that is missing, mismatched or doubled costs the others nothing", async () => {
+  const run_id = "one-pass", root = { kind: "authorized-root", id: "root", revision: 1 }, session = { kind: "session", id: ref.session_id, revision: 1 };
+  const kept = new Map<string, unknown>();
+  const wrote = (callId: string, exitCode: number, resource = callId): PrologueEvent => {
+    const effectRef = { kind: "effect", id: resource, revision: 1 };
+    kept.set(resource, { kind: "workspace-command-receipt", version: 1, rootRef: root, executable: "test", argv: [],
+      receipt: { commandId: resource, effectRef, exitCode, stdout: resource, stderr: "", truncated: false, timedOut: false, cancelled: false } });
+    return { type: "command-receipt", callId, commandId: resource, effectRef, receiptRef: { kind: "resource", id: resource, revision: 1 } };
+  };
+  const receipts: Record<string, PrologueEvent[]> = { passed: [wrote("passed", 0)], failed: [wrote("failed", 7)], missing: [wrote("missing", 0)],
+    mismatched: [wrote("mismatched", 0)], doubled: [wrote("doubled", 0), wrote("doubled", 0, "doubled-again")] };
+  const missing = kept.get("missing"), mismatched = kept.get("mismatched");
+  kept.delete("missing");
+  kept.set("mismatched", { ...mismatched as object, rootRef: { ...root, id: "another-root" } });
+  const events: PrologueEvent[] = [...Object.entries(receipts).flatMap(([id, written]): PrologueEvent[] => [
+    { type: "tool-call", call: { id, name: "run-command" } },
+    ...written,
+    { type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0" },
+  ]), { type: "completed" }];
+  const elsewhere = [wrote("passed", 3, "passed-elsewhere")];
+  let passes = 0;
+  const bytesOf = (id: string) => new TextEncoder().encode(JSON.stringify(kept.get(id)));
+  const port = commandReceipts({
+    index: { read: async () => ({ ref: session, attempts: [run_id, "another-round"].map(id => ({ run_id: id, root_ref: root })) }) },
+    state: { commandEvents: new Map() },
+    runtime: {
+      sessions: { open: async () => ({ terminalRuns: async () => [run_id, "another-round"].map(id => ({ kind: "run", id, revision: 1 })),
+        replay: async (run: { id: string }) => { passes++; return run.id === run_id ? events : elsewhere; } }) },
+      resources: {
+        inspect: (resource: { id: string }) => kept.has(resource.id) ? { ref: resource, byteLength: bytesOf(resource.id).byteLength } : undefined,
+        readChunk: async (resource: { id: string }, offset: number) => ({ offset, bytes: bytesOf(resource.id).slice(offset), done: true }),
+      },
+    },
+  } as unknown as Parameters<typeof commandReceipts>[0]);
+  const saved = { ref: { session_id: ref.session_id, run_id }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "One pass", owner, runs: [saved] }) },
+    ...port, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  const read = async () => { passes = 0; const view = await adapter.read(saved.ref); return [view.activity.map(item => item.command_end), passes]; };
+  try {
+    assert.deepEqual(await read(), [[0, 7, undefined, undefined, undefined], 1]);
+    kept.set("missing", missing);
+    kept.set("mismatched", mismatched);
+    assert.deepEqual(await read(), [[0, 7, 0, 0, undefined], 1], "the ones that could not be read are looked for again, together");
+    passes = 0;
+    const output = (call_id: string) => adapter.readCommandOutput(ref, { run_id, call_id });
+    assert.equal((await output("failed")).stdout, "failed", "one asked for alone is read as before");
+    await assert.rejects(output("doubled"), /multiple runs/);
+    await assert.rejects(output("never-ran"), { code: "agent.command_receipt_unknown" });
+    assert.equal(passes, 3, "one asked for later looks at the round as it then is");
+    const both = await Promise.all([run_id, "another-round"].map(id => port.readCommandOutput(ref.session_id, { run_id: id, call_id: "passed" })));
+    assert.deepEqual(both.map(one => one.exit_code), [0, 3], "an id two rounds used is each round's own");
   } finally { await adapter.close(); }
 });
 
@@ -108,6 +199,46 @@ test("who follows a round hears how each command ended while the round goes on, 
     assert.equal((await adapter.read(run)).phase, "running", "the round has not ended");
     assert.deepEqual(ends.at(-1), [7, undefined]);
   } finally { await adapter.close(); }
+});
+
+test("a command that ends under an id already used, while the first one's receipt is being read, is not given the first one's end", async () => {
+  let emit: (event: PrologueEvent) => void = () => {}, unreadable = true;
+  const slow = Promise.withResolvers<void>();
+  const adapter = new PrologueAgentAdapter({
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
+    runtime: {
+      sessions: { create: async () => ({ ref: { id: "reused" } }) },
+      readCommandOutput: async (_session, command) => {
+        if (unreadable) throw new Error("unreadable original receipt");
+        if (command.call_id === "slow") await slow.promise;
+        return { ref: command, command: "test", exit_code: 0, timed_out: false, stdout: "", stderr: "", truncated: false };
+      },
+      startAgentRun: async () => ({
+        run: { ref: { id: "reused-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
+      }),
+      shutdown: async () => {},
+    },
+  });
+  try {
+    const session = await adapter.createSession({ ...owner, title: "Reused" });
+    const { ref: run } = await adapter.start({ ...owner, session, directory: { canonical_path: "/tmp/reused", realpath_verified: true }, task: "Check", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] }, text_materials: [] });
+    const ran = (id: string, receipt = true) => {
+      emit({ type: "tool-call", call: { id, name: "run-command" } });
+      if (receipt) emit({ type: "command-receipt", callId: id });
+      emit({ type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0" });
+    };
+    ran("slow"); ran("call_0");
+    await adapter.read(run);
+    unreadable = false;
+    const reading = adapter.read(run);
+    await new Promise(resolve => setImmediate(resolve));
+    ran("call_0", false);
+    slow.resolve();
+    assert.deepEqual((await reading).activity.map(item => item.command_end), [0, 0], "the read says what it read");
+    unreadable = true;
+    assert.deepEqual((await adapter.read(run)).activity.map(item => item.command_end), [0, undefined, undefined]);
+  } finally { slow.resolve(); await adapter.close(); }
 });
 
 test("a pending step board read leaves controls available and status reports the latest phase", async () => {

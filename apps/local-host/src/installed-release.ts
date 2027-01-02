@@ -45,6 +45,9 @@ export interface InstalledRelease {
 
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest'>;
 
+/** What an installation asks for is agreed to in each space by itself; what the application brings is agreed to by its membership there. */
+export const agreedToHere = (record: PluginInstanceRecord): boolean => record.package_source !== "release" && hasPackage(record);
+
 /**
  * Whether an installation runs a package (a non-empty `package_digest`): a package the release preinstalls, or one a person installed and
  * the Home keeps. Every such installation is started the one way (`installedPackage`).

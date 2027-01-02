@@ -16,7 +16,7 @@ import { type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState, 
 import { type SessionIndexStore, sameSessionOwner, type SessionIndex } from "./prologue-session-index.js";
 import type { WorkLifetimes } from "../work-lifetimes.js";
 import type { RoundResourceExpiry } from "./prologue-round-setup.js";
-import type { AgentRunRef, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCommandOutputRef, AgentRunRef, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type ContinuationStarts, createCollaborationHost, type DispatchChecks } from "./prologue-collaboration.js";
 import { type createPrologueRecovery, conversationPort } from "./prologue-recovery.js";
 import type { createPrologueSchedule } from "./prologue-checkers.js";
@@ -323,11 +323,28 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
   };
 }
 
-function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
+/**
+ * Finding a receipt takes a pass through the whole round, and a read of a round asks for every command's at once: those asked for together
+ * share one pass. Nothing is kept after it, so one asked for later finds what was written since. Each receipt is then read and checked by itself.
+ */
+export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
   Required<Pick<PrologueRuntimePort, "readCommandOutput">> {
+  const gathering = new Map<string, { readonly ids: Set<string>; readonly found: ReturnType<typeof matchCommandReceipts> }>();
+  const find = (sessionId: string, { run_id, call_id }: AgentCommandOutputRef) => {
+    const key = JSON.stringify([sessionId, run_id]);
+    let pass = gathering.get(key);
+    if (!pass) {
+      const ids = new Set<string>();
+      // The pass begins once everyone asking now has asked, and takes no more from then on.
+      pass = { ids, found: Promise.resolve().then(() => { gathering.delete(key); return matchCommandReceipts(deps, sessionId, run_id, ids); }) };
+      gathering.set(key, pass);
+    }
+    pass.ids.add(call_id);
+    return pass.found;
+  };
   return {
     async readCommandOutput(sessionId, ref) {
-      const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
+      const match = (await find(sessionId, ref)).get(ref.call_id);
       if (!match) throw match === null ? new Error("Command reference resolves to multiple runs") : agentErrors.command_receipt_unknown("No durable command receipt", { key: "workbench.prologue.error.command-unknown" });
       return readCommandReceipt(deps.runtime, ref.run_id, match);
     },

@@ -10,6 +10,7 @@ import type { MemoryCandidatesApi } from "./candidates.js";
 import { mergedReason } from "./change-content.js";
 import { disableEarlierContentUndo, fromEntryMeta, isMergedAway, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
+import type { MemoryIntroductionsApi } from "./introduction.js";
 import { editUndo, type MemoryOperations, type OperationRow } from "./operations.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
 import type { MemoryPatternsApi } from "./patterns.js";
@@ -27,6 +28,7 @@ const DISABLED_BY: Partial<Record<UpkeepStepCount, MemoryDisabledReason>> = {
   expired: "expired",
   basis_gone: "basis-gone",
   overturned: "overturned",
+  sorted: "sorted",
 };
 
 const disabledReason = (step: { count: UpkeepStepCount }): MemoryDisabledReason => {
@@ -94,6 +96,7 @@ export interface MemoryUpkeepPorts {
   patterns: MemoryPatternsApi;
   nightly: MemoryNightlyApi;
   renames: MemoryRenamesApi;
+  introductions: MemoryIntroductionsApi;
   timeZone?: string;
   startedAt?: string;
   now(): Date;

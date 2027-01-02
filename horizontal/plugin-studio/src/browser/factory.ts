@@ -13,7 +13,11 @@ import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan, StudioPlanState } from "../plan.js";
 import type { StudioQaState } from "../qa.js";
 import type { StudioUses } from "../uses.js";
+import type { StudioEarlier, StudioRemovalsAsked } from "../actions.js";
+import type { StudioRehearsalView } from "../rehearsal.js";
+import { partKey } from "../removed.js";
 import { drawingPad } from "./canvas.js";
+import { type ChangeFacts, entryFile, foundIn, shownKey } from "./change.js";
 import { asked, type AskedQuestion, doingNow, foundWrong, latestRound, missing, stageOf, standingPicks, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
@@ -48,6 +52,14 @@ interface Open {
   qa: string | null;
   /** The builds and plan the list of what it uses was last read for. */
   usesFor: string;
+  /** What is read besides where a plugin in use is changed, each with what it was last read for. */
+  change: ChangeFacts;
+  readonly changeFor: { -readonly [Name in keyof ChangeFacts]?: string };
+  /** The version they left where it is. */
+  stays: string | null;
+  /** The entries of theirs they let the assistant see, by where they stood in the try of `of`. */
+  readonly entries: Set<string>;
+  entriesOf: string;
 }
 
 const STEP_WORDS: Readonly<Record<StudioStep, string>> = {
@@ -123,7 +135,30 @@ function studioPage(host: StudioHost): void {
       if (!isOpen(one)) return;
     }
     await joinable(one);
+    changing(one);
     one.qa = working(one.facts, one.following.live) && builds.length ? (await call<{ view_url: string | null }>("qa.watch", { build_uuid })).view_url : null;
+  }
+  /** What the person is asked or told where a plugin of theirs is changed: read on its own, as trying a version on copies takes its time, and again only when it is about something else. */
+  function changing(one: Open): void {
+    const { installed, qa, builds } = one.facts!, { build_uuid } = one.facts!.draft, rests = !working(one.facts!, one.following.live), kept = installed && !installed.trial;
+    const about = <Name extends keyof ChangeFacts>(name: Name, of: string | null, read: () => Promise<ChangeFacts[Name]>) => {
+      if (of !== null && one.changeFor[name] === of) return;
+      const { [name]: _was, ...rest } = one.change;
+      one.change = rest;
+      if (of === null) { delete one.changeFor[name]; return; }
+      one.changeFor[name] = of;
+      void read().then(found => { if (isOpen(one) && one.changeFor[name] === of) { one.change = { ...one.change, [name]: found }; paint(one); } },
+        (error: unknown) => { if (isOpen(one) && one.changeFor[name] === of) { delete one.changeFor[name]; paint(one); if (!isAbort(error)) failed(error, t("plugin-builder.page.failed.read"), { retry: () => void refresh() }); } });
+    };
+    const asks = qa.removed?.filter(({ state }) => state === "asked") ?? [], latest = builds[0]?.version;
+    about("removals", asks.length ? JSON.stringify(asks.map(partKey)) : null, () => call<StudioRemovalsAsked>("removals.get", { build_uuid }));
+    about("update", kept && !installed.current && latest && rests ? `${installed.content} ${latest}` : null, async () => {
+      const { told } = await call<{ told: StudioRehearsalView | null }>("update.told", { build_uuid });
+      // Another version's findings stand elsewhere: nothing of these was shown.
+      if (one.entriesOf !== latest) { one.entries.clear(); one.entriesOf = latest!; }
+      return { of: latest!, told };
+    });
+    about("after", kept && rests ? installed.content : null, () => call<StudioEarlier>("earlier.get", { build_uuid }));
   }
   /** Kept for good, it can go into the project it was tried on, if that is still there and does not have it. */
   async function joinable(one: Open): Promise<void> {
@@ -178,7 +213,7 @@ function studioPage(host: StudioHost): void {
     parts.turns.hidden = turns.length < 2;
     parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live), live, join: joinOf(one) };
+    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live), live, join: joinOf(one), change: { ...one.change, stays: one.stays !== null && one.stays === facts.builds[0]?.version, trying: one.changeFor.update !== undefined && !one.change.update, shown: one.entries } };
     paintReading(parts.head, headView(facts, state));
     paintReading(parts.panel, panelView(facts, state));
     drawSketches(parts.head, facts.plan.plan);
@@ -306,7 +341,7 @@ function studioPage(host: StudioHost): void {
     parts.work.removeAttribute("data-beside");
     if (said !== undefined) { parts.thread.innerHTML = saidView(said); parts.panel.innerHTML = openingView(); }
     const life = new AbortController();
-    const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, turn: null, shown: null, qa: null, usesFor: "",
+    const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, turn: null, shown: null, qa: null, usesFor: "", change: {}, changeFor: {}, stays: null, entries: new Set(), entriesOf: "",
       tool: toolPane(host, call, parts.tool, parts.cap, { build_uuid: id, kept: keptData(host.drafts, id), trialChanged: () => { if (isOpen(one)) void refresh(); },
         tried: ({ space, name }) => {
           if (space === PERSONAL_SPACE_PROJECT_ID) return;
@@ -366,6 +401,20 @@ function studioPage(host: StudioHost): void {
     seen.observe(place);
     try { return (await host.packageInstall(place, target, { signal: one.life.signal })).status === "installed"; }
     finally { seen.disconnect(); place.remove(); delete root!.dataset.agreeing; one.busy = busy; if (isOpen(one)) paint(one); }
+  }
+  /** What may go and what stays is theirs to say; once all of it is said the assistant hears it in their conversation, and goes on. */
+  const decide = (one: Open, name: string, value: string, agree: boolean) => doing(one, name, async () => {
+    const asked = one.change.removals!.parts.filter(({ state }) => state === "asked"), parts = asked.filter(part => !value || partKey(part) === value);
+    await call("removals.decide", { build_uuid: one.id, parts: parts.map(({ kind, id, of }) => ({ kind, id, ...(of ? { of } : {}) })), agree });
+    delete one.changeFor.removals;
+    if (parts.length === asked.length) await say(one.id, t(agree ? "plugin-builder.page.cut.said" : "plugin-builder.page.cut.keep.said", { names: listArg(parts.map(({ name }) => t("common.punctuation.quoted", { value: name }))) }), [], crypto.randomUUID());
+  });
+  /** One entry of theirs, and no other, as a file of theirs in the conversation: they were told that it stays there. */
+  async function showEntry(one: Open, value: string): Promise<void> {
+    const [space, finding, entry] = value.split(" ") as [string, string, string], found = one.change.update?.told?.spaces.find(({ partition_id }) => partition_id === space)?.findings[Number(finding)], told = found?.told?.[Number(entry)];
+    if (!found || !told) return;
+    await say(one.id, t("plugin-builder.page.told.show.said"), [new File([entryFile(found, told)], `${t("plugin-builder.page.told.show.file")}.txt`, { type: "text/plain" })], crypto.randomUUID());
+    one.entries.add(shownKey(space, Number(finding), Number(entry)));
   }
   const begin = (one: Open, { id: option, title }: StudioPlan["options"][number]) => doing(one, "begin", async () => {
     const { later, rules } = one.picking;
@@ -441,9 +490,21 @@ function studioPage(host: StudioHost): void {
       if (left_in && isOpen(one)) failed(undefined, t("plugin-builder.page.tables.left-in", { names: listArg(left_in) }));
     }),
     try: (_value, one) => install(one, "try", true),
-    mend: (_value, one) => doing(one, "mend", async () => { await say(one.id, mendWords(one.facts!.installed!), [], crypto.randomUUID()); }),
+    mend: (_value, one) => doing(one, "mend", async () => { const installed = one.facts!.installed!; await say(one.id, mendWords({ ...installed, found: installed.found ?? foundIn(one.change.update?.told) }), [], crypto.randomUUID()); }),
     fix: (_value, one) => doing(one, "fix", async () => { await say(one.id, t("plugin-builder.page.look.mend.said", { names: listArg(foundWrong(one.facts!.qa).map(({ statement }) => statement)) }), [], crypto.randomUUID()); }),
-    swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
+    swap: async (_value, one) => { await install(one, "swap", one.facts!.installed!.trial); delete one.changeFor.after; await refresh(); },
+    "tell-again": (_value, one) => doing(one, "tell-again", async () => { delete one.changeFor.update; }),
+    stay: (_value, one) => { one.stays = one.facts!.builds[0]?.version ?? null; paint(one); },
+    "look-again": (_value, one) => { one.stays = null; paint(one); },
+    earlier: (_value, one) => doing(one, "earlier", async () => { await sheet(one, { earlier: one.facts!.draft.plugin_uuid }); delete one.changeFor.after; }),
+    cut: (value, one) => decide(one, "cut", value, true),
+    "cut-keep": (value, one) => decide(one, "cut-keep", value, false),
+    "show-entry": (value, one) => doing(one, `show-entry ${value}`, () => showEntry(one, value)),
+    "mend-left": (_value, one) => doing(one, "mend-left", async () => {
+      const tables = (one.change.after?.earlier?.spaces ?? []).flatMap(({ tables }) => tables.filter(({ left }) => left > 0));
+      // By count and place, as it is told to the team everywhere: what the rows say stays with the person.
+      await say(one.id, t("plugin-builder.page.after.mend.said", { count: tables.reduce((sum, { left }) => sum + left, 0), at: listArg(tables.map(({ table, to, at = [] }) => `${table} → ${to}: ${at.map(place => `#${place}`).join(" ")}`)) }), [], crypto.randomUUID());
+    }),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
     seen: (value, one) => {
       const [requirement_id, result, version, content] = value.split(" ");
@@ -491,12 +552,31 @@ function studioPage(host: StudioHost): void {
   host.scope.own(() => leave(false));
   sideSash(root, region("sash"), on => { parts.tool.toggleAttribute("data-moving", on); parts.tool.dataset.name = parts.title.textContent ?? ""; }, host.drafts, signal);
 
+  // A draft by its own id, or 「改一改」 of a plugin the person made: its draft, or one begun for it where that is gone.
+  let sent = false;
+  const offRecord = host.onOpenRecord?.(async ({ id, reason }) => {
+    if (!id || reason === "restore" && open) return false;
+    sent = true;
+    let draft: StudioDraft;
+    try { draft = (await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {})).drafts.find(one => one.build_uuid === id) ?? (await call<{ draft: StudioDraft }>("drafts.open", { plugin_uuid: id })).draft; }
+    catch (error) {
+      if (signal.aborted) return false;
+      // Where it was to open there is nothing yet: the start comes up, and why it is that.
+      if (!open) await openStart();
+      failed(error, t("plugin-builder.page.failed.read"));
+      return false;
+    }
+    if (signal.aborted) return false;
+    if (open?.id !== draft.build_uuid) { drafts = [draft, ...drafts.filter(one => one.build_uuid !== draft.build_uuid)]; await openDraft(draft.build_uuid); }
+    return true;
+  });
+  if (offRecord) host.scope.own(offRecord);
   void host.drafts.read(OPEN).catch(() => null).then(async id => {
-    if (signal.aborted) return;
+    if (signal.aborted || sent) return;
     if (!id) return openStart();
     // Deleted meanwhile, elsewhere: the start says what there is. A list that could not be read says nothing of the draft.
     const listed = await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {}).then(found => drafts = found.drafts, () => null);
-    if (signal.aborted) return;
+    if (signal.aborted || sent) return;
     if (!listed || listed.some(({ build_uuid }) => build_uuid === id)) await openDraft(id, undefined, true); else await openStart();
   });
 }

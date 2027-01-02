@@ -416,6 +416,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "plugin-install/plugins.installed.list": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-list.title" } },
   "plugin-install/plugins.installed.permissions": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-permissions.title" } },
   "plugin-install/plugins.installed.earlier.read": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-earlier-read.title" } },
+  "plugin-install/plugins.installed.earlier.rows": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-earlier-rows.title" } },
+  "plugin-install/plugins.install.wait": { title: { key: "workbench.capability-library.plugin-install--plugins-install-wait.title" } },
   "plugin-install/plugins.installed.earlier.clear": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-earlier-clear.title" } },
   "plugin-install/plugins.installed.restore": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-restore.title" } },
   "plugin-install/plugins.trial.keep": { title: { key: "workbench.capability-library.plugin-install--plugins-trial-keep.title" } },

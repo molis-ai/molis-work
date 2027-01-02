@@ -326,7 +326,8 @@ export async function readWorkLine(caller: ActionCallContext, client: MainlineCl
   for (const issue of visible.issues) {
     if (!scope?.issues.some(other => other.source.provider_id === issue.source.provider_id && other.source.capability_id === issue.source.capability_id)) issues.push(issue);
   }
-  if (scope) gathered.push(...await heldEvents(reader, client, scope, window, selected, gathered));
+  const held = scope && await heldEvents(reader, client, scope, window, selected, gathered);
+  if (held) gathered.push(...held.events);
   const bySubject = workLineTasksBySubject(table);
   const events = gathered.map(event => placedWorkLineEvent({
     ...event, wing: "now", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] },
@@ -337,7 +338,7 @@ export async function readWorkLine(caller: ActionCallContext, client: MainlineCl
     ...referenceOf(view), plugin_uuid: view.provider.plugin_id, partition_id: view.provider.project_id ?? null,
     ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }), ...(isTaskSource(view) ? { tasks: true as const } : {}),
   }] : []);
-  return { ...(slices.length ? { slices } : {}), events: rankWorkLineEvents(events), table, issues: [...issues, ...table.issues, ...scope?.issues ?? []] };
+  return { ...(slices.length ? { slices } : {}), events: rankWorkLineEvents(events), table, issues: [...issues, ...table.issues, ...scope?.issues ?? [], ...held?.issues ?? []] };
 }
 
 const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects.has(subjectKey(subject));
@@ -356,10 +357,10 @@ function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: rea
 }
 
 async function heldEvents(reader: ActionCallContext, client: ActionClient, scope: ItemLineScope, window: WorkEventWindow,
-  directory: readonly ActionView[], already: readonly GatheredWorkEvent[]): Promise<GatheredWorkEvent[]> {
+  directory: readonly ActionView[], already: readonly GatheredWorkEvent[]): Promise<{ events: GatheredWorkEvent[]; issues: MainlineIssue[] }> {
   const on = new Set(already.map(event => subjectKey(event.subject))), off = scope.held.filter(subject => !on.has(subjectKey(subject)));
-  if (!off.length) return [];
-  const declarations = scope.declarations, kinds = [...new Set(off.map(subject => subject.kind))];
+  if (!off.length) return { events: [], issues: [] };
+  const unread = new Map<string, MainlineIssue>(), declarations = scope.declarations, kinds = [...new Set(off.map(subject => subject.kind))];
   const found = await Promise.all(kinds.flatMap(kind => inReads(off.filter(subject => subject.kind === kind)).map(async subjects => {
     const declared = declarations.find(object => object.kind === kind), view = declared && directory.find(candidate => candidate.availability.available
       && candidate.provider.provider_id === declared.provider_id && candidate.action.input_type === PRESENTATION_VALUES_INPUT_TYPE
@@ -382,9 +383,14 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
       });
-    } catch (error) { reader.signal?.throwIfAborted(); return []; }
+    } catch (error) {
+      reader.signal?.throwIfAborted();
+      // One kind can be read in several parts: what is missing is said once.
+      unread.set(kind, { source: referenceOf(view), title: view.action.title, code: codeOf(error) });
+      return [];
+    }
   })));
-  return found.flat();
+  return { events: found.flat(), issues: [...unread.values()] };
 }
 
 function timeRoles(declared: OwnedPresentationObject): { title?: string; due?: string; happened?: string; status?: string } {

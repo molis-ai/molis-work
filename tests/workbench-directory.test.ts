@@ -8,7 +8,7 @@ import test from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { defineDirectoryListAction, isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -75,16 +75,20 @@ test("a directory is the person's own read with the platform's types and schemas
   }
 });
 
-test("each official native page answers a directory search even when the project has no items", { timeout: 180_000 }, async t => {
+test("only official native pages with a directory answer a search in an empty project", { timeout: 180_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const plugins = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
-  assert.ok(plugins.length);
+  const directories = PAGE_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.some(({ action }) => isDirectoryListSource(action)));
+  const owners = directories.map(entry => entry.manifest.plugin_uuid);
+  assert.deepEqual(plugins.filter(id => !owners.includes(id)), [builtinPluginUuid("jelly")], "only the calendar has no directory");
+  assert.ok(owners.includes(builtinPluginUuid("lingguang")), "Lingguang provides the quick notes directory");
   const project = await home.project("Native directories", plugins);
   const reply = await home.request(`/projects/${project.project_id}/api/directory/list`, { method: "POST",
     body: { plugins, limit: 2, queries: plugins.map(plugin => ({ plugin, search: "directory-no-such-object" })) } });
   assert.ok(reply.ok, await reply.clone().text());
   const { groups } = await reply.json() as { groups: WorkbenchDirectoryGroup[] };
-  for (const { manifest, package_name } of PAGE_REGISTRATIONS) {
+  assert.deepEqual(groups.map(group => group.plugin).sort(), owners.sort(), "one group per declared directory");
+  for (const { manifest, package_name } of directories) {
     const group = groups.find(item => item.plugin === manifest.plugin_uuid);
     assert.ok(group && !("unreadable" in group) && !group.partial, package_name + " answered the whole query");
     assert.ok(group.tools?.page && group.tools.search?.trim(), package_name + " offers search and a full list");

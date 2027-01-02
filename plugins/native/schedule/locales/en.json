@@ -128,7 +128,7 @@
     "schedule.search.task-kind": "Scheduled task",
     "schedule.actions.search-entries.description": "List {assistant}’s scheduled tasks in this space in batches for search indexing. Read-only.",
     "schedule.actions.subject-read.title": "Read a scheduled task’s details",
-    "schedule.actions.subject-read.description": "Read the task title, schedule, and either {assistant} instructions or the plugin name for reference.",
+    "schedule.actions.subject-read.description": "Read the task title, schedule, and either the instructions for {assistant} or the plugin name, for reference.",
     "schedule.notification.kind-done": "Finished",
     "schedule.notification.kind-done-about": "Notify you when a scheduled task finishes.",
     "schedule.notification.kind-failed": "Run issues",

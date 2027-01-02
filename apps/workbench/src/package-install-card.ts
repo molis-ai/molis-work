@@ -1,8 +1,9 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView, PluginEarlierKept, PluginInstallDetails, PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { blocksInstall, installDetails } from "./install-details.js";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-words.js";
+import { earlierLines, inUseWords, leftIn, type ReplaceFacts, type ReplaceLine, replaceLines, replaceLinesHeight, replaceLinesHtml, replaceNote, stopLines, talkOf, textRows } from "./replace-details.js";
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
@@ -12,13 +13,13 @@ import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-wor
  * every line is one line, and only a package asking for more than a screen holds makes the middle scroll.
  */
 
-export type PackageInstallStage = "keep" | "loading" | "review" | "working" | "done" | "failed" | "line";
+export type PackageInstallStage = "keep" | "earlier" | "waiting" | "loading" | "review" | "working" | "done" | "failed" | "line";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
 export interface PackageInstallPermission { permission: string; reason: string; fresh: boolean; closed?: ClosedPluginPermission }
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
-export interface PackageInstallSheet extends PluginInstallDetails {
+export interface PackageInstallSheet extends PluginInstallDetails, Pick<ReplaceFacts, "effects" | "goes_back" | "tried" | "copied"> {
   project_id?: string;
   preview_id: string; plugin_id: string; name: string;
   /** Other content of this UUID is installed: confirming replaces it. */
@@ -31,7 +32,7 @@ export interface PackageInstallSheet extends PluginInstallDetails {
   publisher: { label: string };
   already_installed: boolean;
   artifact_reads?: readonly PluginArtifactReadView[];
-  permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
+  permissions: PackageInstallPermission[]; jobs: Array<{ reason: string; fresh?: true }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
   local_access?: { files: boolean; network: boolean; reason: string };
   /** The categories of the person's memories its AI asks to read, each with its reason (Manifest `memory.reads`). What it brings is only a starting point, shown in the settings. */
@@ -70,15 +71,23 @@ const isNextOfTrial = (sheet: PackageInstallSheet): boolean => sheet.trial?.stat
 const trialNoteOf = ({ trial }: PackageInstallSheet): keyof typeof TRIAL_NOTES | undefined =>
   !trial ? undefined : trial.state === "ends" ? "ends" : trial.renews ? "renews" : undefined;
 
+/** Nothing of it is installed, and the draft was tried on the data that was kept: why it cannot go in over that. */
+const putBackStops = (sheet: PackageInstallSheet): ReplaceLine[] => sheet.replacing ? [] : stopLines(sheet);
+/**
+ * A version of the person's own in the place of their plugin, or the one they go back to, by the same author: nothing of theirs passes to anyone, so the
+ * sheet says what changes instead (S-package-install-sheet). What they agreed to already stands under one line that opens to all of it.
+ */
+const isUpdate = (sheet: PackageInstallSheet): boolean => sheet.replacing && sheet.replacing_author === undefined && (sheet.own_work === true || sheet.goes_back !== undefined);
+
 /**
  * Every row the sheet asks the person to agree to: the Manifest's permissions, then the package's own use of this computer's files and
  * network, the memories its AI asks to read and the cards its prompts go by, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
  */
 export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
-  const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, fresh: false });
-  const memories = (sheet.memory?.reads ?? []).map(read => ({ permission: "memory:cards", reason: uiText("workbench.settings-plugins.memory-reads-why", { from: read.from, category: read.category, reason: read.reason }), fresh: false }));
-  const cards = (sheet.memory?.goes_by ?? []).map(one => ({ permission: "memory:goes-by", reason: uiText("workbench.settings-plugins.memory-goes-by-why", { card: one.card, reason: one.reason }), fresh: false }));
-  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : []), ...memories, ...cards].map(item => {
+  const local = sheet.local_access, more = sheet.effects?.more, row = (permission: string, fresh: true | undefined) => ({ permission, reason: local!.reason, fresh: fresh === true });
+  const memories = (sheet.memory?.reads ?? []).map((read, at) => ({ permission: "memory:cards", reason: uiText("workbench.settings-plugins.memory-reads-why", { from: read.from, category: read.category, reason: read.reason }), fresh: more?.reads.includes(at) === true }));
+  const cards = (sheet.memory?.goes_by ?? []).map((one, at) => ({ permission: "memory:goes-by", reason: uiText("workbench.settings-plugins.memory-goes-by-why", { card: one.card, reason: one.reason }), fresh: more?.goes_by.includes(at) === true }));
+  return [...sheet.permissions, ...(local?.files ? [row("local:files", more?.files)] : []), ...(local?.network ? [row("local:network", more?.network)] : []), ...memories, ...cards].map(item => {
     const closed = sheet.closed_permissions?.find(one => one.permission === item.permission);
     return closed ? { ...item, closed } : item;
   });
@@ -98,6 +107,14 @@ export interface PackageInstallView {
   kept?: { readonly name: string; /** The projects that have it again then, and what is in them from before is nothing it starts on. */ readonly shut_out?: readonly string[] };
   /** The plugin on trial that is to be kept, by its UUID: nothing is installed then. */
   readonly keep?: string;
+  /** The installed plugin whose version before is shown (`stage: "earlier"`), by its UUID. */
+  readonly earlier?: string;
+  /** What is kept of the version before: what the person goes back to or clears, and, once a version is in, what came along. */
+  readonly before?: { readonly name: string; readonly kept: PluginEarlierKept };
+  /** They are asked whether the old copy is to go for good. */
+  readonly clearing?: boolean;
+  /** Who is in the middle of something with the version that is there (`stage: "waiting"`). */
+  readonly in_use?: readonly PluginInUseBy[];
 }
 
 /** One exact address a tile lists, with the reason the package gives for it and whether this content is the first to reach it. */
@@ -137,6 +154,7 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
 
 /** A tile lists this many addresses; past it, the last line says how many more and opens them all in a popover: folded, never dropped. */
 export const PACKAGE_INSTALL_ADDRESS_LINES = 3;
+const isNewTile = ({ row, addresses }: PackageInstallTile): boolean => row.fresh || !!addresses?.some(one => one.fresh);
 const addressLines = (tile: PackageInstallTile) => Math.min(tile.addresses?.length ?? 0, PACKAGE_INSTALL_ADDRESS_LINES);
 
 const PART = "install-sheet__";
@@ -204,19 +222,29 @@ export function needsInstallHandoff(sheet: PackageInstallSheet) {
  */
 export function packageInstallHeight(view: PackageInstallView, width: number): number {
   const wide = width >= 480, sheet = view.sheet;
-  const height = contentHeight(view, wide);
+  const height = contentHeight(view, wide, width);
   if (!sheet || (view.stage !== "review" && view.stage !== "working")) return height;
   const facts = (needsPersonalSpace(sheet) ? 0 : sheet.dependencies?.length ?? 0) + (sheet.state_machines?.length ?? 0);
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[wide ? "wide" : "narrow"], height + (facts ? 4 + facts * (wide ? 36 : 46) : 0));
 }
 
-function contentHeight(view: PackageInstallView, wide: boolean): number {
+function contentHeight(view: PackageInstallView, wide: boolean, width: number): number {
   const size = wide ? "wide" : "narrow", sheet = reviewSheet(view.sheet);
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
+  // Its ring, its heading, who it waits for and what each way out means, all of it in sight.
+  if (view.stage === "waiting") { const room = Math.min(440, width - (wide ? 48 : 32)); return 32 + 200 + 20 * (textRows(inUseWords(view.in_use ?? []), room) + textRows(uiText.text("workbench.plugin-update.waiting-note"), room)) + (view.note ? 28 : 0) + (wide || talkOf(view.in_use ?? []) === undefined ? 0 : 44); }
+  if (view.stage === "earlier") return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + 16 + 30 + replaceLinesHeight(earlierShown(view), width - (wide ? 40 : 24)) + (view.clearing ? (wide ? 92 : 132) : 0) + 14 + (wide ? 60 : 96));
   if (view.stage === "keep") return (wide ? 258 : 336) + (view.kept?.shut_out?.length ? (wide ? 42 : 56) : 0);
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
-  if (view.stage === "done") return wide ? 322 : 364;
+  if (view.stage === "done") return (wide ? 322 : 364) + (view.before ? replaceLinesHeight(cameAlong(view.before.kept), Math.min(440, width - 48)) : 0);
   if (view.stage === "failed") return wide ? 344 : 388;
+  if (isUpdate(sheet)) {
+    const inner = width - (wide ? 40 : 24), stops = stopLines(sheet), news = packageInstallTiles(sheet).filter(isNewTile), gap = wide ? 8 : 6, strips = changedStrips(sheet);
+    return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + 16 + (wide ? 30 : 54) + replaceLinesHeight(stops.length ? stops : replaceLines(sheet), inner)
+      + (stops.length ? 0 : (news.length ? 26 + news.reduce((sum, tile) => sum + gap + (addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size]), 0) : 0) + strips * (gap + STRIP[size]) + 36 + (wide ? 44 : 64) + (trialNoteOf(sheet) ? (wide ? 60 : 92) : 0) + (sheet.goes_back?.untried ? (wide ? 78 : 110) : 0)) + 14 + (wide ? 60 : 96));
+  }
+  const put_back = putBackStops(sheet);
+  if (put_back.length) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + 16 + (wide ? 30 : 54) + replaceLinesHeight(put_back, width - (wide ? 40 : 24)) + (wide ? 44 : 64) + (wide ? 60 : 96));
   // The name and space picker share the first row. Below it the source and destination have the full width.
   // On a phone the personal-space scope takes another line, and a named author has a line of its own.
   const head = wide ? 98 : (sheet.runtime_scope === "home" ? 112 : 92) + (packageAuthor(sheet) ? 28 : 0);
@@ -239,7 +267,7 @@ function contentHeight(view: PackageInstallView, wide: boolean): number {
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
   const replacement = isNextOfTrial(sheet) ? 0 : sheet.replacing ? ((wide ? 4 : 7) + author) * 18 + gap
     : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
-  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + trust + personalSpaceWarn + trial + predecessorNotice + news + replacement + body + pad + foot);
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + trust + personalSpaceWarn + trial + predecessorNotice + news + replacement + (sheet.replacing || sheet.tried ? replaceLinesHeight(replaceLines(sheet), width - (wide ? 40 : 24)) + gap : 0) + body + pad + foot);
 }
 
 /** 同意后可以用 3 项权限 (one for each tile: the sites it reaches are one): the foot's one line, and 不需要额外权限 for a package that asks for none. */
@@ -247,6 +275,18 @@ export function packageInstallSummary(say: Say, view: PackageInstallView): strin
   const count = packageInstallTiles(view.sheet!).length;
   return count ? say("workbench.package-install-card.permission-count", { count }) : say("workbench.package-install-card.asks-for-nothing-extra");
 }
+
+/** What of the sheet's folded part is new with this version, so that it stands outside the fold. */
+const changedStrips = (sheet: PackageInstallSheet): number => sheet.jobs.filter(job => job.fresh).length + (sheet.agent_prompts ?? []).filter(one => one.change).length + (sheet.skills ?? []).filter(one => one.change).length
+  + (sheet.effects?.more.artifact_reads.length ? 1 : 0) + (sheet.requires?.length ?? 0) + (sheet.turns_on?.length ? 1 : 0);
+
+/** What of the person's data came along with the version that went in, by space, as the platform counted it. */
+const cameAlong = (kept: PluginEarlierKept): ReplaceLine[] => earlierLines(kept).filter(({ part }) => part === "left" || part === "moved" || part === "waiting" || part === "unreadable");
+/** The same with what else is kept; nothing at all is said too. */
+const earlierShown = ({ before }: PackageInstallView): ReplaceLine[] => {
+  const lines = before ? earlierLines(before.kept) : [];
+  return lines.length ? lines : [{ part: "none", icon: "history", text: uiText.text("workbench.plugin-update.nothing-kept") }];
+};
 
 const STEP_STATES = ["idle", "doing", "done", "failed"] as const;
 /** The three steps (检查安装包 → 装进项目 → 启动), each with its ring: the 三步进度 part. */
@@ -286,6 +326,17 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + (shut_out?.length ? `<p class="${PART}strip" data-shut-out>${icon("circle-alert")}<span>${escape(uiText.text("workbench.package-install-card.keep-shut-out", { projects: listArg(shut_out.map(name => uiText.text("common.punctuation.quoted", { value: name }))) }))}</span></p>` : "")
       + `</div><footer class="${PART}foot" data-framed-area-foot><span class="${PART}sum is-note" role="status">${escape(view.note)}</span><span class="${PART}acts">${button("later", t("workbench.package-install-card.keep-later"), "ghost")}${button("keep", t("workbench.package-install-card.keep"), "primary")}</span></footer>`;
   }
+  const plain = (name: string, label: string, variant = "secondary") => `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${name}">${escape(label)}</button>`;
+  const foot = (acts: string) => `<footer class="${PART}foot" data-framed-area-foot><span class="${PART}sum is-note" role="status">${escape(view.note)}</span><span class="${PART}acts">${acts}</span></footer>`;
+  if (view.stage === "earlier") {
+    const { name, kept } = view.before!, cleared = view.clearing ? `<div class="${PART}question" role="group" tabindex="-1" data-install-focus><p>${escape(t("workbench.plugin-update.clear-ask"))}</p></div>` : "";
+    return `${band}<div class="${PART}main" data-framed-scroll data-keep><h3 class="${PART}ask" tabindex="-1"${view.clearing ? "" : " data-install-focus"}>${escape(t("workbench.plugin-update.earlier-title", { name }))}</h3>${replaceLinesHtml(earlierShown(view))}${cleared}</div>`
+      + foot(view.clearing ? plain("unclear", t("workbench.plugin-update.keep-old"), "ghost") + plain("clear", t("workbench.plugin-update.clear-old"), "danger")
+        : plain("later", t("common.control.done"), "ghost") + (kept.clears ? plain("ask-clear", t("workbench.plugin-update.clear-old")) : "") + (kept.previous && !kept.went_back ? plain("back", t("workbench.plugin-update.restore"), "primary") : ""));
+  }
+  if (view.stage === "waiting") return `${band}<div class="${PART}result" data-tone="wait"><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><h3 role="status" tabindex="-1" data-install-focus>${escape(t("workbench.plugin-update.waiting-title"))}</h3>`
+    + `<p>${escape(inUseWords(view.in_use ?? []))}</p><p>${escape(t("workbench.plugin-update.waiting-note"))}</p>${note}<div class="${PART}acts" data-framed-area-foot>${plain("leave", t("workbench.plugin-update.not-now"), "ghost")}${talkOf(view.in_use ?? []) === undefined ? "" : plain("talk", t("workbench.plugin-update.open-talk"))}${plain("now", t("workbench.plugin-update.switch-now"))}</div></div>`;
+  if (view.stage === "failed" && view.earlier !== undefined && !sheet) return result("bad", t("workbench.plugin-update.unchanged"), view.failure || t("common.error.unavailable"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   // Nothing became of keeping it: it is installed all the same, and still on trial.
   if (view.stage === "failed" && view.keep !== undefined) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   if (view.stage === "loading" || !sheet) {
@@ -300,6 +351,13 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   if (view.stage === "done") {
     const chips = chip("shield", packageInstallSummary(t, view));
     const tried = startsTrial(sheet);
+    // The platform counted what came along: where it did not all, nothing here says that it did.
+    if (isUpdate(sheet)) {
+      const came = view.before ? cameAlong(view.before.kept) : [], lost = view.before?.kept.spaces.some(one => leftIn(one) > 0);
+      return result("ok", t(sheet.goes_back ? "workbench.plugin-update.restored" : "workbench.plugin-update.switched"),
+        t(sheet.goes_back ? sheet.effects?.numbered ? "workbench.plugin-update.back-numbered" : "workbench.plugin-update.restored-note" : lost ? "workbench.plugin-update.some-left" : "workbench.plugin-update.switched-note", name),
+        replaceLinesHtml(sheet.goes_back ? [] : came), button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
+    }
     return result("ok", tried ? t("workbench.package-install-card.trial-started") : upgrade ? t("workbench.package-install-card.replaced") : t("workbench.package-install-card.installed"),
       tried ? t("workbench.package-install-card.trial-started-note") : upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
       `<div class="${PART}chips" data-center>${chips}</div>`,
@@ -367,22 +425,24 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
     return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry, entry.account ?? w.name, note) : ""}</li>`;
   };
-  const asked = packageInstallTiles(sheet);
+  const asked = packageInstallTiles(sheet), update = isUpdate(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
   // Only expandable previews may be shortened. Other disclosures wrap inside the scrollable sheet.
   const changes = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" } as const;
-  const prompts = (sheet.agent_prompts ?? []).map(prompt => {
+  const prompt = (prompt: NonNullable<PackageInstallSheet["agent_prompts"]>[number]) => {
     const label = (prompt.change ? `${t(changes[prompt.change])} · ` : "")
       + t("workbench.package-install-card.role-instruction", { title: prompt.title, excerpt: prompt.excerpt });
     if (!prompt.body || prompt.body === prompt.excerpt) return strip("sparkles", label);
     return `<details class="${PART}prompt"><summary class="${PART}strip">${icon("sparkles")}<span title="${escape(label)}">${escape(label)}</span></summary><pre class="${PART}prompt-body">${escape(prompt.body)}</pre></details>`;
-  }).join("");
+  };
   const skillChanges = { ...changes, resources_changed: "workbench.settings-skills.files-changed" } as const;
-  const skills = (sheet.skills ?? []).map(skill => strip("zap", skill.change === "removed" ? `${t(changes.removed)} · ${skill.name}` : (skill.change ? `${t(skillChanges[skill.change])} · ` : "")
-    + t(skill.runs_scripts ? "workbench.package-install-card.skill-runs-code" : "workbench.package-install-card.skill", { name: skill.name, description: skill.description }))).join("");
+  const skill = (skill: NonNullable<PackageInstallSheet["skills"]>[number]) => strip("zap", skill.change === "removed" ? `${t(changes.removed)} · ${skill.name}` : (skill.change ? `${t(skillChanges[skill.change])} · ` : "")
+    + t(skill.runs_scripts ? "workbench.package-install-card.skill-runs-code" : "workbench.package-install-card.skill", { name: skill.name, description: skill.description }));
+  const prompts = (sheet.agent_prompts ?? []).filter(one => !update || !one.change).map(prompt).join(""), skills = (sheet.skills ?? []).filter(one => !update || !one.change).map(skill).join("");
   const together = sheet.turns_on?.length ? strip("plus", uiText.text("workbench.package-install-card.turns-on", { list: listArg(sheet.turns_on) })) : "";
   const missing = (sheet.requires ?? []).map(need => strip("circle-alert", need.provider ? t("workbench.package-install-card.needs-plugin", { plugin: need.provider, reason: need.reason })
     : t("workbench.package-install-card.needs-missing", { reason: need.reason }))).join("");
+  const background = (jobs: PackageInstallSheet["jobs"]) => !jobs.length ? "" : strip("clock", jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: jobs.length, first: jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: jobs[0]!.reason }));
   const artifactReads = sheet.artifact_reads?.length ? strip("file-text", uiText.text("workbench.package-install-card.artifact-reads", {
     types: listArg(sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`)),
   })) : "";
@@ -391,8 +451,24 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
         + (asked.length ? `<ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>` : "")
         + (asked.length ? `<p class="${PART}lasting">${escape(t("workbench.install-review.lasting"))}</p>` : "")
         + `<p class="${PART}access">${icon("eye")}<span>${escape(t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission))))}</span></p>` + artifactReads
-        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
+        + background(sheet.jobs)
         + prompts + skills + together + missing + "</section></div>";
+  if (update) {
+    const stops = stopLines(sheet), fresh = asked.filter(isNewTile), same = asked.filter(one => !isNewTile(one)), readsMore = Boolean(sheet.effects?.more.artifact_reads.length), way = replaceNote(sheet);
+    const title = t(stops.length ? "workbench.plugin-update.stop-title" : sheet.goes_back ? "workbench.plugin-update.back-title" : "workbench.plugin-update.title", name);
+    // What is new is asked for here; what stood before stands, and opens to every line of it.
+    const added = (fresh.length ? `<h4>${escape(t("workbench.plugin-update.new-permissions"))}</h4><ul class="${PART}tiles">${fresh.map(tile).join("")}</ul>` : "") + background(sheet.jobs.filter(job => job.fresh)) + (readsMore ? artifactReads : "")
+      + (sheet.agent_prompts ?? []).filter(one => one.change).map(prompt).join("") + (sheet.skills ?? []).filter(one => one.change).map(skill).join("") + together + missing;
+    const stands = `<details class="${PART}same"><summary class="${PART}strip">${icon("shield")}<span>${escape(same.length ? t(fresh.length ? "workbench.plugin-update.other-permissions-same" : "workbench.plugin-update.permissions-same", { count: same.length }) : t("workbench.plugin-update.nothing-more"))}</span></summary>`
+      + `<div>${same.length ? `<ul class="${PART}tiles">${same.map(tile).join("")}</ul>` : ""}<p class="${PART}access">${icon("eye")}<span>${escape(t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission))))}</span></p>${readsMore ? "" : artifactReads}${background(sheet.jobs.filter(job => !job.fresh))}${prompts}${skills}</div></details>`;
+    const acts = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
+      : `${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "<span></span>"}<span class="${PART}acts">${stops.length ? button("later", t("workbench.package-install-card.got-it")) : button("later", t("workbench.plugin-update.not-now"), "ghost") + button("confirm", t(sheet.goes_back ? "workbench.plugin-update.restore" : "workbench.plugin-update.use-new"), "primary")}</span>`;
+    return `${band}<div class="${PART}main" data-framed-scroll data-update${view.stage === "working" ? ' aria-busy="true" inert' : ""}><h3 class="${PART}ask" tabindex="-1" data-install-focus>${escape(title)}</h3>${replaceLinesHtml(stops.length ? stops : replaceLines(sheet))}${sheet.goes_back?.untried ? trustNote : ""}`
+      + `${stops.length ? `<p class="${PART}way">${escape(t("workbench.plugin-update.stop-note"))}</p>` : `${trialNote}${added}${stands}${way ? `<p class="${PART}way">${escape(way)}</p>` : ""}`}</div><footer class="${PART}foot" data-framed-area-foot>${acts}</footer>`;
+  }
+  const put_back = putBackStops(sheet);
+  if (put_back.length) return `${band}<div class="${PART}main" data-framed-scroll data-update><h3 class="${PART}ask" tabindex="-1" data-install-focus>${escape(t("workbench.plugin-update.put-back-stop-title", name))}</h3>${replaceLinesHtml(put_back)}<p class="${PART}way">${escape(t("workbench.plugin-update.put-back-stop-note"))}</p></div>`
+    + `<footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "<span></span>"}<span class="${PART}acts">${button("later", t("workbench.package-install-card.got-it"))}</span></footer>`;
   if (sheet.installed_elsewhere && view.stage !== "working") {
     // The same bytes are installed in another space: the person agreed to them once, so nothing is asked again; one press adds it here.
     const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t("workbench.package-install-card.already-installed-join"))}</span></p>`;
@@ -400,8 +476,10 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return `${band}<div class="${PART}main" data-framed-scroll>${head}${trustNote}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
   }
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
-  const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
+  // A plugin of somebody else's in its next version: the same facts, besides that the new content takes everything over. And their own, over data that was kept.
+  const changes_told = upgrade || sheet.tried ? replaceLinesHtml(replaceLines(sheet)) : "";
+  const footer = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", trying ? t("workbench.package-install-card.not-trying-now") : upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
       + `${button("confirm", trying ? t("workbench.package-install-card.agree-and-try") : upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
-  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${trustNote}${personalSpaceWarning}${trialNote}${predecessorNotice}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
+  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${trustNote}${personalSpaceWarning}${trialNote}${predecessorNotice}${replacement}${changes_told}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${footer}</footer>`;
 }

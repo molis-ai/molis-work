@@ -374,7 +374,7 @@
 |  | [`117-3` · 日报与工作接续技能包](reference/batches/117.md#batch-117-item-3)（原 `52-2`） |
 |  | [`117-4` · 定时简报、调度、设置与多日错过合并补跑](reference/batches/117.md#batch-117-item-4)（原 `52-1`） |
 |  | [`117-5` · 五套主动场景技能与默认配置](reference/batches/117.md#batch-117-item-5)（原 `64-4`） |
-|  | [`117-6` · 30 秒「认识你」访谈与记忆卡片衔接](reference/batches/117.md#batch-117-item-6)（原 `64-5`） |
+|  | [`117-6` · 认识一下：给助理取名，互相认识](reference/batches/117.md#batch-117-item-6)（原 `64-5`） |
 |  | [`117-7` · 主动发现、持续跟进与周期简报](reference/batches/117.md#batch-117-item-7)（原 `64-1`） |
 |  | [`117-8` · 安静准备（已删除观察试用 Shadow Trial）](reference/batches/117.md#batch-117-item-8)（原 `64-7`） |
 |  | [`117-10` · 助理里的终端（仅限本人，助理可读、接着办，共用底层 PTY 基础设施，[决定 111](reference/decisions.md#decision-111)）](reference/batches/117.md#batch-117-item-10) |

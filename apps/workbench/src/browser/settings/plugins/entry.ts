@@ -6,10 +6,11 @@ import type {
   PluginRetainedItem,
 } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { closedPermissions } from "../../closed-permissions.js";
+import { closedPermissions, unagreedPermissions } from "../../closed-permissions.js";
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { bindInstall } from "./install.js";
+import { changeIt, usedBy, versionBefore } from "./version.js";
 import { pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
 interface Outcome {
   name: string;
@@ -310,11 +311,16 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   const body = el("div", "plugin-trust-body");
   if (compact) body.append(status);
   const pending = plugin.pending_keep_data !== undefined;
-  const off = pending ? null : closedPermissions(plugin, {
+  const host: Parameters<typeof closedPermissions>[1] = {
     // The plugins of the personal space are listed from every project; what is off for them is that space's.
     route: act === homeApi ? (path) => "/projects/" + encodeURIComponent(PERSONAL_SPACE_PROJECT_ID) + path : (path) => projectApi.replace(/\/api$/, "") + path,
     changed: () => { ctx.focusedInstall = plugin.install_id; return Promise.all([ctx.readList("list"), ctx.readList("home")]); },
-  });
+  };
+  const off = pending ? null : closedPermissions(plugin, host), waiting = pending ? null : unagreedPermissions(plugin, host);
+  if (waiting) {
+    copy.append(el("span", "settings-muted", readText("workbench.plugin-update.unagreed-title", { count: plugin.unagreed_permissions!.length })));
+    body.append(waiting);
+  }
   if (off) {
     copy.append(el("span", "settings-muted", readText("workbench.closed-permissions.title", { count: plugin.closed_permissions!.length })));
     body.append(off);
@@ -352,7 +358,15 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
     });
     body.append(retry);
   }
-  if (plugin.uninstall_target && act !== homeApi) body.append(buildPluginControls(ctx, plugin));
+  if (plugin.uninstall_target && act !== homeApi) {
+    if (!pending) {
+      const before = versionBefore(ctx.page, plugin, host), change = changeIt(ctx.page, plugin);
+      if (change) { const own = el("div", "plugin-trust-actions"); own.append(change); body.prepend(own); }
+      if (before) body.append(before);
+      body.append(usedBy(ctx.page, plugin));
+    }
+    body.append(buildPluginControls(ctx, plugin));
+  }
   box.append(summary, body);
   const item = el("li");
   if (compact && act === homeApi) item.dataset.homeService = plugin.plugin_id;

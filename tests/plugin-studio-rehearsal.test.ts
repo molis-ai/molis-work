@@ -105,7 +105,7 @@ test("what a version would meet in a project once the plugin is kept is told whi
   const more = { ...sinks, beside: ", onDue: () => ({})" }, tried = await h.next(more), there = tried.spaces.find(({ held_back }) => held_back)!;
   assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, tried.problems.map(({ code, held_back }) => [code, held_back])], [true, true, 2, [["start-failed", true]]]);
   assert.deepEqual([tried.spaces.find(({ held_back }) => !held_back)!.findings, there.findings.map(({ code }) => code)], [[], ["installed-does-not-start", "start-failed"]]);
-  const view = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}/told`, { method: "POST", body: {} })).json() as StudioRehearsalView;
+  const { told: view } = await h.studio<{ told: StudioRehearsalView }>("update.told", { build_uuid: h.draft.build_uuid });
   assert.equal(view.spaces.find(({ held_back }) => held_back)!.name, "River night", "to the person, by its name");
   // What is wrong where it runs comes first, and that alone keeps it out.
   const worse = await h.next({ ...more, shown: "id, title, amount * 2 AS amount, note" });

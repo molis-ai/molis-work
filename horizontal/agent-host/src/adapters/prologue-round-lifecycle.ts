@@ -154,7 +154,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   };
   state.activeRuns.set(started.run.ref.id, { ...runControls(started, input.selectPrompt), compact: () => { assertAuthority(); started.control.compact(); },
     usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
-    mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
+    mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}), ...(input.second_look ? { secondLook: input.second_look } : {}),
     ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
     asked: input.original_input?.written_by === "person",
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
@@ -459,13 +459,15 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
 }
 
 /** A receipt on the run itself. Only the owner later decides what to do with the submitted data. */
-export function resultSubmissionTool(schema: NonNullable<AgentRoleDeclaration["result_schema"]>, sessionId: string, beforeEffect: () => Promise<void>, select?: SelectPrompt): DynamicTool {
+export function resultSubmissionTool(schema: NonNullable<AgentRoleDeclaration["result_schema"]>, sessionId: string, beforeEffect: () => Promise<void>, select?: SelectPrompt, refuse?: PrologueStartInput["refuse_result"]): DynamicTool {
   return {
     registration: { name: SUBMIT_RESULT_TOOL, description: TOOL_PROMPTS.submitResult.body,
       parameters: { ...schema }, effectKind: "read", timeoutMs: 10_000 },
     run: async ({ origin, args, signal }) => {
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.submitSession, select));
       assertJsonMatches(schema, args, (_kind, reason) => { throw new Error(reason); });
+      const refused = origin.run === undefined ? undefined : await refuse?.(args as Record<string, unknown>, { session_id: sessionId, run_id: origin.run });
+      if (refused !== undefined) throw new Error(refused);
       await beforeEffect();
       signal?.throwIfAborted();
       return toolReply(TOOL_PROMPTS.submitReceipt, select);

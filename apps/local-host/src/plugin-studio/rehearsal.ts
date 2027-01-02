@@ -232,6 +232,8 @@ class OnCopy {
     const { definition: { manifest }, context } = this.#plugin, declared = manifest.databases?.partition, { database } = context.services ?? {}, refused = new Set<string>();
     if (!declared || !database) return refused;
     const { tables } = describeSqliteBaseline(declared), old = new Set((declared.moved ?? []).map(({ from }) => fold(from))), undone = new Error("Tried, and undone");
+    // What refers to a row from a table it copies from is SQLite's to follow: no statement of the version's goes there.
+    const shapes = Object.fromEntries(Object.entries(tables).filter(([table]) => !old.has(fold(table))));
     for (const [table, { columns }] of Object.entries(tables)) {
       const key = onlyKey(columns);
       if (!key || old.has(fold(table))) continue;
@@ -240,7 +242,7 @@ class OnCopy {
           const row = tx.get(`SELECT * FROM ${quoted(table)} ORDER BY ${quoted(key)} LIMIT 1`), id = row?.[key];
           if (!row || id === null || id === undefined) throw undone;
           tx.run(`UPDATE ${quoted(table)} SET ${quoted(key)} = ${quoted(key)} WHERE ${quoted(key)} = ?`, [id]);
-          takeOut({ prepare: sql => ({ all: (...values) => [...tx.all(sql, values)], run: (...values) => tx.run(sql, values) }) }, tables, { table, key, id: id as string | number });
+          takeOut({ prepare: sql => ({ all: (...values) => [...tx.all(sql, values)], run: (...values) => tx.run(sql, values) }) }, shapes, { table, key, id: id as string | number });
           tx.run(`INSERT INTO ${quoted(table)} (${Object.keys(row).map(quoted).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`, Object.values(row));
           throw undone;
         });

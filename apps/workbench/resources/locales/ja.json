@@ -17374,7 +17374,7 @@
     "workbench.plugin-update.found.entry-came-back": "{count} 件は削除してもまた現れます",
     "workbench.plugin-update.found.old-table-written": "新しいバージョンは以前のデータを変更するため、戻してもいまと同じになりません",
     "workbench.plugin-update.found.columns-undone": "元の形のままのデータがあり、新しいバージョンでは正しく読めない可能性があります",
-    "workbench.plugin-update.found.row-refused": "これまでと同じ形の項目を、新しいバージョンでは保存できません",
+    "workbench.plugin-update.found.row-refused": "新しいバージョンでは、変更や削除ができない項目、または同じ形で追加できない項目があります",
     "workbench.plugin-update.found.reminder-refused": "予定されている通知 {count} 件を、新しいバージョンは認識できません",
     "workbench.plugin-update.found.import-refused": "渡した表を、新しいバージョンでは取り込めません",
     "workbench.plugin-update.found.no-way-back": "切り替えると、前のバージョンに戻せない可能性があります",

@@ -267,8 +267,8 @@ test("S-plugin-earlier-version the version gone back to changes and deletes as i
   h.sql("INSERT INTO trips VALUES ('t1', 'Osaka'), ('t2', 'Kobe'), ('t3', 'Nara'); UPDATE entries SET trip = 't1' WHERE id = 'r1'; UPDATE entries SET trip = 't2' WHERE id = 'r2'");
   const second = (on?: string): Money => ({ ...SECOND, ...kept, schema: `${trips}; ${under("entries")}; ${under("entries_2", on)}`, start: moves().replace("(id, title, amount, note) VALUES (?, ?, ?, ?)", "(id, title, amount, note, trip) VALUES (?, ?, ?, ?, ?)").replace("row.note]", "row.note, row.trip]") });
   // One that would hold on to what the old version deletes is told to have no way back before it goes in.
-  const ways = async (change: Money) => { const { spaces } = await h.next(change); return spaces[0]!.findings.filter(({ code }) => code === "no-way-back"); };
-  assert.deepEqual([(await ways(second(""))).map(({ table }) => table), await ways(second())], [["trips"], []]);
+  const ways = async (change: Money) => { const { spaces } = await h.next(change); return spaces[0]!.findings.filter(({ code }) => code === "no-way-back" || code === "row-refused"); };
+  assert.deepEqual([(await ways(second(""))).map(({ code, table }) => [code, table]), await ways(second())], [[["no-way-back", "trips"]], []]);
   await h.replace(second());
   await h.shown();
   await h.back();

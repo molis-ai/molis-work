@@ -19288,7 +19288,7 @@
     },
     "workbench.plugin-update.found.old-table-written": "The new version changes the old copy, so going back won’t be the same as now",
     "workbench.plugin-update.found.columns-undone": "Some data is still stored the old way, and the new version may misread it",
-    "workbench.plugin-update.found.row-refused": "The new version can’t save an item like the ones you have",
+    "workbench.plugin-update.found.row-refused": "In the new version, some items can’t be changed or deleted, or another one like them can’t be saved",
     "workbench.plugin-update.found.reminder-refused": {
       "plural_arg": "count",
       "forms": {

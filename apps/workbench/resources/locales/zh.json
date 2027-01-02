@@ -17449,7 +17449,7 @@
     "workbench.plugin-update.found.entry-came-back": "有 {count} 条删掉以后会再出现",
     "workbench.plugin-update.found.old-table-written": "新的那版会改动以前的那份，换回以后和现在不一样",
     "workbench.plugin-update.found.columns-undone": "有的内容还按原来的样子存着，新的那版可能读不对",
-    "workbench.plugin-update.found.row-refused": "照原来的样子再添一条，新的那版存不进去",
+    "workbench.plugin-update.found.row-refused": "有的内容在新的那版里改不了、删不掉，或者照样再添一条存不进去",
     "workbench.plugin-update.found.reminder-refused": "有 {count} 个还没到点的提醒，新的那版不认",
     "workbench.plugin-update.found.import-refused": "你交来的表，新的那版放不进去了",
     "workbench.plugin-update.found.no-way-back": "换上以后，可能换不回原来那版",

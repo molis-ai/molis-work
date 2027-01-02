@@ -31,6 +31,6 @@
     "google-calendar.permission.secret.reason": "Use your securely stored Google Calendar connection credentials",
     "google-calendar.does.things": "events",
     "google-calendar.does.writes": "creating or changing events",
-    "google-calendar.does.watches": "recent and upcoming events on your primary calendar"
+    "google-calendar.does.watches": "recent and upcoming events on your primary calendar, and the invitations and changes {assistant} waits for"
   }
 }

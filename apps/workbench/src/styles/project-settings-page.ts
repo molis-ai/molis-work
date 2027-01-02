@@ -50,7 +50,21 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     & :is(.settings-section > h2) { margin: 12px 0 4px; font-size: 13px; font-weight: var(--weight-title, 600); letter-spacing: -.01em; }
   }
   .assistant-capability-effect { color: var(--muted); font-size: 12px; white-space: nowrap; }
-  /* 同步 draws its lines in its own program and cannot be opened without a signed-in space, so its row keeps the layout it had (specs/screen-polish/p5-settings.md). */
+  .sync-overview, :is([data-sync-actions], [data-sync-draft], [data-version-actions]):not([hidden]) {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px;
+  }
+  .sync-overview { padding: 14px 0; border-block: 1px solid var(--line); line-height: 1.6; overflow-wrap: anywhere; }
+  .sync-overview > :first-child { flex: 1 1 240px; min-width: 0; }
+  [data-sync-account]:empty, [data-sync-count]:empty { display: none; }
+  [data-sync-status]:not(.mw-loading)::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: var(--muted); }
+  [data-sync-status][data-sync-complete=true]::before { background: var(--green); }
+  [data-sync-status][data-attention=true]::before { background: var(--amber); }
+  [data-sync-conflicts]:not(:empty) { margin-top: 16px; padding: 4px 16px 12px; background: var(--amber-soft); border-inline-start: 3px solid var(--amber); overflow-wrap: anywhere; }
+  [data-sync-count]:not(:empty) { padding: 2px 6px; border-radius: var(--r-control); font-size: 12px; background: var(--amber-soft); white-space: normal; }
+  [data-sync-draft] { color: var(--accent-strong); }
+  [data-sync-quota][style*="--sync-used"]::before { content: ""; display: inline-block; width: clamp(40px, 12cqi, 96px); height: 5px; margin-inline-end: 8px; border-radius: 5px; vertical-align: middle; background: linear-gradient(to right, var(--accent) var(--sync-used, 0%), var(--line) var(--sync-used, 0%)); }
+  [data-sync-quota-rows] { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 13px; }
+  [data-sync-quota-rows] dd { margin: 0; }
   .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; min-height: 60px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
   :is(.project-preferences-page, .settings-stage) {
     & .settings-section:not(.mw-settings-section) > :last-child { border-bottom: 0; }
@@ -212,6 +226,12 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   }
 
   .settings-segmented { display: flex; flex: none; padding: 4px; gap: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--nav-bg); }
+  .settings-document :is([data-storage-views], [data-deleted-kinds], [data-history-views] > [data-view-switch]) {
+    border: 0; flex-wrap: wrap; max-width: 100%;
+    & > button { white-space: normal; overflow-wrap: anywhere; }
+  }
+  [data-deleted-rows] .mw-setting-row__copy { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+  [data-deleted-rows] .mw-setting-row__copy > span:not([data-slot=badge]) { order: 1; flex-basis: 100%; }
   .settings-segmented[data-ui-language-options] { flex-wrap: wrap; max-width: 100%; }
   .settings-segmented > :is(button, a) { display: flex; align-items: center; justify-content: center; min-height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); background: transparent; text-decoration: none; font-size: 12px; white-space: nowrap; box-shadow: none; }
   .settings-segmented > :is([aria-pressed="true"], [aria-current="true"]) { border-color: var(--line); color: var(--ink); background: var(--paper); box-shadow: var(--lift-1); }

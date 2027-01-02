@@ -197,7 +197,6 @@
     "plugin-builder.page.look.right": "符合预期",
     "plugin-builder.page.look.wrong": "不符合",
     "plugin-builder.page.look.mend.said": "我试了，这些不对：{names}。改好。",
-    "plugin-builder.page.proof.earlier": "沿用 {at} 版本的验证结果",
     "plugin-builder.page.proof.an-action": "一个操作",
     "plugin-builder.page.proof.compared": "{action}的 {total} 项预期中，{matched} 项相符",
     "plugin-builder.page.proof.count": "预期 {expected} 条，实际读回 {actual} 条",

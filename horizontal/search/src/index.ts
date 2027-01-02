@@ -36,7 +36,7 @@ export class SearchService {
   private readonly budgetMs: number;
   private readonly refreshDelayMs: number;
   private readonly inflight = new Map<string, Promise<void>>();
-  private readonly queuedSync = new Map<string, { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice | undefined; promise: Promise<void> }>();
+  private readonly queuedSync = new Map<string, { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice; promise: Promise<void> }>();
   private changeSeq = 0;
   private readonly changed = new Map<string, number>();
   private readonly cleared = new Map<string, number>();
@@ -310,14 +310,16 @@ export class SearchService {
     const wanted = Math.max(notice?.sequence ?? changed ?? 0, clearedSequence(this.cleared, source.project_id, source.reference.provider_id));
     if (running) {
       if (!wanted || (this.syncedSeq.get(source.key) ?? 0) >= wanted) return running;
+      // By its turn the source may be registered anew: what it was told by now is then not what it is.
+      notice ??= { sequence: wanted, observedAt: this.changeSeq };
       const queued = this.queuedSync.get(source.key);
       if (queued) {
-        if (!queued.notice || (notice && notice.sequence > queued.notice.sequence)) {
+        if (notice.sequence > queued.notice.sequence) {
           queued.source = source; queued.owner = owner; queued.notice = notice;
         }
         return queued.promise;
       }
-      const entry: { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice | undefined; promise: Promise<void> } = { source, owner, notice, promise: Promise.resolve() };
+      const entry: { source: SourceView; owner: () => Promise<Owner>; notice: RefreshNotice; promise: Promise<void> } = { source, owner, notice, promise: Promise.resolve() };
       entry.promise = running.catch(() => undefined).then(() => {
         if (this.queuedSync.get(source.key) === entry) this.queuedSync.delete(source.key);
         return this.sync(entry.source, entry.owner, entry.notice);

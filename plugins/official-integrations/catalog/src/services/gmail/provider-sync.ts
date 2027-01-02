@@ -77,12 +77,12 @@ async function readMissingText(id: string, payload: unknown, read: (path: string
 }
 
 /** Both interactive readers use the current account's request, which throws its own errors. If Google left a gap, say so before the text. */
-export async function readMessageBody(id: string, payload: GmailPart, get: (path: string) => Promise<Record<string, unknown>>) {
+export async function readMessageBody(id: string, payload: GmailPart, get: (path: string) => Promise<Record<string, unknown>>): Promise<{ body: string; reason?: string; /** Without the notice: what of it could be read. */ text: string }> {
   await readMissingText(id, payload, async path => ({ ok: true, json: await get(path) }));
   const { text: body, incomplete } = messageText(payload);
-  if (!incomplete) return { body };
+  if (!incomplete) return { body, text: body };
   const notice = gmailSays("gmail.mail.incomplete");
-  return body.trim() ? { body: `${notice}\n\n${body}` } : { body: "", reason: notice };
+  return { text: body, ...(body.trim() ? { body: `${notice}\n\n${body}` } : { body: "", reason: notice }) };
 }
 
 /** A mail that is itself one file has no part to name: Google's id of the whole mail is empty. */
@@ -245,13 +245,11 @@ function gmailMessageOccurredAt(msgJson: Record<string, unknown>, headers: Array
 const EXTERNAL_ID = "gmail-msg-";
 /** A conversation is waited for: a mail that begins one makes it, and each that comes into it changes it. */
 export const GMAIL_THREAD = "gmail_thread";
-/** A mail may be listed this much later than it is dated. */
-const LATE_MS = 60 * 60_000;
 
 function mapMessageDetailToItem(
   msgJson: Record<string, unknown>,
   fallbackId: string,
-  opts: { accountEmail: string; labelIds: string[]; nowMs?: number; outline?: boolean; /** It came in from then on, by Google's clock: an older one is listed for what was done to it since, and is no news of its conversation. */ newSince?: number },
+  opts: { accountEmail: string; labelIds: string[]; nowMs?: number; outline?: boolean; /** How it is told of to who waits for its conversation. Left out: something was done to a mail that is there, which is no news of it. */ news?: "came" | "listed" },
 ): IntegrationProviderItem | null {
   const payload = msgJson.payload;
   if (!isRecord(payload) || !Array.isArray(payload.headers)) return null;
@@ -271,7 +269,7 @@ function mapMessageDetailToItem(
   const { text, incomplete } = messageText(payload as GmailPart);
   const body = text.trim(), attachments = messageAttachments(payload as GmailPart), occurredAt = gmailMessageOccurredAt(msgJson, headers, opts.nowMs), { threadId } = msgJson;
   return {
-    ...(typeof threadId === "string" && threadId && !(opts.newSince !== undefined && Date.parse(occurredAt) < opts.newSince) ? { message: { kind: GMAIL_THREAD, id: threadId, revision: id, ...(threadId === id ? { what: "made" as const } : {}) } } : {}),
+    ...(typeof threadId === "string" && threadId && opts.news ? { message: { kind: GMAIL_THREAD, id: threadId, revision: id, ...(threadId === id ? { what: "made" as const } : {}), ...(opts.news === "listed" ? { listed: true as const } : {}) } } : {}),
     externalId: `${EXTERNAL_ID}${id}`,
     title: subject,
     summary: snippet || subject,
@@ -375,23 +373,11 @@ async function gmailGetJson(
   return { ok: true, json };
 }
 
-/** What came into the range from then on, for somebody who begins to wait, and the position the mailbox had just before it was asked. */
-export async function runSince(ctx: GmailFetchContext, since: string): Promise<IntegrationProviderSyncResult> {
-  const profile = await fetchProfileHighWaterMark(ctx);
-  if (!profile.ok) return profile;
-  const list = await fetchMessagesList(ctx, undefined, `after:${Math.floor(Date.parse(since) / 1_000)}`);
-  if (!list.ok) return list;
-  const details = await fetchDetails({ ctx, ids: "ids" in list ? list.ids : [], accountEmail: profile.emailAddress });
-  if (!details.ok) return details;
-  const cursor = buildGmailLiveCursor({ historyId: profile.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: profile.emailAddress, listing: undefined });
-  return cursor.ok ? { ok: true, mode: "live", items: [...details.byId.values()].reverse(), cursor: cursor.cursor } : providerFailure("profile", { reason: "malformed" });
-}
-
 /**
- * One batch of everything in the range, from the start or from where the last batch ended (`from`). History is followed from the position the
+ * One batch of everything in the range, or of what is dated from `since` on, from the start or from where the last batch ended (`from`). History is followed from the position the
  * mailbox had before the first page, so what changes while the batches are read is read after them.
  */
-export async function runFullSync(ctx: GmailFetchContext, from?: GmailLiveCursor): Promise<IntegrationProviderSyncResult> {
+export async function runFullSync(ctx: GmailFetchContext, from?: GmailLiveCursor, since?: string): Promise<IntegrationProviderSyncResult> {
   let start: { historyId: string; emailAddress: string };
   if (from?.account_email) start = { historyId: from.historyId, emailAddress: from.account_email };
   else {
@@ -400,16 +386,16 @@ export async function runFullSync(ctx: GmailFetchContext, from?: GmailLiveCursor
     if (!profile.ok) return profile;
     start = profile;
   }
-  const pageToken = from?.account_email ? from.listing : undefined;
-  const list = await fetchMessagesList(ctx, pageToken);
+  const pageToken = from?.account_email ? from.listing : undefined, within = from ? from.within : since;
+  const list = await fetchMessagesList(ctx, pageToken, within && `after:${Math.floor(Date.parse(within) / 1_000)}`);
   if (!list.ok) return list;
   // Google no longer knows the page (the app was closed for long): the range is read from its start again, and what is here already stays one.
-  if ("expired" in list) return Math.abs(Date.parse(nowIso(ctx.nowMs)) - Date.parse(from!.at)) < PAGE_KEPT_MS ? providerFailure("list", { httpStatus: 400, reason: "http" }) : runFullSync(ctx);
+  if ("expired" in list) return Math.abs(Date.parse(nowIso(ctx.nowMs)) - Date.parse(from!.at)) < PAGE_KEPT_MS ? providerFailure("list", { httpStatus: 400, reason: "http" }) : runFullSync(ctx, undefined, within);
   if (list.nextPageToken !== undefined && list.nextPageToken === pageToken) return providerFailure("list", { reason: "malformed" });
-  const details = await fetchDetails({ ctx, ids: list.ids, accountEmail: start.emailAddress });
+  const details = await fetchDetails({ ctx, ids: list.ids, accountEmail: start.emailAddress, news: () => "listed" });
   if (!details.ok) return details;
   const cursor = buildGmailLiveCursor({
-    historyId: start.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: start.emailAddress, listing: list.nextPageToken,
+    historyId: start.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: start.emailAddress, listing: list.nextPageToken, ...(list.nextPageToken ? { within } : {}),
   });
   if (!cursor.ok) return providerFailure("profile", { reason: "malformed" });
   return { ok: true, mode: "live", items: [...details.byId.values()], cursor: cursor.cursor, ...(list.nextPageToken ? { more: true } : {}) };
@@ -443,7 +429,7 @@ async function fetchMessagesList(ctx: GmailFetchContext, pageToken?: string, wit
   return { ok: true, ids: [...ids], ...(next ? { nextPageToken: next } : {}) };
 }
 
-export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailLiveCursor): Promise<IntegrationProviderSyncResult> {
+export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailLiveCursor, since?: string): Promise<IntegrationProviderSyncResult> {
   const profile = await fetchProfileHighWaterMark(ctx);
   if (!profile.ok) return profile;
   let state: GmailHistoryReduceState = initialGmailHistoryReduceState(startCursor);
@@ -454,13 +440,13 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
     const url = buildHistoryListUrl({ startHistoryId: startCursor.historyId, pageToken, maxResults: HISTORY_PAGE_RESULTS, historyTypes: HISTORY_TYPES });
     const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${url}`, "history", { skipStatuses: [404] });
     if (!result.ok) return result;
-    // Gmail no longer keeps the position: history cannot say what changed since it, so the whole range is read again, once.
-    if ("skipped" in result) return runFullSync(ctx);
+    // Gmail no longer keeps the position: history cannot say what changed since it, so the whole range is read again, once. Who waits is told what came since.
+    if ("skipped" in result) return runFullSync(ctx, undefined, since);
     const decision = reduceGmailHistoryPage(state, {
       historyId: result.json.historyId, nextPageToken: result.json.nextPageToken, history: result.json.history,
     }, { at: nowIso(ctx.nowMs), scope: ctx.scope, accountEmail: profile.emailAddress });
     if (decision.kind === "continue") {
-      state = { messageIds: decision.messageIds, pagesSeen: decision.pagesSeen, cursor: decision.cursor, startHistoryId: decision.startHistoryId };
+      state = { messageIds: decision.messageIds, arrived: decision.arrived, pagesSeen: decision.pagesSeen, cursor: decision.cursor, startHistoryId: decision.startHistoryId };
       pageToken = decision.nextPageToken;
     } else if (decision.kind === "complete") {
       completed = decision; break;
@@ -468,7 +454,7 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
   }
   if (!completed) return providerFailure("history", { reason: "malformed" });
 
-  const details = await fetchDetails({ ctx, ids: completed.messageIds, accountEmail: profile.emailAddress, newSince: Date.parse(startCursor.at) - LATE_MS });
+  const arrived = new Set(completed.arrived), details = await fetchDetails({ ctx, ids: completed.messageIds, accountEmail: profile.emailAddress, news: id => arrived.has(id) ? "came" : undefined });
   if (!details.ok) return details;
   const items: IntegrationProviderItem[] = [];
   for (const id of completed.messageIds) {
@@ -479,7 +465,7 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
   return { ok: true, mode: "live", items, cursor: completed.candidateCursor, ...(completed.more ? { more: true } : {}) };
 }
 
-async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accountEmail: string; newSince?: number }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {
+async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accountEmail: string; news: (id: string) => "came" | "listed" | undefined }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {
   const { ctx } = opts;
   const byId = new Map<string, IntegrationProviderItem>();
   const raceSkipped = new Set<string>();
@@ -498,7 +484,7 @@ async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accou
     const failed = await readMissingText(id, result.json.payload, path =>
       gmailGetJson(ctx, `https://${GMAIL_HOST}${path}`, "detail", { skipStatuses: [404, 410], tooLarge: async () => ({ ok: true, skipped: true }) }));
     if (failed) return failed;
-    const item = mapMessageDetailToItem(result.json, id, { accountEmail: opts.accountEmail, labelIds, nowMs: ctx.nowMs, outline: result.outline === true, newSince: opts.newSince });
+    const item = mapMessageDetailToItem(result.json, id, { accountEmail: opts.accountEmail, labelIds, nowMs: ctx.nowMs, outline: result.outline === true, news: opts.news(id) });
     if (!item) return providerFailure("detail", { reason: "malformed" });
     byId.set(id, item);
   }

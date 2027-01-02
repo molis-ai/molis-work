@@ -26,7 +26,7 @@ function reader(driver: ConnectorDriver, control: () => ConnectorCallControl) {
     },
     /** What one pull tells whoever waits, event by event. */
     async told(cursor: unknown = null, since?: string) {
-      const result = await driver.poll({ cursor: structuredClone(cursor), ...(since ? { intent: { sync_mode: "first_read", since } } : {}) }, control());
+      const result = await driver.poll({ cursor: structuredClone(cursor), ...(since ? { intent: { since } } : {}) }, control());
       assert.ok(result.ok, JSON.stringify(result));
       return { messages: result.events.map(({ message }) => message), cursor: result.cursor_after };
     },

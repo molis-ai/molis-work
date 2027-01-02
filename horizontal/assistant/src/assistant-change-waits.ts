@@ -670,7 +670,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const connection_id = await ports.services!.account(work, of, named?.account ?? account), subject = name === undefined ? undefined : { plugin_uuid, kind, id: serviceSubjectId(connection_id, name) };
     if (states && !states.every(one => of.states?.includes(one))) throw stateNone(name ?? kind, of.states ?? []);
     // The service before the thing itself: what comes between the two is heard of next time.
-    const heard = await hearOf(ports.services!, work, of, { integration_id, connection_id, ...(target ? { target: name! } : {}), cursor: null, first: true, since: began }, change_id, now, AbortSignal.any([stopped.signal, ...(signal ? [signal] : [])])), { failed } = heard;
+    const heard = await hearOf(ports.services!, work, of, { integration_id, connection_id, ...(target ? { target: name! } : {}), cursor: null, first: true, since: began, began }, change_id, now, AbortSignal.any([stopped.signal, ...(signal ? [signal] : [])])), { failed } = heard;
     // Its plugin did not ask for it: that is no name of such a thing, as its reader says too, or the request was not let out.
     if (failed === "configuration" && subject && may(subject) && await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid).catch(() => undefined) === "gone") throw noneHere();
     // Nobody is left to wait for what is not heard of.

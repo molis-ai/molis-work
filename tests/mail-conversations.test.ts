@@ -6,6 +6,7 @@ import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/p
 import type { ConnectorMessage } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { hearOf, type HearsFrom, type ServiceKind, type ServiceMessages } from "../horizontal/assistant/dist/assistant-waited-messages.js";
 import { servicePluginOf } from "./fixtures/assistant-service-waits.js";
 import { catalogHome, later } from "./fixtures/catalog-source.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -17,38 +18,67 @@ import { openTestHome } from "./fixtures/test-home.js";
 const at = (minutes: number) => new Date(Date.parse("2026-12-28T01:00:00Z") + minutes * 60_000).toISOString().replace(".000Z", "Z");
 const letter = (id: string, minutes: number, more: Partial<FakeLetter> = {}): FakeLetter => ({ id, thread: id, from: "王 <wang@venue.example>", subject: "场地", at: at(minutes), body: "收到。", ...more });
 
-test("S-97 120-4 Gmail tells of each conversation a mail came into since somebody began to wait, reads no more of the inbox than that, and not of old mail that was only labelled", async () => {
+test("S-97 120-4 Gmail tells of each conversation a mail came into, however many came at once, and not of one that only got a label", async () => {
   const { world, answer } = mailThings();
   let clock = Date.parse(at(0));
   const provider = createGmailProvider({ accessToken: "fixture", scope: "in:inbox", getNowMs: () => clock, fetchImpl: async (url, init) => await answer(url, { method: "GET", headers: init?.headers as Record<string, string>, body: "" }) });
-  const pull = async (cursor: unknown, since?: string) => { world.asked = []; const synced = await provider.sync({ cursor, ...(since ? { since } : {}) }, connectorControl()); assert.ok(synced.ok, JSON.stringify(synced)); return { told: synced.items.map(({ message }) => message && [message.id, message.what ?? "changed", message.revision]), cursor: synced.cursor }; };
-  world.letters = [...Array.from({ length: 30 }, (_, n) => letter(`old${n}`, -9_000 - n)), letter("a", -600), letter("b", -2)];
+  const pull = async (cursor: unknown, since?: string) => { world.asked = []; const synced = await provider.sync({ cursor, ...(since ? { since } : {}) }, connectorControl()); assert.ok(synced.ok, JSON.stringify(synced)); return { told: synced.items.map(({ message }) => message && [message.id, message.what ?? "changed", message.revision, ...(message.listed ? ["listed"] : [])]), cursor: synced.cursor, more: synced.more ?? false }; };
+  world.come(...Array.from({ length: 30 }, (_, n) => letter(`old${n}`, -9_000 - n)), letter("a", -600), letter("b", -2), letter("held", -30, { in: "SPAM" }));
   const begun = await pull(null, at(-3));
-  assert.deepEqual([begun.told, world.asked.length], [[["b", "made", "b"]], 3]);
+  assert.deepEqual([begun.told, world.asked.length], [[["b", "made", "b", "listed"]], 3], "no more of the inbox is read than that");
+  // A reply to the one of this morning, one the person wrote, and a new one; an old one gets a star, and one is taken out of spam.
+  world.come(letter("a2", 1, { thread: "a", body: "报价 4800 元" }), letter("a3", 1, { thread: "a", in: "SENT" }), letter("c", 2)); world.label("old3", "STARRED"); world.label("b", "STARRED"); world.label("held", "INBOX");
   clock += 120_000;
-  // A reply to the one of this morning, one the person wrote, and a new one; an old one gets a star.
-  world.letters.push(letter("a2", 1, { thread: "a", body: "报价 4800 元" }), letter("a3", 1, { thread: "a", sent: true }), letter("c", 2)); world.labelled.push({ id: "old3", after: 33 });
-  const next = await pull(begun.cursor);
-  assert.deepEqual(next.told, [["a", "changed", "a2"], ["c", "made", "c"], undefined]);
-  clock += 120_000;
-  assert.deepEqual((await pull(next.cursor)).told, []);
+  const next = await pull(begun.cursor, at(0));
+  assert.deepEqual(next.told, [["a", "changed", "a2"], ["c", "made", "c"], undefined, undefined, ["held", "made", "held"]]);
+  // The computer slept for ten hours: more came than one batch holds.
+  world.come(...Array.from({ length: 40 }, (_, n) => letter(`n${n}`, 10 + n * 15)));
+  clock += 10 * 3_600_000;
+  const night = await pull(next.cursor, at(2)), morning = await pull(night.cursor, at(2));
+  assert.deepEqual([night.told.length, night.more, morning.more], [25, true, false]);
+  assert.deepEqual([...night.told, ...morning.told].map(one => one?.[0]), Array.from({ length: 40 }, (_, n) => `n${n}`));
+  // Nine days on, Google no longer keeps the place: who waits reads what came since it last heard, page by page, and not the inbox.
+  world.kept_from = 1_000;
+  world.come(...Array.from({ length: 60 }, (_, n) => letter(`later${n}`, 700 + n)));
+  const back = await pull(morning.cursor, at(690)), rest = await pull(back.cursor, at(690));
+  assert.deepEqual([back.told.length, back.more, rest.more, rest.told.length], [50, true, false, 10]);
+  assert.ok([...back.told, ...rest.told].every(one => one?.[0]?.toString().startsWith("later") && one[3] === "listed"));
+  // Feed takes all there is, as before.
+  assert.equal((await pull(morning.cursor)).more, true);
 });
 
-test("S-97 120-4 Outlook lists its newest mail again each time and tells only of what came since", async t => {
+test("S-97 120-4 Outlook lists its newest mail each time, back to where somebody began to wait", async t => {
   const { world, answer } = mailThings(), home = await catalogHome(t);
   home.answer(answer);
-  const source = await home.source("outlook"), said = (messages: readonly (ConnectorMessage | undefined)[]) => messages.map(message => message && [message.kind, message.id, message.revision]);
-  world.letters = [letter("a", -600), letter("b", -2, { thread: "AAQk/b+c=" })];
+  const source = await home.source("outlook"), said = (messages: readonly (ConnectorMessage | undefined)[]) => messages.map(message => message && [message.kind, message.id, message.revision, message.listed]);
+  world.come(letter("a", -600), letter("b", -2, { thread: "AAQk/b+c=" }));
   const begun = await source.told(null, at(-3));
-  assert.deepEqual(said(begun.messages), [["outlook_conversation", "AAQk/b+c=", "b"], ["outlook_conversation", "a", "a"]], "as it is asked first it lists a page, and who waits takes what is late enough");
-  world.letters.push(letter("a2", 1, { thread: "a" }));
-  const next = await source.told(later(begun.cursor));
-  assert.deepEqual(said(next.messages), [["outlook_conversation", "a", "a2"], undefined, undefined]);
-  // One of the same moment as the last is news, and only once.
-  world.letters.push(letter("d", 1));
-  const more = await source.told(later(next.cursor));
-  assert.deepEqual(said(more.messages).filter(Boolean), [["outlook_conversation", "d", "d"]]);
-  assert.deepEqual(said((await source.told(later(more.cursor))).messages).filter(Boolean), []);
+  assert.deepEqual(said(begun.messages), [["outlook_conversation", "AAQk/b+c=", "b", true], ["outlook_conversation", "a", "a", true]]);
+  world.come(...Array.from({ length: 70 }, (_, n) => letter(`n${n}`, n)));
+  assert.equal((await source.told(null, at(-3))).messages.length, 50);
+  assert.deepEqual((await source.told(later(begun.cursor))).messages.slice(0, 2).map(message => message?.id), ["n69", "n68"]);
+});
+
+test("S-97 120-4 what stands on a list is news once: not what was there as somebody began to wait, and also when it shows up after something later", async () => {
+  const kind: ServiceKind = { plugin_uuid: "p", integration_id: "mail", service: "Mail", kind: "letter", use: { service_id: "mail", methods: ["token"] } };
+  let clock = Date.parse(at(0)), list: readonly (readonly [string, number, string?])[] = [], listed = true, failure: string | undefined;
+  const services = { async pull() { return { result: failure ? { ok: false, failure } : { ok: true, cursor_after: clock, events: list.map(([id, minutes, revision = id]) => ({ raw_event_id: id, occurred_at: at(minutes), message: { kind: "letter", id, revision, ...(listed ? { listed } : {}) } })) } }; } } as unknown as ServiceMessages;
+  let from: HearsFrom = { integration_id: "mail", connection_id: "a", cursor: null, first: true, since: at(0), began: at(0) };
+  const hear = async (minutes: number, ...now: typeof list) => { clock = Date.parse(at(minutes)); list = now; const heard = await hearOf(services, {} as never, kind, from, "wait", () => new Date(clock), new AbortController().signal); from = heard.from; return heard.messages.map(({ id, revision }) => id === revision ? id : `${id}:${revision}`); };
+  const before = [["old", -5_000], ["just-before", -10]] as const;
+  assert.deepEqual(await hear(1, ["new", 0.5], ...before), ["new"]);
+  assert.deepEqual(await hear(3, ["fast", 2.5], ["new", 0.5], ...before), ["fast"]);
+  // Dated before the last that was told, and even before the wait: it was not there then.
+  assert.deepEqual(await hear(5, ["fast", 2.5], ["slow", 2], ["new", 0.5], ["held", -5], ...before), ["slow", "held"]);
+  assert.deepEqual(await hear(7, ["fast", 2.5, "again"], ["slow", 2], ["held", -5], ...before, ["older", -6_000]), ["fast:again"]);
+  // The place is lost a week later: what was told of is not told again, and last year's mail is none.
+  failure = "stale_history"; assert.deepEqual(await hear(10_000), []); failure = undefined;
+  assert.deepEqual([from.cursor, from.first, from.since], [null, true, new Date(at(7)).toISOString()]);
+  assert.deepEqual(await hear(10_001, ["week", 9_000], ["fast", 2.5, "again"], ["slow", 2], ...before, ["older", -6_000]), ["week"]);
+  // What just happened needs no list: an old one that is moved into the inbox is none that came, one that was told of is not told again.
+  listed = false;
+  assert.deepEqual(await hear(10_003, ["moved", -5_000], ["week", 9_000], ["late", 3]), ["late"]);
+  assert.equal(Object.keys(from.known!).length, 1, "no more is kept than of the last day");
 });
 
 test("S-97 120-4 a mail conversation reads as its latest mails, each in its writer's name and set in, with the account its id names", { timeout: 120_000 }, async t => {
@@ -57,7 +87,7 @@ test("S-97 120-4 a mail conversation reads as its latest mails, each in its writ
   await client.invoke(await person(), partitionPluginActions.set, { changes: [OUTLOOK, GMAIL].map(plugin_id => ({ plugin_id, enabled: true })) });
   const gmail = await (await mailbox(t, f.home, "http://127.0.0.1:4179")).authorize(), { connection_id: outlook } = withConnectorConnections(f.home, store => store.createToken({ serviceId: "outlook", displayName: "Work", token: "fixture-token-outlook" }));
   oauthNetwork(t, answer);
-  world.letters = [...Array.from({ length: 9 }, (_, n) => letter(`t${n}`, n, { thread: "t0", body: n === 8 ? "报价 4800 元。\n\n- 2027-01-05 李 <li@corner.example>: \n    同意" : `第 ${n} 封` })), letter("x", 3)];
+  world.come(...Array.from({ length: 9 }, (_, n) => letter(`t${n}`, n, { thread: "t0", body: n === 8 ? "报价 4800 元。\n\n- 2027-01-05 李 <li@corner.example>: \n    同意" : `第 ${n} 封` })), letter("x", 3));
   const read = async (plugin_id: string, capability_id: string, account: string, name: string) => await client.invoke(await person(), { capability_id, provider_id: plugin_id }, { subject_id: serviceSubjectId(account, name) }) as ActionSubjectContext;
   for (const [plugin_id, capability_id, account] of [[GMAIL, "gmail.thread.context", gmail], [OUTLOOK, "outlook.conversation.context", outlook]] as const) {
     const { title, revision, content, subject } = await read(plugin_id, capability_id, account, "t0");
@@ -65,5 +95,13 @@ test("S-97 120-4 a mail conversation reads as its latest mails, each in its writ
     assert.match(content, /^Mail conversation: 场地\n\n1 earlier ones are not here\.\n\n- 2026-12-28T01:01:00/u, capability_id);
     assert.deepEqual(content.split("\n").filter(row => row.startsWith("- ")).length, 8, "nobody writes as if somebody else had");
     await assert.rejects(read(plugin_id, capability_id, account, "nobody"), { code: "service.not_found" }, capability_id);
+  }
+  // What the person writes is part of it and no answer; what was never sent or was thrown away is none of it; one that is too large says so.
+  world.come(letter("big", 10, { thread: "t0", body: "附上全部图纸。", large: true }), letter("mine", 11, { thread: "t0", in: "SENT", body: "能开发票吗？" }), ...(["DRAFT", "TRASH", "SPAM"] as const).map((kept, n) => letter(kept, 12 + n, { thread: "t0", in: kept, body: `${kept} 同意 5000 元` })), letter("own", 20, { in: "SENT" }));
+  for (const [plugin_id, capability_id, account] of [[GMAIL, "gmail.thread.context", gmail], [OUTLOOK, "outlook.conversation.context", outlook]] as const) {
+    const { revision, content } = await read(plugin_id, capability_id, account, "t0");
+    assert.deepEqual([revision, content.includes("能开发票吗？"), /DRAFT|TRASH|SPAM/u.test(content), content.includes("3 earlier ones are not here.")], ["big", true, false, true], capability_id);
+    assert.match(content, /wang@venue\.example>? \(not all of it could be read here\): \n    附上全部图纸。/u, capability_id);
+    assert.equal((await read(plugin_id, capability_id, account, "own")).revision, "none", capability_id);
   }
 });

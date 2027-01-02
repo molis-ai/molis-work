@@ -1,8 +1,9 @@
 import { arraySchema, objectSchema, serviceAction, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { graphNext, graphQuery } from "../microsoft-graph.js";
-import { cursor, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
-import { conversationText } from "../thing-text.js";
+import { catalogFallback } from "../../fallback-text.js";
+import { cursor, definite_failures, nonNegativeIntSchema, segment, str, stringSchema as text } from "../action-helpers.js";
+import { conversationText, ifTooLarge, type Letter } from "../thing-text.js";
 import { OUTLOOK_CONVERSATION } from "./conversation.js";
 
 const account = { service_id: "outlook", methods: ["oauth", "token"] } as const;
@@ -45,17 +46,25 @@ const context = serviceSubject("outlook.conversation.context", OUTLOOK_CONVERSAT
   title: "Outlook · Read a conversation as text", description: "Read the latest mails of one Outlook conversation: who wrote each, when and what. Its subject id is <account>:<conversationId>, with the connection id of the Outlook account.",
   title_text: { key: "outlook.conversation.context" }, description_text: { key: "outlook.conversation.context.help" }, account: mail, tells_of: MAIL,
 }, async (name, { request, refuse }) => {
-  const of = `$filter=${encodeURIComponent(`conversationId eq '${name.replaceAll("'", "''")}'`)}`, listed = objectSchema({ id: str, receivedDateTime: str });
-  // Outlook orders none of what it finds this way: when each came is asked for first, and what the latest say after that.
-  const { data } = await request(`/v1.0/me/messages?${of}&$select=id,receivedDateTime&$top=500`, { response: objectSchema({ value: arraySchema(listed) }) });
-  const all = [...data.value].sort((a, b) => Date.parse(a.receivedDateTime) - Date.parse(b.receivedDateTime)), latest = all.slice(-LATEST), letters = [];
+  const listed = objectSchema({ id: str, receivedDateTime: str, isDraft: { type: "boolean" }, parentFolderId: text }, ["id", "receivedDateTime"]), folder = objectSchema({ id: str });
+  // Outlook orders by a time only where the filter names it too, and first.
+  const of = new URLSearchParams({ $filter: `receivedDateTime ge 1970-01-01T00:00:00Z and conversationId eq '${name.replaceAll("'", "''")}'`, $orderby: "receivedDateTime desc", $select: "id,receivedDateTime,isDraft,parentFolderId", $count: "true", $top: "50" });
+  const [{ data }, sent, ...thrown_away] = await Promise.all([request(`/v1.0/me/messages?${of}`, { response: objectSchema({ value: arraySchema(listed), "@odata.count": nonNegativeIntSchema }, ["value"]) }), ...["sentitems", "deleteditems", "junkemail"].map(async known =>
+    (await request(`/v1.0/me/mailFolders/${known}?$select=id`, { response: folder })).data.id)]);
+  // What was not sent, or was thrown away, was said to nobody.
+  const all = data.value.filter(one => !one.isDraft && !thrown_away.includes(one.parentFolderId ?? "")), latest = all.slice(0, LATEST).reverse(), letters: Letter[] = [];
+  if (!latest.length) return refuse("not_found");
   let subject = "";
   for (const { id, receivedDateTime } of latest) {
-    const { data: one } = await request(`/v1.0/me/messages/${encodeURIComponent(id)}?$select=id,subject,receivedDateTime,from,body`, { headers: { prefer: 'outlook.body-content-type="text"' }, response: letter });
+    const path = `/v1.0/me/messages/${encodeURIComponent(id)}?$select=id,subject,receivedDateTime,from,`, head = objectSchema({ id: str, subject: text, from: letter.properties.from, bodyPreview: text }, ["id", "subject", "bodyPreview"]);
+    const one = await request(`${path}body`, { headers: { prefer: 'outlook.body-content-type="text"' }, response: letter }).then(({ data: { body, ...rest } }) => ({ ...rest, words: body.content, cut: false }))
+      .catch(ifTooLarge(async () => { const { bodyPreview: words, ...rest } = (await request(`${path}bodyPreview`, { response: head })).data; return { ...rest, words, cut: true }; }));
     subject ||= one.subject;
-    letters.push({ from: one.from?.emailAddress.address ?? "", at: receivedDateTime, body: one.body.content });
+    letters.push({ from: one.from?.emailAddress.address ?? "", at: receivedDateTime, body: one.words, cut: one.cut });
   }
-  return latest.length ? { title: subject || "(no subject)", revision: latest.at(-1)!.id, content: conversationText(subject || "(no subject)", letters, all.length - latest.length) } : refuse("not_found");
+  // Its version is the latest that came in: what the person writes in it is no news to who waits for an answer.
+  const title = subject || catalogFallback("catalog.fallback.no-subject"), came = all.find(({ parentFolderId }) => parentFolderId !== sent);
+  return { title, revision: came?.id ?? "none", content: conversationText(title, letters, Math.max(0, (data["@odata.count"] ?? 0) - data.value.length) + all.length - latest.length) };
 });
 
 const time = objectSchema({ dateTime: str, timeZone: str });

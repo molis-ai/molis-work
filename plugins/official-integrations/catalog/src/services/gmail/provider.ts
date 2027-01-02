@@ -3,7 +3,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch, parseRetryAfter, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
 import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./history-cursor.js";
-import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, runSince, type GmailFetchContext } from "./provider-sync.js";
+import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
 import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
 
 export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
@@ -133,6 +133,7 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
   }
 }
 
+const LATE_MS = 60 * 60_000;
 async function syncGmail(operations: GmailProviderOperations, { cursor, mode, since }: Parameters<IntegrationProviderPort["sync"]>[0], control: ConnectorCallControl): Promise<IntegrationProviderSyncResult> {
   const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
   const fetchImpl = request ? controlledConnectorFetch(request, control) : undefined;
@@ -149,10 +150,12 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode, si
     : baseDecision;
   // A full sync of another range is not gone on with either.
   const from = decision.decision === "full_sync" && decision.from?.scope === operations.scope ? decision.from : undefined;
+  // One may be dated a little earlier than it came in: who waits knows which of these it was told of.
+  const within = since && new Date(Date.parse(since) - LATE_MS).toISOString();
   const ctx: GmailFetchContext = { fetchImpl, token: usable.accessToken, scope: operations.scope, nowMs: operations.getNowMs?.() };
   try {
-    const result = since !== undefined && (cursor === null || cursor === undefined) ? await runSince(ctx, since) : decision.decision === "full_sync" ? await runFullSync(ctx, from)
-      : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
+    const result = decision.decision === "full_sync" ? await runFullSync(ctx, from, within)
+      : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor, within) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
     return result;
   } catch (e) {

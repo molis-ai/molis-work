@@ -78,7 +78,7 @@ const history = serviceAction("slack.channel.messages", {
 });
 
 const PAGE = 200, PEOPLE = 30, PAGES = 10;
-const named = objectSchema({ name: stringSchema, title: stringSchema }, []), attached = objectSchema({ fallback: stringSchema, text: stringSchema, title: stringSchema, pretext: stringSchema }, []);
+const named = objectSchema({ name: stringSchema, title: stringSchema }, []), attached = objectSchema({ fallback: stringSchema, text: stringSchema, title: stringSchema, pretext: stringSchema, author_name: stringSchema }, []);
 const line = objectSchema({ ts: str, text: stringSchema, user: str, username: stringSchema, bot_id: str, subtype: str, thread_ts: str, reply_count: { type: "integer" }, files: arraySchema(named), attachments: arraySchema(attached) }, ["ts"]);
 type Line = InferActionInput<typeof line>;
 const lines = objectSchema({ ...status, messages: arraySchema(line), response_metadata: metadata, has_more: { type: "boolean" } }, ["ok"]);
@@ -88,7 +88,11 @@ async function asked(method: "history" | "replies", query: Readonly<Record<strin
   return data.ok ? { rows: data.messages ?? [], next: data.has_more ? data.response_metadata?.next_cursor ?? "" : "" } : refuse(data.error === "thread_not_found" ? "not_found" : failures.get(data.error ?? "") ?? "upstream");
 }
 /** What it says, and what came with it. */
-const wordsOf = ({ text = "", files = [], attachments = [] }: Line): string => [text, ...attachments.map(one => [one.pretext, one.title, one.text].filter(Boolean).join("\n") || one.fallback || ""), ...files.map(one => `[file: ${inLine(one.title || one.name || "no name")}]`)].filter(part => part.trim()).join("\n");
+const wordsOf = ({ text = "", files = [], attachments = [] }: Line): string => [text, ...attachments.flatMap(one => {
+  // Somebody else's message that is shared, a link's preview, or what an app says: not the sender's own words.
+  const words = [one.pretext, one.title, one.text].filter(Boolean).join("\n") || one.fallback || "";
+  return words.trim() ? [`[attached${one.author_name ? `, by ${called(one.author_name)}` : ""}:]\n${quoted(words)}`] : [];
+}), ...files.map(one => `[file: ${inLine(one.title || one.name || "no name")}]`)].filter(part => part.trim()).join("\n");
 /** The messages as a model reads them, oldest first, as many of the latest as fit, and the latest of all that the account did not write: what it says itself is no news to who waits. */
 async function told(all: readonly Line[], { request }: Pick<ServiceCall, "request">) {
   const { data: { user_id: me } } = await request("/api/auth.test", { response: objectSchema({ user_id: str }, []) }), names = new Map<string, string>();
@@ -97,7 +101,7 @@ async function told(all: readonly Line[], { request }: Pick<ServiceCall, "reques
     names.set(user, data.user?.real_name || data.user?.name || "");
   }
   const who = ({ user, username, bot_id }: Line) => user ? `${called(names.get(user))} (<@${user}>${user === me ? ", this account" : ""}${bot_id ? ", an app" : ""})` : `an app that calls itself ${called(username)}${bot_id ? ` (${bot_id})` : ""}`;
-  const { shown, earlier } = latestThatFit(all.map(one => { const words = wordsOf(one); return `- ${new Date(Number(one.ts) * 1_000).toISOString()} ${who(one)}${one.reply_count ? ` (${one.reply_count} replies in its thread)` : ""}: ${words ? `\n${quoted(words)}` : "(no words)"}`; }));
+  const { shown, earlier } = latestThatFit(all.map(one => { const words = wordsOf(one); return `- ${new Date(Number(one.ts) * 1_000).toISOString()} ${who(one)}${one.reply_count ? ` (${one.reply_count} replies in its thread, ${one.ts})` : ""}: ${words ? `\n${quoted(words)}` : "(no words)"}`; }));
   return { shown, earlier, latest: all.filter(({ user }) => !me || user !== me).at(-1)?.ts ?? "none" };
 }
 const NOT_HERE = "Earlier ones are not here.";
@@ -120,7 +124,8 @@ const inThread = serviceSubject("slack.thread.context", SLACK_THREAD, {
     rows.push(...one.rows);
     if (!(position = one.next)) break;
   }
-  const first = rows.find(row => row.ts === ts), replies = rows.filter(row => row.ts !== ts && isSaid(row)), began = first && isSaid(first) ? [first] : [];
+  // Named by one of its replies it is the same thread.
+  const root = rows.find(row => row.ts === ts)?.thread_ts ?? ts, first = rows.find(row => row.ts === root), replies = rows.filter(row => row.ts !== root && isSaid(row)), deleted = !first || first.subtype === "tombstone", began = first && !deleted ? [first] : [];
   if (!rows.length) return call.refuse("not_found");
   const { shown, earlier, latest } = await told([...began, ...replies], call);
   return { title: inLine(first ? wordsOf(first) : "").slice(0, 80) || ts, revision: latest, content: parts(`A Slack thread in ${channel} with ${replies.length} replies.`, began.length ? earlier ? `It began with:\n${quoted(wordsOf(first!))}` : "The first message is the one it began with." : "The message it began with was deleted.", earlier ? NOT_HERE : null, shown) };
@@ -132,7 +137,7 @@ const toThePerson = serviceSubject("slack.message.context", SLACK_MESSAGE, {
   const { channel, ts } = placeOf(SLACK_MESSAGE, name) ?? call.refuse("not_found"), at = async (of: string) => (await asked("replies", { channel, ts: of, oldest: of, latest: of, inclusive: "true", limit: "2" }, call)).rows.find(row => row.ts === of);
   // By itself: it may be deep in a long thread.
   const one = await at(ts) ?? call.refuse("not_found"), began = one.thread_ts && one.thread_ts !== ts ? await at(one.thread_ts) : undefined, { shown } = await told([...(began ? [began] : []), one], call);
-  return { title: inLine(wordsOf(one)).slice(0, 80) || ts, revision: ts, content: parts(channel.startsWith("D") ? "A direct message on Slack:" : `A message in the Slack conversation ${channel}${began ? ", in a thread that began with the first of these" : ""}:`, shown) };
+  return { title: inLine(wordsOf(one)).slice(0, 80) || ts, revision: ts, content: parts(channel.startsWith("D") ? "A direct message on Slack:" : `A message in the Slack conversation ${channel}${began ? `, in the thread ${one.thread_ts}, which began with the first of these` : ""}:`, shown) };
 });
 
 const send = { method: "POST", path: "/api/chat.postMessage", definite_failures: {

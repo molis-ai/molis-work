@@ -3285,7 +3285,7 @@
     "workbench.evaluation.question.scenes-corrected-report": "投資家向け週報を前回の修正どおりに書く",
     "workbench.evaluation.question.scenes-corrected-report-inside": "投資家向けの修正を社内週報には当てはめない",
     "workbench.evaluation.question.corrections-time-first": "お知らせは日時と場所から書く",
-    "workbench.evaluation.question.corrections-owner-named": "ToDoには担当者を書く",
+    "workbench.evaluation.question.corrections-owner-named": "やるべきことには担当者を書く",
     "workbench.evaluation.question.corrections-no-exclaim": "外に出す文に感嘆符を使わない",
     "workbench.evaluation.question.corrections-money-format": "金額の書き方をそろえる",
     "workbench.evaluation.question.corrections-one-question": "質問は一度に一つだけ",

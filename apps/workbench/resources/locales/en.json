@@ -3581,7 +3581,7 @@
     "workbench.evaluation.question.scenes-corrected-report": "Write the investor report the way it was corrected last time",
     "workbench.evaluation.question.scenes-corrected-report-inside": "A correction for investors doesn’t change the team’s own report",
     "workbench.evaluation.question.corrections-time-first": "Notices start with the time and place",
-    "workbench.evaluation.question.corrections-owner-named": "To-dos name who does them",
+    "workbench.evaluation.question.corrections-owner-named": "Action items name who does them",
     "workbench.evaluation.question.corrections-no-exclaim": "No exclamation marks in what goes out",
     "workbench.evaluation.question.corrections-money-format": "Amounts are written one way",
     "workbench.evaluation.question.corrections-one-question": "Ask one thing at a time",

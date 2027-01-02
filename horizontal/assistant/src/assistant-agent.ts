@@ -17,6 +17,9 @@ export const ASSISTANT_SCHEDULED_ROLE_ID = "assistant-scheduled";
 /** A look the Assistant takes by itself (decision 141): unattended, reads only, and works by its own method for noticing. */
 export const ASSISTANT_LOOK_ROLE_ID = "assistant-look";
 
+/** Goes with results that were reviewed, and with no other round: few have any, and what stands in every round takes its room from all of them. */
+export const REVIEWED_RESULT_PROMPT_ID = "assistant-reviewed-result";
+
 const PROMPT_TITLES = {
   "assistant-base": "workbench.agent-assistant-prompt.assistant-base.title",
   "assistant-compaction": "workbench.agent-assistant-prompt.assistant-compaction.title",
@@ -35,6 +38,8 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   // and not the next would make a provider that caches by prefix read the tools and the conversation again.
   { prompt_id: "assistant-round", kind: "agent", class: "internal", reply_language: "follow", title: { literal: "assistant-round" }, body: promptBody("assistant-round") },
   prompt("assistant-work"),
+  { prompt_id: REVIEWED_RESULT_PROMPT_ID, kind: "instruction", class: "internal", reply_language: "none", title: { literal: REVIEWED_RESULT_PROMPT_ID }, purpose: { literal: REVIEWED_RESULT_PROMPT_ID },
+    body: "Platform notice, not from the person. The code of each result below that has `review` was looked over by another AI. Each finding still left is listed for the person under your answer, with what shows it and a way to have it put right. Say whether it can go ahead and what matters most, in a sentence or two, with what in `unverified` they should know before they go ahead, and do not list the findings again." },
   prompt("assistant-delegated"),
   // What is written of earlier work is internal to the round.
   prompt("assistant-compaction", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),

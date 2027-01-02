@@ -180,15 +180,16 @@ export function renderEndList(rows: readonly MwEndRow[]): string {
 
 /**
  * How a turn came out, under its answer (115-7): what is left comes first, each in two lines, with one way to have it put right; everything else is
- * one quiet line of words, and the word the person wants to look into opens what is behind it. Nothing to say draws nothing.
+ * one quiet line of words, and the word the person wants to look into opens what is behind it. `note`: what is to be known of all of it, beside that one way.
+ * Nothing to say draws nothing.
  */
-export function renderTurnEnd(options: { readonly label: string; readonly facts: readonly MwEndFact[]; readonly left?: readonly MwEndItem[]; readonly act?: MwButtonOptions }): string {
-  const { facts, left = [], act } = options;
-  if (!facts.length && !left.length) return "";
+export function renderTurnEnd(options: { readonly label: string; readonly facts: readonly MwEndFact[]; readonly left?: readonly MwEndItem[]; readonly act?: MwButtonOptions; readonly note?: string }): string {
+  const { facts, left = [], act, note } = options;
+  if (!facts.length && !left.length && !note) return "";
   const items = left.map(item => `<li class="mw-turn-end__item"${item.failed ? " data-failed" : item.read ? " data-read" : ""}${renderAttrs(item.attrs ?? {})}>${pressed("mw-turn-end__name", `<b>${escapeHtml(item.name)}</b>${item.meta ? `<small>${escapeHtml(item.meta)}</small>` : ""}`, item)}`
     + `${behindHtml(item.behind)}${item.actions?.length ? `<div class="mw-turn-end__acts">${item.actions.map(action => renderButton({ variant: "secondary", size: "sm", ...action })).join("")}</div>` : ""}</li>`).join("");
   const line = facts.map(fact => pressed("mw-turn-end__fact", `<span>${escapeHtml(fact.name)}</span>${fact.counts ? `<span translate="no">${plainCounts(fact.counts)}</span>` : ""}${fact.value ? `<span>${escapeHtml(fact.value)}</span>` : ""}`, fact, { ...fact.attrs, ...(fact.behind ? { "data-one-at-a-time": "" } : {}) })).join("");
-  return `<section class="mw-turn-end" aria-label="${escapeHtml(options.label)}">${items ? `<ul class="mw-turn-end__left">${items}</ul>` : ""}${act ? `<div class="mw-turn-end__act">${renderButton({ variant: "secondary", size: "sm", ...act })}</div>` : ""}`
+  return `<section class="mw-turn-end" aria-label="${escapeHtml(options.label)}">${items ? `<ul class="mw-turn-end__left">${items}</ul>` : ""}${act || note ? `<div class="mw-turn-end__act"${left.length ? "" : " data-alone"}>${act ? renderButton({ variant: "secondary", size: "sm", ...act }) : ""}${note ? `<span>${escapeHtml(note)}</span>` : ""}</div>` : ""}`
     + `${line ? `<div class="mw-turn-end__line">${line}</div>${facts.map(fact => behindHtml(fact.behind)).join("")}` : ""}</section>`;
 }
 

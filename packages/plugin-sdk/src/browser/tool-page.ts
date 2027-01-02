@@ -138,7 +138,18 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
     const some = items.slice(0, rows), entries = some.filter(isRecord), parts = partsOf(entries, schema, { named });
     const told = parts.filter(({ told }) => told), single = told.filter(({ list }) => !list);
     if (!named && !told.length) return "";
-    if (!parts.length) return some.filter(isScalar).map(item => renderObjectRow({ name: shown("", item, schema) })).join("") || renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
+    if (!parts.length) {
+      const lineOf = (item: unknown, itemSchema: Schema | undefined): string => {
+        if (isScalar(item)) return renderObjectRow({ name: shown("", item, itemSchema) });
+        if (!Array.isArray(item) || !item.length) return "";
+        const inner = itemSchema && plain(itemSchema).items, unwrapped = inner && plain(inner);
+        if (item.some(isRecord) && partsOf(item.filter(isRecord), unwrapped, { named }).length) return listView(item, unwrapped, Infinity, named);
+        const cells = item.flatMap(cell => isScalar(cell) ? [shown("", cell, unwrapped)] : []).filter(Boolean);
+        const nested = item.filter(Array.isArray);
+        return (cells.length ? renderObjectRow({ name: cells.join(" · ") }) : "") + nested.map(cell => lineOf(cell, unwrapped)).join("");
+      };
+      return some.map(item => lineOf(item, schema)).join("") || renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
+    }
     // Those that say something to the person; all of them, by their own names, where none does.
     const flat = single.length ? single : parts.filter(({ list }) => !list), lists = (told.length ? told : parts).filter(({ list }) => list);
     const said = (entry: unknown, part: Part): string => { const value = partAt(entry, part); return isScalar(value) ? shown(part.at.at(-1)!, value, part.schema) : ""; };
@@ -187,7 +198,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
 
   return host => {
     const { root, scope } = host;
-    let at = 0, asked = 0, answered: (Answer & { input: Record<string, unknown>; rows: number }) | null = null;
+    let at = 0, asked = 0, submitted: Record<string, unknown> = {}, answered: (Answer & { input: Record<string, unknown>; rows: number; pages: number }) | null = null, loadingMore: Answer | null = null;
     root.innerHTML = `${STYLES}${renderPageHead({ title: said(manifest.name, manifest.name_text), ...(actions.length > 1 ? { views: `<span data-choose></span>` } : {}) })}<div class="tool-page" data-tool-page></div>`;
     const page = root.querySelector<HTMLElement>("[data-tool-page]")!, choose = root.querySelector<HTMLElement>("[data-choose]");
     const find = <E extends HTMLElement>(selector: string) => page.querySelector<E>(selector);
@@ -195,40 +206,91 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
     /** The next part of a long answer: more of what came, or the part after it. */
     const next = (output: unknown): string | null => isRecord(output) && typeof output.next_cursor === "string" && output.next_cursor ? output.next_cursor : null;
     const longest = (output: unknown): number => Math.max(0, ...(Array.isArray(output) ? [output] : isRecord(output) ? Object.values(output) : []).map(value => Array.isArray(value) ? value.length : 0));
+    const combine = (before: Answer, came: Answer): Answer | null => !isRecord(before.output) || !isRecord(came.output) ? null : {
+      ...came,
+      output: { ...came.output, ...Object.fromEntries(Object.entries(came.output).flatMap(([key, value]) => Array.isArray(value) && Array.isArray((before.output as Record<string, unknown>)[key]) ? [[key, [...(before.output as Record<string, unknown>)[key] as unknown[], ...value]]] : [])) },
+    };
+    const sameInput = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<string, unknown>>): boolean => {
+      const keys = Object.keys(a);
+      return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && Object.is(a[key], b[key]));
+    };
     function tell(one: Declared): void {
+      find("[role=alert]")!.hidden = true;
       const { input, whole, output, rows } = answered!;
       find("[data-answer]")!.innerHTML = answerView(one, answered!, input, rows)
         + (presentActionResult(one.action!.result_view, whole)?.truncated ? renderNote({ icon: "circle-alert", text: t.text("common.model.answer-truncated") }) : "")
         + (longest(output) > rows || next(output) ? `<div>${renderButton({ label: t.text("common.directory-list.more"), variant: "secondary", size: "sm", attrs: { "data-more": true } })}</div>` : "");
     }
-    async function more(one: Declared): Promise<void> {
-      const held = answered!, cursor = next(held.output);
-      if (longest(held.output) > held.rows || !cursor) answered = { ...held, rows: held.rows + ROWS };
-      else {
-        const came = opened(one, await host.invokeAction({ capability_id: one.capability_id }, { ...held.input, cursor })), { output } = came;
-        if (!scope.alive || answered !== held || !isRecord(output)) return;
-        const before = held.output as Record<string, unknown>;
-        answered = { ...came, input: held.input, rows: held.rows + ROWS, output: { ...output, ...Object.fromEntries(Object.entries(output).flatMap(([key, value]) => Array.isArray(value) && Array.isArray(before[key]) ? [[key, [...before[key], ...value]]] : [])) } };
+    async function more(one: Declared, further: HTMLButtonElement): Promise<void> {
+      const held = answered;
+      if (!held) return;
+      const cursor = next(held.output), problem = find("[role=alert]")!;
+      problem.hidden = true;
+      further.disabled = true;
+      try {
+        if (longest(held.output) > held.rows || !cursor) answered = { ...held, rows: held.rows + ROWS };
+        else {
+          loadingMore = held;
+          try {
+            const came = opened(one, await host.invokeAction({ capability_id: one.capability_id }, { ...held.input, cursor }));
+            if (!scope.alive || answered !== held) return;
+            const merged = combine(held, came);
+            if (!merged) { tell(one); return; }
+            answered = { ...merged, input: held.input, rows: held.rows + ROWS, pages: held.pages + 1 };
+          } finally { if (loadingMore === held) loadingMore = null; }
+        }
+        tell(one);
+      } catch (error) {
+        if (!scope.alive || answered !== held || isAbort(error)) return;
+        further.disabled = false;
+        problem.hidden = false;
+        molisWorkRequest.show(problem, error);
       }
-      tell(one);
     }
-    async function run(one: Declared, input: Record<string, unknown>): Promise<void> {
+    async function run(one: Declared, input: Record<string, unknown>, keep = false): Promise<void> {
       const mine = ++asked, button = find<HTMLButtonElement>("[type=submit]"), problem = find("[role=alert]")!;
+      const wanted = () => {
+        const live = keep && answered && sameInput(answered.input, input) ? answered : null;
+        if (!live) return null;
+        const extra = loadingMore === live ? 1 : 0;
+        return { rows: live.rows + extra * ROWS, pages: live.pages + extra };
+      };
+      const start = wanted();
+      let rows = start ? start.rows : ROWS, targetPages = start ? start.pages : 1;
       problem.hidden = true;
       if (button) button.disabled = true;
       try {
-        const output = await host.invokeAction({ capability_id: one.capability_id }, input);
-        if (scope.alive && mine === asked) { answered = { ...opened(one, output), input, rows: ROWS }; tell(one); }
+        let current = opened(one, await host.invokeAction({ capability_id: one.capability_id }, input)), loaded = 1;
+        const seen = new Set<string>();
+        while (scope.alive && mine === asked) {
+          const live = wanted();
+          if (live) { rows = Math.max(rows, live.rows); targetPages = Math.max(targetPages, live.pages); }
+          if (loaded >= targetPages) break;
+          const cursor = next(current.output);
+          if (!cursor || seen.has(cursor)) break;
+          seen.add(cursor);
+          const merged = combine(current, opened(one, await host.invokeAction({ capability_id: one.capability_id }, { ...input, cursor })));
+          if (!merged) break;
+          current = merged;
+          loaded += 1;
+        }
+        if (scope.alive && mine === asked) {
+          const live = wanted();
+          if (live) rows = Math.max(rows, live.rows);
+          answered = { ...current, input, rows, pages: loaded };
+          tell(one);
+        }
       } catch (error) {
         if (!scope.alive || mine !== asked || isAbort(error)) return;
         // What was asked before does not stand under what failed now, as if it answered it.
-        if (answered && JSON.stringify(answered.input) !== JSON.stringify(input)) { answered = null; find("[data-answer]")!.replaceChildren(); }
+        if (answered && !sameInput(answered.input, input)) { answered = null; find("[data-answer]")!.replaceChildren(); }
         problem.hidden = false;
         molisWorkRequest.show(problem, error);
       } finally { if (button && mine === asked) button.disabled = false; }
     }
     function draw(): void {
       const one = actions[at];
+      submitted = {}; loadingMore = null;
       if (choose) choose.innerHTML = renderToggleGroup({ label: said(manifest.name, manifest.name_text), viewSwitch: true, items: actions.map((each, index) => ({ value: String(index), label: titleOf(each), current: index === at, attrs: { "data-tool": String(index) } })) });
       if (!one) { page.innerHTML = renderEmpty({ icon: "sparkles", title: t.text("common.tool-page.nothing"), body: "" }); return; }
       const about = said(one.action!.description ?? "", one.action!.description_text), fields = fieldsOf(one).map(([key, schema]) => fieldView(one, key, schema)).join("");
@@ -236,13 +298,12 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
         + (beyond(one) ? renderNote({ icon: "sparkles", text: t.text("common.tool-page.assistant") })
           : reads(one) && !fields ? "" : `<form>${fields}<div data-foot>${renderButton({ label: titleOf(one), type: "submit", variant: one.action!.effect === "destructive" ? "danger" : "primary" })}</div></form>`)
         + `<p role="alert" hidden></p><div data-answer aria-live="polite"></div>`;
-      if (reads(one)) void run(one, {});
+      if (reads(one)) void run(one, submitted);
     }
     root.addEventListener("click", event => {
       const further = (event.target as Element).closest<HTMLButtonElement>("[data-more]");
       if (further) {
-        further.disabled = true;
-        void more(actions[at]!).catch(error => { if (!scope.alive || isAbort(error)) return; further.disabled = false; const problem = find("[role=alert]")!; problem.hidden = false; molisWorkRequest.show(problem, error); });
+        void more(actions[at]!, further);
         return;
       }
       const index = (event.target as Element).closest<HTMLElement>("[data-tool]")?.dataset.tool;
@@ -257,11 +318,13 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       const one = actions[at]!, title = titleOf(one), input = filled(one, event.target as HTMLFormElement);
       void (async () => {
         if (one.action!.effect === "destructive" && !await host.confirm({ title, body: one.action!.description_text ? said(one.action!.description ?? "", one.action!.description_text) : t.text("common.presentation.irreversible"), confirmLabel: title, tone: "danger" })) return;
+        if (!scope.alive || actions[at] !== one) return;
+        submitted = input;
         await run(one, input);
       })();
     }, { signal: scope.signal });
-    // What is read on opening is read again when it changed; what the person asked for stays as it was answered.
-    host.onRefresh(() => { const one = actions[at]; if (one && reads(one)) { const form = find<HTMLFormElement>("form"); void run(one, form ? filled(one, form) : {}); } });
+    // What is read on opening is read again when it changed, keeping the submitted filter and loaded pages; what the person asked for stays as it was answered.
+    host.onRefresh(() => { const one = actions[at]; if (one && reads(one)) void run(one, submitted, true); });
     draw();
   };
 }

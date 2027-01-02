@@ -1,4 +1,5 @@
 import type { ObservationHandiwork } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
@@ -60,8 +61,13 @@ export type DelegationEvent =
  * happened here and not from every list there is; none when the records are off or say nothing.
  */
 export interface LookEvent { source: "look"; readonly looked_before: string | null; readonly room: number; readonly kinds: readonly { readonly kind: string; readonly name: string; readonly what: string; readonly habit?: true }[];
-  readonly changed: readonly { readonly kind: string; readonly id: string; readonly at: string }[]; readonly by_hand: readonly ObservationHandiwork[];
-  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "lapsed" | "none" }[] }
+  readonly changed: readonly { readonly kind: string; readonly id: string; readonly at: string; readonly what: ObjectChange["what"]; readonly state?: string }[]; readonly by_hand: readonly ObservationHandiwork[];
+  /** In the personal space: what changed in the overviews of the projects the person joined to it. */
+  readonly elsewhere?: readonly { readonly space: string; readonly kind: string; readonly title: string; readonly at: string }[];
+  /** `came_of`: how the conversation stands that the person started from it; only one that is not finished has an `id` to remind them by. */
+  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "later" | "withdrawn" | "lapsed" | "none"; readonly id?: string; readonly came_of?: CameOf; readonly since?: string }[] }
+/** What became of a suggestion the person started: read from its conversation each time, never kept beside it. */
+export type CameOf = "finished" | "under_way" | "waiting" | "open" | "gone";
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
 export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
@@ -70,7 +76,8 @@ export interface HandBackEvent { source: "handback"; results: string[]; pending:
 export type PageEvent = { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef } | SuggestionEvent;
 /** The person pressed Start on something the Assistant had said by itself (decision 141). All of it is what the Assistant wrote and where it stood, none of it the person's words. */
 export interface SuggestionEvent { source: "suggestion"; readonly words: string; readonly inferred?: string; readonly first_step: string;
-  readonly sources: readonly { readonly kind: string; readonly id: string; readonly title: string }[];
+  /** `space`: a row of that project's overview. */
+  readonly sources: readonly { readonly kind: string; readonly id: string; readonly title: string; readonly space?: string }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[] }
 
 export function pageEventOf(intent?: SendIntent): PageEvent | undefined {

@@ -692,3 +692,22 @@ test("120-4 a clock that was set ahead and back: what was let go of meanwhile is
   registry.subscribe(owner, "time", { to: "project", since: { at: began }, ...times });
   assert.equal(hand("time")?.missing, true);
 });
+
+test("117-7 a part of the platform that looks by itself reads what changed since a time, each object once, without what it did itself", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-since-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let now = new Date("2027-01-01T09:00:00.000Z");
+  const due = openDueRegistry(home, { now: () => now });
+  t.after(() => due.close());
+  const at = (clock: string) => { now = new Date(`2027-01-01T${clock}:00.000Z`); }, MINE = "system.assistant-waits", note = (id: string) => ({ plugin_uuid: "forms", kind: "note", id });
+  due.report("p1", [{ subject: note("old") }]);
+  at("10:00"); due.report("p1", [{ subject: note("a"), made: true }]);
+  at("10:05"); due.report("p1", [{ subject: note("b") }], [{ plugin_uuid: MINE, work: "talk" }]);
+  at("10:10"); due.report("p1", [{ subject: note("c") }], [{ plugin_uuid: MINE, work: "talk", led: true }]); due.report("p2", [{ subject: note("elsewhere") }]);
+  at("10:20"); due.report("p1", [{ subject: note("a"), state: "open" }]);
+  const found = due.changesSince("p1", "2027-01-01T09:30:00.000Z", MINE)!;
+  assert.deepEqual(found.changes.map(({ subject, what, state }) => [subject.id, what, state]), [["a", "made", "open"], ["c", "changed", undefined]], "made since is new, whatever was done to it after; what its own work only set off is somebody else's");
+  assert.deepEqual([found.first_at, found.last_at], ["2027-01-01T10:00:00.000Z", "2027-01-01T10:20:00.000Z"]);
+  assert.equal(due.changesSince("p1", found.last_at, MINE), null, "nothing after the last one");
+  assert.throws(() => due.changesSince("p1", "2027-01-01", MINE), { code: "actions.input_invalid" });
+});

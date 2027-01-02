@@ -1,5 +1,5 @@
-import type { AssistantProactive, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
-import { escapeHtml, format, icon, renderAlert, renderButton, renderChoice, renderInput, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AssistantProactive, ProactivePlaceToday, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { dateArg, escapeHtml, format, icon, renderAlert, renderButton, renderChoice, renderInput, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** What the settings page offers without typing: decision 141 ② sets no limit unless the person does. */
 const LIMITS = [100_000, 300_000, 1_000_000] as const, A_DAY = [1, 3, 5, 10] as const;
@@ -40,6 +40,16 @@ function renderLimit({ daily_tokens }: AssistantProactive, { today, per_look }: 
         renderButton({ variant: "secondary", size: "sm", type: "submit", label: t.text("workbench.proactive.keep-limit") })}</form></div>` } });
 }
 
+/** What came of the last time it looked at one project today, or why it said nothing there (decision 161). */
+function placeWords({ at, said, quiet, outcome }: ProactivePlaceToday): string {
+  const time = dateArg(at, "time");
+  if (outcome === "running") return t.text("workbench.proactive.place-running");
+  if (outcome !== "done") return t.text("workbench.proactive.place-unfinished", { time });
+  if (said) return t.text("workbench.proactive.place-said", { time, said });
+  return quiet === "in_hand" ? t.text("workbench.proactive.place-in-hand", { time }) : quiet === "too_little" ? t.text("workbench.proactive.place-too-little", { time }) : t.text("workbench.proactive.place-nothing", { time });
+}
+const renderPlacesToday = (places: readonly ProactivePlaceToday[]): string => places.length ? `<span class="proactive-places">${places.map(place => `<span><b>${escapeHtml(place.title)}</b>${escapeHtml(placeWords(place))}</span>`).join("")}</span>` : "";
+
 /** The page once read. `limitOpen`: the limit stays open while the person chooses one. */
 export function renderProactiveBody(preference: AssistantProactive, status: ProactiveStatus, notificationsHref: string, limitOpen = false): string {
   if (!preference.enabled) return renderOff();
@@ -56,7 +66,7 @@ export function renderProactiveBody(preference: AssistantProactive, status: Proa
   const switchOf = (what: string, name: string, checked: boolean) => renderSwitch({ checked, attrs: { "data-proactive": what, "aria-label": name } });
   const days = [...new Set([...A_DAY, preference.daily_suggestions])].sort((a, b) => a - b);
   return `${renderStopped(status, preference)}
-    ${renderSettingsSection({ body: renderSettingRow({ name: looked, ...(today.said && progress ? { hint: progress } : {}), control: switchOf("off", t.text("workbench.proactive.title"), true) }) })}
+    ${renderSettingsSection({ body: renderSettingRow({ name: looked, ...(today.said && progress ? { hint: progress } : {}), detail: renderPlacesToday(today.places), control: switchOf("off", t.text("workbench.proactive.title"), true) }) })}
     ${renderSettingsSection({ title: t.text("workbench.proactive.kinds"), id: "proactive-kinds-title", lead: `<p class="mw-settings-section__note">${t("workbench.proactive.kinds-about")}</p>`,
       body: kinds.map(({ name, description, on }, at) => renderSettingRow({ name, hint: description, control: switchOf(`kind:${at}`, name, on) })).join("") || `<p class="mw-settings-section__note">${t("workbench.proactive.no-kinds")}</p>` })}
     ${renderSettingsSection({ title: t.text("workbench.proactive.how-much"), id: "proactive-much-title", body:

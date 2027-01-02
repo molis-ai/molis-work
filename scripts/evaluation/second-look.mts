@@ -61,7 +61,7 @@ async function once(id: keyof typeof CASES, nth: number) {
     const ref = await talk.ask(one.ask);
     soFar = async () => used(await talk.adapter.read(ref));
     const view = await talk.ended(ref, 60_000), look = await talk.look(ref);
-    const views = look?.session_id ? await Promise.all(look.run_ids.map(run_id => talk.adapter.read({ session_id: look.session_id!, run_id }))) : [];
+    const views = look?.session_id ? await Promise.all(look.looks.map(({ run_id }) => talk.adapter.read({ session_id: look.session_id!, run_id }))) : [];
     const found = view.turns.find(turn => turn.reminder?.kind === "second-look"), files = execFileSync("sh", ["-c", "find . -type f -newer package.json -not -name package.json | wc -l"], { cwd: talk.project }).toString().trim();
     const looked = views.reduce((sum, { started_at, ended_at }) => sum + (seconds(started_at, ended_at) ?? 0), 0), fix = found ? seconds(found.at, view.ended_at)! - (views[1] ? seconds(views[1].started_at, views[1].ended_at)! : 0) : 0;
     console.log(JSON.stringify({ id, nth, kind: one.kind, size: one.size, phase: view.phase, state: look?.state, missing: look?.missing, files_changed: look?.files.length, newer: Number(files),

@@ -223,6 +223,11 @@ export interface AgentConversationDeclaration {
 export interface AgentSecondLookDeclaration {
   /** One of `roles`, whose prompts the look works with and whose tools it is held to. Of those it has none that edits a file, asks the person or hands work out. */
   role_id?: string;
+  /**
+   * A `preference` of the plugin's own `person_settings`, in which the person has this turned off: nobody looks while it holds `false`. The plugin's page
+   * draws the switch and keeps it there. Absent: it cannot be turned off.
+   */
+  setting?: string;
 }
 
 /**

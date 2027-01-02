@@ -2,7 +2,7 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import { plannerResultSchema } from "./active-steps.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CODING_PLUGIN_ID, codingRoundMaterials } from "./contract.js";
+import { CODING_PLUGIN_ID, SECOND_LOOK_SETTING, codingRoundMaterials } from "./contract.js";
 
 /** Every Coding role reads project materials the platform's way; the builder also runs and waits on background commands. */
 const ROLE_SKILLS = [assistantMethod("project-materials")];
@@ -37,6 +37,8 @@ export const codingAgentManifest: AgentManifest = {
     role_id: CODING_BUILDER_ROLE,
     full: { prompt_id: "coding-compaction" },
     materials_action: codingRoundMaterials.capability_id,
+    // What a round changed is looked over before the person gets it, by another AI that works as the reviewer does.
+    second_look: { role_id: CODING_REVIEWER_ROLE, setting: SECOND_LOOK_SETTING },
   },
   mcp: true,
   roles: [

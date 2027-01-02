@@ -3,7 +3,14 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pressSideTool } from "./fixtures/workbench-bar.js";
-import { type Page, act, backTo, colleague, connect, decided, discussion, dockLists, dockOpen, easeToEnd, highlighted, homes, live, near, noteForm, noteSave, noteText, noticeButton, numbered, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, readsTo, ready, reload, said, saveDrafts, seek, side, stepFirst, stepTitle, tap, tick, unbroken, view, wheel, write } from "./fixtures/discussion-page.js";
+import { type Page, act, backTo, colleague, connect, decided, discussion, dockLists, dockOpen, easeToEnd, highlighted, homes, live, near, noteForm, noteSave, noteText, noticeButton, numbered, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, readsTo, ready, reload, said, saveDrafts, seek, side, stepFirst, stepTitle, tap, tick, unbroken, view, wheel, wideDiscussionWithKim, write } from "./fixtures/discussion-page.js";
+
+async function openHit(page: Page, words: string, id: string) {
+  await seek(page, words);
+  const hit = `document.querySelector('[data-discussion-search-results] [data-discussion-result="${id}"]')`;
+  await page.wait(hit);
+  await page.evaluate(`${hit}.click()`);
+}
 
 // A short gesture within the current page, even when several messages fit in the same minute.
 const shortScroll = async (page: Page, direction: -1 | 1) => {
@@ -12,8 +19,7 @@ const shortScroll = async (page: Page, direction: -1 | 1) => {
 };
 
 test("IM-03 a search hit at the very end offers the way back to unread messages, and a dragged width does not stop following", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const said = kim.say(numbered("line", 60));
   await page.evaluate("openDiscussion()");
   await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
@@ -41,7 +47,7 @@ test("IM-03 a search hit at the very end offers the way back to unread messages,
 });
 
 test("IM-08 a message found pages back is read on from there, then leads back to the results and to where the person was, draft and all", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const lines = numbered("line", 110);
   for (const at of [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27]) lines[at] += " needle";
   const ids = kim.say(lines);
@@ -85,20 +91,14 @@ test("IM-08 a message found pages back is read on from there, then leads back to
 });
 
 test("IM-03 going on to the end by hand reaches it and reads what is there, in one go or a little at a time", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const read = kim.say(numbered("read", 30));
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${read.at(-1)}'}})`);
   const fresh = kim.say(numbered("line", 40));
   await page.evaluate("openDiscussion()");
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 40`);
-  const look = async (words: string, id: string) => {
-    await seek(page, words);
-    await page.wait(`document.querySelector('[data-discussion-search-results] [data-discussion-result="${id}"]')`);
-    await page.evaluate(`document.querySelector('[data-discussion-search-results] [data-discussion-result="${id}"]').click()`);
-    await page.wait(`${highlighted(side)} === '${id}'`);
-  };
-  await look("line 30", fresh[29]!);
+  await openHit(page, "line 30", fresh[29]!);
+  await page.wait(`${highlighted(side)} === '${fresh[29]!}'`);
   assert.ok(kim.position() < kim.sequence(fresh[29]!), "the hit alone does not read what is above it");
   await easeToEnd(page);
   await readsTo(kim, fresh.at(-1)!, "the person went to the end by themselves");
@@ -137,8 +137,7 @@ test("IM-03 going on to the end by hand reaches it and reads what is there, in o
 });
 
 test("IM-03 where the person had read to could not be asked at first: nothing counts as read for that, and it opens there once it is known", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const read = kim.say(numbered("read", 80));
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${read.at(-1)}'}})`);
   const fresh = kim.say(numbered("line", 40));
@@ -167,8 +166,7 @@ test("IM-03 where the person had read to could not be asked at first: nothing co
 });
 
 test("IM-08 going back lands on the very line from anywhere in history, and reading on goes only as far as the person does", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const early = kim.say(numbered("line", 150));
   const asking = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that early one',quote_id:'${early[19]}'}}).then(r => r.message.id)`);
   const all = [...early, asking, ...kim.say(Array.from({ length: 150 }, (_, index) => "line " + (index + 151)))];
@@ -176,12 +174,7 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
   await wheel(page, side, -1500);
   const before = await view(page, side);
-  const results = "[data-discussion-search-results]", back = `${rail} [data-discussion-back]`;
-  const look = async (words: string, id: string) => {
-    await seek(page, words);
-    await page.wait(`document.querySelector('${results} [data-discussion-result="${id}"]')`);
-    await page.evaluate(`document.querySelector('${results} [data-discussion-result="${id}"]').click()`);
-  };
+  const back = `${rail} [data-discussion-back]`;
   const isBack = async (message: string) => {
     await page.wait(`${backTo(rail)}.hidden && [...document.querySelectorAll('${side} .mw-disc-msg-body')].some(n => n.textContent === '${before.first}')`);
     await pause(page, 200);
@@ -192,7 +185,7 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
   };
 
   // Straight back, without reading on: that line was not loaded beside the hit.
-  await look("line 60", early[59]!);
+  await openHit(page, "line 60", early[59]!);
   await page.wait(`${highlighted(side)} === '${early[59]}'`);
   await page.click(back);
   await page.wait(`document.activeElement?.dataset.discussionResult === '${early[59]}'`);
@@ -201,7 +194,7 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
 
   const wholly = `(() => { const box = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${asking}"]').getBoundingClientRect(); return row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`;
   // From a hit on to what it quotes, and all the way back, each time to where the person was.
-  await look("about that early", asking);
+  await openHit(page, "about that early", asking);
   await page.wait(`${highlighted(side)} === '${asking}'`);
   await page.evaluate(`document.querySelector('${side} > [data-message="${asking}"] [data-discussion-act=open-quote]').click()`);
   await page.wait(`${highlighted(side)} === '${early[19]}'`);
@@ -222,7 +215,7 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
     }
     return imRequest(path, options);
   }, imRequest)`);
-  await look("about that early", asking);
+  await openHit(page, "about that early", asking);
   await page.wait(`${highlighted(side)} === '${asking}' && held.length > 0`);
   assert.equal(await page.evaluate(`[...document.querySelectorAll('${side} > [data-message]')].at(-1).dataset.message`), asking, "nothing has joined below it");
   assert.ok(await page.evaluate(wholly), "all of it is in view as it is found");
@@ -239,7 +232,7 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
   await isBack("back past the quote and the hit at the end of its page");
 
   // Gone to another hit and back again before it was read.
-  await look("line 60", early[59]!);
+  await openHit(page, "line 60", early[59]!);
   await page.wait(`${highlighted(side)} === '${early[59]}'`);
   await page.click(back);
   await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
@@ -247,14 +240,14 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
     if (path.includes('/messages?')) await new Promise(resolve => setTimeout(resolve, 150));
     return answer;
   }, imRequest)`);
-  await look("line 30", early[29]!);
+  await openHit(page, "line 30", early[29]!);
   await page.click(back);
   await page.click(back);
   await isBack("back before the second hit had been read");
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
 
   // At the end of what is loaded, the next page joins below. The view stays with the person.
-  await look("line 60", early[59]!);
+  await openHit(page, "line 60", early[59]!);
   await page.wait(`${highlighted(side)} === '${early[59]}'`);
   const loaded = await page.evaluate<number>(`document.querySelectorAll('${side} > [data-message]').length`);
   await wheel(page, side, 100_000);
@@ -288,28 +281,22 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
 });
 
 test("IM-08 a read that failed is asked for once and can be tried again, and a look at a hit is not where the person left off", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const early = kim.say(numbered("line", 200));
   const asking = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that one',quote_id:'${early[190]}'}}).then(r => r.message.id)`);
   const all = [...early, asking];
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${asking}'}}).then(() => openDiscussion())`);
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
-  const results = "[data-discussion-search-results]", back = `${rail} [data-discussion-back]`;
+  const back = `${rail} [data-discussion-back]`;
   const status = "document.querySelector('[data-discussion-status]')";
-  const look = async (words: string, id: string) => {
-    await seek(page, words);
-    await page.wait(`document.querySelector('${results} [data-discussion-result="${id}"]')`);
-    await page.evaluate(`document.querySelector('${results} [data-discussion-result="${id}"]').click()`);
-    await page.wait(`${highlighted(side)} === '${id}'`);
-  };
 
   // A hit so near the newest page that the two join by themselves. Closing the window there reopens where the person was reading.
   await shortScroll(page, -1);
   const left = await view(page, side);
   assert.notEqual(left.lastId, asking);
   assert.equal(await page.evaluate(said(side, early[149]!)), null, "the hit still needs the previous page");
-  await look("line 150", early[149]!);
+  await openHit(page, "line 150", early[149]!);
+  await page.wait(`${highlighted(side)} === '${early[149]!}'`);
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 100`);
   await reload(page);
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
@@ -335,7 +322,8 @@ test("IM-08 a read that failed is asked for once and can be tried again, and a l
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 100`);
   await unbroken(page, all, "earlier messages join again");
 
-  await look("line 20", early[19]!);
+  await openHit(page, "line 20", early[19]!);
+  await page.wait(`${highlighted(side)} === '${early[19]!}'`);
   // Latest fails to load: one try, said with a way to try again, however the person scrolls meanwhile.
   await page.evaluate("offline = true");
   await page.click("[data-discussion-latest]");
@@ -351,7 +339,7 @@ test("IM-08 a read that failed is asked for once and can be tried again, and a l
 });
 
 test("IM-08 IM-12 a search answered after the room was refreshed is shown, and one for a project just left is not", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   kim.say(["needle one"]);
   // This time the page keeps listening for changes, as it does for a person.
   await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
@@ -386,7 +374,7 @@ test("IM-08 IM-12 a search answered after the room was refreshed is shown, and o
 });
 
 test("IM-08 an original that is gone says so and still leads back, and Escape goes back one step at a time", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const ids = kim.say(numbered("line", 90));
   await page.viewport(1440, 900);
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${ids.at(-1)}'}}).then(() => openDiscussion())`);
@@ -423,8 +411,7 @@ test("IM-08 an original that is gone says so and still leads back, and Escape go
 });
 
 test("IM-03 only messages the person could see count as read, from the first unread one down to the end", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   await pressSideTool(page, "discussion");
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
   const first = kim.say(numbered("before", 30));
@@ -497,7 +484,7 @@ test("IM-03 only messages the person could see count as read, from the first unr
 });
 
 test("IM-02 IM-03 what is lit leads to what is new: the discussion's button, and its line in the phone's menu", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), tool = "[data-side-tool=discussion]";
+  const page = await discussion(t), kim = await colleague(page), tool = "[data-side-tool=discussion]";
   await page.viewport(1440, 900);
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Mobile too?',body:'mine'}}).then(r => r.thread.id)");
   kim.say(["in the topic"], topic);
@@ -549,8 +536,7 @@ test("IM-02 IM-03 what is lit leads to what is new: the discussion's button, and
 });
 
 test("IM-03 a long absence opens at the first unread message, and earlier history joins without moving it", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const old = kim.say(numbered("old", 70));
   await page.evaluate("openDiscussion()");
   await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('old 70')`);
@@ -600,8 +586,7 @@ test("IM-03 a long absence opens at the first unread message, and earlier histor
 });
 
 test("IM-03 IM-12 answers that arrive late or for another project neither bring back unread messages nor show in the project now open", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   // The first answer to a read position is held until a later refresh has been answered.
   await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
     const answer = await imRequest(path, options);
@@ -681,8 +666,7 @@ test("IM-03 earlier history that failed to load can be asked for again, also aft
 });
 
 test("IM-03 the line being read stays put while the page is redrawn around it, and a covered, hidden or looked-up message is not read", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const said = kim.say(numbered("line", 60));
   await page.evaluate("openDiscussion()");
   await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
@@ -755,8 +739,7 @@ test("IM-03 the line being read stays put while the page is redrawn around it, a
 });
 
 test("IM-03 a message sent while reading back goes to the end once it is in, and one that failed leaves the person where they were", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const said = kim.say(numbered("line", 30));
   await page.evaluate("openDiscussion()");
   await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
@@ -900,8 +883,7 @@ test("IM-02 live updates leave the topic under the mouse and the button under th
 });
 
 test("IM-03 IM-08 from a topic to its source on the newest page, every unread message of the main discussion is counted", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const mine = await page.evaluate<string>("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'read long ago'}}).then(r => r.message.id)");
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${mine}'}})`);
   const ids = kim.say(numbered("news", 120));
@@ -957,7 +939,7 @@ test("IM-08 words looked for before the room is open are looked for once it is, 
 });
 
 test("IM-08 a message that could not be read is still where the person is taken, unless they read on by themselves: then only asking again takes them", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), retry = "[data-discussion-status] button";
+  const page = await discussion(t), kim = await colleague(page), retry = "[data-discussion-status] button";
   const ids = kim.say(numbered("line", 110)), far = ids[4]!;
   await page.viewport(1440, 900);
   const quoting = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${far}'}}).then(r => r.message.id)`);
@@ -1029,8 +1011,7 @@ test("IM-08 a message that could not be read is still where the person is taken,
 });
 
 test("IM-02 IM-08 Escape puts the conclusion away before anything else, however the person got there, and the way back brings it back", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { topic, asked, tested, agreed } = await decided(page, kim);
   const quoting = await page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${tested}'}}).then(r => r.message.id)`);
   await page.evaluate("openDiscussion()");
@@ -1074,8 +1055,7 @@ test("IM-02 IM-08 Escape puts the conclusion away before anything else, however 
 });
 
 test("IM-02 IM-11 what others say while a conclusion is written is seen or counted, the message it began from stays in view, and older ones that fail to load hold saving up", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { topic } = await decided(page, kim);
   const lines = kim.say(numbered("line", 70), topic);
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${lines.at(-1)}'}})`);
@@ -1123,8 +1103,7 @@ test("IM-02 IM-11 what others say while a conclusion is written is seen or count
 });
 
 test("IM-08 going on to the newest message ends the way back, after a quote as after a search, and Escape is the discussion's again", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const [first] = kim.say(["where it began"]);
   kim.say(numbered("between", 30));
   await page.evaluate(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'back to the start',quote_id:'${first}'}}).then(() => openDiscussion())`);
@@ -1283,8 +1262,7 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
 });
 
 test("IM-08 the keyboard stays with the messages: pressed among them, Escape still goes back a step, and the button to the newest hands them over", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const ids = kim.say(numbered("line", 40));
   const quoting = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${ids[2]}'}}).then(r => r.message.id)`);
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${quoting}'}}).then(() => openDiscussion())`);
@@ -1359,8 +1337,7 @@ test("IM-02 someone who is asked whether to leave and stays still sees what come
 });
 
 test("IM-08 IM-11 answering or going to the newest where a source is looked at still leads back to the conclusion that waits", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { asked, topic, tested } = await decided(page, kim);
   const since = kim.say(numbered("since then", 30), topic);
   await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${since.at(-1)}'}}).then(() => {})`);
@@ -1400,8 +1377,7 @@ test("IM-08 a topic is found by its name before anyone has written in it, and le
 });
 
 test("IM-03 while the lists are folded their button says that another conversation has something new, and no longer once it is read", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Retest',body:'mine'}}).then(r => r.thread.id)");
   await reload(page);
   // What is drawn on the button, and what it is said to be.

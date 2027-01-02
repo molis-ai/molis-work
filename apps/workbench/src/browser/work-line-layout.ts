@@ -457,6 +457,8 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     const again = popFocusTarget(document.activeElement, pop), lost = document.activeElement;
     // Asked before the drawing takes the owner's card out of the page, and the focus with it.
     const inside = lost instanceof HTMLElement && object?.slot.contains(lost) ? lost : undefined;
+    // Which one the person was at: what was done with it stands in its place under the same id, and so does it once that is undone.
+    const was = inside ? object!.id : lost?.closest<HTMLElement>("[data-work-stack-note]")?.dataset.workStackNote;
     const settled = [...answered].filter(([id]) => !waiting.some(one => one.id === id)).map(([, one]) => renderStackAnswered(one)).join("");
     const html = (checking && renderLineChecking(checking)) + (waiting.length || settled ? renderStackHeading() + settled + waiting.map(one => one.draw(one.id === front)).join("") : "");
     stack.hidden = !html;
@@ -469,8 +471,8 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     seat(all.find(one => one.id === front), inside); log.drawn(all);
     if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) {
       // An answer on its way is not a place for the focus: its card is, or no key would reach the list.
-      const back = again ? pop.querySelector<HTMLElement>(again) : null;
-      (back && !back.hasAttribute("disabled") && back || back?.closest(".work-stack-card")?.querySelector<HTMLElement>(".work-stack-head") || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });
+      const back = again ? pop.querySelector<HTMLElement>(again) : null, there = was === undefined ? null : pop.querySelector<HTMLElement>(`[data-work-stack-note="${CSS.escape(was)}"] button`) ?? cardOf(was)?.querySelector<HTMLElement>(".work-stack-head");
+      (there || back && !back.hasAttribute("disabled") && back || back?.closest(".work-stack-card")?.querySelector<HTMLElement>(".work-stack-head") || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });
     }
   };
   const rows = () => [...pop.querySelectorAll<HTMLElement>(POP_ROWS)].filter(row => row.getClientRects().length > 0 && !row.hasAttribute("disabled"));

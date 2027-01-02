@@ -5,20 +5,57 @@ use worker::*;
 pub(super) const SEAT_UNCONFIRMED: Failure = Failure(503, "TEAM_SEAT_UNCONFIRMED");
 const UNAVAILABLE: Failure = Failure(503, "SYNC_BILLING_UNAVAILABLE");
 
-fn storage(data: &Value) -> ApiResult<i64> {
-    match (data["active"].as_bool(), data["seatAssigned"].as_bool()) {
-        (Some(false), _) | (Some(true), Some(false)) => return Ok(0),
-        (Some(true), Some(true)) => {}
-        _ => return Err(UNAVAILABLE),
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Grant {
+    pub limit: i64,
+    // None means no active sync. Some(0) is an explicit zero-day plan.
+    pub history_days: Option<i64>,
+}
+
+fn grant(rights: &Value) -> ApiResult<Grant> {
+    if !rights["syncEnabled"].as_bool().ok_or(UNAVAILABLE)? {
+        return Ok(Grant::default());
     }
-    let rights = &data["entitlements"];
-    match rights["syncEnabled"].as_bool() {
-        Some(false) => Ok(0),
-        Some(true) => rights["storageLimitBytes"]
-            .as_i64()
-            .filter(|n| (0..=9_007_199_254_740_991).contains(n))
-            .ok_or(UNAVAILABLE),
-        None => Err(UNAVAILABLE),
+    let limit = billing_amount(&rights["storageLimitBytes"])?;
+    let days = billing_amount(&rights["historyRetentionDays"])?;
+    // The deadline crosses D1, JS and the desktop Date API as exact milliseconds.
+    let duration = days.checked_mul(86_400_000).ok_or(UNAVAILABLE)?;
+    if duration > 8_640_000_000_000_000 - now_ms() {
+        return Err(UNAVAILABLE);
+    }
+    Ok(Grant {
+        limit,
+        history_days: Some(days),
+    })
+}
+
+fn now_ms() -> i64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Date::now().as_millis() as i64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::UNIX_EPOCH
+            .elapsed()
+            .unwrap_or_default()
+            .as_millis() as i64
+    }
+}
+
+fn personal(data: &Value, subject: &str) -> ApiResult<Grant> {
+    if data.get("ownerKind").is_some_and(|v| v != "USER")
+        || data.get("ownerId").is_some_and(|v| v != subject)
+        || data.get("product").is_some_and(|v| v != "WORK")
+    {
+        return Err(UNAVAILABLE);
+    }
+    match (data["active"].as_bool(), data["seatAssigned"].as_bool()) {
+        (Some(true), Some(true)) => grant(&data["entitlements"]),
+        (Some(false), _) | (Some(true), Some(false)) if data["entitlements"].is_null() => {
+            Ok(Grant::default())
+        }
+        _ => Err(UNAVAILABLE),
     }
 }
 
@@ -98,14 +135,25 @@ async fn request(
     }
 }
 
-pub(super) async fn limit(env: &Env, bearer: &str, subject: &str) -> ApiResult<i64> {
-    storage(&request(env, bearer, "USER", subject, Operation::Entitlement).await?)
+async fn check(env: &Env, bearer: &str, kind: &str, id: &str) -> ApiResult<Value> {
+    use futures_util::future::{Either, select};
+    let response = request(env, bearer, kind, id, Operation::Entitlement);
+    let timeout = Delay::from(std::time::Duration::from_secs(5));
+    match select(std::pin::pin!(response), std::pin::pin!(timeout)).await {
+        Either::Left((result, _)) => result,
+        Either::Right(_) => Err(UNAVAILABLE),
+    }
+}
+
+pub(super) async fn user(env: &Env, bearer: &str, subject: &str) -> ApiResult<Grant> {
+    personal(&check(env, bearer, "USER", subject).await?, subject)
 }
 
 pub(super) struct TenantEntitlement {
     pub active: bool,
     pub sync_enabled: bool,
     pub limit: i64,
+    pub history_days: Option<i64>,
     pub plan: Option<String>,
 }
 
@@ -121,7 +169,7 @@ fn validate_owner(data: &Value, tenant: &str) -> ApiResult<()> {
 
 // Billing serializes Amount fields as unsigned canonical decimal strings.
 // Work exposes only exact, safe integer counts to the desktop.
-fn team_amount(value: &Value) -> ApiResult<i64> {
+fn billing_amount(value: &Value) -> ApiResult<i64> {
     let raw = value.as_str().ok_or(UNAVAILABLE)?;
     let count = raw.parse::<i64>().map_err(|_| UNAVAILABLE)?;
     if !(0..=9_007_199_254_740_991).contains(&count) || count.to_string() != raw {
@@ -150,6 +198,7 @@ impl TenantEntitlement {
                 active,
                 sync_enabled: false,
                 limit: 0,
+                history_days: None,
                 plan,
             });
         }
@@ -163,19 +212,15 @@ impl TenantEntitlement {
             }
             return Err(Failure(403, "TEAM_SEAT_REVOKED"));
         }
-        let sync_enabled = match data["entitlements"]["syncEnabled"].as_bool() {
-            Some(value) => value,
-            None => return Err(UNAVAILABLE),
-        };
-        let limit = match data["entitlements"].get("storageLimitBytes") {
-            None if !sync_enabled => 0,
-            Some(value) => team_amount(value)?,
-            None => return Err(UNAVAILABLE),
-        };
+        let Grant {
+            limit,
+            history_days,
+        } = grant(&data["entitlements"])?;
         Ok(Self {
             active,
-            sync_enabled,
+            sync_enabled: history_days.is_some(),
             limit,
+            history_days,
             plan,
         })
     }
@@ -186,7 +231,7 @@ impl TenantEntitlement {
 }
 
 pub(super) async fn tenant(env: &Env, bearer: &str, tenant: &str) -> ApiResult<TenantEntitlement> {
-    let data = request(env, bearer, "TENANT", tenant, Operation::Entitlement).await?;
+    let data = check(env, bearer, "TENANT", tenant).await?;
     TenantEntitlement::parse(&data, tenant)
 }
 
@@ -230,7 +275,7 @@ pub(super) async fn assignment(
 pub(super) async fn credits(env: &Env, bearer: &str, tenant: &str) -> ApiResult<i64> {
     let data = request(env, bearer, "TENANT", tenant, Operation::Balance).await?;
     validate_owner(&data, tenant)?;
-    team_amount(&data["available"])
+    billing_amount(&data["available"])
 }
 
 #[cfg(test)]
@@ -239,7 +284,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn billing_amounts_are_lossless() {
-        assert_eq!(team_amount(&json!("53687091200")), Ok(53687091200));
+        assert_eq!(billing_amount(&json!("53687091200")), Ok(53687091200));
         for invalid in [
             json!("0001"),
             json!("+1"),
@@ -247,14 +292,20 @@ mod tests {
             json!("9007199254740992"),
             json!("-1"),
         ] {
-            assert_eq!(team_amount(&invalid), Err(UNAVAILABLE));
+            assert_eq!(billing_amount(&invalid), Err(UNAVAILABLE));
         }
     }
     #[test]
     fn tenant_downgrade_seat_and_binding_are_distinct() {
-        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":"5"}});
+        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":"5","historyRetentionDays":"180"}});
         let parse = |v: &Value| TenantEntitlement::parse(v, "t");
         assert!(!parse(&data).unwrap().read_only());
+        assert_eq!(parse(&data).unwrap().history_days, Some(180));
+        data["entitlements"]["historyRetentionDays"] = json!("365");
+        assert_eq!(parse(&data).unwrap().history_days, Some(365));
+        data["entitlements"]["historyRetentionDays"] = json!(365);
+        assert!(matches!(parse(&data), Err(UNAVAILABLE)));
+        data["entitlements"]["historyRetentionDays"] = json!("0");
         data["entitlements"]["syncEnabled"] = json!(false);
         assert!(parse(&data).unwrap().read_only());
         data["seatAssigned"] = json!(false);
@@ -283,22 +334,78 @@ mod tests {
     }
 
     #[test]
+    fn personal_retention_is_not_a_plan_name_or_a_default() {
+        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":"5"}});
+        assert_eq!(personal(&data, "u"), Err(UNAVAILABLE));
+        for days in [0, 30, 47, 90] {
+            data["entitlements"]["historyRetentionDays"] = json!(days.to_string());
+            assert_eq!(
+                personal(&data, "u"),
+                Ok(Grant {
+                    limit: 5,
+                    history_days: Some(days)
+                })
+            );
+        }
+        for raw in [
+            json!(""),
+            json!("0001"),
+            json!("+30"),
+            json!("-1"),
+            json!(30),
+            json!(null),
+            json!("100000000"),
+            json!("9007199254740992"),
+            json!("9223372036854775808"),
+        ] {
+            data["entitlements"]["historyRetentionDays"] = raw;
+            assert_eq!(personal(&data, "u"), Err(UNAVAILABLE));
+        }
+        data["entitlements"]["historyRetentionDays"] = json!("30");
+        data["ownerKind"] = json!("TENANT");
+        assert_eq!(personal(&data, "u"), Err(UNAVAILABLE));
+    }
+    #[test]
     fn no_fallback_or_truncation() {
-        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":5368709120_i64}});
-        assert_eq!(storage(&data), Ok(5368709120));
+        let storage = |data: &Value| personal(data, "u").map(|rights| rights.limit);
+        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"historyRetentionDays":"30"}});
+        assert_eq!(storage(&data), Err(UNAVAILABLE));
+        for (raw, expected) in [
+            ("0", 0),
+            ("5368709120", 5368709120),
+            ("21474836480", 21474836480),
+            ("9007199254740991", 9007199254740991),
+        ] {
+            data["entitlements"]["storageLimitBytes"] = json!(raw);
+            assert_eq!(storage(&data), Ok(expected));
+        }
         for invalid in [
+            json!(""),
+            json!("0001"),
+            json!("+1"),
+            json!("-1"),
+            json!("1.5"),
+            json!("abc"),
+            json!("9007199254740992"),
+            json!("9223372036854775808"),
+            json!(5368709120_i64),
             json!(-1),
             json!(0.5),
-            json!("42"),
+            json!(42),
             json!(null),
             json!(9007199254740992_i64),
         ] {
             data["entitlements"]["storageLimitBytes"] = invalid;
             assert_eq!(storage(&data), Err(UNAVAILABLE));
         }
-        data["entitlements"]["syncEnabled"] = json!(false);
+        data["entitlements"] =
+            json!({"syncEnabled":false,"storageLimitBytes":"0","historyRetentionDays":"0"});
+        assert_eq!(personal(&data, "u"), Ok(Grant::default()));
         assert_eq!(storage(&data), Ok(0));
-        assert_eq!(storage(&json!({"active":false})), Ok(0));
+        assert_eq!(
+            storage(&json!({"active":false,"seatAssigned":false,"entitlements":null})),
+            Ok(0)
+        );
         assert_eq!(storage(&json!({"active":true,"seatAssigned":false})), Ok(0));
         assert_eq!(storage(&json!({})), Err(UNAVAILABLE));
     }

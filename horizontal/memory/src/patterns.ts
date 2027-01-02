@@ -77,6 +77,8 @@ export interface PatternsRun {
   caller: MemoryCaller;
   place: { spaces: string[]; character_id: string | null };
   located: readonly LocatedMemory[];
+  /** Used here too, but closed to the model: these go into no question. */
+  closed: readonly LocatedMemory[];
   /** Asks the model. Null: it gave nothing usable. Undefined: it is asked no more tonight. */
   ask(asked: PatternsAsked, spaces: readonly string[]): Promise<PatternsTold | null | undefined>;
   /** The person still allows it here. */
@@ -101,7 +103,7 @@ export function createMemoryPatterns(ports: {
     const evidence: MemoryEvidence[] = on.flatMap(one => saidFor(one).slice(0, 1)).slice(0, 6);
     const scenes = [...new Set(on.flatMap(one => one.entry.meta.classification?.scenes ?? []))], extra = { ...was?.classification?.extra, [MEMORY_LAYER.id]: [PATTERN], ...(check_first ? { check: ["first"] } : {}) };
     return toEntryMeta({ kind, source: "auto", basis: "inferred", evidence, applies: {}, expires_at: null, approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
-      plugin_id: null, spaces: run.place.spaces, character_id: run.place.character_id }, { classification: { scenes: scenes.length === 1 ? scenes : ["common"], lifecycle: "long-term", extra } });
+      plugin_id: on[0]!.meta.plugin_id, spaces: run.place.spaces, character_id: run.place.character_id }, { classification: { scenes: scenes.length === 1 ? scenes : ["common"], lifecycle: "long-term", extra } });
   };
   /** Written as the person's own maintenance: its words, what it rests on, its card and its line in the log together. */
   const keep = async (run: PatternsRun, told: PatternsTold["patterns"][number], on: readonly LocatedMemory[], card: string | undefined, was: LocatedMemory | undefined): Promise<void> => {
@@ -121,7 +123,7 @@ export function createMemoryPatterns(ports: {
   };
 
   /** Those the night may write anew of which something they rest on has other words by now, or lost some. */
-  const reworded = async ({ caller, located }: PatternsRun, patterns: readonly LocatedMemory[]): Promise<ReadonlySet<string>> => {
+  const reworded = async ({ caller, located }: Pick<PatternsRun, "caller" | "located">, patterns: readonly LocatedMemory[]): Promise<ReadonlySet<string>> => {
     const now = new Map(located.map(one => [one.entry.memory_id, one.entry])), then = new Map<string, Map<number, string>>(), found = new Set<string>();
     for (const { entry, meta } of patterns) {
       if (meta.source !== "auto" || isAlways(entry.meta)) continue;
@@ -136,7 +138,7 @@ export function createMemoryPatterns(ports: {
     return found;
   };
 
-  /** One group: what is on one card, or what is on none. Undefined: the model is asked no more tonight. False: it gave no answer that could be used. */
+  /** One group: what is on one card, or what is on none, of one owner. Undefined: the model is asked no more tonight. False: it gave no answer that could be used. */
   const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], report: PatternsReport): Promise<boolean | undefined> => {
     const { caller } = run, actorId = caller.actor_id, reader: MemoryCaller = { actor_id: actorId, project_id: caller.project_id, consumer: "assistant" }, onCards = ports.cards.of({ ...caller, person: true });
     const items = run.located.map(one => ({ cards: onCards(one.entry.memory_id) })), places = ports.cards.places(reader, items), categories = ports.cards.categories(reader, items);
@@ -209,10 +211,17 @@ export function createMemoryPatterns(ports: {
     /** Everything used in the very same places. `looked` remembers each group as it was left, so that one nothing changed in is not asked about. */
     summarize: async (run: PatternsRun, looked: { get(group: string): string | undefined; set(group: string, fingerprint: string): void }): Promise<PatternsReport> => {
       const report: PatternsReport = { patterns: 0, filed: 0, cards: 0 };
-      const active = run.located.filter(one => one.meta.state === "active" && !ports.isForgotten(one.entry.memory_id)), groups = new Map<string, LocatedMemory[]>(), onCards = ports.cards.of({ ...run.caller, person: true });
-      for (const one of active) for (const card of [onCards(one.entry.memory_id)[0] ?? ""]) groups.set(card, [...groups.get(card) ?? [], one]);
+      const active = run.located.filter(one => one.meta.state === "active" && !ports.isForgotten(one.entry.memory_id)), groups = new Map<string, { card: string; all: LocatedMemory[] }>(), onCards = ports.cards.of({ ...run.caller, person: true });
+      // What a plugin keeps for itself is looked at by itself, and a pattern on it is that plugin's too: none of it goes into what others read.
+      for (const one of active) {
+        const card = onCards(one.entry.memory_id)[0] ?? "", key = one.meta.plugin_id ? `${card}|${one.meta.plugin_id}` : card;
+        groups.set(key, { card, all: [...groups.get(key)?.all ?? [], one] });
+      }
+      // Whether one that is closed to the model still says what it did is told without it: a pattern on it is out of use, unless it is written anew on the others.
+      const resting = active.filter(one => isPattern(one.entry.meta) && !basis.outdated(run.caller.actor_id, one.entry.memory_id));
+      if (run.closed.length && run.on() && run.keeps()) for (const id of await reworded({ caller: run.caller, located: run.closed }, resting)) basis.outdate(run.caller.actor_id, id);
       // Those never looked at come first, for when not all of them are reached.
-      for (const [card, all] of [...groups].sort(([a], [b]) => Number(looked.get(a) !== undefined) - Number(looked.get(b) !== undefined))) {
+      for (const [key, { card, all }] of [...groups].sort(([a], [b]) => Number(looked.get(a) !== undefined) - Number(looked.get(b) !== undefined))) {
         run.caller.signal?.throwIfAborted();
         if (!run.on()) break;
         for (const { entry } of all) if (isPattern(entry.meta)) basis.worded(run.caller.actor_id, entry.memory_id, inAiWords(entry.meta));
@@ -221,13 +230,13 @@ export function createMemoryPatterns(ports: {
         const print = (left: readonly LocatedMemory[]) => left.map(one => `${one.entry.memory_id}:${one.entry.version}`).sort().join("|");
         if (card ? rest.length < PATTERN_RESTS_ON : !rest.length) continue;
         const fingerprint = print(rest) + (run.keeps() ? "" : "|cards");
-        if (looked.get(card) === fingerprint) continue;
+        if (looked.get(key) === fingerprint) continue;
         const answered = await group(run, rest, patterns, report);
         if (answered === undefined) break;
         // Without an answer it is asked again the next night.
         if (!answered) continue;
         const now = ports.cards.of({ ...run.caller, person: true });
-        looked.set(card, print(rest.filter(one => (now(one.entry.memory_id)[0] ?? "") === card)) + (run.keeps() ? "" : "|cards"));
+        looked.set(key, print(rest.filter(one => (now(one.entry.memory_id)[0] ?? "") === card)) + (run.keeps() ? "" : "|cards"));
       }
       return report;
     },

@@ -401,6 +401,15 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
   await f.page.click('[data-memory-page] [data-memory-act="add-card"]'); await f.page.evaluate(`${f.at('[data-memory-add] [name="name"]')}.focus()`); await f.page.command("Input.insertText", { text: "排班" });
   await f.page.click(f.row(second.memory_id) + " .memory-row__open"); await f.until(`${f.at(field)}?.textContent === "第二条"`);
   assert.equal(await f.page.evaluate(`${f.at('[data-memory-add] [name="name"]')}?.value`), "排班");
+  // Nor does another category take it, and coming back to the tab leaves what is being looked for.
+  const { categories } = await f.env.web.get<{ categories: { category_id: string }[] }>("/api/memory/board"), elsewhere = categories.find(one => one.category_id !== TALK)!.category_id;
+  const go = (view: string, intent?: string) => f.page.evaluate(`${f.at("[data-memory-page]")}.closest("[data-work-surface]").dispatchEvent(new CustomEvent("molis-work:select-item", { detail: ${JSON.stringify({ view, ...(intent ? { intent } : {}) })} }))`);
+  await go(elsewhere); await f.until(`!${f.at("[data-memory-add]")} && !${f.at(f.row(first.memory_id))}`);
+  await go(TALK); await f.until(`${f.at('[data-memory-add] [name="name"]')}?.value === "排班"`);
+  await f.page.click('[data-memory-page] [data-memory-act="find"]'); await f.until(`document.activeElement?.matches("[data-memory-find]")`); await f.page.command("Input.insertText", { text: "第二" });
+  await go(TALK, "restore");
+  assert.equal(await f.page.evaluate(`${f.at("[data-memory-find]")}?.value`), "第二");
+  await f.page.click('[data-memory-page] [data-memory-act="find-done"]'); await f.until(f.at(f.row(first.memory_id))!);
 
   // Taking a forgetting back failed: the way back stays.
   await f.expand("manage");
@@ -410,6 +419,35 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
   assert.ok(await f.page.evaluate(`!!${f.at(back)}`)); await f.page.evaluate("window.fetch = window.__fetch"); await f.page.click(back);
   await f.until(`!${f.at(f.row(second.memory_id))}?.classList.contains("is-leaving")`);
   assert.ok((await f.stored()).some(one => one.memory_id === second.memory_id));
+});
+
+test("116-5: however late the answers come, the person goes on from what they saved, and nothing is drawn over the field they are in", { timeout: 120_000 }, async t => {
+  const f = await opened(t), first = await f.write("通知先写时间"), second = await f.write("第二条"), field = '[data-side-memory] [data-memory-edit="text"]', words = `${f.at(field)}?.textContent`;
+  const text = async (id: string) => (await f.stored()).find(one => one.memory_id === id)!.text, kept = JSON.stringify(say("kept-on", { date: "" }).slice(0, 2));
+  await f.open(); await f.show(first.memory_id);
+  // Every reading of the memories waits until it is let go.
+  await f.page.evaluate(`(() => { const ask = window.fetch; let go; window.__hold = () => { window.__gate = new Promise(resolve => { go = resolve; }); window.__late = []; }; window.__go = async () => { go(); await Promise.allSettled(window.__late); window.__gate = undefined; await new Promise(resolve => setTimeout(resolve, 50)); };
+    window.fetch = (...args) => { const reads = (args[1]?.method ?? "GET") === "GET" && String(args[0]?.url ?? args[0]).includes("/api/memory/"); if (!window.__gate || !reads) return ask(...args); const answer = window.__gate.then(() => ask(...args)); window.__late.push(answer); return answer; }; })()`);
+  const select = () => f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); })()`);
+  await f.page.evaluate("window.__hold()");
+  await select(); await f.page.command("Input.insertText", { text: "通知先写时间和地点" }); await f.press("Enter");
+  await assertLater(async () => await text(first.memory_id) === "通知先写时间和地点");
+  await f.until("document.querySelector('.mw-toast.is-visible')");
+  assert.equal(await f.page.evaluate(words), "通知先写时间和地点", "saved, it is what stands there");
+  await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); getSelection().collapseToEnd(); })()`); await f.page.command("Input.insertText", { text: "，再写找谁问" }); await f.press("Enter");
+  await assertLater(async () => await text(first.memory_id) === "通知先写时间和地点，再写找谁问");
+  await f.page.evaluate("window.__go()");
+
+  // Opened, all of it is marked to be written anew when the rest of what is known about it comes.
+  await f.page.evaluate("window.__hold()"); await f.show(second.memory_id); await select();
+  await f.page.evaluate("window.__go()");
+  assert.equal(await f.page.evaluate("getSelection().toString()"), "第二条");
+  await f.page.command("Input.insertText", { text: "换成这句" });
+  assert.equal(await f.page.evaluate(words), "换成这句");
+  await f.press("Escape");
+  // Once they leave the field, what waited is there.
+  await f.until(`${words} === "第二条" && ${f.at("[data-side-memory]")}.textContent.includes(${kept})`);
+  assert.equal(await text(second.memory_id), "第二条");
 });
 
 test("words refused while the press that leads away is still down: the person is told once they are elsewhere, and only once", { timeout: 120_000 }, async t => {
@@ -502,6 +540,8 @@ test("several at once: what needs no change is no error, each forgotten row brin
   await f.page.click('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]'); await f.page.click('.memory-places [data-memory-arg="everywhere"]');
   await eventually(async () => (await f.stored()).every(one => one.spaces[0] === "*"), "the first was there already, and the others still went");
   assert.deepEqual([await versions(), await f.page.evaluate("document.querySelector('.mw-toast')?.textContent.includes(" + JSON.stringify(zh("workbench.memory.error.already-there")) + ") ?? false")], [before, false]);
+  await f.page.click(".mw-toast .mw-toast__action");
+  await eventually(async () => [await stored(b.memory_id), await stored(c.memory_id)].every(one => one!.spaces[0] === f.project.project_id) && (await stored(a.memory_id))!.spaces[0] === "*", "taken back in one press, each is used where it was before");
 
   const { categories } = await f.env.web.get<{ categories: { cards: { card_id: string }[] }[] }>("/api/memory/board"), card = categories[0]!.cards.find(one => one.card_id !== NOTICES)!.card_id;
   await f.own.invoke(memoryActions.changeCards, { action: "file", id: card, memory_ids: [b.memory_id] } as never);
@@ -655,6 +695,8 @@ test("the settings hold the switches, who may use them, and taking them out or f
   for (let tries = 0; tries < 100 && (await f.stored()).length; tries++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(await f.stored(), []);
 
+  // The file is chosen with a button the keyboard reaches.
+  assert.deepEqual(await f.page.evaluate(`(() => { const button = ${f.at("[data-memory-import-choose]")}, file = ${f.at("[data-memory-import]")}; let asked = 0; file.click = () => { asked += 1; }; button.focus(); const there = document.activeElement === button; button.click(); delete file.click; return [button.tagName, there, asked]; })()`), ["BUTTON", true, 1]);
   // What comes back says nothing about where it is used: the person does, in place.
   const packed = join(downloads, "back.json"); await writeFile(packed, JSON.stringify(pack));
   const bring = async (said: string) => {

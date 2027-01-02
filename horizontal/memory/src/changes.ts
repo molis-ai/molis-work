@@ -20,7 +20,7 @@ import type { MemoryPreferencesApi } from "./preferences.js";
 import { reachedFrom, viewedSpaces, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { usedIn } from "./spaces.js";
 import {
-  freezeCaller, isErrorCode, memoryErrors, optSignal, vendorKeyRefused, withoutContent,
+  carriesVendorKey, freezeCaller, isErrorCode, memoryErrors, optSignal, vendorKeyRefused, withoutContent,
   type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller,
 } from "./support.js";
 
@@ -42,10 +42,6 @@ export interface MemoryWritesPorts {
     | { kind: "removed"; character_id?: string | null }
     | { kind: Exclude<MemoryChangeKind, "removed">; character_id: string | null }
   )): MemoryChangeRecord;
-}
-
-export async function carriesVendorKey(ports: Pick<MemoryWritesPorts, "backend">, caller: MemoryCaller, texts: readonly unknown[]): Promise<boolean> {
-  return (await Promise.all(texts.map(one => typeof one === "string" && one !== "" ? ports.backend.withCaller(caller).screen?.(one) : undefined))).some(one => one?.vendor_key);
 }
 
 export async function saveMemoryFacts(
@@ -180,7 +176,7 @@ async function applyMemoryChange(
   ports.bindChangeTarget?.({ spaces });
   if (request.action !== "remove") ports.preferences.assertEnabled(caller.actor_id, spaces);
   // Asked of everything of the edit the store would keep.
-  if ((request.action === "update" || request.action === "reclassify") && await carriesVendorKey(ports, caller, [request.text, ...(request.classification?.scenes ?? []),
+  if ((request.action === "update" || request.action === "reclassify") && await carriesVendorKey(ports.backend, caller, [request.text, ...(request.classification?.scenes ?? []),
     request.applies?.task, ...(request.applies?.plugin_ids ?? []), ...(request.applies?.object_kinds ?? []), ...(request.applies?.objects ?? []).flatMap(one => [one.plugin_id, one.kind, one.id])]))
     throw vendorKeyRefused("Edit carries a provider key");
   caller.signal?.throwIfAborted();

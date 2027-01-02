@@ -1,3 +1,4 @@
+import { messageParts, tokenizeReceived, validTokenizer } from './tokenizer.mjs';
 import {
   formatUnsignedDecimal,
   parseUnsignedDecimal,
@@ -11,6 +12,22 @@ import {
   estimateTokensFromBytes,
   requestedUnitsForCostMicro,
 } from './pricing.mjs';
+
+export const TERMINATION_REASONS = Object.freeze([
+  'NORMAL_COMPLETE', 'USER_ABORT', 'UPSTREAM_ERROR', 'PLATFORM_FAULT', 'UNKNOWN',
+]);
+
+export function statusForUsage(reason, source, attribution, evidence) {
+  if (reason === 'UNKNOWN') return 'PENDING';
+  if (evidence?.includes('T')) return 'ESTIMATED';
+  if (source === 'OFFICIAL') return 'CONFIRMED';
+  if (source === 'PARTIAL_OFFICIAL') return 'PARTIAL';
+  if (attribution === 'PLATFORM_FAULT') {
+    if (evidence === 'VVVV') return 'CONFIRMED';
+    if (evidence?.includes('V')) return 'PARTIAL';
+  }
+  return 'PENDING';
+}
 
 export const USAGE_SOURCES = Object.freeze([
   'OFFICIAL',
@@ -78,13 +95,13 @@ function finalizeParsedFields(fields) {
       addDecimal(next.cacheHitTokens.value, next.cacheMissTokens.value),
     );
   }
-  if (next.cacheMissTokens.state === 'MISSING'
+  if (next.cacheMissTokens.state !== 'VALID'
     && next.promptTokens.state === 'VALID' && next.cacheHitTokens.state === 'VALID') {
     const prompt = BigInt(next.promptTokens.value);
     const hit = BigInt(next.cacheHitTokens.value);
     if (prompt >= hit) next.cacheMissTokens = usageField('VALID', (prompt - hit).toString());
   }
-  if (next.cacheHitTokens.state === 'MISSING'
+  if (next.cacheHitTokens.state !== 'VALID'
     && next.promptTokens.state === 'VALID' && next.cacheMissTokens.state === 'VALID') {
     const prompt = BigInt(next.promptTokens.value);
     const miss = BigInt(next.cacheMissTokens.value);
@@ -208,42 +225,35 @@ export function createOutputMeter(startedAt, now = () => Date.now()) {
   };
 }
 
+export async function measureReceived(pricing, summary, body, reason) {
+  if (!['NORMAL_COMPLETE', 'UPSTREAM_ERROR', 'USER_ABORT'].includes(reason)) return null;
+  return tokenizeReceived(pricing, summary.parts, body, ensureParsedUsage(summary.officialUsage), summary.reportedModel);
+}
+
 function tokenValue(field, fallback = '0') {
   return field.state === 'VALID' ? field.value : fallback;
 }
 
-function resolvePartialTokens(parsed, inputUtf8Bytes, outputUtf8Bytes) {
-  const fields = parsed.fields;
-  let hit = fields.cacheHitTokens.state === 'VALID' ? fields.cacheHitTokens.value : null;
-  let miss = fields.cacheMissTokens.state === 'VALID' ? fields.cacheMissTokens.value : null;
-  let out = fields.completionTokens.state === 'VALID' ? fields.completionTokens.value : null;
-  const prompt = fields.promptTokens.state === 'VALID' ? fields.promptTokens.value : null;
-  if (hit === null && miss === null && prompt !== null) {
-    // Known official prompt total with no cache split: price conservatively at P_hit.
-    hit = prompt;
-    miss = '0';
-  } else if (hit === null || miss === null) {
-    const fallbackInput = estimateTokensFromBytes(inputUtf8Bytes);
-    const known = addDecimal(hit ?? '0', miss ?? '0');
-    const remaining = BigInt(fallbackInput) > BigInt(known)
-      ? formatUnsignedDecimal(BigInt(fallbackInput) - BigInt(known), 'estimatedTokens')
-      : '0';
-    if (hit === null && miss === null) {
-      hit = remaining;
-      miss = '0';
-    } else if (hit === null) {
-      hit = remaining;
-    } else {
-      miss = remaining;
-    }
+// Price only evidenced units. A receipt may give the input total without
+// the cache breakdown. Unknown input is never billed at the miss rate.
+function confirmedTokens(parsed) {
+  const { promptTokens, cacheHitTokens, cacheMissTokens, completionTokens } = parsed.fields;
+  const out = tokenValue(completionTokens);
+  const hasTotal = promptTokens.state === 'VALID';
+  const hit = tokenValue(cacheHitTokens);
+  const miss = tokenValue(cacheMissTokens);
+  const known = addDecimal(hit, miss);
+  if (!hasTotal) return { hit, miss, out, prompt: known };
+  const prompt = promptTokens.value;
+  if (cacheHitTokens.state !== 'VALID' && cacheMissTokens.state !== 'VALID') {
+    return { hit: prompt, miss: '0', out, prompt };
   }
-  if (out === null) out = estimateTokensFromBytes(outputUtf8Bytes);
-  return {
-    hit,
-    miss,
-    out,
-    prompt: prompt !== null ? prompt : addDecimal(hit, miss),
-  };
+  // Contradictory totals cannot justify charging either input count.
+  if (BigInt(known) > BigInt(prompt) || (cacheHitTokens.state === 'VALID'
+    && cacheMissTokens.state === 'VALID' && known !== prompt)) {
+    return { hit: '0', miss: '0', out, prompt: '0', conflict: true };
+  }
+  return { hit, miss, out, prompt: known };
 }
 
 /**
@@ -253,64 +263,52 @@ function resolvePartialTokens(parsed, inputUtf8Bytes, outputUtf8Bytes) {
 export function meterUsage({
   pricing,
   officialUsage = null,
+  received = null,
   ttftMs = null,
   inputUtf8Bytes = 0,
   outputUtf8Bytes = 0,
   platformFault = false,
   faultReason = null,
   cancelledByUser = false,
+  terminationReason = cancelledByUser ? 'USER_ABORT' : platformFault ? 'PLATFORM_FAULT'
+    : hasFirstPacket(ttftMs) ? 'NORMAL_COMPLETE' : 'UNKNOWN',
   reservedUnits = null,
   estimatedInputTokens: estimatedInputOption,
   estimatedOutputTokens: estimatedOutputOption,
 }) {
   const parsed = ensureParsedUsage(officialUsage);
   const firstPacket = hasFirstPacket(ttftMs);
-  // A missing first packet is always a platform fault, even if an official usage object arrived.
-  const fault = Boolean(platformFault) || !firstPacket;
-  let usageSource;
-  let attribution;
-  let hit;
-  let miss;
-  let out;
-  let prompt;
-
-  if (fault) {
-    usageSource = 'ZERO';
-    attribution = 'PLATFORM_FAULT';
-    hit = tokenValue(parsed.fields.cacheHitTokens);
-    miss = tokenValue(parsed.fields.cacheMissTokens);
-    out = tokenValue(parsed.fields.completionTokens);
-    prompt = parsed.fields.promptTokens.state === 'VALID'
-      ? parsed.fields.promptTokens.value
-      : addDecimal(hit, miss);
-  } else if (parsed.status === 'COMPLETE') {
-    usageSource = 'OFFICIAL';
-    hit = parsed.fields.cacheHitTokens.value;
-    miss = parsed.fields.cacheMissTokens.value;
-    out = parsed.fields.completionTokens.value;
-    prompt = parsed.fields.promptTokens.state === 'VALID'
-      ? parsed.fields.promptTokens.value
-      : addDecimal(hit, miss);
-  } else if (parsed.status === 'PARTIAL') {
-    usageSource = 'PARTIAL_OFFICIAL';
-    const resolved = resolvePartialTokens(parsed, inputUtf8Bytes, outputUtf8Bytes);
-    hit = resolved.hit;
-    miss = resolved.miss;
-    out = resolved.out;
-    prompt = resolved.prompt;
-  } else {
-    usageSource = 'FALLBACK_ESTIMATE';
-    hit = estimateTokensFromBytes(inputUtf8Bytes);
-    miss = '0';
-    out = estimateTokensFromBytes(outputUtf8Bytes);
-    prompt = hit;
-  }
+  const fault = platformFault || terminationReason === 'PLATFORM_FAULT';
+  const unresolved = terminationReason === 'UNKNOWN';
+  let { hit, miss, out, prompt, conflict } = confirmedTokens(parsed);
+  const { promptTokens, cacheHitTokens, cacheMissTokens, completionTokens } = parsed.fields;
+  const eligible = !fault && !unresolved && !conflict && received
+    && validTokenizer(pricing.logical_model, received);
+  const fillPrompt = eligible && Number.isSafeInteger(received.prompt) && received.prompt > 0
+    && [promptTokens, cacheHitTokens, cacheMissTokens].every(field => field.state === 'MISSING');
+  const fillOutput = eligible && Number.isSafeInteger(received.tokens) && received.tokens > 0
+    && completionTokens.state === 'MISSING';
+  const supplemented = fillPrompt || fillOutput ? received : null;
+  if (fillPrompt) hit = prompt = String(received.prompt);
+  if (fillOutput) out = String(received.tokens);
+  const complete = parsed.status === 'COMPLETE' && !conflict;
+  const partial = parsed.status === 'PARTIAL' || conflict;
+  // ZERO means no user-metered units. It does not assert the provider
+  // supplied a zero-cost receipt. Only an official zero confirms that.
+  const usageSource = fault ? 'ZERO' : complete ? 'OFFICIAL' : partial ? 'PARTIAL_OFFICIAL' : supplemented ? 'FALLBACK_ESTIMATE' : 'ZERO';
+  const usageEvidence = ['promptTokens', 'cacheHitTokens', 'cacheMissTokens', 'completionTokens']
+    .map(key => {
+      if ((key === 'promptTokens' && fillPrompt)
+        || (key === 'completionTokens' && fillOutput)) return 'T';
+      return parsed.fields[key].state[0];
+    }).join('');
+  let attribution = fault ? 'PLATFORM_FAULT' : 'ZERO_COST';
 
   const costMicroCny = computeUpstreamCostMicro(
     { cacheHitTokens: hit, cacheMissTokens: miss, completionTokens: out },
     pricing,
   );
-  const requestedUnits = fault ? '0' : requestedUnitsForCostMicro(costMicroCny, pricing);
+  const requestedUnits = fault || unresolved ? '0' : requestedUnitsForCostMicro(costMicroCny, pricing);
   const hasReserved = reservedUnits !== null && reservedUnits !== undefined;
   const reserved = hasReserved
     ? toStorageDecimal(reservedUnits, 'reservedUnits')
@@ -321,23 +319,28 @@ export function meterUsage({
     else if (BigInt(requestedUnits) > BigInt(reserved)) attribution = 'HOLD_OVERRUN';
     else attribution = 'USER';
   }
-  const abortRiskMicroCny = !fault && cancelledByUser
-    && (usageSource === 'FALLBACK_ESTIMATE' || usageSource === 'PARTIAL_OFFICIAL')
-    ? computeAbortRiskMicroCny({ inputTokens: addDecimal(hit, miss), pricing })
-    : '0';
+  // This is an abuse-policy exposure estimate only. It never contributes
+  // to the procurement cost, billed tokens or user charge.
+  const abortRiskMicroCny = !fault && terminationReason === 'USER_ABORT' && !complete && firstPacket
+    ? computeAbortRiskMicroCny({
+      inputTokens: parsed.fields.promptTokens.state === 'VALID' ? prompt : estimateTokensFromBytes(inputUtf8Bytes),
+      pricing,
+    }) : '0';
   const estimatedInputTokens = estimatedInputOption !== undefined && estimatedInputOption !== null
     ? toStorageDecimal(estimatedInputOption, 'estimatedInputTokens')
     : estimateInputTokens(inputUtf8Bytes);
   const estimatedOutputTokens = estimatedOutputOption !== undefined && estimatedOutputOption !== null
     ? toStorageDecimal(estimatedOutputOption, 'estimatedOutputTokens')
     : '0';
-  let resolvedFaultReason = null;
-  if (fault) {
-    if (typeof faultReason === 'string' && faultReason.length > 0) resolvedFaultReason = faultReason;
-    else resolvedFaultReason = platformFault ? 'PLATFORM_FAULT' : 'NO_FIRST_PACKET';
-  }
+  const resolvedFaultReason = faultReason ?? (fault ? 'PLATFORM_FAULT' : null);
   return {
     firstPacket,
+    meteringStatus: statusForUsage(terminationReason, usageSource, attribution, usageEvidence),
+    usageEvidence,
+    modelVersion: supplemented?.modelVersion ?? null,
+    tokenizerVersion: supplemented?.tokenizerVersion ?? null,
+    tokenizerSha256: supplemented?.tokenizerSha256 ?? null,
+    terminationReason,
     usageSource,
     attribution,
     inputHitTokens: hit,
@@ -360,4 +363,44 @@ export function meterUsage({
       firstPacket,
     },
   };
+}
+
+// HTTP failure has already won. Bound the optional JSON receipt read independently
+// of attribution, release the reader, then let the transport dispose of the body.
+export async function errorUsage(response, signal, observation = {}) {
+  if (response.headers?.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
+    || !response.body?.getReader || signal?.aborted) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const stop = () => reader.releaseLock();
+  const deadline = setTimeout(stop, 1000);
+  signal?.addEventListener('abort', stop, { once: true });
+  let bytes = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 64 * 1024) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+    const payload = JSON.parse(text + decoder.decode());
+    const choice = payload?.choices?.[0];
+    observation.reportedModel = payload?.configuredModel ?? payload?.model;
+    observation.parts = messageParts(choice?.message ?? choice?.delta ?? (observation.managed ? {
+      content: payload?.text, reasoning_content: payload?.reasoning_content, tool_calls: payload?.tool_calls,
+    } : null));
+    observation.hasContent = Array.isArray(payload?.choices) && payload.choices.some(choice =>
+      measureMessageBytes(choice?.message) > 0 || measureMessageBytes(choice?.delta) > 0
+      || (typeof choice?.text === 'string' && choice.text.length > 0));
+    const parsed = parseOfficialUsage(payload?.usage);
+    return ['COMPLETE', 'PARTIAL'].includes(parsed.status) ? parsed : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(deadline);
+    signal?.removeEventListener('abort', stop);
+    reader.releaseLock();
+  }
 }

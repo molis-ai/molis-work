@@ -231,14 +231,12 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   }
   const project = index.owner.project_id;
   const projectDirectory = !index.parent_run ? input.root_path : undefined;
-  if (projectDirectory) {
-    // Messages other sessions left for this one while it was not running.
-    const inbox = await messages.inbox(session.ref.id, project).catch(() => "");
-    if (inbox) {
-      input.selectPrompt?.(SESSION_HANDOFF);
-      input.selectPrompt?.(MATERIALS_NOTICE);
-      blocks.push({ text: inbox, name: recordOpening(inbox), once: true, label: "agent-session-inbox" });
-    }
+  // Messages other sessions left for this one while it was not running.
+  const inbox = projectDirectory ? await messages.inbox(session.ref.id, project) : undefined;
+  if (inbox) {
+    input.selectPrompt?.(SESSION_HANDOFF);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: inbox.text, name: recordOpening(inbox.text), once: true, label: "agent-session-inbox" });
   }
   const rewinds = input.root_path !== undefined ? await deps.checkpoints?.context(input.session_id) : undefined;
   if (rewinds) {
@@ -254,7 +252,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     blocks.push({ text, name: recordOpening(text), once: true, label: "agent-writes-settled" });
   }
   // The board and inbox can add text after the submitted materials passed the first check.
-  return { textResources: [...textResources, ...await openings.stage(blocks)], wholes: still.wholes, boardAt, stepBoard, projectDirectory };
+  return { textResources: [...textResources, ...await openings.stage(blocks)], wholes: still.wholes, boardAt, stepBoard, projectDirectory, inbox };
 }
 
 const roundOpens = ({ background_wait_id, original_input }: Pick<PrologueStartInput, "background_wait_id" | "original_input">) => ({ wait: background_wait_id, theirs: original_input?.written_by === "person" });

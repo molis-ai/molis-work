@@ -340,7 +340,7 @@ test("63-2a: the shipped questions are valid samples, each set has every layer, 
   for (const set_id of EVALUATION_SETS) {
     const purposes = new Set(EVALUATION_BANK.filter(sample => sample.set_id === set_id).map(sample => sample.purpose));
     // A public benchmark says how the Assistant does beside others only while nobody tunes on it.
-    assert.deepEqual([...purposes].sort(), set_id === "longmemeval" ? ["holdout_ood"] : ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
+    assert.deepEqual([...purposes].sort(), set_id === "longmemeval" || set_id === "locomo" ? ["holdout_ood"] : ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
   }
   const round = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } })).round_id);
   assert.deepEqual(new Set(fx.asked.map(id => id.split(".")[1])), new Set(["tool"]));

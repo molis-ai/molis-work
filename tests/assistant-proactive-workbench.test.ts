@@ -76,7 +76,7 @@ test("117-5 before enabling, each language discloses model use, and only complet
   for (const locale of ["zh", "en", "ja"] as const) {
     const packs = [...new Set(["zh", locale])].map(lang => shippedPagePack("workbench", lang)), text = pageTextForPacks(locale, packs);
     withPagePacks(locale, packs, () => {
-      const status: ProactiveStatus = { today: { projects: 1, said: 0, tokens: 10, progress: "done" }, model: true, per_look: 10, kinds: [], places: [], paused_until: null, stopped: null };
+      const status: ProactiveStatus = { today: { projects: 1, said: 0, tokens: 10, progress: "done", places: [] }, model: true, per_look: 10, kinds: [], places: [], paused_until: null, stopped: null };
       const off = renderProactiveSettings("") + renderProactiveBody(DEFAULT_ASSISTANT_PROACTIVE, status, "");
       const disclosure = off.indexOf(text("workbench.proactive.promise-model"));
       assert.ok(off.includes(text("workbench.proactive.about")) && disclosure >= 0 && disclosure < off.indexOf('data-proactive="on"'), locale);
@@ -123,6 +123,68 @@ test("117-5 a pending start offers the existing conversation without presenting 
         assert.ok(card.includes(text("workbench.suggestions.resume")) && card.includes('data-suggestion="start"'));
         assert.equal(card.includes(text("workbench.assistant.error.pending-request")), resume === "unconfirmed");
       }
+    });
+  }
+});
+
+test("117-7 while the project stands open what changes is asked about once in a while, and again when the Host says it has settled", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-30T01:00:00Z") });
+  const document = Object.assign(new EventTarget(), { hidden: false }), asked: [string, boolean][] = [], minute = 60_000;
+  let answer: object = { look: true };
+  const request = async (path: string, { body }: { body?: { opened?: boolean } } = {}) => {
+    if (!path.endsWith("/arrive")) return { known: "a", suggestions: [] };
+    asked.push([new Date().toISOString().slice(11, 16), body?.opened !== false]);
+    return answer;
+  };
+  const { createSuggestions } = assistantModule("../suggestions/loader", { document, Date, setTimeout, clearTimeout, molisWorkRequest: request });
+  createSuggestions({ route: (path: string) => path });
+  const changes = async () => { document.dispatchEvent(new Event("molis-work:attention")); await flushed(); }, pass = async (minutes: number) => { for (let at = 0; at < minutes; at++) { t.mock.timers.tick(minute); await flushed(); } };
+  await changes(); t.mock.timers.tick(1600); await flushed();
+  assert.deepEqual(asked.splice(0), [["01:00", true]], "opened, and a change before that asks nothing");
+  await pass(60);
+  assert.deepEqual(asked.splice(0), [], "nothing changed, nothing is asked");
+  answer = { look: false, hold: "settling", again_at: "2026-12-30T02:12:00.000Z" };
+  for (let n = 0; n < 5; n++) await changes();
+  await pass(1); assert.deepEqual(asked.splice(0), [["02:01", false]], "all that changed together is asked about once");
+  await changes(); answer = { look: false, hold: "not_worth" }; await pass(20);
+  assert.deepEqual(asked.splice(0), [["02:12", false]], "then when the Host said, however much changed meanwhile");
+  answer = { look: false, hold: "said_enough" }; await changes(); await pass(1); asked.splice(0);
+  for (let n = 0; n < 4; n++) { await changes(); await pass(10); }
+  assert.equal(asked.length, 0, "a day that has said enough is not asked about at every change");
+  document.hidden = true; await pass(30); await changes(); await pass(10);
+  assert.equal(asked.length, 0, "nobody is there to tell");
+  document.hidden = false; document.dispatchEvent(new Event("visibilitychange")); await flushed();
+  assert.deepEqual(asked.map(([, opened]) => opened), [true]);
+});
+
+test("117-7 one put off, and one that reminds of something started, say so on the card in each language", () => {
+  const kind = { name: "等待事项", skill: { source: { kind: "plugin" as const, plugin_id: "pack" }, skill_id: "follow-up", install_id: "i" } };
+  const base = { suggestion_id: "one", project_id: "project", said_at: "2026-12-30T01:00:00.000Z", kind, words: "场地两天没回", first_step: "核对", occasions: [], sources: [], unspoken: false };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const packs = [...new Set(["zh", locale])].map(lang => shippedPagePack("workbench", lang)), text = pageTextForPacks(locale, packs);
+    withPagePacks(locale, packs, () => {
+      const plain = renderSuggestion(base, {}), back = renderSuggestion({ ...base, put_off: true }, {}), begun = renderSuggestion({ ...base, unfinished: { work_id: "w", title: "确认桌椅 <b>", state: "waiting", started_at: "2026-12-28T01:00:00.000Z" } }, {});
+      assert.equal(plain.includes(text("workbench.suggestions.came-back")), false);
+      assert.ok(back.includes(text("workbench.suggestions.came-back")) && back.includes(text("workbench.suggestions.start")), locale);
+      assert.ok(begun.includes("确认桌椅 &lt;b&gt;") && begun.includes(text("workbench.suggestions.resume")) && begun.includes('data-suggestion="skip"'), locale);
+      assert.equal(begun.includes(">" + text("workbench.suggestions.start") + "<"), false, "it is not begun a second time");
+      const there = (over: object) => renderSuggestion({ ...base, sources: [{ subject: { kind: "event", id: "e" }, title: "主持彩排", elsewhere: { project_id: "p", title: "校庆 <b>", surface: "calendar", at: "2026-12-30T09:30:00.000Z", ...over } }] }, {});
+      assert.ok(there({}).includes("校庆 &lt;b&gt;") && there({}).includes("30") && /\d:30/.test(there({})) && !/\d:30/.test(there({ all_day: true })), locale);
+      assert.equal(there({}).includes(text("workbench.suggestions.source-unread")), false, "what its overview says was read");
+    });
+  }
+});
+
+test("117-7 the settings say project by project what came of the last look today", () => {
+  const at = "2026-12-30T06:05:00.000Z", place = (title: string, over: object) => ({ project_id: title, title, at, said: 0, outcome: "done" as const, ...over });
+  const status: ProactiveStatus = { today: { projects: 2, said: 0, tokens: 10, progress: "done", places: [place("甲 <i>", { quiet: "in_hand" }), place("乙", { quiet: "not_worth" }), place("丙", { said: 2 }), place("丁", { outcome: "running" }), place("戊", { outcome: "failed" }), place("己", { quiet: "too_little" })] }, model: true, per_look: 10, kinds: [], places: [], paused_until: null, stopped: null };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const packs = [...new Set(["zh", locale])].map(lang => shippedPagePack("workbench", lang));
+    withPagePacks(locale, packs, () => {
+      const body = renderProactiveBody({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }, status, ""), lines = [...body.matchAll(/<span><b>(.*?)<\/b>(.*?)<\/span>/gu)].map(([, title, words]) => [title, words]);
+      assert.deepEqual(lines.map(([title]) => title), ["甲 &lt;i&gt;", "乙", "丙", "丁", "戊", "己"]);
+      assert.equal(new Set(lines.map(([, words]) => words)).size, 6, locale + ": each says something else");
+      assert.ok(lines.every(([, words]) => words && !words.includes("{")), locale);
     });
   }
 });

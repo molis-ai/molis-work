@@ -54,12 +54,17 @@ CREATE INDEX IF NOT EXISTS assistant_wait_checks_by_work ON assistant_wait_check
 CREATE TABLE IF NOT EXISTS assistant_looks (
   look_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, day TEXT NOT NULL, nth INTEGER NOT NULL,
   started_at TEXT NOT NULL, ended_at TEXT, work_id TEXT, run_id TEXT, handed_in INTEGER NOT NULL DEFAULT 0,
-  outcome TEXT CHECK(outcome IN ('done','failed','stopped','unknown')), UNIQUE(actor_id, project_id, day, nth)
+  outcome TEXT CHECK(outcome IN ('done','failed','stopped','unknown')), quiet TEXT CHECK(quiet IN ('nothing_new','in_hand','too_little')), UNIQUE(actor_id, project_id, day, nth)
 );
+CREATE TABLE IF NOT EXISTS assistant_glances (
+  glance_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, upto TEXT NOT NULL, run_id TEXT,
+  answer TEXT NOT NULL CHECK(answer IN ('worth','not_worth','cannot_tell'))
+);
+CREATE INDEX IF NOT EXISTS assistant_glances_by_day ON assistant_glances(actor_id, day);
 CREATE INDEX IF NOT EXISTS assistant_looks_by_day ON assistant_looks(actor_id, day);
 CREATE TABLE IF NOT EXISTS assistant_suggestions (
   suggestion_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, look_id TEXT NOT NULL, day TEXT NOT NULL, said_at TEXT NOT NULL,
-  spoken_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn')), answered_at TEXT, body TEXT NOT NULL
+  spoken_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn','later')), answered_at TEXT, back_on TEXT, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_suggestions_by_project ON assistant_suggestions(actor_id, project_id, said_at);
 ${assistantIdentityJournal.schema}`;

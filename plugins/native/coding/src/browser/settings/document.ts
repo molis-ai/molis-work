@@ -7,7 +7,7 @@ export const CODING_SETTINGS_STYLES = `
 `;
 
 import type { UiPageData } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml, renderButton, renderSettingRow, renderSettingsOverview, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderButton, renderSettingRow, renderSettingsOverview, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 
 type Connection = { readonly connection_id: string; readonly display_name: string; readonly mcp_endpoint?: string };
@@ -19,6 +19,8 @@ export function renderCodingSettings({ settings, data }: UiPageData) {
   return `<section class="settings-document coding-settings" data-coding-settings>
     <style>${CODING_SETTINGS_STYLES}</style>
     ${renderSettingsOverview(settings)}
+    ${renderSettingsSection({ title: uiText.text("coding.settings.look.title"), attrs: { "aria-label": uiText.text("coding.settings.look.title") }, body: renderSettingRow({ name: uiText.text("coding.look.each-time"), hint: uiText.text("coding.settings.look.hint"), label: true,
+      control: renderSwitch({ checked: true, disabled: true, attrs: { "data-coding-look-setting": "" } }) }) + `<p class="mw-settings-section__note" role="status" data-coding-look-status></p>` })}
     <div data-coding-mcp-settings data-prefix="${escapeHtml(project.href)}">
       ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `${renderSettingRow({
         name: uiText.text("coding.settings.project-line", { name: project.name }), nameAttrs: { "data-coding-project-line": true },

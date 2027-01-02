@@ -30,6 +30,8 @@ import type {
 export interface State {
   ROLE_NAMES: Record<string, string>;
   allRuns: RunView[];
+  /** Whether each piece of work is looked over by another AI, as the person has it; absent until that is read. */
+  looksWanted?: boolean;
   answeredQuestions: Set<string>;
   /** The saved results, once read for the fold on the front page. */
   artifactRows: ArtifactRow[] | null;

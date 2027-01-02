@@ -133,9 +133,9 @@ const MAX_SHEETS = 64;
 const LONG_START_MS = 10_000;
 
 /** What the Studio found as it tried this very package on copies, asked as the person at its page. Not tried, or not with this package, it is not known to be safe. */
-async function triedOnCopies(client: BoundActionClient, draft: string, bundle: unknown, replacing: boolean, locale: string | null): Promise<PageInstallTried | undefined> {
+async function triedOnCopies(sheetActions: BoundActionClient, draft: string, bundle: unknown, replacing: boolean, locale: string | null): Promise<PageInstallTried | undefined> {
   const untried = { said: [], spaces: [], found: [], stops: [{ space: "", text: readWorkbenchText("workbench.plugin-update.found.not-tried", locale) }], way_back: false };
-  const ask = <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => client.invoke({ ...definition, provider_id: PLUGIN_STUDIO_PROVIDER_ID }, input);
+  const ask = <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => sheetActions.invoke({ ...definition, provider_id: PLUGIN_STUDIO_PROVIDER_ID }, input);
   const { told, said: words } = await ask(pluginStudioActions.updateTold, { build_uuid: draft }), latest = await ask(pluginStudioActions.package, { build_uuid: draft });
   const { payload } = parsePluginPackage(bundle), has = new Set(payload.manifest.actions?.map(({ capability_id }) => capability_id));
   // What wrote the data that was kept is gone, and there is nothing to hold this version against: it goes in over it like any package.

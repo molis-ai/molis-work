@@ -4,14 +4,11 @@ import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { aimAt, openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
-const chrome = sharedGoalChrome();
-
 test("CUI-18/19: inspect same-name sources, remove one bad attachment, keep keyboard focus and send just the remaining material", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  const browser = await sendBrowser(t);
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, click } = browser;
   const key = async (key: "Escape" | "Enter") => {
@@ -80,7 +77,7 @@ test("CUI-18/19: inspect same-name sources, remove one bad attachment, keep keyb
 });
 
 test("119-3: a file the desktop window hands over lands in the message box unsent, and the sender hears it was taken", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  const browser = await sendBrowser(t);
   if (!browser) return;
   const { evaluate, waitFor } = browser;
   await putInput(browser, "先别发。");
@@ -94,7 +91,7 @@ test("119-3: a file the desktop window hands over lands in the message box unsen
 });
 
 test("related work retries in place and follows the current project even when object ids are identical", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, ["pages"], {}, chrome);
+  const page = await sendBrowser(t);
   if (!page) return;
   const { projectId, evaluate, waitFor, click } = page;
   const object = { kind: "minute", id: "meeting", title: "纪要" };
@@ -153,7 +150,7 @@ test("related work retries in place and follows the current project even when ob
 // WLN-32: what the page offers comes and goes on its own, in a row between the conversation and the input. When that moved the
 // conversation between a press and its release, the browser saw two different targets and sent no click at all.
 test("the conversation does not move under a press: a button pressed as the page's object goes still answers", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, ["pages"], {}, chrome);
+  const page = await sendBrowser(t);
   if (!page) return;
   const { command, sessionId, evaluate, waitFor } = page;
   const work = await seedWork(page, "按住时页面变了");

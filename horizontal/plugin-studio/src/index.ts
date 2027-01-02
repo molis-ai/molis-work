@@ -1,7 +1,7 @@
 export * from './manifest.js';
 export * from './workbench.js';
 export { answersUnnamed, buildDraft, outOfReach, STUDIO_BUILD_MAP, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
-export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, studioDraftPlugin, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
+export { forgetStudioInstalls, madeInStudio, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, recordStudioInstall, studioDraftOf, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
 export {
   StudioPlans, type StudioPlan, type StudioPlanChoice, type StudioPlanContent, type StudioPlanOption, type StudioPlanPage, type StudioPlanRule, type StudioPlanState, type StudioPlanStep, type StudioPlanUse,
 } from './plan.js';
@@ -32,8 +32,9 @@ export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,
   pluginStudioActionProvider, pluginStudioActions,
   type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaChange, type StudioQaProblem, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
-  type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView, type StudioSpace, type StudioSpacePreview,
+  type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioEarlier, type StudioRemovalsAsked, type StudioSettingsView, type StudioSpace, type StudioSpacePreview,
 } from './actions.js';
 export { asked, type AskedQuestion, latestRound, type StudioProgress, studioQaVerdict, toPick, tried, working } from './progress.js';
-export { isDifference, isNote, mayNotStart, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
+export { isDifference, isNote, mayNotStart, saidAlready, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView, type StudioRehearsedEntries } from './rehearsal.js';
+export { actionsChanged, partKey, partsGone, partsOf, STUDIO_PART_KINDS, type StudioNamedPart, type StudioPart, type StudioRemoved, type StudioTimes, type StudioUsedAt, type StudioUsedBy, usesPart } from './removed.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

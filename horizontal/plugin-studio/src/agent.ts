@@ -128,4 +128,6 @@ export interface StudioSpeaker {
   readonly member: { readonly role_id: string; readonly session_id: string } | null;
   /** The message that opened this round; null for a round the team went on with by itself. */
   readonly words: string | null;
+  /** That message is the person's own, and not a workflow's or an outside tool's. */
+  readonly theirs: boolean;
 }

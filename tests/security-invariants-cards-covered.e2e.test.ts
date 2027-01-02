@@ -463,6 +463,46 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.waitFor(`window.asked.includes(${JSON.stringify(builtinPluginUuid("issues"))})`);
 });
 
+test("S-closed-permissions what a new version asks for besides is agreed to over the plugin's page by a press on words that stand uncovered, and by nothing else", { timeout: 240_000 }, async t => {
+  const { browser } = await open(t), notice = `[data-version-notice="${RISK}"]`, agree = `${notice} [data-open-permission]`, permission = "network:api.example.test", target = { install_id: "one", installation_generation: "two", manifest_digest: "three" };
+  await browser.setViewport(900, 900);
+  // The shell's own part, over the real page; what the Host would answer is the test's, and what it refuses is in `security-invariants-closed-permissions.test.ts`.
+  const came = await browser.evaluate<number>(`(async () => {
+    const real = window.fetch, answer = value => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
+    window.agreed = []; window.drawnAgain = 0;
+    window.fetch = async function (input, init) {
+      const { pathname } = new URL(input?.url ?? input, location.href);
+      if (pathname.endsWith("/api/plugin-trust/overview")) return answer({ plugins: [${JSON.stringify({ plugin_id: RISK, name: "风险", permissions: [], uninstall_target: target, unagreed_permissions: [permission] })}] });
+      if (pathname.endsWith("/api/plugin-trust/installed/permissions")) { window.agreed.push(JSON.parse(init.body)); return answer({ permissions: [], agreed: ${JSON.stringify([permission])} }); }
+      return real.apply(this, arguments);
+    };
+    const { versionNotice } = await import("/assets/molis-work-settings-version.js");
+    await versionNotice({ root: document.querySelector('[data-work-surface="${RISK}"]'), plugin_id: ${JSON.stringify(RISK)}, project_id: "here", route: path => "/projects/here" + path, again() { window.drawnAgain++; }, signal: new AbortController().signal });
+    return performance.timeOrigin + performance.now();
+  })()`);
+  const said = () => browser.evaluate<string>(`document.querySelector('${notice} [role=alert]')?.textContent ?? ""`), steady = () => browser.waitFor(`document.querySelector('${notice}')?.hasAttribute("data-cover-settled")`, 20_000);
+  const press = async (when?: number) => {
+    const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${agree}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, browser.sessionId);
+    await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 }, browser.sessionId);
+  };
+  await press(came + 50);
+  await until(said, text => text === JUST_MOVED, "it came up right before the press");
+  await steady();
+  await browser.evaluate(`void (() => { const box = document.querySelector('${notice} p').getBoundingClientRect(), over = document.body.appendChild(document.createElement("div")); over.id = "over-the-notice";
+    over.style.cssText = "position:fixed;z-index:80;pointer-events:none;background:#222;width:160px;height:12px;left:" + (box.x + 4) + "px;top:" + (box.y + 2) + "px"; })()`);
+  await press();
+  await until(said, text => text === SHOW_WHOLE, "what it says of the plugin is covered");
+  await browser.evaluate("document.getElementById('over-the-notice').remove()"); await steady();
+  await browser.evaluate(`document.querySelector('${agree}').click()`);
+  await until(said, text => text === JUST_MOVED, "a script's click is nobody's press");
+  assert.deepEqual(await browser.evaluate("window.agreed"), []);
+  await steady();
+  await press();
+  await browser.waitFor(`!document.querySelector('${notice}')`, 20_000);
+  assert.deepEqual(await browser.evaluate("[window.agreed, window.drawnAgain]"), [[{ plugin_id: RISK, target, agree: [permission] }], 1]);
+});
+
 test("P2-10a S-47 multi-card deck steady-time guard checks the visible card and summary sheet when a deck slides", async t => {
   const browser = await chrome.harness();
   assert.ok(browser, "Chrome is required for the deck steady-time security test");

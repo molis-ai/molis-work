@@ -461,7 +461,7 @@ export const PLUGIN_TRUST_SETTINGS_STYLES = `
   .plugin-trust-settings .plugin-trust-bundled { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .plugin-trust-settings .plugin-trust-bundled > :is(h3, p) { flex: 0 0 100%; margin: 0; }
   .plugin-trust-settings .plugin-trust-bundled > h3 { color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }
-  .plugin-trust-settings .plugin-trust-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .plugin-trust-settings .plugin-trust-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   .plugin-trust-settings .plugin-trust-list > li.plugin-trust-result { padding: 8px 0 12px; }
   .plugin-trust-settings .plugin-trust-list > li.plugin-trust-result:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
   .plugin-trust-settings .plugin-trust-kept { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }

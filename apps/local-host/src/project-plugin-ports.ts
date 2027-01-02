@@ -53,7 +53,7 @@ import { runningHomePluginText, runningPluginTextIn } from "./running-plugin-tex
  */
 export interface ProjectPluginHost {
   readonly host: LocalHost<MolisWorkProjectRuntime>;
-  readonly localHost?: HostAuthorizationAccess & HostHomeParts & HostPluginReach & Pick<HostActionClients, "actionClient" | "localPersonContext">;
+  readonly localHost?: HostAuthorizationAccess & HostHomeParts & HostPluginReach & Pick<HostActionClients, "actionClient" | "homeActionClient" | "localPersonContext">;
   readonly options: MolisWorkLocalHostOptions;
   agents(): AgentHostComposition | undefined;
   ownerClosing?(): boolean;

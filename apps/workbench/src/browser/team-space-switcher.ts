@@ -184,11 +184,6 @@ export function teamAiPanel(signal: AbortSignal, initial: TeamSpaceStatus) {
   const panel = element("details", "team-ai-settings");
   const title = document.createElement("summary");
   title.textContent = t("workbench.team-ai.title");
-  const track = document.createElement("select");
-  track.className = "mw-input";
-  track.setAttribute("aria-label", t("workbench.team-ai.track"));
-  track.add(new Option(t("workbench.team-ai.managed"), "managed"));
-  track.add(new Option(t("workbench.team-ai.byok"), "byok"));
   const prompt = document.createElement("textarea");
   prompt.className = "mw-input";
   prompt.placeholder = t("workbench.team-ai.prompt");
@@ -234,12 +229,12 @@ export function teamAiPanel(signal: AbortSignal, initial: TeamSpaceStatus) {
     }catch(error){if(!signal.aborted)molisWorkRequest.show(receipt,error,t("workbench.desk.failed"));}
     finally{save.disabled=run.disabled=false;}
   };
-  let attempt: { requestId: string; prompt: string; track: string } | undefined;
-  const unchanged = () => attempt?.prompt === prompt.value && attempt.track === track.value;
+  let attempt: { requestId: string; prompt: string; track: "managed" } | undefined;
+  const unchanged = () => attempt?.prompt === prompt.value;
   const submit = async () => {
     if (!prompt.value.trim() || run.disabled) return;
-    if (!attempt || attempt.prompt !== prompt.value || attempt.track !== track.value) {
-      attempt = { requestId: crypto.randomUUID(), prompt: prompt.value, track: track.value };
+    if (!attempt || attempt.prompt !== prompt.value) {
+      attempt = { requestId: crypto.randomUUID(), prompt: prompt.value, track: "managed" };
     }
     run.disabled = true;
     reply.value=receipt.textContent="";
@@ -263,10 +258,9 @@ export function teamAiPanel(signal: AbortSignal, initial: TeamSpaceStatus) {
     }
   };
   prompt.addEventListener("input", edited);
-  track.addEventListener("change", edited);
   run.addEventListener("click", submit);
   const fields = element("div", "team-ai-fields");
-  fields.append(track, prompt, run, output, reply, save, receipt);
+  fields.append(prompt, run, output, reply, save, receipt);
   panel.append(title, fields);
   return panel;
 }

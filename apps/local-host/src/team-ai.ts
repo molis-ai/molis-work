@@ -1,24 +1,19 @@
-import { realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PrologueInferenceError, type PrologueAttemptReceipt, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
+import type { PrologueAttemptReceipt, PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { preparePrompt } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
-import {
-  hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextReceipt,
-  hostTextOrigin, observeHostTextUsage, resolvePrologueInference,
-} from "@molis-ai/molis-work-service-models";
-import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostTextOrigin, observeHostTextUsage, type HostTextReceipt } from "@molis-ai/molis-work-service-models";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
-import { accountReplicaHome, accountSpace, requestTeamJson } from "./team-spaces.js";
+import { requestTeamJson } from "./team-spaces.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendMethodNotAllowed } from "./web-http.js";
 
-export function recordTeamInference(home: string, user: string, label: string, requestId: string, track: "byok" | "managed") {
+export function recordTeamInference(home: string, user: string, label: string, requestId: string, track: "managed") {
   liveObservation(home)?.sink("agent").bind({ kind: "background", entry: "agent", actor_id: user, project_id: null, call_id: requestId })
     .record({ fact: "agent.inference", outcome: "succeeded", stage: "inference", work: { run_id: requestId }, detail: { initiator: user, label, track } });
 }
@@ -55,6 +50,11 @@ async function teamAiRequest(authority: TeamAiAuthority, endpoint: URL, body: Re
     return postTeamAi(endpoint, token, teamId, payload, signal, authority.projectMaterial);
   }, authority.assertCurrent);
   const data = reply.data;
+  if (reply.status === 402) {
+    throw new ActionError("model_provider.credits_insufficient", "Team AI credits insufficient", {
+      kind: "invalid", text_key: "workbench.settings-models.managed-low-credits", details: { status: 402 },
+    });
+  }
   if (!reply.ok || !data) {
     throw new ActionError(reply.status === 403 ? "actions.forbidden" : "actions.unavailable",
       "Team AI request failed", { text_key: reply.status === 403 ? "common.error.forbidden" : "common.error.unavailable" });
@@ -70,20 +70,9 @@ export function readTeamAiAccess(authority: TeamAiAuthority, signal: AbortSignal
   return teamAiRequest(authority, teamAiEndpoint("access"), {}, AbortSignal.any([authority.lease.signal, signal]));
 }
 
-// Auth selects the account's model directory. No application request names a Home or credential.
-export function memberModelHome(installation: string, authority: TeamAiAuthority) {
-  authority.assertCurrent();
-  const personal = accountSpace(authority.lease);
-  const directory = accountReplicaHome(realpathSync(installation), authority.lease, personal);
-  if (realpathSync(directory) !== directory || readStorageSpace(directory)?.spaceId !== personal.spaceId) {
-    throw new ActionError("actions.forbidden", "Cannot verify member model directory", { text_key: "common.error.forbidden" });
-  }
-  return directory;
-}
-
 // The selected account owns the binding. A retained team directory alone cannot start a call.
-const owners = homeBinding<{ installation: string; authority: TeamAiAuthority }>("team-ai");
-export const bindTeamAi = (home: string, installation: string, authority: TeamAiAuthority): (() => void) => owners.bind(home, { installation, authority });
+const owners = homeBinding<{ authority: TeamAiAuthority }>("team-ai");
+export const bindTeamAi = (home: string, _installation: string, authority: TeamAiAuthority): (() => void) => owners.bind(home, { authority });
 
 /** Plugin Runtime supplies the page/action authority separately through `beforeDispatch` and its signal. */
 export function teamPluginModelHome(home: string) {
@@ -99,7 +88,7 @@ export function teamPluginModelHome(home: string) {
       if (owners.get(home) !== binding) throw new ActionError("actions.forbidden", "Team model binding expired", { text_key: "common.error.forbidden" });
     },
   };
-  return { directory: memberModelHome(binding.installation, authority), authority };
+  return { authority };
 }
 
 const UNKNOWN_TOKEN_COUNT = { source: "unknown", tokens: undefined } as const;
@@ -165,11 +154,11 @@ export async function invokeManaged(authority: TeamAiAuthority, input: { prompt:
 
 export function teamAiInput(body: Record<string, unknown>) {
   if (Object.keys(body).some(key => !["track", "requestId", "prompt"].includes(key))
-    || (body.track !== "managed" && body.track !== "byok") || typeof body.prompt !== "string" || !body.prompt.trim()
+    || body.track !== "managed" || typeof body.prompt !== "string" || !body.prompt.trim()
     || typeof body.requestId !== "string" || !/^[a-z\d_-]{1,128}$/i.test(body.requestId)) {
     throw new ActionError("actions.input_invalid", "Invalid team AI request", { text_key: "common.error.invalid" });
   }
-  return { track: body.track, requestId: body.requestId, prompt: body.prompt } as const;
+  return { track: "managed", requestId: body.requestId, prompt: body.prompt } as const;
 }
 
 // The page, connection or account can close after a cloud check, before its caller resumes.
@@ -191,86 +180,21 @@ export async function handleTeamAiHttp(req: IncomingMessage, res: ServerResponse
   } finally { connection.dispose(); }
 }
 
-export async function runTeamAi(input: Record<string, unknown>, authority: TeamAiAuthority, installation: string, teamHome: string, signal: AbortSignal) {
+export async function runTeamAi(input: Record<string, unknown>, authority: TeamAiAuthority, _installation: string, teamHome: string, signal: AbortSignal) {
   const {projectId, teamId, source, ...request} = input;
   const { track, requestId, prompt } = teamAiInput(request);
   if (projectId !== undefined || source !== undefined || teamId !== undefined) {
-    if (track !== "managed" || teamId !== authority.teamId || typeof projectId !== "string" || !projectId ||
+    if (teamId !== authority.teamId || typeof projectId !== "string" || !projectId ||
       (source !== "guidance" && source !== "discussion")) {
       throw new ActionError("actions.forbidden", "Invalid team material scope", { text_key: "common.error.forbidden" });
     }
     authority = { ...authority, projectMaterial: {projectId, source} };
   }
-  if (track === "managed") {
-    const prepared = authority.projectMaterial ? preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt }) : undefined;
-    const result = await invokeManaged(authority, { requestId, prompt, ...(prepared && { system: prepared.system }) }, signal);
-    assertRecipient(authority, signal);
-    recordTeamInference(teamHome, authority.lease.userId, result.label, requestId, track);
-    const receipt = managedTeamReceipt(requestId, typeof result.configuredModel === "string" ? result.configuredModel : "managed");
-    observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id)?.(receipt);
-    return result;
-  }
-  let revision: string | undefined;
-  const check = async () => {
-    signal.throwIfAborted();
-    const current = await readTeamAiAccess(authority, signal);
-    if (typeof current.accessRevision !== "string" || !current.accessRevision || revision && revision !== current.accessRevision) {
-      throw new ActionError("actions.forbidden", "Team project authority changed", { text_key: "common.error.forbidden" });
-    }
-    revision = current.accessRevision;
-    return current;
-  };
-  const identity = await check();
-  const generate = hostTextGeneration({ homeDirectory: memberModelHome(installation, authority), savedOnly: true, resolveInference: () => resolvePrologueInference(teamHome) });
-  if (!generate) throw textModelRequired();
-  const sent = preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt });
-  const accept = sent.holdForRecipient();
-  const receipts: HostTextReceipt[] = [];
-  let recorded = false;
-  let settled = false;
-  const recordTeamUsage = () => {
-    assertRecipient(authority, signal);
-    if (recorded || !receipts.length) return;
-    recorded = true;
-    try {
-      const observe = observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id);
-      for (const receipt of receipts) observe?.(receipt);
-    } catch {
-      hostLog.warn("observation", "host_text_receipt_unrecorded");
-    }
-  };
-  let answer;
-  try {
-    answer = await generate(sent.user, promptRequest(sent, {
-      signal,
-      beforeDispatch: async () => { await check(); },
-      timeoutMs: "until-cancelled",
-      onReceipt: receipt => { if (!settled) receipts.push(receipt); }, origin: "caller",
-    }));
-  } catch (error) {
-    settled = true;
-    // A failed provider call or post-dispatch model config change still incurred billable usage.
-    // Recheck team membership and recipient authority before writing usage to the team Home (104-1a, C-09).
-    if (receipts.length && (error instanceof PrologueInferenceError || (error instanceof ActionError && (
-      isModelCallFailureCode(error.code) || error.code === "actions.configuration_changed"
-      || error.code === "actions.service_unavailable" || error.code === "actions.timeout"
-    )))) {
-      signal.throwIfAborted();
-      await check();
-      recordTeamUsage();
-    }
-    throw error;
-  } finally {
-    settled = true;
-  }
-  await check();
-  recordTeamUsage();
-  answer.validateResult();
-  const actor = typeof identity.displayName === "string" && identity.displayName ? identity.displayName : authority.lease.userId;
-  const label = readWorkbenchText("workbench.team-ai.initiator-label", undefined, textArgs({ actor }));
-  // Team use waits until the member still has access to the answer.
-  accept();
-  recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
-  return { requestId, text: answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label,
-    ...(answer.kept === "truncated" ? { truncated: true } : {}) };
+  const prepared = authority.projectMaterial ? preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt }) : undefined;
+  const result = await invokeManaged(authority, { requestId, prompt, ...(prepared && { system: prepared.system }) }, signal);
+  assertRecipient(authority, signal);
+  recordTeamInference(teamHome, authority.lease.userId, result.label, requestId, track);
+  const receipt = managedTeamReceipt(requestId, typeof result.configuredModel === "string" ? result.configuredModel : "managed");
+  observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id)?.(receipt);
+  return result;
 }

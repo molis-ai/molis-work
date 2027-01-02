@@ -12,21 +12,19 @@ import { datasetContentActions } from "@molis-ai/molis-work-plugin-dataset";
 import { FEED_ACTION_PERMISSIONS, feedContentActions } from "@molis-ai/molis-work-plugin-feed";
 import { formContentActions } from "@molis-ai/molis-work-plugin-form";
 import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
-import { jellyContentActions } from "@molis-ai/molis-work-plugin-jelly";
 import { lingguangContentActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { pptContentActions } from "@molis-ai/molis-work-plugin-ppt";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 
-// W4-6a: the request id of a delivery is the entry point's, the same eight real stations (Dataset, Feed, Form, Inbox, Jelly, 灵光, Pages, PPT)
+// W4-6a: the request id of a delivery is the entry point's, the same seven real stations (Dataset, Feed, Form, Inbox, 灵光, Pages, PPT)
 // make one object per id, and who delivered is read from the call's audience. Nothing here is a stand-in for a station.
 const STATIONS: ReadonlyArray<{ plugin: string; actions: WorkflowContentActions; payload: WorkflowPayload }> = [
   { plugin: "dataset", actions: datasetContentActions, payload: { title: "答卷", body: "Name,Answer\nAlice,usable" } },
   { plugin: "feed", actions: feedContentActions, payload: { title: "放进来的消息", body: "一条消息的正文" } },
   { plugin: "form", actions: formContentActions, payload: { title: "放进来的问卷", body: "- 第一题？\n- 第二题？" } },
   { plugin: "inbox", actions: inboxContentActions, payload: { title: "放进来的事项", body: "需要看一眼的内容" } },
-  { plugin: "jelly", actions: jellyContentActions, payload: { title: "放进来的笔记", body: "笔记的正文", source: "某处" } },
   { plugin: "lingguang", actions: lingguangContentActions, payload: { title: "放进来的灵感", body: "灵感的正文" } },
   { plugin: "pages", actions: pagesContentActions, payload: { title: "放进来的文档", body: "# 标题\n正文" } },
   { plugin: "ppt", actions: pptContentActions, payload: { title: "放进来的演示稿", body: "# 第一页\n- 要点" } },

@@ -529,11 +529,10 @@ test("Coding keeps the response on the input axis when the turn index appears", 
 test("standalone empty pages keep their icon, words and action on the window axis", { timeout: 120_000 }, async (t) => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, {
     chrome,
-    projectPlugins: ["jelly", "diff", "goals"],
+    projectPlugins: ["diff", "goals"],
   });
   if (!b) return;
   for (const [name, select, empty, action] of [
-    ["jelly", "[data-jelly-tab=notes]", ".jelly-center .mw-empty", "[data-jelly-act=new-note]"],
     ["diff", "", "[data-companion-content] > .mw-empty", ""],
     ["goals", "[data-board-view-tab=canvas]", ".goal-canvas-empty", ""],
     ["artifacts", "", "[data-artifact-list-empty]", ""],
@@ -711,34 +710,6 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         await frame.waitFor("document.querySelector('[data-wf=step-menu][data-open]') && document.querySelector(':popover-open')");
         await b.click(side);
         await b.setViewport(1800, 990);
-      }
-      if (name === "jelly") {
-        await frame.click("[data-jelly-tab=notes]");
-        const createNote = ".jelly-center [data-jelly-act=new-note]";
-        await frame.waitFor(`document.querySelector('${createNote}')?.checkVisibility()`);
-        await frame.click(createNote);
-        await frame.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
-        const measureWidth = await frame.evaluate<number>(
-          "46 * parseFloat(getComputedStyle(document.documentElement).fontSize)",
-        );
-        await checkSides(b, async () => {
-          const { box } = await bounds("[data-jelly-notes-editor] [data-jelly-note-body]");
-          const start = 900 - measureWidth / 2;
-          checkColumn("note editor", box, start, start + measureWidth);
-          for (const part of [".jelly-ebar", ".jelly-writing"]) {
-            const column = await bounds("[data-jelly-notes-editor] " + part);
-            checkColumn(part, column.box, start, start + measureWidth);
-          }
-        });
-        await frame.click("[data-jelly-note-body]");
-        await frame.frameCommand("Input.insertText", { text: "Check the delivery date" });
-        await frame.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved'");
-        await frame.click("[data-jelly-act=note-back]");
-        await frame.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
-        await checkSides(b, async () => {
-          const { box } = await bounds(".jelly-nlist");
-          checkColumn("note index", box, 560, 1240);
-        });
       }
     });
   }

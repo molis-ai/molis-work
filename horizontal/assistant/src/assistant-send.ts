@@ -180,6 +180,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     if (caller.thread_context) materials = [...materials, caller.thread_context];
     if (caller.session_handoff) materials = [...materials, ...caller.session_handoff];
     if (caller.terminal_reading) materials = [...materials, caller.terminal_reading.material];
+    if (caller.prepared_draft) materials = [...materials, caller.prepared_draft];
     await caller.beforeStart?.();
     assertSendCurrent(stillCurrent);
     const assertOrigin = () => {

@@ -169,9 +169,10 @@ export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "list
  * the person's terminal, words nobody saved or sent, and a page's copy of something that names no owner to ask again.
  */
 export function afterItsRound(material: ReadMaterial, stood: Stood): Pick<AgentTextMaterial, "quotes" | "during_round" | "told_once" | "this_round_only"> {
-  const { source, object, file_attachment } = material;
+  const { source, object, file_attachment, drawn_from } = material;
   if (isExternalSessionMaterial(material) || material.terminal || material.draft) return { this_round_only: true };
   if (object) return { ...quoting([object]), ...stood(object), told_once: true };
+  if (drawn_from) return { ...quoting(drawn_from), told_once: true };
   if (file_attachment) return { quotes: [file_attachment], told_once: true };
   if (material.method) return {};
   return source && source.surface !== "assistant" && (source.plugin_id || !material.url) ? { this_round_only: true } : { told_once: true };

@@ -1,11 +1,22 @@
-import type { ProactiveProjectOffer, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import type { ProactiveDraft, ProactiveProjectOffer, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { dateArg, escapeHtml, format, icon, listArg, type PluginIconName, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The days something was done on, each once: five times in one morning is one day. */
 const daysOf = (occasions: ProactiveSuggestion["occasions"]): string[] => [...new Set([...occasions].sort((a, b) => a.at < b.at ? -1 : 1).map(({ at }) => format.date(at, "month-day")))];
 
-/** What one rests on, what of it is the Assistant's own conclusion, what Start does first, and the three answers. */
-export function renderSuggestion({ sources, occasions, inferred, first_step, resume, put_off, unfinished }: ProactiveSuggestion, glyphs: Readonly<Record<string, string>>): string {
+/** What was written ahead (decision 163): its name and how much is missing on one line, and the whole of it in place once opened. The page sets the text itself, as the words of a document. */
+function renderDraft(id: string, { title, missing, changed }: ProactiveDraft, open: boolean): string {
+  const region = `suggestion-draft-${escapeHtml(id)}`;
+  return `<div class="suggestion-draft" data-suggestion-draft${open ? " data-open" : ""}><button type="button" class="suggestion-draft-head" data-suggestion="draft" aria-expanded="${open}" aria-controls="${region}">${icon("edit")}<small>${
+    t("workbench.suggestions.draft")}</small><b>${escapeHtml(title)}</b>${missing.length ? `<small>${t("workbench.suggestions.draft-missing-n", { n: missing.length })}</small>` : ""}${icon("chevron-down")}</button>${
+    changed.length ? `<p class="suggestion-draft-changed">${icon("clock")}<span>${t("workbench.suggestions.draft-changed", { things: listArg(changed.map(name => t.text("workbench.suggestions.quote", { words: name }))) })}</span></p>` : ""}
+    <div class="suggestion-draft-fold" id="${region}"${open ? "" : " inert"}><div><div class="suggestion-draft-body"><div data-suggestion-draft-text></div>${
+      missing.length ? `<div class="suggestion-draft-missing"><b>${t("workbench.suggestions.draft-missing")}</b><ul>${missing.map(one => `<li>${escapeHtml(one)}</li>`).join("")}</ul></div>` : ""}${
+      renderButton({ variant: "ghost", size: "sm", icon: "copy", label: t.text("common.control.copy"), attrs: { "data-suggestion": "copy" } })}</div></div></div></div>`;
+}
+
+/** What one rests on, what of it is the Assistant's own conclusion, what it wrote ahead, what Start does, and the three answers. `open`: the draft stands open. */
+export function renderSuggestion({ suggestion_id, sources, occasions, inferred, first_step, resume, put_off, unfinished, draft }: ProactiveSuggestion, glyphs: Readonly<Record<string, string>>, open = false): string {
   if (resume) return `${resume === "unconfirmed" ? `<p class="suggestion-note">${t("workbench.assistant.error.pending-request")}</p>` : ""}
     <footer>${renderButton({ variant: "primary", size: "sm", label: t.text("workbench.suggestions.resume"), attrs: { "data-suggestion": "start" } })}</footer>`;
   const row = (glyph: PluginIconName, name: string, said: string) => `${icon(glyph)}<b>${escapeHtml(name)}</b><span>${escapeHtml(said)}</span>`;
@@ -17,7 +28,8 @@ export function renderSuggestion({ sources, occasions, inferred, first_step, res
   return `<div class="suggestion-sources">${begun}${from}${done}</div>`
     + (put_off ? `<p class="suggestion-note">${t("workbench.suggestions.came-back")}</p>` : "")
     + (inferred ? `<p class="suggestion-note"><i>${t("workbench.suggestions.inferred")}</i>${escapeHtml(inferred)}</p>` : "")
-    + `<p class="suggestion-note" role="status" data-checking="${t("workbench.suggestions.checking")}">${unfinished ? t("workbench.suggestions.unfinished") : t("workbench.suggestions.first", { step: first_step })}</p>`
+    + (draft ? renderDraft(suggestion_id, draft, open) : "")
+    + `<p class="suggestion-note" role="status" data-checking="${t("workbench.suggestions.checking")}">${unfinished ? t("workbench.suggestions.unfinished") : draft ? t("workbench.suggestions.draft-next", { step: draft.next_step }) : t("workbench.suggestions.first", { step: first_step })}</p>`
     + `<footer>${renderButton({ variant: "primary", size: "sm", label: t.text(unfinished ? "workbench.suggestions.resume" : "workbench.suggestions.start"), attrs: { "data-suggestion": "start" } })}${
       renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.suggestions.skip"), attrs: { "data-suggestion": "skip" } })}${
       renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.suggestions.mute"), attrs: { "data-suggestion": "mute" } })}</footer>`;

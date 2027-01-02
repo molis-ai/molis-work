@@ -109,6 +109,8 @@ export async function changeProactive(ports: AssistantHttpPorts, { service, stor
       if (change.out === true) await looks.halt(project_id);
       break;
     }
+    // It changes nothing that stands, so nobody is told to read it again.
+    case "seen": if (Array.isArray(change.suggestion_ids)) gate.seen(project.project_id, change.suggestion_ids.map(String)); return { ok: true };
     default: throw assistantErrors.invalid("Unknown change to proactive help", { key: "common.error.invalid" });
   }
   attentionChanged(null);
@@ -141,9 +143,13 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   const { words, inferred, first_step, sources, occasions, unfinished } = one.body, request_id = suggestionRequest(id);
   // It reminds of a conversation the person has already: they go back to that one, and no second is opened.
   if (unfinished) return finish({ state: "started", work_id: unfinished.work_id });
-  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title, space }) => ({ kind: subject.kind, id: subject.id, title, ...(space ? { space } : {}) })) };
+  // Read once more as the Assistant may read it now: what the person keeps from AI meanwhile does not reach a model by way of a draft.
+  const draft = await service.looks.carried(one);
+  control.assertCurrent();
+  const prepared_draft = draft && { material_id: "prepared-draft", kind: "text" as const, explicit: false, title: draft.title, text: draft.text, drawn_from: draft.subjects };
+  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title, space }) => ({ kind: subject.kind, id: subject.id, title, ...(space ? { space } : {}) })), ...(draft ? { draft: { title: draft.title, missing: draft.missing, changed_since: draft.changed } } : {}) };
   try {
-    const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
+    const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, ...(prepared_draft ? { prepared_draft } : {}), project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
     return finish({ state: "started", work_id: work.work_id });
   } catch (error) {
     control.assertCurrent();

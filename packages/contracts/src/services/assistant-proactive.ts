@@ -55,18 +55,24 @@ export const PROACTIVE_WORDS_CHARS = 160;
 /** How often something has to have happened before it may be called a habit or a repetition. */
 export const PROACTIVE_OCCASIONS = 3;
 
-/** What a look hands in, once. `kind`: one of the Skills it was given; `occasions`: ids of work records. */
+/** What a look wrote ahead for one of its suggestions, by itself and after them (decision 163). `sources`: what the text takes its facts from, besides what the suggestion itself rests on. */
+export interface ProactiveDraftHandIn {
+  readonly suggestion_id: string; readonly title: string; readonly text: string; readonly next_step: string;
+  readonly missing?: readonly string[]; readonly sources?: readonly { readonly kind: string; readonly id: string }[];
+}
+/** What a look hands in: its suggestions once, then a draft at a time. `kind`: one of the Skills it was given; `occasions`: ids of work records. */
 export interface ProactiveHandIn {
-  readonly suggestions: readonly {
+  readonly suggestions?: readonly {
     readonly kind: string; readonly words: string; readonly first_step: string;
     readonly sources: readonly { readonly kind: string; readonly id: string; readonly quote: string }[];
     readonly occasions?: readonly string[]; readonly inferred?: string; readonly unfinished?: string;
   }[];
   readonly quiet?: ProactiveQuiet;
+  readonly draft?: ProactiveDraftHandIn;
 }
 const text = { type: "string", minLength: 1 } as const;
 /** The hand-in as the model is shown it: the kinds that are on now, as many as the day still has room for, and in the personal space (`elsewhere`) how to name what stands in another project's overview. */
-export const proactiveHandInSchema = (kinds: readonly string[], room: number, elsewhere = false): ActionSchema => ({ type: "object", additionalProperties: false, required: ["suggestions"], properties: {
+export const proactiveHandInSchema = (kinds: readonly string[], room: number, elsewhere = false): ActionSchema => ({ type: "object", additionalProperties: false, required: [], properties: {
   quiet: { type: "string", enum: Object.keys(PROACTIVE_QUIET), description: `Required when the list is empty, left out otherwise. ${Object.entries(PROACTIVE_QUIET).map(([key, means]) => `${key}: ${means}`).join(" ")}` },
   suggestions: { type: "array", maxItems: room,
   description: "Empty when nothing is worth saying, which is a complete answer.", items: { type: "object", additionalProperties: false, required: ["kind", "words", "sources", "first_step"], properties: {
@@ -78,7 +84,16 @@ export const proactiveHandInSchema = (kinds: readonly string[], room: number, el
     occasions: { type: "array", items: text, description: `For a habit or a repetition: record_id of each time the person did it themselves, from observation.records.query. At least ${PROACTIVE_OCCASIONS}.` },
     inferred: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "What of it you concluded and no source says, in the person's language. Leave it out when nothing is." },
     first_step: { ...text, description: "What you will do first when the person presses Start, in their language. They read it before they press." },
-  } } } } });
+  } } },
+  draft: { type: "object", additionalProperties: false, required: ["suggestion_id", "title", "text", "next_step"], description: "One thing written ahead for a suggestion that was kept, handed in by itself after the suggestions. It stands in that suggestion for the person to read and changes nothing of theirs.", properties: {
+    suggestion_id: { ...text, description: "The id your suggestions came back with, or one under rewrite in said_before." },
+    title: { ...text, description: "The name of the thing you wrote, as a document would be named, in the person's language: what it is, not what is wrong." },
+    text: { ...text, description: "The thing itself in Markdown, such that the person could copy it out and use it as it stands: the list, the message, the corrected passage. It does not explain what you found, which the suggestion says already, and speaks to whoever the thing is for, in the language it will be used in. Only what the sources say." },
+    missing: { type: "array", items: text, description: "What it needs and you could not find, and where you looked, each in one sentence of the person's language. Leave the place open in the text. Never fill it with a guess." },
+    sources: { type: "array", items: { type: "object", additionalProperties: false, required: ["kind", "id"], properties: { kind: text, id: text } }, description: "Every object the text takes a fact from, besides the sources of the suggestion itself. If one of them changes or goes, the person is told or the draft goes too." },
+    next_step: { ...text, description: "Where it goes, or what you do with it, once the person presses Start, in their language. That you check it first is said for you. It takes the place of first_step." },
+  } },
+  } });
 
 /** A suggestion as the person is shown it. A source that cannot be read now has no words; one that says something else now took the suggestion with it. */
 export interface ProactiveSuggestion {
@@ -94,9 +109,14 @@ export interface ProactiveSuggestion {
   readonly unfinished?: { readonly work_id: string; readonly title: string; readonly state: "waiting" | "open"; readonly started_at: string };
   /** The previous press has a conversation. The only next step is to open it. */
   readonly resume?: "started" | "unconfirmed";
-  /** It has not spoken up above the composer yet. */
+  /** It has not spoken up above the composer yet, and may: while its look still writes ahead, it waits. */
   readonly unspoken: boolean;
+  /** It has not stood before the person in the open list yet. */
+  readonly unseen?: true;
+  readonly draft?: ProactiveDraft;
 }
+/** What the Assistant wrote ahead for a suggestion, as the person is shown it. `changed`: names of what it was written from that says something else since. */
+export interface ProactiveDraft { readonly title: string; readonly text: string; readonly missing: readonly string[]; readonly next_step: string; readonly changed: readonly string[]; readonly written_at: string }
 
 /** The project's own suggestions (specs/automation-recommender §7), one card the person ticks in its conversation: here it counts as one. */
 export interface ProactiveProjectOffer { readonly work_id: string; readonly card_id: string; readonly things: readonly string[]; readonly unspoken: boolean }
@@ -132,6 +152,8 @@ export type ProactiveChange =
   | { readonly do: "mute" | "unmute"; readonly suggestion_id: string }
   /** Which of these this window may say; `card_id`: the project's own suggestions. */
   | { readonly do: "speak"; readonly suggestion_ids: readonly string[]; readonly card_id?: string; readonly surface: string | null }
+  /** They stand in the open list, before the person. */
+  | { readonly do: "seen"; readonly suggestion_ids: readonly string[] }
   | { readonly do: "kind"; readonly install_id: string; readonly skill_id: string; readonly on: boolean }
   | { readonly do: "pause"; readonly on: boolean }
   | { readonly do: "leave-out"; readonly project_id: string; readonly out: boolean };

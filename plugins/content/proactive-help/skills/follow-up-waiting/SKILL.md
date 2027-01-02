@@ -30,6 +30,10 @@ Something waits for somebody, and the wait has changed what it costs.
 - The person asked again lately, or the other side said when it will come.
 - Nothing else depends on it.
 
+## What to have ready
+
+For a wait, the message that asks again: what was asked and when, what it holds up and by when an answer is needed, in the tone of the earlier exchange. It is written, never sent. For an arrival, nothing: saying that it is there is enough.
+
 ## When they say go
 
 1. Read the thread again for a reply that came meanwhile.

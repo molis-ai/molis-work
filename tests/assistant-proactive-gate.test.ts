@@ -314,3 +314,45 @@ test("117-5 a closed host and an explicit stop do not turn into completed report
   after.endOpen();
   assert.deepEqual([after.progress(), after.latest().find(one => one.project_id === "p1")!.outcome], ["unknown", "stopped"]);
 });
+
+test("117-8 a draft stands as long as its suggestion does, and is erased with it", async () => {
+  const { db, store, clock, gate, look, later } = gateAt();
+  const rows = () => (db.prepare("SELECT body FROM assistant_drafts ORDER BY body").all() as { body: string }[]).map(({ body }) => JSON.parse(body) as string);
+  const many = { ...on, daily_suggestions: 9 }, { look_id } = await look(), [a, b, c, d] = gate.keep(look_id, ["a", "b", "c", "d"], many) as { suggestion_id: string }[];
+  for (const [one, body] of [[a, "A"], [b, "B"], [c, "C"], [d, "D"]] as const) assert.equal(gate.keepDraft(look_id, one!.suggestion_id, body, on), true);
+  assert.equal(gate.keepDraft(look_id, "made-up", "X", on), false);
+  gate.answer(a!.suggestion_id, "started"); gate.answer(b!.suggestion_id, "withdrawn"); gate.answer(c!.suggestion_id, "declined");
+  assert.deepEqual(rows(), ["C", "D"], "what was started has it in its conversation");
+  gate.tidyDrafts(false);
+  gate.reopen(c!.suggestion_id);
+  assert.equal(gate.draft<string>(c!.suggestion_id)?.body, "C", "the undo brings one back whole");
+  gate.answer(c!.suggestion_id, "declined"); gate.end(look_id, "done"); later(2); await look({ preference: many });
+  assert.deepEqual(rows(), ["D"], "the next look clears what was dismissed");
+  gate.putOff(d!.suggestion_id); later(24 * 3); gate.tidyDrafts();
+  assert.deepEqual(rows(), ["D"], "one put off stands its three days from the day it is back");
+  later(24);
+  new ProactiveGate(db, store.preferences, ACTOR, () => clock.now, () => clock.zone).tidyDrafts();
+  assert.deepEqual(rows(), [], "a Host that starts clears what nobody answered in its time");
+  gate.endOpen();
+  const { look_id: again } = await look({ project_id: "p9" }), [e] = gate.keep(again, ["e"], on);
+  gate.keepDraft(again, e!.suggestion_id, "E", on);
+  forgetProactiveProject(db, "p9");
+  assert.deepEqual(rows(), [], "a deleted project takes its drafts along");
+});
+
+test("117-8 once a look handed in it is done, whatever became of what it went on to write", async () => {
+  for (const close of [(gate: ProactiveGate, id: string) => gate.end(id, "failed"), (gate: ProactiveGate) => gate.endOpen(), (gate: ProactiveGate) => gate.endOpen("p1", "stopped")]) {
+    const { gate, look } = gateAt(), { look_id } = await look();
+    gate.keep(look_id, ["a"], on); close(gate, look_id);
+    assert.equal(gate.progress(), "done");
+  }
+});
+
+test("117-8 what stood in the open list was seen once, in its own project", async () => {
+  const { gate, look, later } = gateAt(), [one, two] = gate.keep((await look()).look_id, ["a", "b"], on);
+  const seen = () => gate.suggestions("p1", false).map(({ seen_at }) => seen_at);
+  gate.seen("p2", [one!.suggestion_id]); assert.deepEqual(seen(), [null, null]);
+  gate.seen("p1", [one!.suggestion_id]); const [at] = seen(); assert.ok(at);
+  later(1); gate.seen("p1", [one!.suggestion_id, two!.suggestion_id]);
+  assert.deepEqual([seen()[0], seen()[1] !== at], [at, true], "the first time is the one that is kept");
+});

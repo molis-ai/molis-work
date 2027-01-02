@@ -12,6 +12,8 @@ const input = { type: "object", properties: { since: time, until: time } } as co
 export interface SuggestionListed {
   readonly suggestion_id: string; readonly said_at: string; readonly words: string;
   readonly answer: "started" | "dismissed" | "tomorrow" | "unanswered";
+  /** Whether it ever stood before the person: one that was not seen was not turned down. */
+  readonly seen: boolean;
   /** Only of one the person started. */
   readonly came_of?: CameOf; readonly last_moved_at?: string; readonly conversation?: string;
 }
@@ -23,10 +25,10 @@ export interface SuggestionListed {
 export const suggestionListAction = withResultItems({ ...createActionDefinition<InferActionInput<typeof input>, { suggestions: SuggestionListed[] }>("assistant.suggestions.list", "query", {
   title: "List suggestions and what came of them",
   title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-suggestions-list.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-suggestions-list.description" },
-  description: "What the Assistant pointed out by itself in this project in a period, what the person answered, and for those they started how that conversation stands now: finished, under_way, waiting, open (stopped or with more to do) or gone. Only a started one that is finished is a result; one that was not started is none. Without since it lists all that is kept.",
+  description: "What the Assistant pointed out by itself in this project in a period, what the person answered, and for those they started how that conversation stands now: finished, under_way, waiting, open (stopped or with more to do) or gone. Only a started one that is finished is a result; one that was not started is none. One with seen false never stood before the person, so leaving it unanswered says nothing of what they think of it. Without since it lists all that is kept.",
   audiences: ["agent"], plugin: false, permissions: [CONVERSATIONS_READ_PERMISSION], subject_kinds: [], input_schema: input,
-  output_schema: { type: "object", required: ["suggestions"], properties: { suggestions: { type: "array", items: { type: "object", required: ["suggestion_id", "said_at", "words", "answer"], properties: {
-    suggestion_id: { type: "string" }, said_at: { type: "string" }, words: { type: "string" }, answer: { enum: ["started", "dismissed", "tomorrow", "unanswered"] },
+  output_schema: { type: "object", required: ["suggestions"], properties: { suggestions: { type: "array", items: { type: "object", required: ["suggestion_id", "said_at", "words", "answer", "seen"], properties: {
+    suggestion_id: { type: "string" }, said_at: { type: "string" }, words: { type: "string" }, answer: { enum: ["started", "dismissed", "tomorrow", "unanswered"] }, seen: { type: "boolean" },
     came_of: { enum: ["finished", "under_way", "waiting", "open", "gone"] }, last_moved_at: { type: "string" }, conversation: { type: "string" } } } } } },
 }), provider_id: "system.assistant.rules" }, { list: "suggestions", id: "suggestion_id", title: "words" });
 
@@ -42,7 +44,7 @@ export function suggestionListRegistration(of: () => { readonly gate: Pick<Proac
     const said = gate.suggestions<KeptSuggestion>(caller.project_id, false).filter(one => one.answer !== "withdrawn" && !one.body.unfinished && Date.parse(one.said_at) >= from && Date.parse(one.said_at) <= to);
     return { suggestions: await Promise.all(said.map(async (one): Promise<SuggestionListed> => {
       const came = await looks.cameOf(one);
-      return { suggestion_id: one.suggestion_id, said_at: one.said_at, words: one.body.words, answer: came ? "started" : one.answer === null || one.answer === "withdrawn" ? "unanswered" : ANSWERED[one.answer],
+      return { suggestion_id: one.suggestion_id, said_at: one.said_at, words: one.body.words, answer: came ? "started" : one.answer === null || one.answer === "withdrawn" ? "unanswered" : ANSWERED[one.answer], seen: one.seen_at !== null || one.answer !== null || !!came,
         ...(came ? { came_of: came.state, ...(came.work ? { last_moved_at: came.work.updated_at, conversation: came.work.title } : {}) } : {}) };
     })) };
   })] };

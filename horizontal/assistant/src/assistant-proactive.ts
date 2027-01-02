@@ -24,10 +24,14 @@ export interface StoredSuggestion<Body = unknown> {
   readonly suggestion_id: string; readonly project_id: string; readonly look_id: string; readonly said_at: string;
   /** When it spoke up above the composer: once, whichever window did. */
   readonly spoken_at: string | null;
+  /** When it first stood before the person in the open list. One never seen was not turned down. */
+  readonly seen_at: string | null;
   readonly answer: SuggestionAnswer | null; readonly answered_at: string | null; readonly body: Body;
   /** The day the person put it off to, once that has come: it stands from then on. */
   readonly put_off?: string;
 }
+/** What the Assistant wrote ahead for one that stands (decision 163). It holds words of the project's, so it is kept apart and goes for good with what it was written for. */
+export interface StoredDraft<Body = unknown> { readonly suggestion_id: string; readonly written_at: string; readonly body: Body }
 /** What changed in a project since a time, as the host tells it: what it was is the host's and the look's business, when it was is the gate's. */
 export interface SettlingChanges { readonly first_at: string; readonly last_at: string }
 /** One short judgment of whether what changed is worth a look. `run_id`: under which its use is kept; none where the model was not reached. */
@@ -58,7 +62,7 @@ const COLUMNS = "look_id, project_id, day, nth, started_at, ended_at, work_id, o
 // Only the round that opened the look belongs here. The conversation can later have ordinary rounds.
 const LOOK_USAGE = "assistant_looks l LEFT JOIN assistant_usage u ON u.run_id=l.run_id AND u.actor_id=l.actor_id AND u.work_id=l.work_id";
 const LOOK_TOKENS = "CASE WHEN u.input_source IN ('reported','estimated') AND u.output_source IN ('reported','estimated') THEN u.fresh + u.output END";
-const SAID = "suggestion_id, project_id, look_id, said_at, spoken_at, answer, answered_at, back_on, body";
+const SAID = "suggestion_id, project_id, look_id, said_at, spoken_at, seen_at, answer, answered_at, back_on, body";
 /** One put off is, from its day on, as if nobody had answered it. */
 const stored = <Body>({ back_on, ...row }: Readonly<Record<string, unknown>>, today: string): StoredSuggestion<Body> =>
   ({ ...row, ...(row.answer === "later" && String(back_on) <= today ? { answer: null, put_off: String(back_on) } : {}), body: JSON.parse(String(row.body)) as Body }) as unknown as StoredSuggestion<Body>;
@@ -71,7 +75,7 @@ type Settings = { get(actor: string, key: string): string | null; set(actor: str
 
 /** A deleted project takes along when it was looked over, what was said there and the person's choice about it. */
 export function forgetProactiveProject(db: DatabaseSync, project: string): void {
-  for (const table of ["assistant_suggestions", "assistant_looks", "assistant_glances"] as const) db.prepare(`DELETE FROM ${table} WHERE project_id=?`).run(project);
+  for (const table of ["assistant_suggestions", "assistant_drafts", "assistant_looks", "assistant_glances"] as const) db.prepare(`DELETE FROM ${table} WHERE project_id=?`).run(project);
   db.prepare("DELETE FROM assistant_settings WHERE key IN (?,?)").run(leftOutKey(project), offerSaidKey(project));
 }
 
@@ -190,6 +194,7 @@ export class ProactiveGate {
     return homeTransaction(this.db, () => {
       const now = this.standing(ask);
       if ("hold" in now) return now;
+      this.tidyDrafts();
       // Another window began the first one meanwhile: this was asked about that one, not about a change since.
       if (now.nth !== first.nth) return { hold: "looked" as const };
       const previous = this.lastRun(ask.project_id);
@@ -204,15 +209,16 @@ export class ProactiveGate {
   }
   /** Those begun and not over yet. */
   underWay(): ProactiveLook[] { return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND ended_at IS NULL`).all(this.actorId) as unknown as ProactiveLook[]; }
+  /** Once it has handed in, the look is done, whatever becomes of the drafts it goes on to write. */
   end(lookId: string, outcome: LookOutcome): void {
-    this.db.prepare(`UPDATE assistant_looks SET ended_at=?, outcome=CASE WHEN ?='done' AND NOT handed_in THEN 'unknown' ELSE ? END
+    this.db.prepare(`UPDATE assistant_looks SET ended_at=?, outcome=CASE WHEN handed_in THEN 'done' WHEN ?='done' THEN 'unknown' ELSE ? END
       WHERE actor_id=? AND look_id=? AND ended_at IS NULL`).run(this.now().toISOString(), outcome, outcome, this.actorId, lookId);
   }
   /** A look that never reached the model did not take place. */
   drop(lookId: string): void { this.db.prepare("DELETE FROM assistant_looks WHERE actor_id=? AND look_id=? AND work_id IS NULL").run(this.actorId, lookId); }
   /** The looks under way are over, of one project or of all: the person said so, or an earlier Host left them open. They are not made up for. */
   endOpen(project: string | null = null, outcome: "unknown" | "stopped" = "unknown"): void {
-    this.db.prepare("UPDATE assistant_looks SET ended_at=?, outcome=? WHERE actor_id=? AND ended_at IS NULL AND (? IS NULL OR project_id=?)").run(this.now().toISOString(), outcome, this.actorId, project, project);
+    this.db.prepare("UPDATE assistant_looks SET ended_at=?, outcome=CASE WHEN handed_in THEN 'done' ELSE ? END WHERE actor_id=? AND ended_at IS NULL AND (? IS NULL OR project_id=?)").run(this.now().toISOString(), outcome, this.actorId, project, project);
   }
 
   /** Keeps what a look hands in, as many as the day still has room for; `quiet`: why it is nothing. Nothing from a look that is over, or once the person switched it off. */
@@ -226,9 +232,41 @@ export class ProactiveGate {
         const suggestion_id = randomUUID();
         this.db.prepare("INSERT INTO assistant_suggestions(suggestion_id,actor_id,project_id,look_id,day,said_at,body) VALUES (?,?,?,?,?,?,?)")
           .run(suggestion_id, this.actorId, look.project_id, look.look_id, look.day, said_at, JSON.stringify(body));
-        return { suggestion_id, project_id: look.project_id, look_id: look.look_id, said_at, spoken_at: null, answer: null, answered_at: null, body };
+        return { suggestion_id, project_id: look.project_id, look_id: look.look_id, said_at, spoken_at: null, seen_at: null, answer: null, answered_at: null, body };
       });
     });
+  }
+
+  /** Whether that look is under way and the person has not stopped it meanwhile. */
+  private goesOn(lookId: string, preference: AssistantProactive): string | undefined {
+    const look = this.db.prepare("SELECT project_id FROM assistant_looks WHERE actor_id=? AND look_id=? AND ended_at IS NULL").get(this.actorId, lookId);
+    return look && preference.enabled && !this.pausedUntil() && !this.leftOut(String(look.project_id)) ? String(look.project_id) : undefined;
+  }
+  /** Keeps what a look wrote ahead for one that stands in its project and that nobody has answered; a later one takes the place of the one before. False: it is not wanted any more. */
+  keepDraft<Body>(lookId: string, suggestionId: string, body: Body, preference: AssistantProactive): boolean {
+    return homeTransaction(this.db, () => {
+      const project = this.goesOn(lookId, preference);
+      if (project === undefined || !this.suggestions(project).some(one => one.suggestion_id === suggestionId)) return false;
+      this.db.prepare("INSERT INTO assistant_drafts(suggestion_id,actor_id,project_id,written_at,body) VALUES (?,?,?,?,?) ON CONFLICT(suggestion_id) DO UPDATE SET written_at=excluded.written_at, body=excluded.body")
+        .run(suggestionId, this.actorId, project, this.now().toISOString(), JSON.stringify(body));
+      return true;
+    });
+  }
+  draft<Body>(suggestionId: string): StoredDraft<Body> | undefined {
+    const row = this.db.prepare("SELECT suggestion_id, written_at, body FROM assistant_drafts WHERE actor_id=? AND suggestion_id=?").get(this.actorId, suggestionId);
+    return row && { suggestion_id: String(row.suggestion_id), written_at: String(row.written_at), body: JSON.parse(String(row.body)) as Body };
+  }
+  dropDraft(suggestionId: string): void { this.db.prepare("DELETE FROM assistant_drafts WHERE actor_id=? AND suggestion_id=?").run(this.actorId, suggestionId); }
+  /**
+   * Erases the drafts of those that stand nowhere any more, in every project. One the person dismissed keeps its draft until the next look begins or the
+   * Host starts, so that their undo brings it back whole; `answered`: false leaves those be.
+   */
+  tidyDrafts(answered = true): void {
+    const today = this.today();
+    for (const row of this.db.prepare(`SELECT d.suggestion_id AS id, ${SAID.split(", ").map(name => `s.${name}`).join(", ")} FROM assistant_drafts d LEFT JOIN assistant_suggestions s ON s.suggestion_id=d.suggestion_id AND s.actor_id=d.actor_id WHERE d.actor_id=?`).all(this.actorId)) {
+      const { id, ...said } = row, one = said.suggestion_id === null ? undefined : stored(said, today);
+      if (!one || one.answer === "started" || one.answer === "withdrawn" || answered && one.answer === "declined" || this.lapsed(one)) this.dropDraft(String(id));
+    }
   }
   private standsSince(): string { return new Date(this.now().getTime() - STANDS_MS).toISOString(); }
   /** Nobody answered it in its time, counted from the day it was put off to where it was: it is gone from the list, and may be said again. */
@@ -253,9 +291,16 @@ export class ProactiveGate {
       return true;
     });
   }
-  /** False when it was answered before. */
+  /** The person has the list open and these stand in it. */
+  seen(project: string, ids: readonly string[]): void {
+    const mark = this.db.prepare("UPDATE assistant_suggestions SET seen_at=? WHERE actor_id=? AND project_id=? AND suggestion_id=? AND seen_at IS NULL");
+    for (const id of ids) mark.run(this.now().toISOString(), this.actorId, project, id);
+  }
+  /** False when it was answered before. What was started has its draft in its conversation, and what is withdrawn takes it along. */
   answer(id: string, answer: SuggestionAnswer): boolean {
-    return Number(this.db.prepare(`UPDATE assistant_suggestions SET answer=?, answered_at=?, back_on=NULL WHERE actor_id=? AND suggestion_id=? AND ${UNANSWERED}`).run(answer, this.now().toISOString(), this.actorId, id, this.today()).changes) > 0;
+    const answered = Number(this.db.prepare(`UPDATE assistant_suggestions SET answer=?, answered_at=?, back_on=NULL WHERE actor_id=? AND suggestion_id=? AND ${UNANSWERED}`).run(answer, this.now().toISOString(), this.actorId, id, this.today()).changes) > 0;
+    if (answered && (answer === "started" || answer === "withdrawn")) this.dropDraft(id);
+    return answered;
   }
   /** Puts one off until tomorrow, also one just dismissed: then it stands again, and may speak up once more. */
   putOff(id: string): boolean {

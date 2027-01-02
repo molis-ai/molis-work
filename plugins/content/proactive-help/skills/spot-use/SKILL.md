@@ -29,6 +29,10 @@ Something that just arrived is what other work could use.
 - The person has seen it and gone on without it.
 - Using it would need more work than it saves.
 
+## What to have ready
+
+The passage the new thing goes into, with the new thing worked in, and above it the old wording struck through (`~~old~~`). For a picture or a file, one line that says where it goes and what it replaces.
+
 ## When they say go
 
 1. Check that the open work still needs it.

@@ -64,7 +64,10 @@ CREATE INDEX IF NOT EXISTS assistant_glances_by_day ON assistant_glances(actor_i
 CREATE INDEX IF NOT EXISTS assistant_looks_by_day ON assistant_looks(actor_id, day);
 CREATE TABLE IF NOT EXISTS assistant_suggestions (
   suggestion_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, look_id TEXT NOT NULL, day TEXT NOT NULL, said_at TEXT NOT NULL,
-  spoken_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn','later')), answered_at TEXT, back_on TEXT, body TEXT NOT NULL
+  spoken_at TEXT, seen_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn','later')), answered_at TEXT, back_on TEXT, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assistant_drafts (
+  suggestion_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, written_at TEXT NOT NULL, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_suggestions_by_project ON assistant_suggestions(actor_id, project_id, said_at);
 ${assistantIdentityJournal.schema}`;

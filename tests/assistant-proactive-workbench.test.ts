@@ -188,3 +188,39 @@ test("117-7 the settings say project by project what came of the last look today
     });
   }
 });
+
+test("117-8 what was written ahead stands on the card with what is missing and what changed, as words and not as markup, in each language", () => {
+  const kind = { name: "提前准备", skill: { source: { kind: "plugin" as const, plugin_id: "pack" }, skill_id: "prepare-ahead", install_id: "i" } };
+  const base = { suggestion_id: "one", project_id: "project", said_at: "2026-12-30T01:00:00.000Z", kind, words: "周三例会没有议程", first_step: "起草议程", occasions: [], sources: [], unspoken: false };
+  const draft = { title: "周三议程 <b>", text: "1. 入口", missing: ["预算 <i>"], next_step: "放进周三的例会", changed: ["名单 <u>", "来信"], written_at: "2026-12-30T01:00:00.000Z" };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const packs = [...new Set(["zh", locale])].map(lang => shippedPagePack("workbench", lang)), text = pageTextForPacks(locale, packs);
+    withPagePacks(locale, packs, () => {
+      const closed = renderSuggestion({ ...base, draft }, {}), open = renderSuggestion({ ...base, draft }, {}, true), whole = renderSuggestion({ ...base, draft: { ...draft, missing: [], changed: [] } }, {});
+      for (const words of ["周三议程 &lt;b&gt;", "预算 &lt;i&gt;", "名单 &lt;u&gt;", "来信", "放进周三的例会", text("workbench.suggestions.draft-missing-n", { n: 1 })]) assert.ok(closed.includes(words), `${locale} ${words}`);
+      assert.ok(!closed.includes("起草议程"), "it no longer says it will write what is written");
+      assert.ok(!closed.includes("1. 入口"), "the text itself is set as a document once it is opened");
+      assert.deepEqual([closed.includes(" inert"), open.includes(" inert"), open.includes('aria-expanded="true"')], [true, false, true]);
+      assert.deepEqual([whole.includes("suggestion-draft-changed"), whole.includes("suggestion-draft-missing")], [false, false]);
+      assert.ok(renderSuggestion(base, {}).includes("起草议程") && !renderSuggestion(base, {}).includes("suggestion-draft"));
+      assert.ok(!/\{\w+\}/u.test(closed), locale);
+    });
+  }
+});
+
+test("117-8 what stands in the open list is told to have been seen, once", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const document = Object.assign(new EventTarget(), { hidden: false }), sent: { do: string; suggestion_ids: string[] }[] = [];
+  const one = (id: string, over: object) => ({ suggestion_id: id, project_id: "p", said_at: "2026-12-30T01:00:00.000Z", kind: { name: "提前准备" }, words: id, first_step: "", occasions: [], sources: [], unspoken: false, ...over });
+  const request = async (path: string, init?: { body?: { do: string; suggestion_ids: string[] } }) => {
+    if (path.endsWith("/change")) { sent.push(init!.body!); return { ok: true }; }
+    return path.endsWith("/arrive") ? { look: false, hold: "looked" } : { known: "a", suggestions: [one("a", { unseen: true }), one("b", {})] };
+  };
+  const { createSuggestions } = assistantModule("../suggestions/loader", { document, setTimeout, clearTimeout, molisWorkRequest: request });
+  const list = createSuggestions({ route: (path: string) => path });
+  t.mock.timers.tick(1600); await flushed(); await flushed();
+  assert.deepEqual(sent, [], "one in a closed list was not before anybody");
+  list.opened(); await flushed(); await flushed();
+  list.closed(); list.opened(); await flushed(); await flushed();
+  assert.deepEqual(structuredClone(sent), [{ do: "seen", suggestion_ids: ["a"] }]);
+});

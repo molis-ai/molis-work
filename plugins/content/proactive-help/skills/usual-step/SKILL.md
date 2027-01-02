@@ -30,6 +30,10 @@ At this point they usually do something, and this time it has not happened.
 - They skipped it on purpose, or said they no longer do it.
 - You have only two occasions, or cannot see the records.
 
+## What to have ready
+
+The step done the way they did it last time, with what is different now: the message, the list or the entry. Take the wording from the last occasion, and the dates, places and numbers from the sources as they are now.
+
 ## When they say go
 
 1. Check that it has not been done meanwhile.

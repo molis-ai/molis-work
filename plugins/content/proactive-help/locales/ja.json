@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "proactive-help.directory.name": "先回りの手伝いのスキル",
-    "proactive-help.directory.summary": "プロジェクトを開いたあと進行中の作業を確認し、本当に注意すべき点だけを知らせます。近い予定に不足している準備、長引く待ち、情報の食い違い、ツールに任せられる繰り返し作業などを出典付きで伝えます。",
+    "proactive-help.directory.summary": "プロジェクトを開いたときと変更があったあとに進行中の作業を確認し、本当に注意すべき点だけを知らせます。近い予定に不足している準備、長引く待ち、情報の食い違い、ツールに任せられる繰り返し作業などを出典付きで伝えます。",
     "proactive-help.skill.prepare-ahead.name": "事前準備の確認",
     "proactive-help.skill.prepare-ahead.description": "間近に迫った会議、出張・出発、締め切り、引き継ぎに必要な準備を確認し、まだ間に合ううちに不足している点を知らせます。",
     "proactive-help.skill.prepare-ahead.when-to-use": "数日以内の予定や締め切りに必要な資料、担当者、決定がまだそろっていないとき。",

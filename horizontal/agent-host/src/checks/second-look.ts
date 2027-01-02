@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { DiffOp } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSupplement, stepsInOrder, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentDeeperLook, AgentLookActivity, AgentLookAngle, AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookLine, AgentLookPart, AgentLookResult, AgentLookWish, AgentLookedFile, AgentRefuteResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import type { AgentDeeperLook, AgentLookActivity, AgentLookAngle, AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookLine, AgentLookPart, AgentLookResult, AgentLookWish, AgentLookedFile, AgentRefuteResult, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
 import { keptEnd } from "../adapters/whole-keys.js";
 import { insideOf } from "./command-line.js";
@@ -31,7 +31,7 @@ export interface LookPorts {
   /** Whether another look, kept with that round, goes on right now: the conversation it is made in is taken. */
   goesOn(run_id: string): boolean;
   /** What these rounds wrote, oldest first, by the records of the writes: each file by its whole path, with its text before (null: it was not there). */
-  written(runs: readonly AgentRunRef[]): readonly { readonly path: string; readonly before: string | null }[];
+  written(by: (run: AgentRunRef) => boolean): readonly { readonly path: string; readonly before: string | null }[];
   now(): string;
 }
 
@@ -141,13 +141,42 @@ export function lookProblem({ findings }: AgentLookResult, changes: readonly Fil
   const problems = findings.flatMap(({ file, line, command, earlier: still }, at) => {
     const change = changes.find(({ path }) => path === file), of = `Finding ${at + 1}`;
     return [
-      ...(!change ? [`${of}: ${file} is not one of the changed files (${changes.map(({ path }) => path).join(", ")}). Point at the changed line that brings it about, or leave the finding out.`]
-        : change.lines && !change.lines.has(line) ? [`${of}: line ${line} of ${file} is neither changed nor beside a change. Point at the changed line that brings it about, or leave the finding out.`] : []),
-      ...(command !== undefined && !ranBy(command, activity) ? [`${of}: no command of yours in this look is on record as "${command}". Run it, or leave \`command\` out and say what in the code shows it.`] : []),
+      ...(!change ? [`${of}: ${file} is not one of the changed files. Point at the changed line that brings it about, or leave it out. Changed: ${changes.map(({ path }) => path).join(", ")}`]
+        : change.lines && !change.lines.has(line) ? [`${of}: line ${line} of ${file} is neither changed nor beside a change. Point at the one that brings it about, or leave it out.`] : []),
+      ...(command !== undefined && !ranBy(command, activity) ? [noSuchCommand(at, command)] : []),
       ...(still !== undefined && still > earlier ? [`${of}: there is no earlier finding ${still}.`] : []),
     ];
   });
   return problems.length ? problems.join("\n") : undefined;
+}
+
+const noSuchCommand = (at: number, command: string) => `Finding ${at + 1}: no command of yours is on record as "${command}". Run it, or leave \`command\` out and say what in the code shows it.`;
+
+/**
+ * What a round that was asked to review hands in (`AgentRoleDeclaration.reviews`), as it is kept: about the files it names, as they are now. Or why it does not
+ * stand. A file somebody changed after the round began counts as changed since: nobody can tell which of the two it read.
+ */
+export async function reviewedBy(folder: string, { files: named, committed, findings, covered, unverified }: AgentReviewResult, { started_at, activity }: Pick<AgentRunView, "started_at"> & { readonly activity: readonly AgentLookActivity[] }, ended_at: string): Promise<{ readonly problem: string } | { readonly look: AgentSecondLook }> {
+  const at = (path: string) => inFolder(folder, path) ?? path;
+  const commands = activity.filter(item => item.activity_kind === "command" && item.command_end !== undefined);
+  /** A file the changes took away is not there to be read: git names it. One that is there and may not be read is no such file. */
+  const gone = (path: string) => commands.some(({ target, output = "" }) => /\bgit\b/u.test(target) && output.includes(path));
+  const files = await Promise.all([...new Set(named.map(at))].map(async (path): Promise<FileChange & { readonly file: AgentLookedFile; readonly there: boolean; readonly gone: boolean; readonly length?: number }> => {
+    const bytes = await bytesOf(folder, path), text = bytes && !bytes.includes(0) ? bytes.toString("utf8").split("\n") : undefined;
+    const since = bytes ? (await stat(join(folder, path)).catch(() => undefined))?.mtimeMs : undefined;
+    return { path, text: "", there: Boolean(bytes), gone: bytes === null && inFolder(folder, path) !== undefined && gone(path), ...(text ? { length: text.length, around: (line: number) => text.slice(Math.max(0, line - 1 - SHOWN_AROUND), line + SHOWN_AROUND).map((one): AgentLookLine => ({ kind: "same", text: one })) } : {}),
+      file: bytes && since !== undefined && since <= Date.parse(started_at) ? { path, digest: createHash("sha256").update(bytes).digest("hex") } : { path } };
+  }));
+  const problems = [...files.flatMap(({ path, there, gone }) => there || gone ? [] : [`\`files\`: nothing to read at ${path}. Name only files of this folder that are there now.`]),
+    ...(committed !== undefined && !commands.some(({ target, command_end }) => command_end === 0 && /\bgit\b[^|;&]*\b(?:status|diff|log|show|ls-files)\b/u.test(target)) ? ["`committed`: no git command of yours that shows it is on record. Run `git status --short`, or leave it out."] : []),
+    ...findings.flatMap(({ file, line, command }, n) => {
+      const one = files.find(({ path }) => path === at(file));
+      return [...(!one ? [`Finding ${n + 1}: ${file} is not in \`files\`.`] : !one.there ? [`Finding ${n + 1}: ${file} is not there any more. Point at a line that is.`] : one.length !== undefined && line > one.length ? [`Finding ${n + 1}: ${file} has no line ${line}, only ${one.length}.`] : []),
+        ...(command !== undefined && !ranBy(command, activity) ? [noSuchCommand(n, command)] : [])];
+    })];
+  if (problems.length) return { problem: problems.join("\n") };
+  const changed = files.flatMap(({ path, file, there }) => there && file.digest === undefined ? [path] : []);
+  return { look: { state: "done", review: committed === undefined ? {} : { committed }, looks: [], started_at, ended_at, files: files.map(({ file }) => file), findings: findings.map(one => keptFinding({ ...one, file: at(one.file) }, "left", activity, files)), covered, unverified, ...(changed.length ? { changed_since: changed } : {}) } };
 }
 
 /** How much of what a command printed is kept with a finding: a failing check says what failed at its end. */
@@ -201,8 +230,9 @@ async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef) {
   if (at < 0) return undefined;
   const from = pieceFrom(rounds, at), piece = await readPiece(ports.rounds, session_id, rounds.slice(from, at + 1)), folder = piece.at(-1)?.run.frozen.directory?.canonical_path;
   if (!folder) return undefined;
-  const runs = piece.flatMap(({ run, children = [] }) => [run.ref, ...(children.length ? run.activity.flatMap(item => item.child_run ? [item.child_run] : []) : [])]);
-  const written = ports.written(runs).flatMap(({ path, before }) => { const within = inFolder(folder, path); return within === undefined ? [] : [{ path: within, before }]; });
+  // A sub-task answers for all its attempts (`childWork`), and the step that names it has only one of them.
+  const runs = new Set(piece.map(({ run }) => run.ref.run_id)), helpers = new Set(piece.flatMap(({ children = [] }) => children.map(child => child.session_id)));
+  const written = ports.written(run => runs.has(run.run_id) || helpers.has(run.session_id)).flatMap(({ path, before }) => { const within = inFolder(folder, path); return within === undefined ? [] : [{ path: within, before }]; });
   /** A sub-task's step names a long path cut short; the record of the write has all of it. */
   const whole = (path: string) => cutShort(path) ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
   const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
@@ -281,7 +311,7 @@ async function lookOnce(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLo
   if (!changes.length) { if (unbegun) await keep(last!.run, undefined); return undefined; }
 
   // What was asked for since is looked at in the same place: it has seen the rest.
-  const taken = held !== undefined && ports.goesOn(held.run.run_id), there = taken ? undefined : held?.look.session_id, part = before ? "again" as const : "whole" as const, asked = before ? [] : [material("asked", "What was asked for", JSON.stringify(await work.asked()))];
+  const taken = held !== undefined && ports.goesOn(held.run.run_id), there = taken ? undefined : held?.look.session_id, part = before ? "again" as const : "whole" as const, asked = [material("asked", "What was asked for", JSON.stringify(await work.asked()))];
   const { missing: _missing, stop_category: _category, changed_since: _changed, ended_at: _ended, deeper: _deeper, ...was }: AgentSecondLook = before ? { ...before, again: true }
     : { state: "looking", files, looks: taken ? [] : held?.look.looks ?? [], findings: known, unverified: [], started_at: ports.now(), ...(there ? { session_id: there } : {}), ...(wish ? { by_person: true as const } : {}) };
   const record = recordOf(ports, run, signal, { ...was, state: "looking", files, ...(wish && held?.look.state === "done" ? { before: held.look } : {}) });
@@ -290,7 +320,7 @@ async function lookOnce(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLo
     { ...(part === "structure" ? {} : { opened: session_id => record.change(one => ({ ...one, session_id })) }), began: made => record.change(one => ({ ...one, looks: [...one.looks, made] })), over: (run_id, ended_at, found) => record.change(one => ({ ...one, looks: overAt(one.looks, run_id, ended_at, found) })) });
   // Where a package or a dependency was added, one more looks only at that, beside the first. What it found before is asked about with the rest by number, so it is given only what came since.
   const shape = work.shapeSince(held?.look);
-  const [answer, shaped] = await Promise.all([one(part, [...asked, ...(due.length ? [material("findings", "Your findings", JSON.stringify(toldFindings(due)))] : []), ...waivedIn(work), ...changesIn(work, changes)], due.length, there),
+  const [answer, shaped] = await Promise.all([one(part, [...(before ? [] : asked), ...(due.length ? [material("findings", "Your findings", JSON.stringify(toldFindings(due)))] : []), ...waivedIn(work), ...changesIn(work, changes)], due.length, there),
     !shape.length ? undefined : one("structure", [...asked, ...waivedIn(work), ...changesIn(work, changes), ...structureIn({ shape })], 0)]);
   const ended_at = ports.now();
   const besides = (stands: "open" | "left") => !shaped || "missing" in shaped ? [] : (shaped.result as AgentLookResult).findings.map((one): AgentLookFinding => ({ ...keptFinding(one, stands, shaped.activity, changes), angle: "structure" }));

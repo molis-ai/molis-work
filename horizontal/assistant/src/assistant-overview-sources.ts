@@ -1,3 +1,4 @@
+import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewIndexRow, type OverviewReadResult, type OverviewSummaryField } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LookReads } from "./assistant-proactive-looks.js";
 
@@ -30,6 +31,11 @@ const WHEN: ReadonlySet<OverviewSummaryField> = new Set(["due_at", "starts_at", 
 /** The Assistant is told the times on this computer's clock and the person's page as they are kept: the same instant is the same words here. */
 const instant = (time: string): string => { const at = new Date(time); return Number.isNaN(at.getTime()) ? time : at.toISOString(); };
 export const overviewContent = ({ row: { fields } }: OverviewThing): string => RESTS_ON.flatMap(name => { const value = fields[name]; return value === undefined || value === null ? [] : [`${name}: ${WHEN.has(name) ? instant(String(value)) : String(value)}`]; }).join("\n");
+const UNDER_WAY: ReadonlySet<unknown> = new Set(STATE_RING_FAMILIES.filter(({ key }) => key === "running" || key === "waiting" || key === "syncing" || key === "retrying").flatMap(({ states }): readonly string[] => states));
+/** When it last changed, on the one clock every other change is told by: the Assistant is given the times of this computer. A task still at work moves by itself all the while, and has come to nothing yet. */
+export function overviewChangedAt({ row: { kind, fields: { updated_at, state } } }: OverviewThing): string | undefined {
+  return typeof updated_at !== "string" || kind === "background_task" && UNDER_WAY.has(state) || Number.isNaN(Date.parse(updated_at)) ? undefined : instant(updated_at);
+}
 /** The time the person knows it by. */
 export function overviewTime({ row: { fields: { starts_at, due_at, occurred_at, all_day } } }: OverviewThing): { at?: string; all_day?: true } {
   const at = [starts_at, due_at, occurred_at].find((one): one is string => typeof one === "string" && one !== "");

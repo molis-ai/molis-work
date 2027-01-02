@@ -84,10 +84,10 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
   };
   return {
     project, queue, adapter, session, doing, looking, until, owner: OWNER,
-    /** The person asks for something in their own words. */
-    ask(text: string) {
+    /** The person asks for something in their own words, of the role that does the work or another. */
+    ask(text: string, role_id = "builder") {
       const original_input = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
-      return host.start("prologue", { ...OWNER, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: text, queued: "carry", original_input },
+      return host.start("prologue", { ...OWNER, session, directory: { canonical_path: project, realpath_verified: true }, role_id, task: text, queued: "carry", original_input },
         { ...authority, original_input: { ...original_input, install_id: OWNER.install_id } }).then(({ ref }) => ref);
     },
     /** The round's end. Writes the person is asked about are allowed on the way. */

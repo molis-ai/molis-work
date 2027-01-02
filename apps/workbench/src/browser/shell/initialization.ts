@@ -147,6 +147,8 @@ function mountWorkLineAndSearch(
       openObject,
       openWork: (id) => ai()?.openWork(id),
       toast: showToast,
+      // The personal space is looked over for the projects joined to it as well.
+      ...(project.project_id === PERSONAL_SPACE_PROJECT_ID ? { heardElsewhere: (run: () => void) => void subscribeShellEvents({ frame(frame) { if (changedElsewhere(frame, project.project_id)) run(); } }) } : {}),
     }),
     openObject,
     openEvent: (event, quiet) => ai()?.openEvent(event, quiet),

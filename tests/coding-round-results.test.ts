@@ -703,6 +703,19 @@ test("115-8: what is left stands in two lines, a ring for what was read and the 
   assert.deepEqual([past.left, past.act, /data-coding-finding/.test(past.html), past.line.at(-1)], [[], [], false, "评审 改好 1 处，剩 2 处"]);
 });
 
+test("115-8: a round that was asked to review lists what it found, says which version that was, and offers nothing of the review each piece of work has", () => {
+  const at = new Date(), files = [{ path: "src/waitlist.ts", digest: "1" }, { path: "src/seat.ts", digest: "2" }], of = (more: Partial<Look>, findings = [found("a", "left")]) => looked(findings, { review: {}, looks: [], started_at: at.toISOString(), files, ...more });
+  const { left, act, line, html } = ending(of({ review: { committed: false } }));
+  assert.deepEqual([left.length, act.length], [1, 1]);
+  assert.match(act[0]!, /^让它接着修 ?看的是 \d{1,2}:\d{2}.* 的改动，2 个文件，还没提交$/u);
+  assert.equal(line.at(-1), "评审 剩 1 处");
+  assert.match(html, /没验证：真的发一条短信。/);
+  assert.doesNotMatch(html, /data-coding-look-over|data-coding-look-setting|data-coding-deeper/);
+  // Nothing found: which version that is said of still stands there, by itself.
+  assert.match(ending(of({ review: { committed: true } }, [])).act[0]!, /^看的是 .* 的代码，2 个文件，都已提交$/u);
+  assert.match(ending(of({ changed_since: ["src/seat.ts"] })).act[0]!, /的代码，2 个文件，之后又改了 1 个文件$/u);
+});
+
 test("115-8: the AI is told what another AI found as that one's words, all of it or one", () => {
   const run = looked([found("a", "left"), found("b", "left", { direction: "先发短信。" }), found("c", "waived")]), told = (only?: string) => inWords("zh", () => roundFixWords(roundChecks(run), run.second_look, only))!;
   assert.match(told(), /^评审说「a出错了」、评审说「b出错了」，接着修。\n\n下面是另一个 AI 评审时写的，不是我写的：\n```\nsrc\/waitlist\.ts:31\n/);

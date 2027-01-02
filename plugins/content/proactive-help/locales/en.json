@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "proactive-help.directory.name": "Skills for proactive help",
-    "proactive-help.directory.summary": "Reviews your ongoing work after you open a project and surfaces only what matters: missing preparation for upcoming dates, overdue waits, conflicting details, and repetitive steps a tool can handle. Every note cites its source.",
+    "proactive-help.directory.summary": "Reviews your ongoing work when you open a project and after it changes, and surfaces only what matters: missing preparation for upcoming dates, overdue waits, conflicting details, and repetitive steps a tool can handle. Every note cites its source.",
     "proactive-help.skill.prepare-ahead.name": "Prepare ahead",
     "proactive-help.skill.prepare-ahead.description": "Check an upcoming meeting, trip, deadline, or handoff against what it requires, and flag what is still missing while there’s time to fix it.",
     "proactive-help.skill.prepare-ahead.when-to-use": "When an event or deadline in the next few days depends on materials, people, or a decision not yet in place.",

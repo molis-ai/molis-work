@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { AgentRunRef, AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentLooker, AgentLookWish, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
-import { deeperLook, movedSince, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts } from "../checks/second-look.js";
+import type { AgentLooker, AgentLookWish, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import { deeperLook, movedSince, reviewedBy, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts } from "../checks/second-look.js";
 import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
 import { agentErrors } from "../errors.js";
 import { hostNote, SECOND_LOOK_FOUND } from "../run-prompts.js";
@@ -40,26 +40,49 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
         await index.update(run.session_id, saved => { const attempt = saved.attempts.find(one => one.run_id === run.run_id); if (attempt) { if (look) attempt.second_look = look; else delete attempt.second_look; } });
         tell(run.run_id, look && shownLook(look));
       },
-      written: runs => reviews.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && runs.some(({ run_id }) => run_id === run.run_id) ? [{ path: wholePath(document), before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) };
+      written: by => reviews.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && by(run) ? [{ path: wholePath(document), before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) };
+  }
+
+  /** With which of its files are not as it saw them any more. */
+  async function moved(folder: string | undefined, { changed_since: _then, ...look }: AgentSecondLook): Promise<AgentSecondLook> {
+    const now = folder ? await movedSince(folder, look) : [];
+    return now.length ? { ...look, changed_since: now } : look;
   }
 
   /** As it stands now: what was going on with a round, or with the Host that is gone, is not any more, and what changed since the last look is said. */
-  async function read(run: AgentRunRef): Promise<AgentSecondLook | undefined> {
-    const attempts = (await index.read(run.session_id))?.attempts ?? [], at = attempts.findIndex(one => one.run_id === run.run_id), look = attempts[at]?.second_look;
+  async function read(run: AgentRunRef, piece?: true): Promise<AgentSecondLook | undefined> {
+    const attempts = (await index.read(run.session_id))?.attempts ?? [], ended = attempts.findIndex(one => one.run_id === run.run_id);
+    if (ended < 0) return undefined;
+    // A piece of work has its look with the round it was made in, and that need not be its last.
+    let at = ended;
+    if (piece) for (const from = pieceFrom(attempts, ended); at > from && !attempts[at]!.second_look;) at--;
+    const look = attempts[at]!.second_look;
     if (!look) return undefined;
-    const here = [...going].some(one => one.session_id === run.session_id && one.run_id === run.run_id), live = state.liveSessions.get(run.session_id), now = attempts.findIndex(one => one.run_id === live);
+    const here = [...going].some(one => one.session_id === run.session_id && one.run_id === attempts[at]!.run_id), live = state.liveSessions.get(run.session_id), now = attempts.findIndex(one => one.run_id === live);
     if (here && (look.state === "looking" || look.deeper?.state === "looking")) return shownLook(look);
+    // A review was of files as they were then, whatever came after it in the conversation.
+    if (look.review) return moved(attempts[at]!.frozen.directory?.canonical_path, shownLook(look));
     // It still goes on only while a round of the same piece of work does.
     if (now >= 0 && pieceFrom(attempts, now) <= at && look.state !== "looking" && look.deeper?.state !== "looking") return shownLook(look);
     const settled = settledLook(look), folder = attempts[at]!.frozen.directory?.canonical_path;
     // Only of the newest work: later rounds have changed these files for what was asked of them.
     if (now >= 0 || !folder || !settled.files.length || pieceFrom(attempts, attempts.length - 1) > at) return settled;
-    const { changed_since: _then, ...as } = settled, moved = await movedSince(folder, settled);
-    return moved.length ? { ...as, changed_since: moved } : as;
+    return moved(folder, settled);
   }
 
   return {
     read,
+    /** What a round that was asked to review hands in: why it does not stand, or how it is kept with the round, in place of what it handed in before. */
+    async reviewed(run: AgentRunRef, result: AgentReviewResult): Promise<string | { keep(): Promise<void> }> {
+      const [view, saved] = await Promise.all([rounds.read(run), index.read(run.session_id)]), folder = saved?.attempts.find(one => one.run_id === run.run_id)?.frozen.directory?.canonical_path;
+      if (!folder) return "This conversation works in no folder, so nothing can be handed in. Say what you found in your answer.";
+      const came = await reviewedBy(folder, result, view, new Date().toISOString());
+      if ("problem" in came) return came.problem;
+      return { keep: async () => {
+        await index.update(run.session_id, kept => { const attempt = kept.attempts.find(one => one.run_id === run.run_id); if (attempt) attempt.second_look = came.look; });
+        tell(run.run_id, came.look);
+      } };
+    },
     /** Whether another AI found something in what this round's work changed that the round is to deal with first. A look that cannot be made leaves the round to end as it would have. */
     async beforeEnding(ref: AgentRunRef, active: NonNullable<ReturnType<LookDeskDeps["state"]["activeRuns"]["get"]>>, signal: AbortSignal): Promise<boolean> {
       const { secondLook: looker } = active;
@@ -112,16 +135,21 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
       await here?.over;
     },
     async settle(run: AgentRunRef, finding: string, waived: boolean): Promise<void> {
-      if ([...going].some(one => one.session_id === run.session_id && one.run_id === run.run_id)) throw agentErrors.session_busy("The conversation's work is being looked over", { key: "workbench.prologue.error.session-busy" });
-      let now: AgentSecondLook | undefined;
+      let now: AgentSecondLook | undefined, at = run, busy = false;
       await index.update(run.session_id, saved => {
-        const attempt = saved.attempts.find(one => one.run_id === run.run_id), look = attempt?.second_look;
-        if (!look?.findings.some(one => one.id === finding)) return;
+        // Whoever asks may name the last round of the piece of work, and the look is kept with the one it was made in. One that was looked at again holds what the earlier one found too: the latest counts.
+        const named = saved.attempts.filter(one => one.run_id === run.run_id), attempt = [...named, ...[...saved.attempts].reverse()].find(one => one.second_look?.findings.some(({ id }) => id === finding)), look = attempt?.second_look;
+        if (!look) return;
+        // What is being looked at right now is written anew as that ends.
+        busy = [...going].some(one => one.session_id === run.session_id && one.run_id === attempt!.run_id);
+        if (busy) return;
+        at = { ...run, run_id: attempt!.run_id! };
         const was = settledLook(look);
         now = attempt!.second_look = { ...was, findings: was.findings.map(one => one.id !== finding ? one : one.stands === "fixed" ? one : { ...one, stands: waived ? "waived" : "left" }) };
       });
+      if (busy) throw agentErrors.session_busy("The conversation's work is being looked over", { key: "workbench.prologue.error.session-busy" });
       if (!now) throw agentErrors.run_unknown("No such finding", { key: "common.error.invalid" });
-      tell(run.run_id, await read(run));
+      tell(at.run_id, await read(at));
     },
     async close(): Promise<void> { await Promise.all([...going].map(async one => { one.stop?.abort(); await one.over; })); },
   };

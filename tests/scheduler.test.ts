@@ -710,4 +710,7 @@ test("117-7 a part of the platform that looks by itself reads what changed since
   assert.deepEqual([found.first_at, found.last_at], ["2027-01-01T10:00:00.000Z", "2027-01-01T10:20:00.000Z"]);
   assert.equal(due.changesSince("p1", found.last_at, MINE), null, "nothing after the last one");
   assert.throws(() => due.changesSince("p1", "2027-01-01", MINE), { code: "actions.input_invalid" });
+  assert.deepEqual(due.ownSince("p1", "2027-01-01T09:30:00.000Z", MINE).map(({ id }) => id), ["b"], "what its own work alone changed");
+  at("10:30"); due.report("p1", [{ subject: note("b") }]);
+  assert.deepEqual(due.ownSince("p1", "2027-01-01T09:30:00.000Z", MINE), [], "somebody else changed it as well");
 });

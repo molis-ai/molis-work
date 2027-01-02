@@ -82,7 +82,7 @@ test("a finding that points past the changes, or names a command that was never 
     looks: [handIn([finding({ file: "other.txt" }), finding({ command: "bash -c 'grep two a.txt'" })]), run("grep two a.txt"), handIn([finding({ command: "bash -c 'grep two a.txt'" })]), say(".")] });
   const ref = await talk.ask("Say two."), look = (await talk.ended(ref), await talk.look(ref)), refused = text(talk.looking[1]);
   assert.match(refused, /other\.txt is not one of the changed files/);
-  assert.match(refused, /no command of yours in this look is on record/);
+  assert.match(refused, /no command of yours is on record/);
   assert.deepEqual(look?.findings.map(one => one.command), ["bash -c 'grep two a.txt'"]);
 });
 
@@ -287,6 +287,21 @@ test("work nobody typed is looked over against its task, also where the person a
   const given = JSON.stringify(space.seen.parent[3]);
   assert.match(given, handedTask("metric units"));
   assert.match(given, /Which number\?/);
+});
+
+test("what a sub-task wrote once it was asked again is looked over with what it wrote before", LIMIT, async t => {
+  const talk = await lookedOver(t, { looksWanted: () => false, roles: [{ role_id: "builder", name: "Builder", execution: "operate", prompts: [], host_tools: ["read-file", "write", "dispatch-subagent", "await-subagents"] }], files: { "b.txt": "before\n" },
+    does: [{ tool: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes" } }, write("a.txt", "one\n"), say("Written."), say("Handed out."), read("b.txt"), write("b.txt", "after\n"), say("Written too.")], looks: [handIn([]), say("Nothing.")] });
+  const ref = await talk.ask("Write the notes."), helpers = talk.adapter.subagents!, helper = async () => (await helpers.list(ref))[0]!, words = "Put it in b.txt too.";
+  assert.equal((await talk.ended(ref)).phase, "completed");
+  const { subagent_id, child_run } = await helper();
+  await helpers.command!(ref, subagent_id, { kind: "continue", child_run: child_run!, text: words, request_id: "again" }, { actor_id: "user", by_person: true, original_text: words, execution: {} } as never);
+  await talk.until(async () => { const now = await helper(); return now.child_run?.run_id !== child_run!.run_id && now.state === "completed"; }, "the sub-task's second answer");
+  await talk.lookOver(ref);
+  await talk.until(() => talk.looking[0], "the look");
+  const given = text(talk.looking[0]);
+  assert.match(given, /\+one/);
+  assert.match(given, /-before[^]*\+after/, "its text before the second attempt is on record as well");
 });
 
 test("what the person adds as the last reply is written is read before anybody looks", LIMIT, async t => {
@@ -632,4 +647,60 @@ test("a finding may point at a changed line or one beside it, as the file is now
   assert.deepEqual([...fileChange("new.ts", null, "a\nb\n").lines!], [1, 2]);
   assert.deepEqual([...fileChange("cut.ts", "a\nb\nc\n", "a\n").lines!], [1], "where only lines went, the one beside them");
   assert.equal(fileChange("gone.ts", undefined, "x").lines, undefined, "with no text from before, any line is taken");
+});
+
+// A round that is itself asked to review (`AgentRoleDeclaration.reviews`): what it hands in is the same, held to the files it names.
+const REVIEWER = { role_id: "reviewer", name: "Reviewer", execution: "operate" as const, prompts: [], host_tools: ["read-file", "run-command"], reviews: true as const };
+const BUILDER = { role_id: "builder", name: "Builder", execution: "operate" as const, prompts: [], host_tools: ["read-file", "write", "run-command"] };
+const reviewed = (files: readonly string[], findings: readonly object[] = [], more: object = {}) => handIn(findings, { files, ...more });
+
+test("a round that was asked to review hands in what it found in the one form, and the record says which version that was", LIMIT, async t => {
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "src/a.txt": "one\ntwo\nthree\n", "b.txt": "b\n" }, does: [],
+    looks: [read("src/a.txt"), reviewed(["src/a.txt", "gone.txt"], [finding({ file: "src/a.txt", line: 9 }), finding({ file: "b.txt" }), finding({ file: "src/a.txt", line: 2, command: "pnpm test" })], { committed: false }),
+      run("echo 1"), reviewed(["src/a.txt"], [finding({ file: "src/a.txt", line: 2, command: "echo 1" }), finding({ file: "./src/a.txt", line: 3 })]), say("Two things to put right first.")] });
+  const ref = await talk.ask("Is this ready?", "reviewer"), view = await talk.ended(ref), look = await talk.look(ref);
+  assert.equal(view.phase, "completed", view.stop_reason);
+  const told = text(talk.looking[2]);
+  for (const why of [/`files`: nothing to read at gone\.txt/, /`committed`: no git command of yours that shows it is on record/]) assert.match(told, why);
+  assert.deepEqual([look?.state, look?.review, stands(look), look?.looks, look?.files.map(one => one.path), look?.changed_since], ["done", {}, ["left", "left"], [], ["src/a.txt"], undefined]);
+  assert.deepEqual([look!.findings[0]!.output?.split("\n").at(-1), look!.findings[1]!.file, look!.findings[1]!.lines?.map(one => one.text)], ["1", "src/a.txt", ["one", "two", "three", ""]]);
+  assert.equal(talk.looking[0]!.tools!.some(tool => tool.name === "write"), false);
+  assert.match(text(talk.looking[0]), /You review\./);
+  // Changed by hand since, the record says so; the person leaves one of the two as it is.
+  await writeFile(join(talk.project, "src/a.txt"), "one\n");
+  assert.deepEqual((await talk.look(ref))?.changed_since, ["src/a.txt"]);
+  await talk.adapter.settleFinding(ref, look!.findings[0]!.id, true);
+  assert.deepEqual(stands(await talk.look(ref)), ["waived", "left"]);
+});
+
+test("whether it is committed is said only where git showed it, and a file the changes took away counts where git names it", LIMIT, async t => {
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n", ".env": "KEY=1\n" }, does: [],
+    looks: [run("git status --nonsense"), reviewed(["a.txt", "gone.txt"], [], { committed: false }), run("echo ' D gone.txt M .env D ../away.txt' > s; git() { cat s; }; git status --short"), reviewed(["a.txt", "gone.txt"], [finding({ file: "gone.txt" })], { committed: false }), reviewed(["a.txt", ".env", "../away.txt"]), reviewed(["a.txt", "gone.txt"], [], { committed: false }), say("One file goes.")] });
+  const ref = await talk.ask("Is this ready?", "reviewer"), look = (await talk.ended(ref), await talk.look(ref));
+  assert.match(text(talk.looking[2]), /`files`: nothing to read at gone\.txt[^]*`committed`: no git command of yours that shows it is on record/);
+  assert.match(JSON.stringify(talk.looking[4]!.messages.at(-1)), /gone\.txt is not there any more/);
+  assert.match(JSON.stringify(talk.looking[5]!.messages.at(-1)), /`files`: nothing to read at \.env[^]*`files`: nothing to read at \.\.\/away\.txt/, "git naming it makes neither a file that may not be read, nor one outside this folder, one that was taken away");
+  assert.deepEqual([look?.review, look?.files.map(one => one.path), look?.changed_since], [{ committed: false }, ["a.txt", "gone.txt"], undefined]);
+});
+
+test("what changed after a review is still said once something more was asked in that conversation", LIMIT, async t => {
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n" }, does: [], looks: [reviewed(["a.txt"]), say("Nothing to put right."), say("You are welcome.")] });
+  const ref = await talk.ask("Is this ready?", "reviewer");
+  await talk.ended(ref);
+  await writeFile(join(talk.project, "a.txt"), "two\n");
+  await talk.ended(await talk.ask("Thank you.", "reviewer"));
+  assert.deepEqual((await talk.look(ref))?.changed_since, ["a.txt"]);
+});
+
+test("a review says what it did not see: a file somebody changed while it read", LIMIT, async t => {
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n" }, does: [],
+    looks: [async () => { await writeFile(join(talk.project, "a.txt"), "two\n"); return reviewed(["a.txt"]); }, say("Nothing to put right.")] });
+  const ref = await talk.ask("Review a.txt.", "reviewer"), look = (await talk.ended(ref), await talk.look(ref));
+  assert.deepEqual([look?.findings, look?.changed_since], [[], ["a.txt"]]);
+});
+
+test("a question to the reviewer is answered without a review", LIMIT, async t => {
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n" }, does: [], looks: [say("Line 1 is the count.")] });
+  const ref = await talk.ask("What did you mean by the first one?", "reviewer"), view = await talk.ended(ref);
+  assert.deepEqual([view.phase, await talk.look(ref)], ["completed", undefined]);
 });

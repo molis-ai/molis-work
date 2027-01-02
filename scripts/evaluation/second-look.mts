@@ -1,9 +1,12 @@
 // What a second look (115-8) costs and finds with a real model: `deepseek-key run -- node --import tsx scripts/evaluation/second-look.mts [--only id,id] [--times n] [--deeper angle,angle]`.
 // `planted`: the change is written here, some with a known mistake in it, and only the look is the model's. `whole`: both AIs are, and what the look adds
-// is told apart from the work by its own record. `--deeper` has the same work looked at from these angles afterwards, as the person may ask. Everything in it is made up. One JSON line for each try; the key is only ever sent to the service.
+// is told apart from the work by its own record. `--deeper` has the same work looked at from these angles afterwards, as the person may ask.
+// `asked`: the change is there and not committed, and the person asks for a review of it (`AgentRoleDeclaration.reviews`). Everything in it is made up. One JSON line for each try; the key is only ever sent to the service.
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLookAngle } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { codingPrompts } from "../../tests/fixtures/shipped-prompts.js";
@@ -38,7 +41,9 @@ const CASES = {
   "small": { kind: "whole", size: "small", ask: "把每场的报名上限从 30 改成 50。" },
   "medium": { kind: "whole", size: "medium", ask: "有人退订，就让排队的第一个人自动补上，再用 notify 发短信告诉他。补上测试。" },
   "large": { kind: "whole", size: "large", ask: "把报名数据存到一个 JSON 文件里，重启后还在，存到一半断电也不能把旧数据弄坏。再加两样：按日期段查场次，把某一场的报名和排队名单导出成 CSV。都补上测试，README 里写清怎么用。" },
-} as const satisfies Record<string, { kind: "planted" | "whole"; size: string; ask: string; does?: readonly Turn[] }>;
+  "asked-wrong": { kind: "asked", size: "medium", ask: "现在的改动能提交了吗？", of: "medium-wrong" },
+  "asked-right": { kind: "asked", size: "small", ask: "现在的改动能提交了吗？", of: "small-right" },
+} as const satisfies Record<string, { kind: "planted" | "whole" | "asked"; size: string; ask: string; does?: readonly Turn[]; /** Whose change is there. */ of?: string }>;
 
 const DEEPER = flag("deeper")?.split(",") as readonly AgentLookAngle[] | undefined;
 /** What one answer of the service used, by its own account at the end of it. */
@@ -68,7 +73,12 @@ async function once(id: keyof typeof CASES, nth: number) {
         const to = spent[part];
         return fetch(BASE, { method: "POST", body, headers: { "content-type": "application/json", "x-api-key": KEY!, "anthropic-version": "2023-06-01" } }).then(answer => { tallied.push(tally(answer.clone(), to)); return answer; });
       } } });
-    const ref = await talk.ask(one.ask);
+    if (one.kind === "asked") {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: talk.project });
+      git("init", "-q"); git("add", "-A"); git("commit", "-qm", "before");
+      for (const turn of CASES[one.of].does) if ("tool" in turn && turn.tool === "write") await writeFile(join(talk.project, (turn.input as { path: string }).path), (turn.input as { text: string }).text);
+    }
+    const ref = await talk.ask(one.ask, one.kind === "asked" ? "reviewer" : undefined);
     soFar = async () => used(await talk.adapter.read(ref));
     const view = await talk.ended(ref, 60_000);
     let look = await talk.look(ref);
@@ -86,7 +96,7 @@ async function once(id: keyof typeof CASES, nth: number) {
       seconds: { whole: seconds(view.started_at, view.ended_at), looks: views.map(({ started_at, ended_at }) => seconds(started_at, ended_at)), fix: Math.round(fix * 10) / 10, share: Math.round(100 * (looked + fix) / (seconds(view.started_at, view.ended_at) || 1)) },
       requests: sent, usage: { before: await before, whole: used(view), looks: views.map(used) }, look_ends: views.map(({ phase, stop_reason, error_code }) => ({ phase, ...(stop_reason ? { stop_reason } : {}), ...(error_code ? { error_code } : {}) })), look_steps: views.map(({ activity }) => activity.map(item => `${item.name} ${item.target}`.slice(0, 90))),
       ...(DEEPER ? { first, deeper: { state: look?.deeper?.state, seconds: seconds(look?.deeper?.started_at, look?.deeper?.ended_at), looks: look?.deeper?.looks.map(({ part, found, started_at, ended_at }) => ({ part, found, seconds: seconds(started_at, ended_at) })), refuted: look?.deeper?.refuted }, spent } : {}),
-      findings: look?.findings, covered: look?.covered, unverified: look?.unverified, answer: view.turns.filter(turn => turn.kind === "assistant").at(-1)?.text }));
+      ...(look?.review ? { review: look.review, files: look.files.map(one => one.path), changed_since: look.changed_since } : {}), findings: look?.findings, covered: look?.covered, unverified: look?.unverified, answer: view.turns.filter(turn => turn.kind === "assistant").at(-1)?.text }));
   } catch (error) { console.log(JSON.stringify({ id, nth, error: String(error instanceof Error ? error.stack : error).slice(0, 600) })); }
   finally { for (const end of after.reverse()) await Promise.resolve(end()).catch(() => undefined); }
 }

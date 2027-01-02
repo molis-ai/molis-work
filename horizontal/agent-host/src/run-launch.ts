@@ -17,6 +17,7 @@ import {
   type AgentStartInput,
   type AgentStartRequest,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewResult } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { eachListener } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -50,6 +51,7 @@ import {
   WORK_POLICIES,
   assembledSkills,
   importedCharacterInstructions,
+  REVIEWS,
   roleSkillsMaterial,
 } from "./run-prompts.js";
 import {
@@ -371,6 +373,7 @@ function composeRoundPrompts(
       view.provider.provider_id === SKILLS_PROVIDER_ID && view.capability_id === skillCatalogActions.readBodies.capability_id))) {
     instructions.push(SKILL_BINDINGS);
   }
+  if (role.reviews) instructions.push(REVIEWS);
   const directives = instructions.map(part => {
     if (part.class !== "internal") throw promptErrors.invalid("A round directive must be internal", { key: "common.error.invalid" });
     const text = resolvePart(part, part.owner_id);
@@ -439,7 +442,7 @@ export async function launchAgentRun(
     if (place?.kind === "folder" && request.directory) await authority.prepareFolder?.(request.directory.canonical_path);
     assertBeforeStart();
     const callId = authority.call_id;
-    const handle = await adapter.start({
+    const starting: Promise<AgentRunHandle> = adapter.start({
       ...request,
       ...(resolvedTextMaterials.length ? { text_materials: resolvedTextMaterials } : {}),
       ...(actionRefs.length || request.action_tools !== undefined || character?.action_tools ? { action_tools: actionRefs } : {}),
@@ -485,8 +488,8 @@ export async function launchAgentRun(
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work, session_id: session.session.session_id }, request, context, source.round.memory, lookups).subagentGateway } : {}),
       ...(work ? { work: structuredClone(work) } : {}),
-      ...(checkGoal ? { checkGoal } : {}), ...(secondLook ? { secondLook } : {}), ...(authority.refuseResult ? { refuseResult: authority.refuseResult } : {}),
-      ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
+      ...(checkGoal ? { checkGoal } : {}), ...(secondLook ? { secondLook } : {}), ...(authority.refuseResult ? { refuseResult: authority.refuseResult } : role.reviews ? { refuseResult: async (result, run) => { await starting; return adapter.reviewed?.(run, result as unknown as AgentReviewResult); } } : {}),
+      ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) }), handle = await starting;
     if (widensFrozen(handle, { request, role, execution, actionRefs, gateway, character, characterSkillIds, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded("Runtime widened the frozen role, run cancelled", { key: "common.error.invalid" });

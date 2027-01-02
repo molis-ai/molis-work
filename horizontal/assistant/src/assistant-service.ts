@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardStepWork, type AgentDelegation, type AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantPartLookWord, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService, AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
@@ -304,7 +304,8 @@ export class AssistantService extends AssistantRuntimeOperations {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
     const part = await this.reads.assistantPart(work, before);
-    return { rounds: this.dispatcher.settleUnsent(work, part.rounds), objects: await this.reads.roundObjects(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
+    const looks = await this.delegations.looks(work, part.rounds).catch(() => []);
+    return { rounds: this.dispatcher.settleUnsent(work, part.rounds), ...(looks.length ? { looks } : {}), objects: await this.reads.roundObjects(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
   }
 
   /** The Host closes this service: what it was still doing on its own stops and writes nothing more (C-09). */
@@ -414,6 +415,8 @@ export class AssistantService extends AssistantRuntimeOperations {
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");
   }
 
+  /** The person's word on one finding of a part of the work. */
+  async settleLook(workId: string, word: AssistantPartLookWord): Promise<AssistantWorkView> { await this.delegations.settleLook(this.store.get(this.actorId, workId), word); return this.read(workId); }
   /** A delegated work's delivery report, when it was handed requirements (assistant-delegation.ts). */
   delivery(work: StoredWork): AgentDelivery | undefined { return this.delegations.delivery(work); }
   /** The delegation tools of a round of `parent` (assistant-delegation.ts). */
@@ -641,6 +644,7 @@ function wireAssistantCollaborators(
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changes: async (project, since) => await ports.proactive?.changes(project, since) ?? null, byHand: async (project, since) => await ports.proactive?.byHand(project, since) ?? [],
+    ownChanges: (projectId, since) => ports.proactive?.ownChanges(projectId, since) ?? [], keptFromAi: (work, subject) => ports.keptFromAi?.(workPartition(work), subject) ?? false,
     settleUse: () => usage.today(),
     reads: work => onlyReads(work), judge: work => ports.judge?.(work), stop: async work => { await stop(work); },
     erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },

@@ -69,6 +69,7 @@ export type {
   AgentSessionNext,
   AgentSessionOwner,
   AgentFrozenSubagentRole,
+  AgentDelegatedReview,
   AgentDelegatedWork,
   AgentPartWrite,
   AgentDelegatedRequirement,

@@ -6,19 +6,19 @@ import type { StudioRequirement } from "./qa.js";
 
 // Only the lead sets the required entry point. The verifier supplies inputs and expectations, never the measured values.
 export const verificationRoute = { enum: ["action", "saved", "refused", "table", "page", "page_saved", "layout", "person"],
-  description: "Use action for an API result, saved for a write followed by a read after reopening, refused for what has to be turned down and leave nothing behind, table for repeating the supplied import and reopening, page for a control, a drag or a scroll, page_saved for the same followed by reopening and reading back, layout for measurable appearance, person for personal judgment." } as const;
+  description: "Use action for an API result, saved for a write followed by a read after reopening, refused for what has to be turned down and leave nothing behind, table for repeating the supplied import and reopening, page for a control, a field that is filled, a drag or a scroll, page_saved for the same followed by reopening and reading back, layout for measurable appearance, person for personal judgment." } as const;
 export type VerificationRoute = typeof verificationRoute.enum[number];
 
 const name = { type: "string", minLength: 1 } as const;
 /** What a person does with the page beside typing, by the names QA uses in a look and in a run alike. */
 export const gesture = {
-  node: { ...name, description: "A control's token from the last look: what click presses, or what drag takes hold of." },
+  node: { ...name, description: "A control's token from the last look: what click presses, the field type fills, or what drag takes hold of." },
   keys: { type: "array", minItems: 1, items: name },
   to: { enum: ["down", "up"], description: "Which way scroll goes, most of a screen; down unless said." },
   by: { type: "object", additionalProperties: false, properties: { right: { type: "integer" }, down: { type: "integer" } }, description: "How far drag moves what it takes hold of, in pixels; below zero goes left or up. Left out with text, the mouse goes over that passage and selects it." },
 } as const;
 /** What is done to the page in one step, whose result is then seen on it. */
-const USES = ["click", "press", "drag", "scroll"] as const;
+const USES = ["click", "type", "press", "drag", "scroll"] as const;
 const uses = (kind: string): kind is typeof USES[number] => USES.some(one => one === kind);
 export const exercise = { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, properties: {
   kind: { enum: ["invoke", "tables", "reopen", ...USES, "layout"] },
@@ -27,9 +27,9 @@ export const exercise = { type: "array", minItems: 1, items: { type: "object", a
     path: { type: "array", items: name, description: "Keys from the output. Use [] for the whole value, or length on a list." }, equals: {},
   }, required: ["path", "equals"] } },
   refused: { ...name, description: "For an invoke of a requirement checked by refused, in place of checks: the error code the plugin's own action gives, or actions.input_invalid where the input its Manifest declares does not take it." },
-  ...gesture, text: { ...name, description: "For drag without a node: the passage on the screen to go over or take hold of, which may be part of a line." },
-  shows: { ...name, description: "All the words of one element or line as the last look gives them, never a part. With click, press or drag they come with this step, on the page or in what it says outside it. With scroll they are out of sight before it and on the screen after." },
-  hides: { ...name, description: "For click, press, drag or scroll, in place of shows: the words that are on the page before this step and nowhere on it afterwards, or for scroll no longer on the screen." },
+  ...gesture, text: { ...name, description: "For type: what the field is to hold, in place of what it holds, a day as YYYY-MM-DD. For drag without a node: the passage on the screen to go over or take hold of, which may be part of a line." },
+  shows: { ...name, description: "All the words of one element or line as the last look gives them, never a part. With click, type, press or drag they come with this step, on the page or in what it says outside it. What you type yourself is none of it. With scroll they are out of sight before it and on the screen after." },
+  hides: { ...name, description: "For click, type, press, drag or scroll, in place of shows: the words that are on the page before this step and nowhere on it afterwards, or for scroll no longer on the screen." },
 }, required: ["kind"] } } as const;
 
 export type Exercise = InferActionInput<{ type: "object"; properties: { run: typeof exercise }; required: ["run"] }>["run"];
@@ -84,6 +84,8 @@ export function nameable({ via }: Pick<StudioRequirement, "via">, id: string, { 
   return [...actions, ...(via === "page" ? requires : [])].some(({ capability_id }) => capability_id === id);
 }
 
+const squeezed = (words: string): string => words.replace(/\s+/gu, "").toLowerCase();
+
 /** What is wrong with a run as it is written, for QA to write another; nothing of it is carried out. `declared`: the build's own. `tables`: there are some to put in. */
 export function wrongWith(need: StudioRequirement, run: Exercise, declared: Declared, tables: boolean): string | undefined {
   const { via, capability_id: named } = need, first = run[0]!, last = run.at(-1)!, actions = declared.actions ?? [];
@@ -93,6 +95,9 @@ export function wrongWith(need: StudioRequirement, run: Exercise, declared: Decl
     if (step.refused && (step.kind !== "invoke" || step.checks)) return "refused stands on an invoke, in place of checks: a call that is turned down answers nothing to check";
     if (step.kind === "click" && !step.node || step.kind === "press" && !step.keys?.length) return "Give click the node of a control from the last look, and press its keys";
     if (step.kind === "drag" && (step.node ? step.text || !step.by : !step.text?.trim())) return "Give drag the node of a control and by, how far it goes, or the text of a passage on the screen to go over";
+    if (step.kind === "type" && (!step.node || !step.text?.trim())) return "Give type the node of a field from the last look, and in text what it is to hold";
+    // The page is to make something of it: one that only says it back has shown nothing but what QA put there.
+    if (step.kind === "type" && step.shows && squeezed(step.text!).includes(squeezed(step.shows))) return `"${step.shows}" is what you type yourself: give in shows what the page makes of it, or type something that comes out otherwise`;
     if (uses(step.kind) && !step.shows?.trim() === !step.hides?.trim()) return `Give ${step.kind} either shows, the words that come, or hides, the words that go`;
   }
   if (named && via !== "layout" && via !== "person" && !nameable(need, named, declared)) return `This requirement names ${named}, ${!actions.some(({ capability_id }) => capability_id === named) ? "and this build has no such action" : via === "table" ? "which is no query of this draft and so reads nothing" : "which is no command of this draft and so writes nothing"}: have the lead put the right name in the list, which it may do in any of its turns`;
@@ -100,7 +105,7 @@ export function wrongWith(need: StudioRequirement, run: Exercise, declared: Decl
   switch (via) {
     case "person": return "Personal judgment stays with the person: record it as unverifiable and say what they are to look at";
     case "layout": return kinds !== "layout" || !last.shows?.trim() ? "Checked by layout: one layout step with shows, the words that have to be readable" : undefined;
-    case "page": return kinds !== "use" ? "Checked by page: one click, press, drag or scroll, which shows what came of it" : wrongControl(need, first);
+    case "page": return kinds !== "use" ? "Checked by page: one click, type, press, drag or scroll, which shows what came of it" : wrongControl(need, first);
     case "action":
       if (run.some(({ kind }) => kind !== "invoke") || !last.checks) return "Checked by action: invoke steps, and the last with checks";
       return run.some(isOwn) ? wrongAction(need, run) : "Test this draft, not only a plugin beside it";
@@ -118,7 +123,7 @@ export function wrongWith(need: StudioRequirement, run: Exercise, declared: Decl
       if (!tables) return "No table was given to this draft that it could put in";
       return wrongRead(last, actions) ?? wrongAction(need, run);
     case "page_saved":
-      if (kinds !== "use reopen invoke") return "Checked by page_saved: one click, press, drag or scroll, reopen, then an invoke that reads, with nothing in between";
+      if (kinds !== "use reopen invoke") return "Checked by page_saved: one click, type, press, drag or scroll, reopen, then an invoke that reads, with nothing in between";
       if (!does(actions, named ?? first.capability_id, "command")) return "Name on the first step the capability_id of the command the page calls to save";
       return wrongControl(need, first) ?? wrongRead(last, actions);
     case "saved": {

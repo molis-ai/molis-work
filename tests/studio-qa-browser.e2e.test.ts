@@ -200,6 +200,10 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   await new Promise(resolve => setTimeout(resolve, 1_200));
   const kept = async () => ((await sandbox.invoke(of, { capability_id: "reading.books.list", input: {} })).output as { books: unknown[] }).books.length, had = await kept();
   needs.push(...records.save(build_uuid, [...needs, { statement: "Read on", expected: "The place is kept", via: "page_saved", where: "Its page", keeps: "plugin", capability_id: "reading.books.add" }]).slice(-1));
+  // A page that answers as a field is filled is checked by filling it, and by what it makes of that.
+  needs.push(...records.save(build_uuid, [...needs, { statement: "The day is taken over", expected: "It says when it is due", via: "page", where: "Its page", keeps: "nothing" }]).slice(-1));
+  const day = async (text: string, shows: string) => (await check(5, [{ kind: "type", node: node(await qa.look(of, preview.preview_url!, call), "Day"), text, shows }])).result;
+  assert.deepEqual([await day("2031-03-04", "Due 2031-03-04"), await day("2031-05-06", "Due some other day")], ["passed", "failed"]);
   const place = await check(4, [{ kind: "scroll", shows: "It ends here" }, { kind: "reopen" }, { kind: "invoke", capability_id: "reading.books.list", checks: [{ path: ["books", "length"], equals: had + 1 }] }]);
   assert.equal(place.result, "passed", `it is kept only once the scroll has ended: ${JSON.stringify(place.verification)}`);
 

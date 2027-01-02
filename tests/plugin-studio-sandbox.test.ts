@@ -691,6 +691,9 @@ test("114-2 QA a finding that is written wrong is answered with what is wrong an
   assert.deepEqual(await h.titles(), [], "nothing of them was carried out");
   // A drag says what it goes over, or what it takes hold of and how far.
   for (const drag of [{ node: "node_add" }, { text: " " }, { node: "node_add", text: "Emma", by: { right: 5 } }]) assert.match((await h.record([3, [{ kind: "drag", ...drag, shows: "Book saved" }]]))[0]!.problem!, /^Give drag /u);
+  // Filling a field is such a step where the page makes something of it, and no page shows anything by saying back what QA typed.
+  for (const type of [{ text: "Emma" }, { node: "node_title" }, { node: "node_title", text: " " }]) assert.match((await h.record([3, [{ kind: "type", ...type, shows: "Book saved" }]]))[0]!.problem!, /^Give type /u);
+  for (const shows of ["Emma", "emma", "E m m a", "mm"]) assert.match((await h.record([3, [{ kind: "type", node: "node_title", text: "Emma", shows }]]))[0]!.problem!, /is what you type yourself/u, shows);
   // Written right, but true before the control was used.
   assert.deepEqual((await h.record([3, [click]])).map(({ result, recorded }) => [result, recorded]), [[null, false]]);
 });
@@ -711,7 +714,7 @@ test("114-2 QA the examples QA is given work as they are written", { timeout: 60
   for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record(example.refused ? [3, [example, of("reopen"), counts(1)]] : [0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
   assert.ok(of("invoke", ({ refused }) => refused !== undefined) && of("invoke", ({ checks }) => checks !== undefined) && of("tables") && of("layout"));
   assert.equal((await h.record([2, [adds({ title: "Emma" }), of("reopen"), counts(2)]]))[0]!.result, "passed");
-  const used = examples.filter(({ kind }) => ["click", "drag", "scroll"].includes(kind));
-  assert.deepEqual([...new Set(used.map(({ kind }) => kind))].sort(), ["click", "drag", "scroll"]);
+  const used = examples.filter(({ kind }) => ["click", "drag", "scroll", "type"].includes(kind));
+  assert.deepEqual([...new Set(used.map(({ kind }) => kind))].sort(), ["click", "drag", "scroll", "type"]);
   for (const example of used) assert.equal((await h.record([1, [example]]))[0]!.result, "passed");
 });

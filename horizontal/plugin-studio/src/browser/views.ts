@@ -148,7 +148,7 @@ function checks(one: StudioRequirementState): string {
         + (step.counts ?? []).map(({ expected, actual }) => note(t("plugin-builder.page.proof.count", { expected, actual }))).join("");
       case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
       case "reopen": return note(t("plugin-builder.page.proof.reopen", { status }));
-      case "click": case "press": case "drag": case "scroll": {
+      case "click": case "type": case "press": case "drag": case "scroll": {
         const visible = t((step.visible ?? step.ok) ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
         const control = note(t("plugin-builder.page.proof.control", { status: visible }));
         return !step.capability_id ? control : control + note(t("plugin-builder.page.proof.action", { action: actionName(step),

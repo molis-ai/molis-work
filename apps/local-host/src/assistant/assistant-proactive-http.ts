@@ -1,8 +1,8 @@
 import { type ActionCallContext, ActionError, type ActionExecutionContext, LOCAL_PERSON_ACTOR_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { PROACTIVE_OCCASIONS, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { PROACTIVE_OCCASIONS, type ProactiveArrival, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookEvent, type LookReads, pageEventText, suggestionRequest } from "@molis-ai/molis-work-service-assistant";
+import { type AssistantSendCaller, assistantErrors, CHANGE_WAITS_DUE_OWNER, type ChangedSince, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText, suggestionRequest } from "@molis-ai/molis-work-service-assistant";
 import { localDate, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
@@ -10,6 +10,7 @@ import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } f
 import { spaceName } from "../personal-space.js";
 import { automationOfferKey } from "../automation-recommendations.js";
 import type { HostObservation } from "../observation-host.js";
+import { platformDueEntries } from "../partition-platform-services.js";
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 
 type Assistant = Pick<ReturnType<typeof assistantServiceFor>, "service" | "store" | "defaultFolder">;
@@ -41,8 +42,9 @@ export async function readProactive(ports: AssistantHttpPorts, { service, store 
 export async function proactiveStatus(ports: AssistantHttpPorts, { service, store }: Assistant, control: Control): Promise<ProactiveStatus> {
   const { gate } = service, places = await ports.localHost.partitions();
   await service.usage.today();
-  const { projects, tokens } = gate.used();
-  return { today: { projects, said: gate.said(), tokens, progress: gate.progress() }, per_look: gate.perLook(), paused_until: gate.pausedUntil(), stopped: gate.spent(store.preferences.proactive(LOCAL_PERSON_ACTOR_ID)),
+  const { projects, tokens } = gate.used(), titles = new Map(places.map(place => [place.project_id, spaceName(place)] as const));
+  const today = gate.lastToday().flatMap(({ quiet, ...one }) => { const title = titles.get(one.project_id); return title === undefined || gate.leftOut(one.project_id) ? [] : [{ ...one, title, ...(quiet ? { quiet } : {}) }]; });
+  return { today: { projects, said: gate.said(), tokens, progress: gate.progress(), places: today }, per_look: gate.perLook(), paused_until: gate.pausedUntil(), stopped: gate.spent(store.preferences.proactive(LOCAL_PERSON_ACTOR_ID)),
     model: hostHasTextModel({ homeDirectory: ports.homeDirectory }),
     kinds: (await kindsFor(ports, undefined, control)).map(({ ref, name, description, state }) => ({ install_id: ref.install_id, skill_id: ref.skill_id, name, description, on: state === "auto" })),
     places: places.map(place => ({ project_id: place.project_id, title: spaceName(place), out: gate.leftOut(place.project_id) })) };
@@ -66,13 +68,14 @@ export async function changeProactive(ports: AssistantHttpPorts, { service, stor
   // A card still open in another window cannot dismiss a request that already has a conversation.
   const assertCurrent = () => {
     control.assertCurrent();
-    if (one && (change.do === "decline" || change.do === "mute") && looks.previousStart(one)) {
+    if (one && (change.do === "decline" || change.do === "later" || change.do === "mute") && looks.previousStart(one)) {
       throw assistantErrors.stale("Suggestion already has a conversation", { key: "common.error.conflict" });
     }
   };
   await caller.beforeEffect(); assertCurrent();
   switch (change.do) {
     case "decline": gate.answer(one!.suggestion_id, "declined"); break;
+    case "later": gate.putOff(one!.suggestion_id); break;
     case "reopen": gate.reopen(one!.suggestion_id); break;
     case "mute": case "unmute": {
       const { install_id, skill_id } = one!.body.kind.skill, on = change.do === "unmute";
@@ -135,7 +138,9 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
     attentionChanged(project.project_id);
     return { state: "gone" };
   }
-  const { words, inferred, first_step, sources, occasions } = one.body, request_id = suggestionRequest(id);
+  const { words, inferred, first_step, sources, occasions, unfinished } = one.body, request_id = suggestionRequest(id);
+  // It reminds of a conversation the person has already: they go back to that one, and no second is opened.
+  if (unfinished) return finish({ state: "started", work_id: unfinished.work_id });
   const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title }) => ({ kind: subject.kind, id: subject.id, title })) };
   try {
     const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
@@ -155,23 +160,19 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   }
 }
 
-/** The person opened the project's page, or came back to it. */
-export const arriveAtProject = ({ service, defaultFolder }: Assistant, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ look: boolean; hold?: string }> =>
-  service.looks.arrive(project, caller, defaultFolder satisfies HoldFolder).then(answer => "hold" in answer ? { look: false, hold: answer.hold } : { look: true });
+/** The person opened the project's page or came back to it, or it stands open and something changed there. */
+export const arriveAtProject = ({ service, defaultFolder }: Assistant, project: LocalHostProjectReference, caller: ActionExecutionContext, opened: boolean): Promise<ProactiveArrival> =>
+  service.looks.arrive(project, caller, defaultFolder satisfies HoldFolder, opened).then(answer => "hold" in answer ? { look: false, hold: answer.hold, ...(answer.again_at ? { again_at: answer.again_at } : {}) } : { look: true });
 
-const CHANGED_SHOWN = 40;
 const within = (since: string, days: number) => {
   const oldest = new Date(Date.now() - days * 86_400_000).toISOString();
   return since > oldest ? since : oldest;
 };
 
-/** The same changes decide whether to look again and tell the Assistant what changed. */
-export async function recentChanges(layer: HostObservation["layer"] | undefined, person: ActionCallContext, since: string): Promise<LookEvent["changed"] | null> {
-  if (!layer) return null;
-  const { touches, missing } = await layer.objectTouches(person, within(since, 7), { changed: true });
-  if (!touches.length && missing.length) return null;
-  const latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
-  return [...latest.values()].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, CHANGED_SHOWN);
+/** The same changes decide whether to look again and tell the Assistant what changed: what the platform's register has, without what the Assistant did itself. */
+export function changedSince(home: string, project: string, since: string): ChangedSince | null {
+  const found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7));
+  return found && { changed: found.changes, first_at: found.first_at, last_at: found.last_at };
 }
 
 export function repeatedByHand(layer: HostObservation["layer"] | undefined, person: ActionCallContext, since: string) {

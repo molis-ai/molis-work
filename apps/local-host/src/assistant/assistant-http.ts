@@ -78,7 +78,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { arriveAtProject, changeProactive, recentChanges, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
+import { arriveAtProject, changedSince, changeProactive, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
 import { assistantAcquaintance } from "./assistant-acquaintance.js";
 import { assistantNamesRegistration } from "@molis-ai/molis-work-service-assistant";
 import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
@@ -242,7 +242,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     defaultFolder, chosenFolder,
     scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
-      changes: async (project, since) => recentChanges(ports.localHost.observation?.layer, await personContext(project), since),
+      changes: async (project, since) => changedSince(ports.homeDirectory, project.project_id, since),
       byHand: async (project, since) => repeatedByHand(ports.localHost.observation?.layer, await personContext(project), since) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
@@ -711,7 +711,7 @@ export const assistantPanelActions = {
         beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
-  proactiveArrive: panel("proactive.arrive", "local_write", "Look over the project just opened", ofPanel, async (entry, _input, caller) => arriveAtProject(of(entry), await workbenchPartition(entry), caller), true),
+  proactiveArrive: panel("proactive.arrive", "local_write", "Look over the project just opened", ofPanel, async (entry, { body }, caller) => arriveAtProject(of(entry), await workbenchPartition(entry), caller, body.opened !== false), true),
   proactiveStart: panel("proactive.start", "local_write", "Start on a suggestion", ofPanel, async (entry, { body }, caller) => {
     const project = await workbenchPartition(entry), control = assistantPermissionCaller(caller, entry.page);
     return startSuggestion(entry.ports, of(entry), project, String(body.suggestion_id ?? ""), { ...folderAccess(entry), ...entry.language(),

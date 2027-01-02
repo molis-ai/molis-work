@@ -1,17 +1,24 @@
 import { ActionError, actionSubjectKey, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveHandIn, proactiveHandInSchema, type ProactiveHold, type ProactiveSuggestion, type LookOutcome, type ProactiveStart } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
-import { assistantRoundOpen, assistantStateUnknown, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantRoundOpen, assistantStateUnknown, assistantUnderWay, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
 import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationRecord } from "@molis-ai/molis-work-contracts/services/observation";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { actionReferenceOf, assertJsonMatches, type Passage, passageOf, plainText, readPassage, readSubjectContext, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, assertJsonMatches, createKeyedQueue, type Passage, passageOf, plainText, readPassage, readSubjectContext, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
+import { GLANCE, GLANCE_CANNOT_TELL, GLANCE_NOT_WORTH, GLANCE_WORTH } from "./assistant-agent.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { type HoldFolder, hostedOutcome, type HostedPorts, onlyRead, openHostedWork } from "./assistant-hosted.js";
-import type { LookEvent } from "./assistant-inputs.js";
-import type { ProactiveAnswer, ProactiveGate, ProactiveLook, StoredSuggestion } from "./assistant-proactive.js";
+import type { CameOf, LookEvent } from "./assistant-inputs.js";
+import type { ProactiveAnswer, ProactiveGate, ProactiveGlance, ProactiveLook, SettlingChanges, StoredSuggestion } from "./assistant-proactive.js";
+import { callUsage, GLANCE_USE } from "./assistant-usage-ledger.js";
 import { belongsElsewhere, workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -24,11 +31,23 @@ export interface KeptSuggestion {
   readonly words: string; readonly inferred?: string; readonly first_step: string;
   readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly passage: Passage }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
+  /** It reminds of something the person started from this earlier suggestion; `state`: how that stood when it was said. */
+  readonly unfinished?: { readonly suggestion_id: string; readonly work_id: string; readonly state: Unfinished };
 }
+type Unfinished = Extract<CameOf, "waiting" | "open">;
 /** What it rests on, to know it again however it is worded. */
 const passageKey = ({ subject, passage }: KeptSuggestion["sources"][number]) => JSON.stringify([subject.kind, subject.id, passage.digest]);
-const restsOn = ({ sources, occasions }: KeptSuggestion): string =>
-  sha256Json([sources.map(passageKey).sort(), occasions.map(({ record_id }) => record_id).sort()]);
+const restsOn = ({ sources, occasions, unfinished }: KeptSuggestion): string => unfinished ? sha256Json([unfinished.suggestion_id, unfinished.state])
+  : sha256Json([sources.map(passageKey).sort(), occasions.map(({ record_id }) => record_id).sort()]);
+
+/** What changed in a project, as the host's register has it, the first to change first. */
+export interface ChangedSince extends SettlingChanges { readonly changed: readonly ObjectChange[] }
+/** With what changed in the overviews of the projects joined to the personal space, where it is that one. */
+interface LookChanges extends ChangedSince { readonly elsewhere: NonNullable<LookEvent["elsewhere"]> }
+/** How much of what changed a glance is told of by name, how many other things it is told the person has open, and how much of a new one it reads. */
+const GLANCED = 20, OPEN_TOLD = 12, GLANCED_CHARS = 400;
+/** How much of what changed a look starts from; the rest it looks up itself. */
+const CHANGED_TOLD = 40, RECENT_MS = 7 * 86_400_000;
 
 /** What a suggestion's sources are read with: as the model in that conversation may read, or as the person on their own page. */
 export interface LookReads { assertCurrent?(): void; discover(): Promise<readonly ActionView[]>; invoke(reference: ExactActionReference, input: unknown): Promise<unknown> }
@@ -40,12 +59,15 @@ export interface ProactiveLooksPorts extends HostedPorts {
   skills(project: LocalHostProjectReference): Promise<readonly SkillCatalogEntry[]>;
   /** Until when everything that runs by itself there is held back (`automatic.hold`). */
   heldUntil(projectId: string): string | null;
-  changes(project: LocalHostProjectReference, since: string): Promise<LookEvent["changed"] | null>;
+  /** What changed there since, without what the Assistant did itself; null where nothing did or nobody can tell. */
+  changes(project: LocalHostProjectReference, since: string): Promise<ChangedSince | null>;
   byHand(project: LocalHostProjectReference, since: string): Promise<LookEvent["by_hand"]>;
   /** Settles the use of rounds that ended, so that a limit is held against all of it. */
   settleUse(): Promise<unknown>;
   /** The Assistant's own reads there, without a model's round behind them. None: nothing can be read now. */
   reads(work: StoredWork): Promise<LookReads | undefined>;
+  /** The person's default text model, for one short judgment. None: nothing can be judged here. */
+  judge(work: StoredWork): AgentJudgment | undefined;
   stop(work: StoredWork): Promise<void>;
   /** Erases what the runtime keeps of that conversation: what was read there too. One already erased is fine. */
   erase(work: StoredWork): Promise<void>;
@@ -103,7 +125,7 @@ async function readOccasions(reads: LookReads, project: string, ids: readonly st
  * Checks what a look hands in against what is there now, and keeps nothing on the model's word: each quote stands in the object it names, and each
  * occasion is a record of something the person did by hand in this project. Refused as a whole, with what is wrong, so that the round can correct it.
  */
-async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, signal: AbortSignal): Promise<KeptSuggestion[]> {
+async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, unfinished: (id: string) => Promise<KeptSuggestion["unfinished"]>, signal: AbortSignal): Promise<KeptSuggestion[]> {
   const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
   const thing = (subject: ActionSubject) => { const key = actionSubjectKey(subject), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
   const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
@@ -111,7 +133,9 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
   const kept: KeptSuggestion[] = [];
   for (const [at, one] of input.suggestions.entries()) {
     const said = `Suggestion ${at + 1}`, occasions = [...new Set(one.occasions ?? [])], sources = new Map<string, KeptSuggestion["sources"][number]>();
-    if (!one.sources.length && !occasions.length) wrong.push(`${said} names no source.`);
+    const earlier = one.unfinished === undefined ? undefined : await unfinished(one.unfinished);
+    if (one.unfinished !== undefined && !earlier) wrong.push(`${said}: ${one.unfinished} is not something the person started that is still unfinished. Use an id from said_before, or leave unfinished out.`);
+    if (!one.sources.length && !occasions.length && one.unfinished === undefined) wrong.push(`${said} names no source.`);
     for (const { kind, id, quote } of one.sources) {
       const found = await thing({ kind, id });
       if (!found || found === "gone") { wrong.push(`${said}: ${kind} ${id} cannot be read here.`); continue; }
@@ -127,7 +151,7 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
     const unfit = occasions.filter(id => { const record = records.get(id); return !record || !didByHand(record); });
     if (unfit.length) wrong.push(`${said}: ${unfit.join(", ")} ${unfit.length === 1 ? "is not a record" : "are not records"} of something the person did themselves.`);
     const skill = kinds.get(one.kind)!, inferred = one.inferred?.trim();
-    kept.push({ kind: { skill: skill.ref, name: skill.name }, words: one.words.trim(), ...(inferred ? { inferred } : {}), first_step: one.first_step.trim(), sources: [...sources.values()],
+    kept.push({ kind: { skill: skill.ref, name: skill.name }, words: one.words.trim(), ...(inferred ? { inferred } : {}), ...(earlier ? { unfinished: earlier } : {}), first_step: one.first_step.trim(), sources: [...sources.values()],
       occasions: occasions.flatMap(id => { const record = records.get(id); return record ? [{ record_id: id, at: record.occurred_at }] : []; }) });
   }
   if (wrong.length) throw refused(`${wrong.join(" ")} Nothing was kept.`);
@@ -137,8 +161,10 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
 export const suggestionRequest = (id: string): string => `suggestion-${id}`;
 
 export interface ProactiveLooks {
-  /** The person opened the project's page, or came back to it: looks it over when the gate lets it. */
-  arrive(project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<ProactiveAnswer>;
+  /** The person opened the project's page or came back to it, or it stands open and something changed (`opened`: false): looks it over when the gate lets it. */
+  arrive(project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder, opened?: boolean): Promise<ProactiveAnswer>;
+  /** What became of one the person started; none where they did not. */
+  cameOf(one: StoredSuggestion<KeptSuggestion>): Promise<{ readonly state: CameOf; readonly work?: StoredWork } | undefined>;
   /** Which stand there and where each leads, without reading sources. A binding or a late receipt changes the card but not its id. */
   standing(project: LocalHostProjectReference): Promise<{ id: string; start: ProactiveStart["state"] | undefined }[]>;
   /** Those as the person is shown them. One whose source says something else since is withdrawn. */
@@ -167,6 +193,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
 
   /** Why nothing may begin or go on in that project now, by what the person chose. */
   const stopped = (projectId: string): ProactiveHold | null => !preference().enabled ? "off" : gate.pausedUntil() ? "paused" : gate.leftOut(projectId) ? "left_out" : null;
+  /** The looks of a project, the latest first. */
+  const lately = (projectId: string) => works(projectId).sort((a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+  const asking = createKeyedQueue();
   const outcome = (state: AssistantWorkState | undefined): LookOutcome =>
     state === "completed" ? "done" : state === "failed" || state === "stopped" ? state : "unknown";
   /** One whose end nobody heard of, as when its state could not be read just then, does not hold up the next for good. */
@@ -184,7 +213,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
    */
   let tidying: Promise<void> = Promise.resolve();
   const keepLatest = async (projectId: string) => {
-    const [, ...earlier] = works(projectId).sort((a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+    const [, ...earlier] = lately(projectId);
     if (!earlier.length) return;
     await ports.settleUse();
     for (const { work_id } of earlier) {
@@ -218,6 +247,70 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     return { state: past.state === "sent" ? "started" : "unconfirmed", work_id: id };
   };
 
+  const cameOf: ProactiveLooks["cameOf"] = async one => {
+    if (one.body.unfinished) return undefined;
+    const start = previousStart(one);
+    if (!start) return undefined;
+    const work = start.state === "gone" ? null : whenThere(() => store.get(actorId, start.work_id));
+    if (!work) return { state: "gone" };
+    const state = await ports.state(work);
+    // One that was stopped or failed is not finished either, nor one said to have more to do (decision 142); what asks the person there is under way and already waits for them.
+    return { work, state: state === "waiting" ? "waiting" : assistantUnderWay(state) ? "under_way" : work.archived || work.goes_on === false || state === "completed" && !work.goes_on ? "finished" : "open" };
+  };
+  /** One the person started and that is not finished, as another suggestion may remind them of it. */
+  const unfinishedIn = (project: string) => async (id: string): Promise<KeptSuggestion["unfinished"]> => {
+    const one = gate.suggestion<KeptSuggestion>(project, id), came = one && await cameOf(one);
+    return came?.work && (came.state === "waiting" || came.state === "open") ? { suggestion_id: id, work_id: came.work.work_id, state: came.state } : undefined;
+  };
+
+  /** What the Assistant may read there now, going by the conversation of its last look: there is none before the first one. */
+  const readsThere = async (projectId: string) => { const [work] = lately(projectId), reads = work && await ports.reads(work); return work && reads ? { work, reads } : undefined; };
+  /** What changed since in the overviews the Assistant may read from the personal space. No project is opened for it. */
+  const overviews = async (since: string): Promise<LookChanges["elsewhere"]> => {
+    const there = await readsThere(PERSONAL_SPACE_PROJECT_ID);
+    if (!there) return [];
+    const found: LookChanges["elsewhere"][number][] = [];
+    for (let cursor: string | null = null;;) {
+      const page = await there.reads.invoke({ capability_id: overviewReadAction.capability_id, provider_id: OVERVIEW_PROVIDER_ID }, { cursor }) as OverviewReadResult, names = new Map(page.spaces?.map(one => [one.partition_id, one.title] as const));
+      for (const { partition_id, kind, fields: { title, updated_at } } of page.items) if (partition_id !== PERSONAL_SPACE_PROJECT_ID && typeof updated_at === "string" && updated_at > since && typeof title === "string") found.push({ space: names.get(partition_id) ?? "", kind, title, at: updated_at });
+      if (!(cursor = page.next_cursor)) return found.sort((a, b) => a.at < b.at ? 1 : -1);
+    }
+  };
+  const changesIn = async (project: LocalHostProjectReference, since: string): Promise<LookChanges | null> => {
+    const here = await ports.changes(project, since);
+    // Overviews that cannot be read just now are no reason to leave out what changed here.
+    const elsewhere = project.project_id === PERSONAL_SPACE_PROJECT_ID ? await overviews(since).catch(() => []) : [];
+    const times = [...(here ? [here.first_at, here.last_at] : []), ...elsewhere.map(({ at }) => at)].sort();
+    return times.length ? { changed: here?.changed ?? [], elsewhere, first_at: times[0]!, last_at: times.at(-1)! } : null;
+  };
+
+  /**
+   * One short judgment of whether what changed is worth a look (decision 159 ①): by name, state and the beginning of what is new, beside the names of what the person has
+   * open, all read as the Assistant may read it now. Null where it cannot be asked: the project is looked at then.
+   */
+  const glance = async (project: LocalHostProjectReference, { changed, elsewhere }: LookChanges, signal?: AbortSignal): Promise<ProactiveGlance | null> => {
+    const { project_id } = project, there = await readsThere(project_id), judgment = there && ports.judge(there.work);
+    if (!there || !judgment) return null;
+    const { work, reads } = there, views = await reads.discover();
+    const told = async ({ subject: { plugin_uuid, kind, id }, what, state, at }: ObjectChange) => {
+      if (what === "gone") return { kind, happened: "deleted", at, ...(state ? { state } : {}) };
+      const thing = await lookAtThing(reads, views, project_id, { kind, id }, signal, plugin_uuid);
+      return !thing || thing === "gone" ? undefined : { kind, happened: what === "made" ? "appeared" : "changed", at, ...(state ? { state } : {}), ...(thing === "no-text" ? {} : { title: thing.title, ...(what === "made" ? { begins: thing.content.slice(0, GLANCED_CHARS) } : {}) }) };
+    };
+    const changes = [...(await Promise.all([...changed].reverse().slice(0, GLANCED).map(told))).flatMap(one => one ?? []), ...elsewhere.slice(0, GLANCED)];
+    // Nothing of it may be read: a whole look could not say anything of it either.
+    if (!changes.length) return { answer: "not_worth", run_id: null };
+    const matters = await reads.invoke({ capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}).then(answer => { const { items, groups } = (answer as MainlineReadResult).mainline, open = new Set(groups.flatMap(group => group.items.map(({ item_id }) => item_id))); return items.flatMap(({ item_id, name }) => name && open.has(item_id) ? [name] : []); }, () => []);
+    const key = ({ subject }: ObjectChange) => JSON.stringify([subject.plugin_uuid, subject.kind, subject.id]), now = new Set(changed.map(key)), recent = (await ports.changes(project, new Date(Date.now() - RECENT_MS).toISOString()))?.changed ?? [];
+    const others = await Promise.all([...recent].reverse().filter(one => one.what !== "gone" && !now.has(key(one))).slice(0, OPEN_TOLD).map(async ({ subject: { plugin_uuid, kind, id } }) => { const thing = await lookAtThing(reads, views, project_id, { kind, id }, signal, plugin_uuid); return thing && typeof thing === "object" ? [thing.title] : []; }));
+    let run_id: string | null = null;
+    const reply = await judgment({ questions: { look: { instructions: GLANCE.body, options: { worth: GLANCE_WORTH.body, not_worth: GLANCE_NOT_WORTH.body, cannot_tell: GLANCE_CANNOT_TELL.body } } },
+      material: JSON.stringify({ changes, more_changes: Math.max(0, changed.length - GLANCED) + Math.max(0, elsewhere.length - GLANCED), open_now: [...new Set([...matters, ...others.flat()])].slice(0, 2 * OPEN_TOLD) }), ...(signal ? { signal } : {}),
+      beforeDispatch: () => { if (stopped(project_id)) throw assistantErrors.action_revoked("Proactive help was switched off", { key: "common.error.forbidden" }); reads.assertCurrent?.(); },
+      onReceipt: receipt => { run_id = receipt.run_ref.id; store.usage.record(actorId, { work_id: work.work_id, run_id: `${GLANCE_USE}${run_id}`, ended_at: new Date().toISOString(), ...callUsage(receipt.usage) }); } });
+    return { answer: reply.answers?.look as ProactiveGlance["answer"] | undefined ?? "cannot_tell", run_id };
+  };
+
   /** Share one catalog across the page. Returning to a bound conversation does not depend on its old readers. */
   const readers = (reads: LookReads) => {
     let catalog: ReturnType<LookReads["discover"]> | undefined;
@@ -226,11 +319,14 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
 
   /** A missing source withdraws the suggestion. A failed read may be tried again and never authorizes a start or an announcement. */
   const shown = async (one: StoredSuggestion<KeptSuggestion>, reads: LookReads, discover: LookReads["discover"], use: "list" | "start" | "speak" = "list"): Promise<ProactiveSuggestion[]> => {
-    const { suggestion_id, project_id, said_at, spoken_at, body: { kind, words, inferred, first_step, sources, occasions } } = one;
+    const { suggestion_id, project_id, said_at, spoken_at, put_off, body: { kind, words, inferred, first_step, sources, occasions, unfinished } } = one;
     const resume = (past: ProactiveStart): ProactiveSuggestion[] => use === "list" && past.state !== "gone"
       ? [{ suggestion_id, project_id, said_at, kind, words, first_step, occasions: [], sources: [], resume: past.state, unspoken: false }] : [];
     const past = previousStart(one);
     if (past) return resume(past);
+    // What it reminds of went on or is over by now: there is nothing left to remind of.
+    const left = unfinished && await unfinishedIn(project_id)(unfinished.suggestion_id), begun = unfinished && gate.suggestion<KeptSuggestion>(project_id, unfinished.suggestion_id);
+    if (unfinished && left?.state !== unfinished.state) { gate.answer(suggestion_id, "withdrawn"); return []; }
     const views = sources.length ? await discover() : [];
     const found = await Promise.all(sources.map(async ({ subject, title, passage }) => { const thing = await readThing(reads, views, project_id, subject); return { subject, title, thing, said: thing && thing !== "gone" ? readPassage(thing.content, passage) : undefined }; }));
     let records: Map<string, OccasionRecord>;
@@ -250,7 +346,8 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       if (use === "speak") return [];
       throw assistantErrors.state("A suggestion source is unavailable", { key: "workbench.suggestions.source-unread" });
     }
-    return [{ suggestion_id, project_id, said_at, kind, words, ...(inferred ? { inferred } : {}), first_step, occasions, unspoken: spoken_at === null,
+    return [{ suggestion_id, project_id, said_at, kind, words, ...(inferred ? { inferred } : {}), first_step, occasions, unspoken: spoken_at === null, ...(put_off ? { put_off: true as const } : {}),
+      ...(left && begun ? { unfinished: { work_id: left.work_id, title: store.get(actorId, left.work_id).title, state: left.state, started_at: begun.answered_at ?? begun.said_at } } : {}),
       sources: found.map(({ subject, title, thing, said }) => ({ subject, title: thing && thing !== "gone" ? thing.title : title, ...(said ? { quote: said.quote } : {}) })) }];
   };
 
@@ -259,7 +356,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     const schema = proactiveHandInSchema([...kinds.keys()], room);
     let handed = false;
     const view = { capability_id: "assistant.proactive.hand-in", operation: "command", availability: { available: true }, provider: { provider_id: "system.assistant", kind: "system", title: "Assistant" },
-      action: { title: "Hand in suggestions", description: "Hand in what is worth telling the person, once. It goes into their list of suggestions and nowhere else. An empty list is a complete answer.",
+      action: { title: "Hand in suggestions", description: "Hand in what is worth telling the person, once. It goes into their list of suggestions and nowhere else. An empty list with `quiet` is a complete answer.",
         effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } } as unknown as ActionView;
     return async () => ({ view, submit: async (input: unknown, signal: AbortSignal) => {
       if (handed) throw refused("This look has handed in already.");
@@ -272,28 +369,37 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       assertJsonMatches(schema as never, input, (_kind, reason) => { throw refused(reason); });
       const reads = await ports.reads(work());
       if (!reads) throw assistantErrors.state("Nothing can be read now", { key: "common.error.unavailable" });
-      const found = await checked(input as unknown as ProactiveHandIn, kinds, reads, project.project_id, signal);
+      const { suggestions, quiet } = input as unknown as ProactiveHandIn;
+      if (!suggestions.length && !quiet) throw refused("The list is empty and quiet does not say why. Hand in again with quiet.");
+      const found = await checked(input as unknown as ProactiveHandIn, kinds, reads, project.project_id, unfinishedIn(project.project_id), signal);
       signal.throwIfAborted(); stands();
       // What still stands or was answered is not said again on the same grounds: these grounds have not changed. What nobody answered in its time may be.
       const before = new Set(gate.suggestions<KeptSuggestion>(project.project_id, false).filter(one => !gate.lapsed(one)).map(({ body }) => restsOn(body))), fresh = found.filter(one => { const key = restsOn(one), known = before.has(key); before.add(key); return !known; });
-      const kept = gate.keep(look.look_id, fresh, preference());
+      const kept = gate.keep(look.look_id, fresh, preference(), suggestions.length ? null : quiet);
       if (kept.length) attentionChanged(project.project_id);
       return { kept: kept.length, said_before: found.length - fresh.length, no_room: fresh.length - kept.length };
     }
   };
 
   return {
-    async arrive(project, caller, holdFolder) {
+    // Two windows of one project ask one after the other: what changed is judged once.
+    arrive: (project, caller, holdFolder, opened = true) => asking.run(project.project_id, async () => {
       const { project_id } = project;
       if (!preference().enabled) return { hold: "off" };
       const kinds = kindsOf(await ports.skills(project));
       await ports.settleUse();
       await closeEnded();
       const from = store.preferences.lookbackStart(actorId, new Date()).toISOString();
-      const changes = (at: string | null) => ports.changes(project, at && at > from ? at : from);
-      let changed: LookEvent["changed"] | null = null;
-      const chosen = preference(), answer = await gate.begin({ project_id, preference: chosen, skills: kinds.size > 0, held_until: ports.heldUntil(project_id),
-        changedSince: async at => { changed = await changes(at); return changed && changed.length > 0; } });
+      const chosen = preference();
+      let answer: ProactiveAnswer<LookChanges>;
+      try {
+        answer = await gate.begin<LookChanges>({ project_id, opened, from, preference: chosen, skills: kinds.size > 0, held_until: ports.heldUntil(project_id),
+          changes: since => changesIn(project, since), glance: changes => glance(project, changes, caller.signal) });
+      } catch (error) {
+        const hold = stopped(project_id);
+        if (hold) return { hold };
+        throw error;
+      }
       if ("hold" in answer) return answer;
       const { look, previous } = answer, room = chosen.daily_suggestions - gate.said(look.day), ofLook = () => works(project_id).find(one => one.look!.look_id === look.look_id);
       // Asked until the model has it, and again as it hands in: what the person switches off meanwhile does not begin after all.
@@ -301,9 +407,15 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       try {
         const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false);
         // One whose source is gone or says something else took its words along: they are not told to a later round either.
+        const changes = answer.changes ?? await changesIn(project, previous && previous > from ? previous : from);
         const event: LookEvent = { source: "look", looked_before: previous, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })),
-          changed: changed ?? await changes(previous) ?? [], by_hand: await ports.byHand(project, from),
-          said_before: said.filter(one => one.answer !== "withdrawn").slice(-SAID_BEFORE).map(one => ({ words: one.body.words, said_at: one.said_at, answer: one.answer ?? (gate.lapsed(one) ? "lapsed" : "none") })) };
+          changed: (changes?.changed ?? []).slice(-CHANGED_TOLD).reverse().map(({ subject: { kind, id }, at, what, state }) => ({ kind, id, at, what, ...(state ? { state } : {}) })), by_hand: await ports.byHand(project, from),
+          ...(changes?.elsewhere.length ? { elsewhere: changes.elsewhere.slice(0, CHANGED_TOLD) } : {}),
+          said_before: await Promise.all(said.filter(one => one.answer !== "withdrawn" && !one.body.unfinished).slice(-SAID_BEFORE).map(async one => {
+            const came = await cameOf(one);
+            return { words: one.body.words, said_at: one.said_at, answer: one.answer ?? (gate.lapsed(one) ? "lapsed" as const : "none" as const),
+              ...(came ? { came_of: came.state, ...(came.work ? { since: came.work.updated_at } : {}), ...(came.state === "waiting" || came.state === "open" ? { id: one.suggestion_id } : {}) } : {}) };
+          })) };
         const title = readWorkbenchText("workbench.assistant-proactive.look-title");
         // Each kind's Skill goes along whole, as one the person would bring with “/”: when to keep quiet is in its body, and a round left to open it by itself does not.
         const materials = [...kinds.values()].map((skill, index) => ({ material_id: `kind-${index}`, kind: "method" as const, title: skill.name, explicit: false, method: { kind: "skill" as const, ref: skill.ref, name: skill.name } }));
@@ -321,7 +433,8 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
         if (hold) return { hold };
         throw error;
       }
-    },
+    }),
+    cameOf,
 
     standing: async project => (await standing(project)).map(({ one }) => ({ id: one.suggestion_id, start: previousStart(one)?.state })),
     async read(project, reads) {

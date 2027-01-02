@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalHost, registerProjectCapabilities } from "@molis-ai/molis-work-app-local-host/testing";
 import { workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // 115-10: the code a plan names may stand in a worktree of a folder, and it was the AI that named it: whoever looks at the plan is shown no more than the AI may read.
 
@@ -26,9 +26,9 @@ test("a file the AI named is read as the AI may read it, and one in a worktree o
     checkWorkspacePath: ({ resourcePath }) => { asked.push(resourcePath); return refused.has(resourcePath) ? { verdict: "deny" } as never : undefined; },
   });
   const handler = provider!.handlers.find(one => one.capability_id === workspaceReadActions.file.capability_id)!;
-  const person = { actor_id: "owner", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read"] } as ActionCallContext;
-  const plugin = { ...person, host_plugin: { plugin_id: "fixture" } } as unknown as ActionCallContext;
-  const read = async (caller: ActionCallContext, more: Partial<WorkspaceFileQuery>) => await handler.handle(caller, { workspace_id: "work", path: ["src", "a.ts"], kind: "text", ...more }) as WorkspaceFileResult;
+  const person = { actor_id: "owner", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read"] } as unknown as ActionExecutionContext;
+  const plugin = { ...person, host_plugin: { plugin_id: "fixture" } } as unknown as ActionExecutionContext;
+  const read = async (caller: ActionExecutionContext, more: Partial<WorkspaceFileQuery>) => await handler.handle(caller, { workspace_id: "work", path: ["src", "a.ts"], kind: "text", ...more }) as WorkspaceFileResult;
   const textOf = (found: WorkspaceFileResult) => found.outcome === "text" ? found.text : found.outcome;
 
   // The person opens their own key file; the same file named by the AI is not shown to them for it.

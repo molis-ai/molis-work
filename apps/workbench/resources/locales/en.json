@@ -6273,35 +6273,35 @@
     "workbench.assistant-wait.looked": {
       "plural_arg": "count",
       "forms": {
-        "one": "1 thing looked at, and it does not fit",
+        "one": "{count} thing looked at, and it does not fit",
         "other": "{count} things looked at, none fits"
       }
     },
     "workbench.assistant-wait.looked-at": {
       "plural_arg": "count",
       "forms": {
-        "one": "1 thing looked at",
+        "one": "{count} thing looked at",
         "other": "{count} things looked at"
       }
     },
     "workbench.assistant-wait.failed": {
       "plural_arg": "count",
       "forms": {
-        "one": "1 thing came in. It could not be judged just now and will be tried again",
+        "one": "{count} thing came in. It could not be judged just now and will be tried again",
         "other": "{count} things came in. They could not be judged just now and will be tried again"
       }
     },
     "workbench.assistant-wait.unreadable": {
       "plural_arg": "count",
       "forms": {
-        "one": "1 thing came in. It cannot be read right now and will be tried again",
+        "one": "{count} thing came in. It cannot be read right now and will be tried again",
         "other": "{count} things came in. They cannot be read right now and will be tried again"
       }
     },
     "workbench.assistant-wait.cant-tell": {
       "plural_arg": "count",
       "forms": {
-        "one": "1 thing came in. Can’t tell yet whether it is what this waits for: {what}",
+        "one": "{count} thing came in. Can’t tell yet whether it is what this waits for: {what}",
         "other": "{count} things came in. Can’t tell yet whether one is what this waits for: {what}"
       }
     },

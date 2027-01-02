@@ -1,3 +1,4 @@
+import { fixedUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,7 +48,8 @@ export function listedWord(manifest: PluginManifest, locale: string, key: string
   const file = new URL(`../../apps/local-host/dist/preinstalled-plugins/${entry.plugin_uuid}/${entry.package_digest}/locales/${locale}.json`, import.meta.url);
   const word = (JSON.parse(readFileSync(file, "utf8")) as { messages: Record<string, string> }).messages[key];
   if (word === undefined) throw new Error(`${manifest.plugin_uuid} has no ${key} in ${locale}`);
-  return word;
+  // Nobody has named the Assistant here: the Host puts the platform's word where its name goes.
+  return fixedUiText(word, locale) ?? word;
 }
 
 /**

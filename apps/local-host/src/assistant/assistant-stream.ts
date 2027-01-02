@@ -8,6 +8,8 @@ import { webSurfaceSession, hostLog, readText } from "@molis-ai/molis-work-host-
 import { responseAbortSignal } from "../web-entry-actions.js";
 import { assistantErrors, originalDecisionRequired, assistantFailure, sessionRef, RUNTIME, workReference, checkAssistantOwner, readChildList, type AssistantRunSource, type AssistantService, type AssistantStore, type StoredWork, stateOf, ASSISTANT_LINE_ACTIONS } from "@molis-ai/molis-work-service-assistant";
 import type { AssistantHttpPorts } from "./assistant-http.js";
+import { assistantIdentity, onAssistantIdentity } from "./assistant-identity.js";
+import type { AssistantShown } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { isDeepStrictEqual } from "node:util";
 import { assistantTextStream } from "@molis-ai/molis-work-app-workbench";
 import { drawAssistantTurn } from "./assistant-view-html.js";
@@ -63,7 +65,7 @@ export async function followAssistantWork(response: ServerResponse, ports: Assis
       try { check(); } catch { revoke(); return; }
       if (reason === "subtasks" && id === workId) state.childrenChanged();
       else if (reason !== "draft") state.invalidate(reason === "round" || reason === "objects");
-    }), pluginPagesFor(ports.homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === projectId) state.jobsChanged(owner.provider_id); }), () => state.stop());
+    }), pluginPagesFor(ports.homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === projectId) state.jobsChanged(owner.provider_id); }), onAssistantIdentity(ports.homeDirectory, () => state.namesChanged(assistantIdentity(ports.homeDirectory))), () => state.stop());
     check();
     state.start();
     response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -107,6 +109,7 @@ class WorkStream {
   private snapshot = true;
   private sdkChanged = false;
   private objects?: Pick<AssistantWorkView, "objects" | "objects_next_cursor">;
+  private names?: AssistantShown;
   private children = new Set<string>();
   private runId?: string;
   private offRun?: () => void;
@@ -142,13 +145,14 @@ class WorkStream {
     }, () => undefined);
   }
   childrenChanged() { this.sdkChanged = true; this.wake?.(); }
+  namesChanged({ name, face, picture }: AssistantShown) { this.names = { name, face, picture }; this.wake?.(); }
   related(id: string) { return this.children.has(id); }
   invalidate(objects: boolean) { this.snapshot = true; if (objects) this.objects = undefined; this.wake?.(); }
   stop() { this.offRun?.(); this.offBoard?.(); }
 
   async ready() {
     this.signal.throwIfAborted();
-    if (!this.snapshot && !this.sdkChanged && !this.board && this.sent === this.latest) await new Promise<void>((resolve, reject) => {
+    if (!this.snapshot && !this.sdkChanged && !this.board && !this.names && this.sent === this.latest) await new Promise<void>((resolve, reject) => {
       const abort = () => { this.wake = undefined; reject(this.signal.reason); };
       this.wake = () => { this.signal.removeEventListener("abort", abort); this.wake = undefined; resolve(); };
       this.signal.addEventListener("abort", abort, { once: true });
@@ -205,6 +209,7 @@ class WorkStream {
       result.push({ type: "subtasks", value: await readChildList(this.service.sdkSubtasks, this.work.work_id) });
     }
     if (this.snapshot) return []; // An awaited child read lost to a change of work.
+    if (this.names) { result.push({ type: "names", shown: this.names }); this.names = undefined; }
     if (this.board) { result.push({ type: "board", board: this.board }); this.board = undefined; }
     return result;
   }

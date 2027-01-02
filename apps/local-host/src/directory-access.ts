@@ -9,6 +9,7 @@ import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/moli
 import { homeKey, isPathWithin, readVersionedFile, sqliteStoreLabel, withHomeDatabase, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { invalidateExecutorOffers } from "./executor-offers.js";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
+import { spacesChanged } from "./team-project-scope.js";
 
 /**
  * Where a Home's project folders keep their 「只读 / 可读写」 switch (batch 113 D-10): the Home's unified permission service, as
@@ -124,7 +125,7 @@ export async function withPassiveProjectChange<T>(home: string, project: string,
     throw passiveSyncErrors.sync_execution_busy("Local operation still running", { key: "workbench.sync.error.operation-busy" }, { sync_waiting: true });
   }
   activePassiveProjects.add(id);
-  try { return await run(); } finally { activePassiveProjects.delete(id); }
+  try { return await run(); } finally { activePassiveProjects.delete(id); spacesChanged(home); }
 }
 
 /**

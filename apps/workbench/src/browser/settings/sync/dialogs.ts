@@ -17,6 +17,7 @@ declare global {
 }
 export { node };
 export interface Indicator {
+  spaceId?: string;
   available: boolean;
   expired?: boolean;
   running?: boolean;

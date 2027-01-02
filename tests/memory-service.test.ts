@@ -478,7 +478,7 @@ test("MEM-05 recall is scoped, filtered and bounded, honours each consumer's swi
   const approved = (await memory.write(person(), { kind: "fact", text: "NSM 每周一按北极星指标更新" })).memory!;
   const plugin = await memory.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, { card_id: "unfiled" });
   assert.ok(plugin.items.some(item => item.memory_id === approved.memory_id), "a plugin reads the project's approved fact");
-  assert.ok(!plugin.items.some(item => item.memory_id === nsm.memory_id), "one kept for the Assistant's own scene stays there, as in a Run");
+  assert.ok(plugin.items.some(item => item.memory_id === nsm.memory_id), "one noted in the Assistant's work is there for it too: which AI noted it settles nothing");
   assert.ok(!plugin.items.some(item => item.memory_id === personalFact.memory_id), "a plugin never reads a personal fact");
   await memory.change(person(), { memory_id: personalFact.memory_id, action: "remove" });
   env.closed.push((space, who) => space === "project-a" && who.plugin_id === "36c0caec-8f06-4e7a-b6a8-e3842d06334e");
@@ -610,7 +610,9 @@ test("using a project's memory everywhere keeps the text and drops project prove
   await assert.rejects(memory.propose(assistant("project-a", { work_id: "work-3", title: "第三项" }), { text: "约定一", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   const accepted = await memory.accept(person(), (await memory.candidates(person(), { spaces: ["project-a"] }))[0]!.candidate_id, { text: "约定二（改写）" });
   assert.equal(accepted.memory!.source, "accepted");
-  assert.match(accepted.memory!.origin, /^Approved suggestion · Work "季度复盘"/);
+  // A suggestion keeps which work it is from, not what that is called: the memory says so the same way.
+  assert.match(accepted.memory!.origin, /^Approved suggestion · /); assert.doesNotMatch(accepted.memory!.origin, /季度复盘/);
+  assert.deepEqual(accepted.memory!.evidence.flatMap(one => one.kind === "work" && one.ref && typeof one.ref === "object" ? [one.ref.id] : []).slice(0, 1), ["work-1"]);
   now.value = new Date("2026-10-20T08:00:00.000Z");
   assert.equal((await memory.candidates(person(), { spaces: ["project-a"] })).length, 0, "expired after 14 days");
   // Learning from work switched off: no suggestions from work.
@@ -750,7 +752,7 @@ test("the Assistant can only switch a memory off, recorded as its own and takeab
   assert.equal(off.change.kind, "disabled");
   assert.equal(off.change.by, "assistant", "the Assistant's change is not recorded as the person's");
   assert.equal(off.change.undoable, true);
-  assert.deepEqual(off.change.work, { work_id: "work-1", title: "季度复盘" });
+  assert.deepEqual(off.change.work, { work_id: "work-1" }, "a record names the work, and keeps no words from it");
   assert.equal(off.memory!.state, "disabled");
   assert.equal((await memory.recall(assistant(), { card_id: "unfiled" })).items.length, 0, "switched off: no longer used");
   assert.equal((await memory.list(person())).items.length, 1, "but still the person's to switch on again or delete");

@@ -43,7 +43,7 @@ export interface AssistantMemorySourcePort {
    */
   conversationSources(adapter: AgentRuntimeAdapter, conversation: AssistantConversationRef): Promise<{ caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> } | null>;
   /** Waits for such a message first. What it returns, and `current`, never waits. */
-  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, over: () => boolean): Promise<{
+  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, over: () => boolean, most_ms?: number): Promise<{
     source: AssistantMemoryLearningRequest;
     request: MemoryLearningRequest;
     current(): Promise<boolean>;

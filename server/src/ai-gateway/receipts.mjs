@@ -1,6 +1,7 @@
+import { validTokenizer } from './tokenizer.mjs';
 import { isValidGatewayId } from './identity.mjs';
 import { assertSafeTimestamp, parseUnsignedDecimal } from './amounts.mjs';
-import { ATTRIBUTIONS, USAGE_SOURCES, normalizePromptId } from './metering.mjs';
+import { ATTRIBUTIONS, TERMINATION_REASONS, USAGE_SOURCES, normalizePromptId, statusForUsage } from './metering.mjs';
 import {
   PRICING_MODELS,
   PRICING_VERSION,
@@ -122,6 +123,8 @@ export function normalizeBillingReceipt(input) {
   if (input.pricingVersion !== PRICING_VERSION) fail('pricingVersion', `must be ${PRICING_VERSION}`);
   if (!USAGE_SOURCES.includes(input.usageSource)) fail('usageSource', 'is not a supported source');
   if (!ATTRIBUTIONS.includes(input.attribution)) fail('attribution', 'is not a supported attribution');
+  const terminationReason = input.terminationReason ?? 'UNKNOWN';
+  if (!TERMINATION_REASONS.includes(terminationReason)) fail('terminationReason', 'unsupported reason');
   const usageSource = input.usageSource;
   const attribution = input.attribution;
   const estimatedInputTokens = decimalField(input, 'estimatedInputTokens', '0');
@@ -131,6 +134,27 @@ export function normalizeBillingReceipt(input) {
   const outputTokens = decimalField(input, 'outputTokens');
   const reservedUnits = decimalField(input, 'reservedUnits');
   const requestedUnits = decimalField(input, 'requestedUnits');
+  const usageEvidence = input.usageEvidence ?? null;
+  if (usageEvidence !== null && (typeof usageEvidence !== 'string' || !/^[VMIT][VMI][VMI][VMIT]$/u.test(usageEvidence)
+    || (usageSource === 'OFFICIAL' && usageEvidence !== 'VVVV')
+    || (usageSource === 'PARTIAL_OFFICIAL' && !usageEvidence.includes('V')))) {
+    fail('usageEvidence', 'invalid field evidence');
+  }
+  const counted = usageEvidence?.includes('T');
+  if (counted ? (!validTokenizer(input.model, input) || input.provider !== 'deepseek'
+    || terminationReason === 'UNKNOWN' || (usageEvidence[0] === 'T' && !usageEvidence.startsWith('TMM'))
+    || (attribution !== 'PLATFORM_FAULT' && usageSource !== (usageEvidence.includes('V') ? 'PARTIAL_OFFICIAL' : 'FALLBACK_ESTIMATE'))
+    || (usageEvidence[3] === 'T' && outputTokens === '0') || (usageEvidence[0] === 'T' && inputHitTokens === '0'))
+    : (input.modelVersion != null || input.tokenizerVersion != null || input.tokenizerSha256 != null)) {
+    fail('usageEvidence', 'invalid tokenizer evidence');
+  }
+  const meteringStatus = statusForUsage(terminationReason, usageSource, attribution, usageEvidence);
+  if (input.meteringStatus !== undefined && input.meteringStatus !== meteringStatus) {
+    fail('meteringStatus', 'inconsistent metering evidence');
+  }
+  if ((meteringStatus === 'PENDING' || terminationReason === 'PLATFORM_FAULT') && requestedUnits !== '0') {
+    fail('requestedUnits', 'unresolved or platform charges must be zero');
+  }
   const costMicroCny = decimalField(input, 'costMicroCny');
   const abortRiskMicroCny = decimalField(input, 'abortRiskMicroCny', '0');
   const capped = capToHold({ costMicroCny, requestedUnits, reservedUnits });
@@ -169,7 +193,10 @@ export function normalizeBillingReceipt(input) {
   if (attribution !== 'HOLD_OVERRUN' && holdOverrunMicroCny !== '0') {
     fail('holdOverrunMicroCny', 'only HOLD_OVERRUN may record an overrun cost');
   }
-  if (attribution !== 'PLATFORM_FAULT') {
+  if (terminationReason === 'UNKNOWN' && attribution === 'ZERO_COST') {
+    // An observed procurement cost is not permission to charge an unresolved call.
+    if (requestedUnits !== '0') fail('requestedUnits', 'unresolved charge must be zero');
+  } else if (attribution !== 'PLATFORM_FAULT') {
     const expectedRequested = requestedUnitsForCostMicro(costMicroCny, PRICING_MODELS[model]);
     if (expectedRequested !== requestedUnits) {
       fail('requestedUnits', 'must equal costMicroCny * 1150');
@@ -204,6 +231,12 @@ export function normalizeBillingReceipt(input) {
     upstreamModel,
     upstreamRequestId,
     pricingVersion: input.pricingVersion,
+    terminationReason,
+    meteringStatus,
+    usageEvidence,
+    modelVersion: input.modelVersion ?? null,
+    tokenizerVersion: input.tokenizerVersion ?? null,
+    tokenizerSha256: input.tokenizerSha256 ?? null,
     usageSource,
     attribution,
     estimatedInputTokens,
@@ -238,6 +271,12 @@ export function billingReceiptToProcurement(receipt) {
     model: row.model,
     upstreamRequestId: row.upstreamRequestId,
     pricingVersion: row.pricingVersion,
+    terminationReason: row.terminationReason,
+    meteringStatus: row.meteringStatus,
+    usageEvidence: row.usageEvidence,
+    modelVersion: row.modelVersion,
+    tokenizerVersion: row.tokenizerVersion,
+    tokenizerSha256: row.tokenizerSha256,
     usageSource: row.usageSource,
     attribution: row.attribution,
     estimatedInputTokens: row.estimatedInputTokens,
@@ -269,7 +308,7 @@ const RECEIPT_SELECT = `SELECT
   CAST(cost_micro_cny AS TEXT) AS cost_micro_cny,
   CAST(hold_overrun_micro_cny AS TEXT) AS hold_overrun_micro_cny,
   CAST(abort_risk_micro_cny AS TEXT) AS abort_risk_micro_cny,
-  fault_reason, terminal_status, error_code, ttft_ms, occurred_at, created_at, updated_at
+  fault_reason, terminal_status, error_code, termination_reason, metering_status, usage_evidence, model_version, tokenizer_version, tokenizer_sha256, ttft_ms, occurred_at, created_at, updated_at
 FROM ai_billing_receipts`;
 
 function rowToReceipt(row) {
@@ -291,6 +330,12 @@ function rowToReceipt(row) {
     upstreamModel: row.upstream_model,
     upstreamRequestId: row.upstream_request_id ?? null,
     pricingVersion: row.pricing_version,
+    terminationReason: row.termination_reason,
+    meteringStatus: row.metering_status,
+    usageEvidence: row.usage_evidence,
+    modelVersion: row.model_version,
+    tokenizerVersion: row.tokenizer_version,
+    tokenizerSha256: row.tokenizer_sha256,
     usageSource: row.usage_source,
     attribution: row.attribution,
     estimatedInputTokens: row.estimated_input_tokens,
@@ -351,13 +396,13 @@ export async function writeBillingReceipt(db, input) {
     estimated_input_tokens, estimated_output_tokens, input_hit_tokens, input_miss_tokens,
     output_tokens, reserved_units, requested_units, billed_units, released_units,
     cost_micro_cny, hold_overrun_micro_cny, abort_risk_micro_cny, fault_reason, ttft_ms,
-    occurred_at, created_at, updated_at, terminal_status, error_code
+    occurred_at, created_at, updated_at, terminal_status, error_code, termination_reason, metering_status, usage_evidence, model_version, tokenizer_version, tokenizer_sha256
   ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
     CAST(?19 AS INTEGER), CAST(?20 AS INTEGER), CAST(?21 AS INTEGER), CAST(?22 AS INTEGER),
     CAST(?23 AS INTEGER), CAST(?24 AS INTEGER), CAST(?25 AS INTEGER), CAST(?26 AS INTEGER),
     CAST(?27 AS INTEGER), CAST(?28 AS INTEGER), CAST(?29 AS INTEGER), CAST(?30 AS INTEGER),
-    ?31, ?32, ?33, ?34, ?35, ?36, ?37
+    ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43
   )`).bind(
     receipt.attemptId, receipt.requestId, receipt.referenceId, receipt.holdId, receipt.env,
     receipt.ownerKind, receipt.ownerId, receipt.actorUserId, receipt.spaceKind, receipt.taskId,
@@ -368,7 +413,9 @@ export async function writeBillingReceipt(db, input) {
     receipt.billedUnits, receipt.releasedUnits, receipt.costMicroCny,
     receipt.holdOverrunMicroCny, receipt.abortRiskMicroCny, receipt.faultReason, receipt.ttftMs,
     receipt.occurredAt, receipt.createdAt, receipt.updatedAt,
-    receipt.terminalStatus, receipt.errorCode,
+    receipt.terminalStatus, receipt.errorCode, receipt.terminationReason,
+    receipt.meteringStatus, receipt.usageEvidence,
+    receipt.modelVersion, receipt.tokenizerVersion, receipt.tokenizerSha256,
   ).run();
   const stored = await readBillingReceipt(db, receipt.attemptId);
   if (stored) {
@@ -383,4 +430,20 @@ export async function writeBillingReceipt(db, input) {
   });
   if (existing) throw new ReceiptConflictError(receipt.attemptId);
   throw new ReceiptValidationError('receipt', 'receipt insert was not persisted');
+}
+
+// The team invocation serializes this correction before the first settlement.
+// Never rewrite a delivered, already ledgered or differently scoped request.
+export async function platformCommitFailure(db, receipt) {
+  await db.prepare(`UPDATE ai_billing_receipts
+    SET termination_reason='PLATFORM_FAULT', usage_source='ZERO', attribution='PLATFORM_FAULT',
+        fault_reason='CONTENT_COMMIT_FAILED', requested_units=0, billed_units=0,
+        released_units=reserved_units, hold_overrun_micro_cny=0, updated_at=?1
+    WHERE attempt_id=?2 AND hold_id=?3 AND termination_reason='NORMAL_COMPLETE'
+      AND NOT EXISTS (SELECT 1 FROM ai_usage_ledger WHERE attempt_id=?2)
+      AND NOT EXISTS (SELECT 1 FROM team_ai_results WHERE reference=?4)`)
+    .bind(Date.now(), receipt.attemptId, receipt.holdId, receipt.referenceId).run();
+  const updated = await readBillingReceipt(db, receipt.attemptId);
+  if (updated?.attribution !== 'PLATFORM_FAULT') throw new ReceiptConflictError(receipt.attemptId);
+  return updated;
 }

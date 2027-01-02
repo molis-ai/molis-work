@@ -1,12 +1,14 @@
-/* 118-1 引导与场景包：30 秒快进轨，七步都在，用不上的那步自己跳过；每一步右上角都能跳过，直接进工作台。
-   第一次打开：语言 → 外观 → 想做什么 → 读哪些 → 模型 → 补两句 → 看一眼。新建项目从「想做什么」起，共五步。
+/* 118-1 引导与场景包：30 秒快进轨，八步都在，用不上的那步自己跳过；每一步右上角都能跳过，直接进工作台。
+   第一次打开：语言 → 外观 → 认识一下（117-6，b-know-117-6.js）→ 想做什么 → 读哪些 → 模型 → 补两句 → 看一眼。新建项目从「想做什么」起，共五步。
    读哪些只在带了资料时出现，模型只在写了一句话、这台电脑又没有模型时出现。全部是模拟数据。 */
 const OB_STEPS = () => [[L("语言", "Language", "言語")], [L("外观", "Look", "外観")], [L("想做什么", "Purpose", "やりたいこと")], [L("读哪些", "Material", "読むもの")], [L("模型", "Model", "モデル")], [L("补两句", "Questions", "質問")], [L("看一眼", "Preview", "確認")]];
 const obFirst = () => (F().obk ? 2 : 0);
 /* 这一步用不用得上：读哪些要带了资料，模型要写了一句话又没有模型，补两句要有要问的 */
 const obNeed = i => i === 3 ? !!F().oatt || !!F().osrc : i === 4 ? !!F().onm && !F().o1 : i === 5 ? F().o1 === "" || F().o1 == null || QS().length > 0 : i >= obFirst();
-const obNext = i => { for (let j = i + 1; j < 7; j++) if (obNeed(j)) return j; return 6; };
-const obPrev = i => { for (let j = i - 1; j >= obFirst(); j--) if (obNeed(j)) return j; return -1; };
+/* 认识一下是 1.1，单独一层在台上演（b-know-117-6.js）：只在第一次打开时有，后面各步的号不动 */
+const OB_SEQ = () => obFirst() ? [2, 3, 4, 5, 6] : [0, 1, 1.1, 2, 3, 4, 5, 6], obMeet = i => i === 1.1, obName = i => obMeet(i) ? LRAW("认识一下", "Getting acquainted", "はじめまして") : OB_STEPS()[i][0];
+const obNext = i => OB_SEQ().find(j => j > i && obNeed(j)) ?? 6;
+const obPrev = i => OB_SEQ().findLast(j => j < i && obNeed(j)) ?? -1;
 const OB_PACKS = () => ({
   feed: { i: "mail", n: L("行业观察与写作", "Following a field and writing", "業界ウォッチと執筆"), r: L("从资料整理出一篇文章", "from sources to an article", "資料から記事を 1 本"), pl: ["Feed", "Pages"], ro: [[1, L("研究", "Researcher", "リサーチ")], [1, L("编辑", "Editor", "編集")]], task: L("把这周的来源整理成一篇稿", "Turn this week's sources into a draft", "今週の情報源を 1 本の原稿にまとめる"), home: L("本周来源、本期稿件", "This week's sources, this issue's draft", "今週の情報源・今号の原稿"), where: "me", link: ["rss", L("RSS 订阅", "RSS feeds", "RSS フィード"), L("进去后再加，没有也能先写", "Add them inside. You can write without them", "あとで追加。なくても書けます")] },
   code: { i: "code", n: L("写代码", "Writing code", "コードを書く"), r: L("带着需求和目录开始", "with a brief and a folder", "要件とフォルダーから"), pl: ["Coding", "Git", "Diff", "Todo"], ro: [[3, L("开发者", "Developer", "開発者")]], task: L("读一遍代码，列出能先做的三件事", "Read the code and list three things to do first", "コードを読み、先にできる 3 つを挙げる"), home: L("在改的分支、待办", "Branches in progress, to-dos", "作業中のブランチ・ToDo"), where: "new", link: ["gh", "GitHub", L("没连也行，只跳过推送和 PR", "Optional. Only pushes and PRs are skipped", "なくても可。プッシュと PR だけ省きます")] },
@@ -33,9 +35,9 @@ const obgo = (t, v, x = "") => bt(t + kb(), "obgo", v, "p obp", `aria-keyshortcu
 const OBTOP = (boot) => `<div class="obtop"><span class="obbrand">${I("logo")}${boot ? "" : "<b>Molis Work</b>"}</span>${boot ? "" : obskip()}</div>`;
 function OBFOOT(i) {
   if (i < 0) return "";
-  const s = OB_STEPS(), from = obFirst(), pv = obPrev(i);
-  const dots = s.map(([t], j) => j < from ? "" : `<li class="${j === i ? "c" : j < i && !obNeed(j) ? "x" : j < i ? "d" : ""}" title="${t}${j < i && !obNeed(j) ? L("：这一步用不上，跳过了", ": not needed, skipped", "：不要なのでスキップ") : ""}"></li>`).join("");
-  return `<div class="obfoot"><div class="obpill">${pv >= 0 ? bt(L("上一步", "Back", "戻る"), "set", "ob=" + pv, "q") : ""}<ol aria-label="${L(`引导的步骤，第 ${i - from + 1} 步：${s[i][0]}`, `Step ${i - from + 1}: ${s[i][0]}`, `ステップ ${i - from + 1}：${s[i][0]}`)}">${dots}</ol></div></div>`;
+  const s = OB_SEQ(), pv = obPrev(i);
+  const dots = s.map(j => [obName(j), j]).map(([t, j]) => `<li class="${j === i ? "c" : j < i && !obNeed(j) ? "x" : j < i ? "d" : ""}" title="${t}${j < i && !obNeed(j) ? L("：这一步用不上，跳过了", ": not needed, skipped", "：不要なのでスキップ") : ""}"></li>`).join("");
+  return `<div class="obfoot"><div class="obpill">${pv >= 0 ? bt(L("上一步", "Back", "戻る"), "set", "ob=" + pv, "q") : ""}<ol aria-label="${L(`引导的步骤，第 ${s.indexOf(i) + 1} 步：${obName(i)}`, `Step ${s.indexOf(i) + 1}: ${obName(i)}`, `ステップ ${s.indexOf(i) + 1}：${obName(i)}`)}">${dots}</ol></div></div>`;
 }
 /* 每一步都是助理在说话：上面一行小字是谁在说，下面是那句话，用大字；你前面答过的，在上面以你的话留着 */
 const obsay = (t, s = "", body = "") => `<div class="oba"><div class="obwho">${who(0)}<span>${L("助理", "Assistant", "アシスタント")}</span></div><h1 id="obh" tabindex="-1">${t}</h1>${s ? `<p class="obsub">${s}</p>` : ""}${body}</div>`;
@@ -69,7 +71,8 @@ REG.first = {
     const i = +(F().ob ?? 0), k = F().obk || "", pk = F().o1, h = i >= 6 ? "" : obhist(i);
     if (i === -1) return obw(-1, `<div class="obcap"><b>A</b>mplify <b>I</b>deas</div><div class="obword" aria-label="Molis Work">${[..."Molis Work"].map((c, j) => `<span class="obwl" style="--d:${j * 45}ms" aria-hidden="true">${c === " " ? "&nbsp;" : c}</span>`).join("")}<span class="obcur" aria-hidden="true">_</span></div>` + obact(obgo(L("开始", "Start", "始める"), 0)));
     if (i === 0) return obw(0, obsay(L("你好，我是你的助理。<br>我们用中文聊？", "Hi, I'm your assistant.<br>Shall we talk in English?", "こんにちは、アシスタントです。<br>日本語で話しましょうか？"), L("跟这台电脑一样，之后在设置里也能改。", "Same as this computer. You can change it in Settings.", "このパソコンと同じです。あとで設定から変えられます。"), `<div class="obch" role="radiogroup" aria-label="${L("语言", "Language", "言語")}">${[["zh", "简体中文"], ["en", "English"], ["ja", "日本語"]].map(([v, t]) => obc(t, "oblang", v, S.lang === v)).join("")}</div>`) + obact(obgo(L("好，就用中文", "Yes, English", "はい、日本語で"), 1)), SIDE_HELLO(), true);
-    if (i === 1) { const m = F().omode || "sys"; return obw(1, obsay(L("看着舒服最要紧。要浅一点，还是深一点？", "What's easiest on your eyes: light or dark?", "見やすいのはどちら？ 明るめ、暗め？"), L("点一下就换，看着定。", "It changes as you tap.", "押すとすぐ切り替わります。"), `<div class="obch" role="radiogroup" aria-label="${L("外观", "Look", "外観")}">${[["light", "sun", L("浅色", "Light", "ライト")], ["dark", "moon", L("深色", "Dark", "ダーク")], ["sys", "monitor", L("跟系统走", "Match system", "システムに合わせる")]].map(([v, ic, t]) => obc(t, "oblook", v, m === v, { i: ic })).join("")}</div>`) + obact(obgo(L("就这样", "Looks good", "これでいい"), 2)), OBMINI(), true); }
+    if (i === 1) { const m = F().omode || "sys"; return obw(1, obsay(L("看着舒服最要紧。要浅一点，还是深一点？", "What's easiest on your eyes: light or dark?", "見やすいのはどちら？ 明るめ、暗め？"), L("点一下就换，看着定。", "It changes as you tap.", "押すとすぐ切り替わります。"), `<div class="obch" role="radiogroup" aria-label="${L("外观", "Look", "外観")}">${[["light", "sun", L("浅色", "Light", "ライト")], ["dark", "moon", L("深色", "Dark", "ダーク")], ["sys", "monitor", L("跟系统走", "Match system", "システムに合わせる")]].map(([v, ic, t]) => obc(t, "oblook", v, m === v, { i: ic })).join("")}</div>`) + obact(obgo(L("就这样", "Looks good", "これでいい"), "next")), OBMINI(), true); }
+    if (obMeet(i)) return "";
     if (i === 2 && k === "tidy") {
       const now = ["Pages", "Dataset", "Images", "Coding", "Todo"].map(x => `<span class="chip">${x}</span>`).join(" ");
       const look = `<div class="card obplan"><p>${L("开着 5 个插件：", "5 plugins are on: ", "使っているプラグインは 5 つ：")}${now}</p><p>${L("角色有编辑、制片、开发者三个；首页放的是在办的和等你的。", "Roles: Editor, Producer and Developer. The home page shows work under way and what waits on you.", "役割は編集・制作・開発者の 3 つ。ホームには進行中とあなた待ちがあります。")}</p><p class="low">${L("报名页（Coding）一周没动过了，报名表还在收人。", "The signup page (Coding) hasn't changed for a week; the signup table still takes entries.", "申込ページ（Coding）は 1 週間更新がなく、申込表はまだ受付中です。")}</p></div>`;
@@ -77,7 +80,7 @@ REG.first = {
       return obw(2, obsay(L("我看了一下「河岸放映会」现在的样子。想怎么整理？", "I looked at Riverside screening as it is now. How would you like to tidy it?", "「川辺の上映会」の今の様子を見ました。どう整理しますか？"), L("说一句就行；收起来的不会删，数据都在。", "One sentence is enough. Nothing put away is deleted.", "ひとことで大丈夫です。しまったものは削除しません。"), `<div class="ed"><textarea id="obt" aria-label="${L("想怎么整理", "How to tidy", "どう整理するか")}" placeholder="${L("例如，放映结束了，收个尾", "For example, the screening is over, wrap it up", "例：上映が終わったので締めくくる")}">${esc(F().obt || "")}</textarea><div class="fx"><span class="sp"></span>${obgo(L("开始", "Start", "始める"), "say", F().obt ? "" : "disabled")}</div></div><div class="obch">${picks.map((t, j) => obc(t, "obtidyq", j, false, { radio: false, cls: "sm" })).join("")}</div>`), `<div class="obside"><div class="obsl">${L("现在的样子", "As it is now", "現在の様子")}</div>${look}</div>`);
     }
     if (i === 2) {
-      const att = F().oatt, more = obsrcs(), ask = k === "new" ? L("新项目想从什么开始？说一句，我来摆好。", "What should the new project start with? Tell me and I'll set it up.", "新しいプロジェクトは何から始めますか？ひとことで用意します。") : k === "add" ? L("想给「纸船工作室」加点什么？", "What should I add to Paper Boat Studio?", "「紙舟スタジオ」に何を加えますか？") : L("想从哪件事开始？说一句就行，我来摆好。", "What would you like to start with? One sentence is enough. I'll set it up.", "何から始めますか？ひとことで、こちらで用意します。");
+      const att = F().oatt, more = obsrcs(), ask = k === "new" ? L("新项目想从什么开始？说一句，我来摆好。", "What should the new project start with? Tell me and I'll set it up.", "新しいプロジェクトは何から始めますか？ひとことで用意します。") : k === "add" ? L("想给「纸船工作室」加点什么？", "What should I add to Paper Boat Studio?", "「紙舟スタジオ」に何を加えますか？") : F().k6?.intro && F().obt ? L("你说这周六有一场放映会。<br>就从它开始？", "You said there's a screening this Saturday.<br>Shall we start there?", "今週土曜に上映会があるそうですね。<br>そこから始めますか？") : L("想从哪件事开始？说一句就行，我来摆好。", "What would you like to start with? One sentence is enough. I'll set it up.", "何から始めますか？ひとことで、こちらで用意します。");
       const ed = `<div class="ed"><textarea id="obt" aria-label="${L("想从哪件事开始", "What to start with", "何から始めるか")}" placeholder="${L("例如，筹备周六的放映会", "For example, getting ready for Saturday's screening", "例：土曜の上映会の準備")}">${esc(F().obt || "")}</textarea>${att || more.length ? `<div class="fx wrap" style="margin:2px 0 6px;gap:6px">${att ? `<span class="chip">${I("folder")}~/riverside<button data-a="set" data-v="oatt=" aria-label="${L("去掉", "Remove", "外す")} ~/riverside">${I("x")}</button></span>` : ""}${more.map(x => `<span class="chip">${I(x.i)}${x.id === "mail" ? `Gmail · ${obtok("odays", OBDAYS(), F().odays || "7")}` : x.t()}<button data-a="obsrc" data-v="${x.id}" aria-label="${L("去掉", "Remove", "外す")} ${x.t()}">${I("x")}</button></span>`).join("")}</div>` : ""}<div class="fx">${ib("plus", L("带上材料", "Attach", "資料を添える"), "pop", "at|obsrc", "", `id="obsrcb" aria-haspopup="menu"`)}<span class="low sm obhint">${att || more.length ? "" : L("有资料就带上，文件夹、GitHub、邮箱都行", "Bring material if you have it: a folder, GitHub or mail", "資料があれば添えてください（フォルダー、GitHub、メール）")}</span><span class="sp"></span>${obgo(L("开始", "Start", "始める"), "say", F().obt || att || more.length ? "" : "disabled")}</div></div>`;
       return obw(2, obsay(ask, "", `${ed}${k ? (k === "new" ? `<button class="s4f" data-a="obopen">${I("folder")}${L("或者打开一个文件夹", "Or open a folder", "またはフォルダーを開く")}</button>` : "") : `<div class="fx wrap">${bt(I("play") + L("先看看示例项目", "Look at a sample first", "まずサンプルを見る"), "obsample", "")}<span class="low sm">${L("「河岸放映会」，里面的都标着「示例」", "“Riverside screening”, everything marked as a sample", "「川辺の上映会」、すべてサンプル表示")}</span></div>`}`), PICKS(k));
     }
@@ -138,11 +141,12 @@ const obdrafts = () => { const n = obkeep().length; return ` ${L("从里面找�
 A.obtd = v => { F()["otd" + v] = F()["otd" + v] === "0" ? "" : "0"; draw(); };
 POPS.obtodo = () => ({ at: "#obtodob", w: 400, h: gh(L("勾上的放进 Todo", "Ticked ones go to Todo", "チェックしたものを Todo へ")) + OBTODO().map(([v, t, from]) => { const on = F()["otd" + v] !== "0"; return rw({ i: on ? "check" : "", n: on ? t : `<span class="low">${t}</span>`, r: from, a: "obtd", v, x: `role="checkbox" aria-checked="${on}"` }); }).join("") });
 /* 每一步存好：原按钮变成勾，再接下一步；不想等动画就直接到 */
-const obstep = (v, el) => { const go = () => { F().ob = +v; F().fresh = ""; draw(); setTimeout(() => ($("#obt") || $("#obh"))?.focus({ preventScroll: true }), 0); }; if (still() || !el?.classList.contains("p")) return go(); el.style.width = el.offsetWidth + "px"; el.innerHTML = I("check"); setTimeout(go, 300); };
+const obstep = (v, el) => { const go = () => { F().ob = +v; F().fresh = ""; draw(); setTimeout(() => ($("#obt,#k6name") || $("#obh"))?.focus({ preventScroll: true }), 0); }; if (still() || !el?.classList.contains("p")) return go(); el.style.width = el.offsetWidth + "px"; el.innerHTML = I("check"); setTimeout(go, 300); };
 A.obgo = (v, el) => {
   if (v === "adopt") return obadopt(); if (v === "land") return obland();
   if (v === "say") { F().obt = $("#obt")?.value.trim() || F().obt; F().o1 = ""; }
   const to = v === "say" || v === "next" ? obNext(+(F().ob ?? 0)) : +v;
+
   if (F().o1 === "" && to !== 4 && to <= 5 && F().othink !== "fail") obthink();
   obstep(to, el);
 };

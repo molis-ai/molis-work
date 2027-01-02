@@ -30,7 +30,7 @@ pub(crate) async fn restore(
     req: &mut Request,
     db: &D1Database,
     space: &str,
-    limit: i64,
+    grant: super::billing::Grant,
     team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
@@ -60,9 +60,23 @@ pub(crate) async fn restore(
     {
         return Ok(receipt);
     }
-    let row=db.prepare("SELECT e.value,e.attachments FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? AND e.value<>'null' AND e.action<>'archive' AND EXISTS(SELECT 1 FROM sync_events d WHERE d.space=e.space AND d.namespace=e.namespace AND d.key=e.key AND d.revision=? AND d.value='null') ORDER BY e.revision DESC LIMIT 1")
-        .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))?;
-    super::mutation::restore(db, space, &value, &row, None, limit, team).await
+    let row = db
+        .prepare(
+            "SELECT e.value,e.attachments FROM sync_heads h
+        JOIN sync_events e ON e.revision=h.trash_revision
+        WHERE h.space=? AND h.namespace=? AND h.key=? AND h.revision=?
+          AND h.deleted_at IS NOT NULL AND h.purged_at IS NULL AND e.value<>'null'",
+        )
+        .bind(&[
+            space.into(),
+            namespace.into(),
+            key.into(),
+            JsValue::from_f64(revision as f64),
+        ])?
+        .first::<Value>(None)
+        .await?
+        .ok_or(Failure(404, "SYNC_RECOVERY_MISSING"))?;
+    super::mutation::restore(db, space, &value, &row, None, grant, team).await
 }
 pub(crate) async fn purge(
     req: &mut Request,

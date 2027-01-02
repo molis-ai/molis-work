@@ -149,7 +149,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     draw: () => `<p class="work-stack-done" data-suggestion-done>${icon(mark)}<span title="${escapeHtml(words)}">${escapeHtml(words)}</span>${button}</p>` });
   const row = (own: string, title: string, from: string): StackItem => {
     const id = `suggestion:${own}`;
-    return { id, title, subject: { kind: SUGGESTION, id: own }, about: { kind: SUGGESTION, id: own }, draw: open => renderStackItem({ id, title, owner: { name: "", glyph: "sparkles", hue: "" }, open, from, stays: true }) };
+    return { id, title, subject: { kind: SUGGESTION, id: own }, about: { kind: SUGGESTION, id: own }, draw: open => renderStackItem({ id, title, owner: { name: "", glyph: "assistant", hue: "" }, open, from, stays: true }) };
   };
   return {
     items() {

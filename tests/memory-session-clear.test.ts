@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCALE_COOKIE, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
-import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { memoryInputSource, MemoryService, readMemoryInputSource, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { assistantMemoryTools } from "../horizontal/assistant/dist/assistant-memory-bridge.js";
 import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { appStore } from "./fixtures/sdk-app-store.js";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
@@ -328,4 +330,88 @@ test(`MEM-09 MEM-18 Session clear resumes a source-linked ${kind} after physical
   assert.equal(await canonicalPresent(), false);
   assert.deepEqual(await reopened.sessionClear.clear(who), retried);
   assert.deepEqual(reopened.listOperations(who, {}).items, []);
+});
+
+/** A round whose words are being drawn from while the person clears: `answer()` lets the model go on, `asked` counts its questions. */
+async function learningHome(t: test.TestContext, texts: Record<string, string>) {
+  const sources = originalMemorySources(["project-a"]), gate = { opened: Promise.resolve(), asked: Promise.withResolvers<void>(), calls: 0 };
+  const generate = (async (prompt: string, options?: { beforeDispatch?(): Promise<void> }) => {
+    await options?.beforeDispatch?.();
+    const data = extractFencedMaterials(prompt)!.data as { destinations: { replacement?: string; slots: Record<string, string> }[]; sources: { id: string; text: string }[] };
+    gate.calls += 1; gate.asked.resolve(); await gate.opened;
+    return { value: "{}", structured: { drafts: data.sources.map(({ id, text }) => ({ slot_id: data.destinations.find(one => !one.replacement)!.slots.preference, text: texts[text]!, suggested_basis: "explicit", evidence: [{ source_id: id, quote: text }] })) },
+      run_ref: { kind: "run", id: "draw", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
+  }) as never;
+  const f = await memoryServiceHome(t, { projects: ["project-a"], sources: sources.port, generate, sourceSession: ref => readMemoryInputSource(ref as never)?.session_id }), service = await f.open();
+  const say = (session_id: string, input_id: string, text: string) => sources.add(memoryInputSource({ actor_id: LOCAL_PERSON_ACTOR_ID, session_id, kind: "original", input_id }).event_id, text);
+  const learn = (operation_id: string, session_id: string, said: ReturnType<typeof say>) => service.learnFromWork({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", session_id, spaces: ["project-a"],
+    operation_id, said_at: new Date(said.occurred_at_ms).toISOString() }, { said: [said.text], sources: [said] });
+  const kept = async () => (await service.list(person("list"))).items.map(one => one.text);
+  return { f, service, say, learn, kept, gate, hold: () => { const held = Promise.withResolvers<void>(); gate.opened = held.promise; gate.asked = Promise.withResolvers<void>(); return held.resolve; } };
+}
+
+test("116-5: once a conversation's memories are forgotten, what was said there before makes none, not even while it is being drawn from, and no AI finds it from elsewhere", async t => {
+  const PEANUT = "对花生过敏，点菜一定避开", SALT = "以后外卖选少盐的", { service, say, learn, kept, hold, gate, f } = await learningHome(t, { "对花生过敏，点菜一定避开": "点菜避开花生", "以后外卖选少盐的": "外卖选少盐的" });
+  const who = await binding(f), session = who.session_id!, clear = (operation_id: string) => service.sessionClear.clear({ ...who, operation_id });
+  const found = (input_id: string, at: number) => service.mayBeShownLater({ actor_id: LOCAL_PERSON_ACTOR_ID, session_id: session, at: new Date(at).toISOString(), inputs: [{ session_id: session, kind: "original", input_id }] });
+  const salt = say(session, "1", SALT);
+  await learn("first", session, salt);
+  assert.deepEqual([await kept(), found("1", salt.occurred_at_ms), service.forgottenFrom(LOCAL_PERSON_ACTOR_ID, [session])], [["外卖选少盐的"], true, false]);
+  const peanut = say(session, "2", PEANUT), goOn = hold(), learning = learn("second", session, peanut).catch(() => undefined);
+  await gate.asked.promise;
+  assert.equal((await clear("clear")).complete, true);
+  goOn(); await learning;
+  assert.deepEqual(await kept(), [], "the answer came after the person cleared");
+  assert.deepEqual((await service.candidates(person("waiting"))).map(one => one.text), [], "nor does it wait for them");
+  await learn("second", session, peanut); await learn("third", session, salt);
+  assert.deepEqual(await kept(), [], "a second try draws on none of it");
+  assert.deepEqual([found("1", salt.occurred_at_ms), found("2", peanut.occurred_at_ms), service.forgottenFrom(LOCAL_PERSON_ACTOR_ID, [session])], [false, false, true]);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const again = { ...say(session, "3", SALT) };
+  await learn("fourth", session, again);
+  assert.deepEqual([await kept(), found("3", again.occurred_at_ms)], [["外卖选少盐的"], true], "said after that, it is as anything else");
+});
+
+test("116-5: once a space's memories are cleared, what was said there before makes none, tried again or still being drawn from", async t => {
+  const PEANUT = "对花生过敏，点菜一定避开", { service, say, learn, kept, hold, gate } = await learningHome(t, { "对花生过敏，点菜一定避开": "点菜避开花生" });
+  const peanut = say("one", "1", PEANUT), goOn = hold(), learning = learn("first", "one", peanut).catch(() => undefined);
+  await gate.asked.promise;
+  assert.equal((await service.clear({ ...person("clear"), project_id: null }, ["*", "project-a"])).complete, true);
+  goOn(); await learning;
+  await learn("first", "one", peanut).catch(() => undefined); await learn("second", "one", peanut);
+  assert.deepEqual([await kept(), (await service.candidates(person("waiting"))).length], [[], 0]);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await learn("third", "two", say("two", "2", PEANUT));
+  assert.deepEqual(await kept(), ["点菜避开花生"]);
+});
+
+test("116-5: a clearing that is gone on with later is still from when the person asked for it: what they said since is learned", async t => {
+  const NOTICE = "以后通知都先写时间和地点", { f, service, say, learn, kept } = await learningHome(t, { "以后通知都先写时间和地点": "通知先写时间和地点" });
+  await service.write(person("before"), { text: "写东西先给结论" });
+  const clear = () => service.clear({ ...person("clear"), project_id: null }, ["*", "project-a"]), fault = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("stopped half way"); });
+  await assert.rejects(clear(), /Forgetting/u);
+  fault.mock.restore();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const notice = say("one", "1", NOTICE);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await clear()).complete, true);
+  await learn("after", "one", notice);
+  assert.deepEqual(await kept(), ["通知先写时间和地点"]);
+});
+
+test("116-5: cleared, the conversation's own AI keeps nothing of it either, asked in other words or suggested, until the person says something more", async t => {
+  const SAID = "帮我记一下，我对花生过敏，点菜一定避开", { f, service, say } = await learningHome(t, {}), who = await binding(f), session_id = who.session_id!, heard = [say(session_id, "1", SAID)];
+  const work = { work_id: "work", title: "聊天", session_id, scope: { kind: "project", project_id: "project-a" } };
+  const tools = assistantMemoryTools({ work, projectId: "project-a", actorId: LOCAL_PERSON_ACTOR_ID, currentWork: () => work, currentInput: () => true, sources: { check: async () => true }, spoken: async () => heard, onSourceWithdrawal: () => () => {}, memory: service, controlled: () => service,
+    caller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", spaces: ["project-a"], session_id, work: { work_id: "work" } } } as never)!;
+  const call = (operation_id: string) => ({ signal: new AbortController().signal, operation_id }) as never, waiting = async () => (await service.candidates(person("waiting"))).map(one => one.text);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await service.sessionClear.clear({ ...who, operation_id: "clear" });
+  for (const [at, keep] of [() => tools.remember!({ text: SAID, said: SAID } as never, call("same")), () => tools.remember!({ text: "点菜避开花生", said: SAID } as never, call("reworded")), () => tools.propose!({ text: "点菜时避开花生", why: "对花生过敏", applies: "" } as never, call("suggested"))].entries())
+    await assert.rejects(keep(), { code: "memory.off", text_key: "workbench.memory.error.cleared", details: { reason: "cleared" } }, String(at));
+  assert.deepEqual([await waiting(), (await service.list(person("none"))).items.length], [[], 0]);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  heard.push(say(session_id, "2", "以后周报用表格写"));
+  await tools.propose!({ text: "周报用表格写", why: "这么说过", applies: "" } as never, call("later"));
+  assert.deepEqual(await waiting(), ["周报用表格写"]);
 });

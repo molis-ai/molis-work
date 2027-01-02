@@ -619,7 +619,7 @@ class StudioSandbox implements StudioSandboxPort {
    */
   async shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]> {
     const release = installedCopy(this.#home, pluginUuid), plugin = { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }, names: string[] = [];
-    const spaces = !release || this.#closed ? [] : spacesCopied(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
+    const spaces = !release || this.#closed ? [] : spacesCopied(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && mayOpen(this.#home, partition_id) && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
     if (!release || !spaces.length) return names;
     const definition = codePackageDefinition(release, this.#onCopies);
     if (reachesComputer(definition.manifest)) return names;

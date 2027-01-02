@@ -14,6 +14,7 @@ import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-spac
 import { person } from "./fixtures/home-sandbox.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { every, found, library, money, type Money, moves, ONCE, rowsIn, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
+import { teamHome } from "./fixtures/team-home.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
 const BOAT = `db.get("SELECT 1 FROM entries WHERE title = 'Boat'")`, NO_BOATS = `if (${BOAT}) throw new Error("No boats");`;
@@ -133,11 +134,11 @@ test("a version is not said to fail where the copy may be why it did not start, 
 });
 
 /** What they only try, with projects that hold something from before they did: the title of the one entry in each, by its name. */
-async function trying(t: TestContext, projects: Readonly<Record<string, string>>) {
+async function trying(t: TestContext, projects: Readonly<Record<string, string>>, home?: string) {
   // What is found is not to hang on how busy this computer is: nothing of the sheet's own time runs out here.
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms * 20));
-  const h = await using(t), id = h.draft.plugin_uuid, spaces: Awaited<ReturnType<typeof h.f.project>>[] = [];
+  const h = await using(t, {}, home), id = h.draft.plugin_uuid, spaces: Awaited<ReturnType<typeof h.f.project>>[] = [];
   for (const [name, title] of Object.entries(projects)) {
     const space = await h.f.project(name, [id]);
     await h.installed(id, "money.add", { id: "p1", title, amount: 9 }, space);
@@ -167,6 +168,18 @@ test("before the person keeps what they try, its sheet names the projects whose 
   // One that wants what no copy has starts on none of them, and that says nothing of what is there.
   await again({ permissions: ["agent:run"], start: `if (!services.agents) throw new Error("Nobody to ask");` });
   assert.equal((await asks()).shut_out, undefined);
+});
+
+test("a team project they were taken out of is neither copied nor named, though its files are still on this computer", { timeout: 300_000 }, async t => {
+  const member = teamHome(t), { h, id, spaces: [trip], asks, again } = await trying(t, { "River night": "Boat", "Night train": "Boat" }, member.home);
+  await again({ start: NO_BOATS });
+  assert.deepEqual([...(await asks()).shut_out!].sort(), ["Night train", "River night"]);
+  const started: unknown[] = [], start = SandboxSpace.prototype.start;
+  t.mock.method(SandboxSpace.prototype, "start", function (this: SandboxSpace, ...given: Parameters<typeof start>) { started.push(given[0]); return start.apply(this, given); });
+  member.takenOut(trip!.project_id);
+  assert.deepEqual((await asks()).shut_out, ["Night train"]);
+  assert.equal(started.length, 2, "on the one that is left, and on the space it runs in");
+  assert.equal(fs.existsSync(library(h.f.home, id, trip!.project_id)), true);
 });
 
 test("a project is not named where the copy may be why it did not start there", { timeout: 300_000 }, async t => {

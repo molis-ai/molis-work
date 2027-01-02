@@ -9,18 +9,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { capability, permissionScopeForProject, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { TeamProjectAccess, TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import { handlePluginStudioSandboxPreviewHttp, markProjectOpened } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
-import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { MolisWorkProjectCatalog } from "../apps/local-host/dist/project-catalog.js";
 import { ProjectDeletionService } from "../apps/local-host/dist/project-deletion-service.js";
 import { pluginCatalogFor } from "../apps/local-host/dist/home-side.js";
 import { spacesChanged } from "../apps/local-host/dist/team-project-scope.js";
-import { bindTeamAi } from "../apps/local-host/dist/team-ai.js";
-import { accountReplicaHome, accountSpace, bindTeamCatalogAuthority, prepareAccountReplicaHome } from "../apps/local-host/dist/team-spaces.js";
 import { hostTextProblems } from "../apps/local-host/dist/ui-text-provider.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person } from "./fixtures/home-sandbox.js";
@@ -29,6 +26,7 @@ import { declaredAction } from "./fixtures/studio-manifest.js";
 import { library, rowsIn } from "./fixtures/studio-money.js";
 import { children, filesOf, studioSpace, TODO, weekly, withText } from "./fixtures/studio-space.js";
 import { until } from "./fixtures/studio-world.js";
+import { teamHome } from "./fixtures/team-home.js";
 
 // S-studio-sandbox-contained, decided 2027-01-01: the person may try a draft on a copy of one of their spaces. What is in there is their own, so
 // every sentence of the record has its test here.
@@ -490,15 +488,7 @@ test("S-studio-sandbox-contained: a space put in the recycle bin takes its copy 
 });
 
 test("S-studio-sandbox-contained: a team project a member is taken out of takes its copy along at once, and another account's is none of theirs", { timeout: 400_000 }, async t => {
-  const installation = realpathSync(mkdtempSync(join(tmpdir(), "studio-space-team-"))), lease = { userId: "alice", authOrigin: "https://auth.example.test", applicationId: "work", signal: new AbortController().signal, assertCurrent() {} } as never;
-  t.after(() => rmSync(installation, { recursive: true, force: true }));
-  const [, home] = [accountSpace(lease), teamStorageSpace("https://auth.example.test", "work", "team")].map(space => { const directory = accountReplicaHome(installation, lease, space); prepareAccountReplicaHome(installation, directory); ensureStorageSpace(directory, space); return directory; }) as [string, string];
-  let access: TeamProjectAccess[] = [], current = true;
-  const grant = (projectId: string): TeamProjectAccess => ({ projectId, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 1, revision: 1 });
-  const status = (): TeamSpaceStatus => ({ teamId: "team", role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false, limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64),
-    projectTemplate: { revision: 0, plugins: [] }, projectAccess: access, abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } });
-  t.after(bindTeamCatalogAuthority(home, { assertCurrent() { if (!current) throw new Error("Another account"); }, currentStatus: status, readStatus: async () => status(), created: id => { access = [...access, grant(id)]; } }));
-  t.after(bindTeamAi(home, installation, { lease, teamId: "team", assertCurrent() {} }));
+  const member = teamHome(t), { home } = member;
   const h = await studioSpace(t, home), before = children(), first = await h.on(), code = async (shown: StudioSpacePreview) => (await h.f.request(shown.preview_url!)).status;
   assert.deepEqual([(await first.call("weekly.notes")).output, await first.of("signin.list"), first.shown.beside.map(({ state }) => state)], [{ notes: ["Boats at nine"] }, { people: ["Ann"] }, ["brought", "brought"]]);
   await first.of("signin.add", { name: "Nobody" });
@@ -506,24 +496,23 @@ test("S-studio-sandbox-contained: a team project a member is taken out of takes 
   // Another grant than theirs changes nothing for this one.
   spacesChanged(home);
   assert.equal(await code(first.shown), 200);
-  const were = access;
-  access = access.filter(({ projectId }) => projectId !== h.trip.project_id);
-  spacesChanged(home);
+  const were = member.access;
+  member.takenOut(h.trip.project_id);
   await gone(h, before);
   assert.equal(await code(first.shown), 404);
   assert.ok(!(await h.list()).some(({ name }) => name === "Trip"));
   await assert.rejects(h.attempt(), { code: "actions.missing" });
   // Where nobody has told of it yet, the next look at it finds out.
-  access = were;
+  member.access = were;
   const second = await h.on();
-  access = [];
+  member.access = [];
   assert.equal(await code(second.shown), 404);
   await gone(h, before);
-  access = were;
+  member.access = were;
   const third = await h.on();
-  current = false;
+  member.current = false;
   assert.equal(await code(third.shown), 404);
-  current = true;
+  member.current = true;
   await gone(h, before);
 });
 

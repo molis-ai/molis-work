@@ -441,6 +441,32 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | D2 | 没按的那些条，在模型请求、小队消息和日志里都搜不到 |
 | D3 | 助理替本人点头被拒；没点头时不算做好；点了头权限一样没多；没点头本人照样能装 |
 
+#### ⑤ 要改的条文：`S-plugin-data`（等本人同意，代码还没动）
+
+放宽三处，收紧两处，另把一句早就不对的话（「会报告截断」）去掉。
+
+**现在写的**（英文原文，整条换掉）
+
+> `plugins.data.sections` and `plugins.data.export` allow only direct calls by the person (refusing Agents, plugins, workflows, MCP, delegated calls and forged Host-plugin identities); a project-scoped call must not read across projects, and refuses with `actions.scope_mismatch` to export Home-level `owner_files` that are not isolated per project (including the built-in `shelf`) and non-partitioned Home tables that lack a `project_id` column; a non-built-in in-process (`execution: "host"`) plugin never falls back to reading the real `homeDirectory`; discovery picks the authoritative install record independently per scope (an active record wins over an uninstalled record that kept its data, so rows are never mixed together), skips `quarantined` and damaged packages, and does not let a third party override a built-in Manifest; a plugin database (`SLIM-05` consolidated it to `<partition>/libraries/<plugin_uuid>.db` and removed `databases.home`) goes through `lstatSync` (`C-03` refuses symbolic links and hard links) and `readDatabaseSpace` (`C-11` checks that it belongs to the current space) before export; queries use a fixed order and report truncation explicitly.
+
+**改成**
+
+> `plugins.data.places` and `plugins.data.export` allow only direct calls by the person from the platform's own pages (refusing Agents, plugins and their pages, workflows, MCP, delegated calls and forged Host-plugin identities). The person names one installed plugin and the spaces, one or several, whichever project the page is of. The Host works out again for each, as it reads it, that it is one of this Home's spaces and that this plugin keeps something there, and refuses the whole export where one is not. A plugin's data is found by its own UUID, so no other package's Manifest can name it; a platform part (the `shelf` among them) and an installation that runs in the Host's own process (`execution: "host"`) are refused. No code of the plugin runs: one that is off, uninstalled with its data kept, `quarantined`, or whose package cannot be read is exported from what it keeps. Out of each space go that plugin's library `<partition>/libraries/<plugin_uuid>.db`, with what it keeps by key there, its own files, and the person's settings of it; never a setting that names an account or a secret, another plugin's data, or a space that was not picked. A library goes through `lstatSync` (`C-03` refuses symbolic links and hard links) and `readDatabaseSpace` (`C-11` checks that it belongs to the current space) first, and is read read-only, row by row in a fixed order, as it was at one moment. What could not be read, and an earlier version's table left out because its rows came along, are named in the file and on the page. The file goes onto the person's Shelf marked as sensitive, which neither an Agent nor a plugin reads; one too large for the Shelf is handed to the page that asked for it and then deleted. One that was cancelled, refused or cut off leaves nothing behind.
+
+**白话**
+
+| | 现在 | 改后 |
+| --- | --- | --- |
+| 放宽：选哪几个空间 | 在一个项目里只能导这个项目的 | 你能一次勾几个，在哪个项目里点都一样；每个空间读之前各自再核对一遍 |
+| 放宽：打不开的 | 包坏了、反复起不来被停住的，不给导 | 也能导。导的时候不运行插件的代码，只读它存下的东西 |
+| 放宽：导哪些 | 只有数据表和附件 | 加上插件零散存的内容，和你对它的设置。账号和密钥仍然不导 |
+| 收紧：谁能点 | 只有你本人 | 仍然只有你本人，另写明插件自己的页面也不行 |
+| 收紧：导出来的文件 | 没写 | 放上置物架时标成「敏感」，AI 和别的插件读不到；取消或出错不留半个文件 |
+
+装回自己做的插件不用改条文：装回去的必须和当初你同意的那份一模一样，`S-94` 已经这样写。
+
+**守着它的用例**：AI、插件、插件页面、工作流、外部工具、转交的调用都被拒；勾了一个不属于这台电脑的空间，整份不导；勾两个只出这两个；别的插件的数据不在里面；包坏了的、停住的、卸载留数据的都能导，而且导的时候没有起过它的代码；账号和密钥类的设置不在里面；符号链接、硬链接、别处拷来的库被拒；取消、断电、磁盘满以后没有半成品；置物架上的那份 AI 和插件读不到。
+
 ## 4. 边界情况
 
 最右边是第 7 节守着它的用例。

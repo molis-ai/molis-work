@@ -174,8 +174,12 @@ function notTaken({ selection }: PlanHost): string[] {
 export function planView(host: PlanHost): Step {
   const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state, leaving } = host.adopting(), before = state === "idle" ? historyOf(host) : "";
   const failure = page.error && !(state === "unconfirmed" && stepOf(page.error) === "check_result" && !statusOf(page.error)) ? errorLine(failureText(page.error)) : "";
-  if (!preview && state !== "idle") return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? "workbench.arrange.adopt.stopped" : "workbench.arrange.adopt.setting")), state === "failed" ? journey.error ?? "" : say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave"), failure),
-    actions: state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : "" };
+  if (!preview && state !== "idle") {
+    const stopped = journey.adoption?.blank ? "workbench.context-onboarding.saving-didn-t-finish-try-again" : "workbench.arrange.adopt.stopped";
+    return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? stopped : "workbench.arrange.adopt.setting")),
+      state === "failed" ? journey.error ?? "" : say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave"), failure),
+      actions: state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : "" };
+  }
   if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say(page.error ? "workbench.arrange.plan.failed" : "workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
   if (state === "undone") {
     const stayed = host.adopting().stayed ?? [], names = stayed.flatMap(step => { const part = preview.parts.find(one => one.part_id === step.part_id); return part ? [nameOf(host, part)] : []; });

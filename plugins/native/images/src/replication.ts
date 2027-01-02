@@ -294,5 +294,6 @@ export const imagesSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", local_copy: true, location: { surface: IMAGES_PLUGIN_ID, project: true, record: 2 } },
     tracking: imagesTracking,
+    subjects: [{ kind: "image_job", table: "jobs", id: "id" }],
   }],
 };

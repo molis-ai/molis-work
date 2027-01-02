@@ -124,6 +124,7 @@ export const codingSync: PluginSyncDeclaration = {
     adapter: { projection: "owner", conflict: "keep-both", availability: "active" },
     tracking: codingTracking,
     sections: syncSectionsDeclaration(codingSections()),
+    subjects: [{ kind: "coding_session", table: "coding_sessions", id: "session_id", parts: [{ table: "coding_saved_history", of: "session_id" }, { table: "coding_plan_drafts", of: "session_id" }] }],
   }],
 };
 

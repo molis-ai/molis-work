@@ -10,8 +10,11 @@ use worker::{Env, Method, js_sys::Promise, wasm_bindgen_futures::JsFuture};
 const AUTH_ERROR: Failure = Failure(503, "TEAM_AUTH_UNAVAILABLE");
 
 pub(crate) fn team_space_id(auth: &Credentials, tenant: &str) -> ApiResult<String> {
-    let tuple =
-        serde_json::to_string(&[auth.origin.as_str(), &auth.application, "TENANT", tenant])?;
+    tenant_space(&auth.origin, &auth.application, tenant)
+}
+
+pub(super) fn tenant_space(origin: &str, application: &str, tenant: &str) -> ApiResult<String> {
+    let tuple = serde_json::to_string(&[origin, application, "TENANT", tenant])?;
     Ok(format!(
         "space_{}",
         hex::encode(Sha256::digest(tuple.as_bytes()))
@@ -72,6 +75,35 @@ async fn auth_data(env: &Env, auth: &Credentials, tenant: &str) -> ApiResult<Val
     }
 }
 
+pub(super) fn validate_id(id: &str) -> ApiResult<()> {
+    require(
+        id.len() <= 160
+            && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c)),
+        400,
+        "INVALID_TENANT",
+    )
+}
+
+// Administrators may manage a lapsed subscription without a paid seat.
+// This grants no access to projects, files, or a member's private desk.
+pub(super) async fn require_administrator(
+    env: &Env,
+    auth: &Credentials,
+    tenant: &str,
+) -> ApiResult<()> {
+    validate_id(tenant)?;
+    let member = auth_data(env, auth, tenant).await?;
+    require(
+        member["status"] == "ACTIVE"
+            && matches!(member["myRole"].as_str(), Some("OWNER" | "ADMIN")),
+        403,
+        "TEAM_ACCESS_DENIED",
+    )
+}
+
 pub(crate) struct Team {
     pub id: String,
     pub access: TeamAccess,
@@ -124,15 +156,7 @@ impl Team {
         method: &Method,
         path: &str,
     ) -> ApiResult<Option<Self>> {
-        require(
-            id.len() <= 160
-                && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c)),
-            400,
-            "INVALID_TENANT",
-        )?;
+        validate_id(&id)?;
         let db = env.d1("DB")?;
         let access = TeamAccess::begin(&db, team_space_id(auth, &id)?, user).await?;
         let member = match auth_data(env, auth, &id).await {
@@ -193,8 +217,15 @@ impl Team {
         if !access.settle(&db, &denied).await? {
             return Ok(None);
         }
-        // Restoration cleanup and withdrawal of one's own publication survive plan expiry.
-        if *method != Method::Get && !cleanup(method, path) && path != "/v1/team-memory/retract" {
+        // Project sharing checks its action after decoding. Expired seats may
+        // revoke a grant, never extend it. Active mutations still observe WRITE.
+        let revoke_only =
+            entitlement.read_only() && *method == Method::Post && path == "/v1/team/projects";
+        if *method != Method::Get
+            && !cleanup(method, path)
+            && !revoke_only
+            && path != "/v1/team-memory/retract"
+        {
             access.observe(WRITE);
         }
         Ok(Some(Self {
@@ -237,7 +268,11 @@ impl Team {
             )?;
         }
         let purge = cleanup(&method, path);
-        if method != Method::Get && self.entitlement.read_only() && !purge {
+        if method != Method::Get
+            && self.entitlement.read_only()
+            && !purge
+            && !(method == Method::Post && path == "/v1/team/projects")
+        {
             return Err(Failure(409, "TEAM_SYNC_READ_ONLY"));
         }
         if purge {

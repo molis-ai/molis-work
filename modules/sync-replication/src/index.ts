@@ -447,6 +447,12 @@ export class PersonalSync {
     this.assert();
     return this.transport.request<{ items: { namespace: string; key: string; revision: number; deletedAt: number; expiresAt: number }[]; more: boolean; next: number | null }>('/v1/trash' + (before === undefined ? '' : '?before=' + encodeURIComponent(String(before))));
   }
+  subscriptionLifecycle(noticeId?: string) {
+    this.assert();
+    return noticeId === undefined
+      ? this.transport.request('/v1/subscription/lifecycle')
+      : this.transport.request('/v1/subscription/lifecycle/ack', { noticeId }, 'POST');
+  }
   quotaBreakdown = () => this.transport.request('/v1/quota/breakdown');
   async restoreTrash(namespace: string, key: string, revision: number, operationId: string) {
     await this.exclusive(async () => {

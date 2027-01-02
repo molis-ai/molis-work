@@ -8,7 +8,25 @@ export {RealtimeRoom} from '../../../server/src/realtime/room.mjs';
 
 // Cloudflare provides this named entrypoint through the DO's context exports.
 // Its Rust handler checks the same Auth identity, team policy and Billing seat as sync.
-export class RealtimeAuthority extends RustWorker {}
+const subscriptionPath = '/internal/subscription/lifecycle';
+
+export class RealtimeAuthority extends RustWorker {
+  fetch(request) {
+    if (new URL(request.url).pathname === subscriptionPath) return new Response(null, {status:404});
+    return super.fetch(request);
+  }
+}
+
+// Only the console service binding reaches this handler. The Rust side also
+// requires the configured Auth service credential. No session is forwarded.
+export class WorkSubscription extends RustWorker {
+  fetch(request) {
+    if (request.method !== 'POST' || request.url !== 'https://work.internal' + subscriptionPath) {
+      return new Response(null, {status:404});
+    }
+    return super.fetch(request);
+  }
+}
 
 const changes = new Set(['/v1/changes', '/v1/policy', '/v1/history/archive', '/v1/history/restore',
   '/v1/history/purge', '/v1/trash/purge', '/v1/trash/restore', '/v1/maintenance']);
@@ -20,7 +38,7 @@ export default class extends RustWorker {
     const tenant = request.headers.get('X-Molis-Team-Id');
     const rooms = this.env.REALTIME_ROOMS;
     if (url.pathname.startsWith("/v1/team/ai/")) return teamAI(request, this.env, req => super.fetch(req));
-    if (url.pathname === "/internal/team/ai/access" || url.pathname === '/internal/realtime/access') return new Response(null, {status:404});
+    if (url.pathname === subscriptionPath || url.pathname === "/internal/team/ai/access" || url.pathname === '/internal/realtime/access') return new Response(null, {status:404});
     if (url.pathname === '/v1/realtime') {
       if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response(null, {status:426});

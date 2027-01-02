@@ -233,7 +233,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync space changed", { text_key: "common.error.account-changed" }));return;
     }
     if(input.readOnly?.() && request.method!=='GET') {
-      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
+      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/purge-trash','/api/sync/history/purge','/api/sync/subscription/lifecycle/ack'].includes(url.pathname)
         || url.pathname==='/api/sync/retry-item' && body.direction==='download');
       if(!allowed){sendTeamReadOnly(response);return;}
     }
@@ -273,6 +273,13 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         ? { ...unavailable, localAction: input.signedIn?.() ? "switch-space" : "sign-in" } : unavailable);
       return;
     }
+    if (request.method === 'POST' && url.pathname === '/api/sync/subscription/lifecycle/ack') {
+      if (body.spaceId !== input.spaceId || typeof body.noticeId !== 'string' || !body.noticeId) {
+        throw new ActionError('actions.conflict', 'Missing notice or space', { text_key: 'common.error.account-changed' });
+      }
+      sendLocalWebJson(response, 200, await service.subscriptionLifecycle(body.noticeId));
+      return;
+    }
     if(request.method==='GET'){
       let value:unknown;
       switch(url.pathname){
@@ -283,6 +290,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
             view: query.get('view') === 'indicator' ? 'indicator' : 'settings',
             includeDeviceLabel: true,
           });
+          if (query.get('view') === 'indicator') value = { ...value as object, spaceId: input.spaceId };
           break;
         case '/api/sync/conflicts':
           value = readSyncConflictsPage(service, {
@@ -307,6 +315,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
           })};
           break;
         }
+        case '/api/sync/subscription/lifecycle':value=await service.subscriptionLifecycle();break;
         case '/api/sync/quota':value=await readSyncQuota(service);break;
         case '/api/sync/history/keys':value=await readSyncHistoryKeys(service,namespace,query.get('after')??undefined);break;
         case '/api/sync/history':value=await readSyncHistoryVersions(service,namespace,key,query.has('before')?Number(query.get('before')):undefined);break;

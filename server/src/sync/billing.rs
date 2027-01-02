@@ -169,7 +169,7 @@ fn validate_owner(data: &Value, tenant: &str) -> ApiResult<()> {
 
 // Billing serializes Amount fields as unsigned canonical decimal strings.
 // Work exposes only exact, safe integer counts to the desktop.
-fn billing_amount(value: &Value) -> ApiResult<i64> {
+pub(super) fn billing_amount(value: &Value) -> ApiResult<i64> {
     let raw = value.as_str().ok_or(UNAVAILABLE)?;
     let count = raw.parse::<i64>().map_err(|_| UNAVAILABLE)?;
     if !(0..=9_007_199_254_740_991).contains(&count) || count.to_string() != raw {

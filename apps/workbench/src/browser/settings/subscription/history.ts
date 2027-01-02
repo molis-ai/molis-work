@@ -18,7 +18,7 @@ const PRIMARY_TYPES: ReadonlyArray<readonly [TaskType, string]> = [
 ];
 const infoIcon = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4"/><circle cx="8" cy="4.7" r=".6" fill="currentColor" stroke="none"/></svg>';
 
-export async function readSubscription<T>(path: string, body?: Record<string, string>): Promise<ResponseData<T>> {
+export async function readSubscription<T>(path: string, body?: Record<string, string | boolean>): Promise<ResponseData<T>> {
   try {
     return await globalThis.molisWorkRequest<ResponseData<T>>("/api/settings/subscription/" + path,
       body ? { method: "POST", body } : { method: "GET", control: true });

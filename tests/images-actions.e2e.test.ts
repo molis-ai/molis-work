@@ -68,7 +68,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
   // The destination shows the person's project name verbatim, including the demo project's Chinese name.
   if (locale === "en") await browser.web.post(`/api/settings/projects/${projectId}/rename`, { display_name: "Image studio" });
-  const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
+  const { evaluate, waitFor, click, clientReady, frameCommand } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
   // Before the page first opens: its module is cached for good at its keyed address, so a later observation would never be loaded.
   browser.observePageClient(imagesManifest.plugin_uuid, "window.imageDrafts = host.drafts;");
   const input = async (selector: string, value: string) => evaluate(`(() => { const node=document.querySelector(${JSON.stringify(selector)}); node.value=${JSON.stringify(value)}; node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
@@ -165,7 +165,9 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     await waitFor("document.querySelector('[data-images-enlarge] img')?.naturalWidth > 0");
     assert.equal(await evaluate("document.querySelector('.images-frames button:nth-child(2)').getAttribute('aria-pressed')"), "true");
     await browser.setViewport(320, 844, true);
-    await command("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
+    // The plugin frame is a target of its own: touch set on the page does not reach it on the Linux runners.
+    const touch = async (enabled: boolean) => { await command("Emulation.setTouchEmulationEnabled", { enabled }, sessionId); await frameCommand("Emulation.setTouchEmulationEnabled", { enabled }); };
+    await touch(true);
     await waitFor("innerWidth <= 320 && matchMedia('(pointer:coarse)').matches");
     assert.equal(await evaluate(`(() => {
       const controls = ['[data-images-back]', '[data-images-reuse]', 'a[download]', '[data-images-shelf]', '#images-workspace-more-button'];
@@ -178,7 +180,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     await click(".images-frames button:first-child");
     assert.equal(await evaluate("document.querySelector('[data-images-shelf]').disabled"), false, "saving one image leaves the other available");
     await browser.setViewport(width, 844, true);
-    await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+    await touch(false);
     assert.equal(calls, 1, "switching and reusing a description do not generate another image");
   }
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);

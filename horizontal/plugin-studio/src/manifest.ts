@@ -20,5 +20,5 @@ export const builderManifest:PluginManifest={
           { id: "advanced", heading: { key: "common.help.section-advanced" }, collapsible: true, summary: { key: "plugin-builder.help.advanced-summary" }, body: { key: "plugin-builder.help.advanced" } },
         ],
       }],
-    },contributions:[BUILDER_UI_ID],views:[{view_id:'directory',slot:'navigator',title:'插件创作工作台',title_text: { key: "plugin-builder.directory.view-directory" },contribution_id:BUILDER_UI_ID,icon:'wand',order:57,rail:'extend'}]},
+    },search_row:{selector:'[data-act="open"]',id_dataset:'value'},contributions:[BUILDER_UI_ID],views:[{view_id:'directory',slot:'navigator',title:'插件创作工作台',title_text: { key: "plugin-builder.directory.view-directory" },contribution_id:BUILDER_UI_ID,icon:'wand',order:57,rail:'extend'}]},
 };

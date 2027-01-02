@@ -4,6 +4,7 @@ import { type AgentCollaborationSessionView, type AgentPartQuestion, heldForPers
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { StudioPlan, StudioPlanChoice, StudioPlanState } from "./plan.js";
 import type { StudioQaState } from "./qa.js";
+import { toAnswer, toBringBack } from "./removed.js";
 
 // How a draft's conversation stands, from what is on record: whether its team is at work, and what waits for the person. The page reads it, and so
 // does whoever follows a draft without a page.
@@ -49,9 +50,10 @@ export const tried = ({ version, requirements }: Pick<StudioQaState, "version" |
 /**
  * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
  * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
- * look of its own that nobody asked for, or while the person's data would not come along as it is.
+ * look of its own that nobody asked for, while the person's data would not come along as it is, or while something they have now is gone without
+ * their word; once they were asked, it waits for that.
  */
-export function studioQaVerdict({ version, requirements, drawn, moved, previous }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (previous || version === null || drawn.length || moved?.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
-  return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
+export function studioQaVerdict({ version, requirements, drawn, moved, removed, previous }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (previous || version === null || drawn.length || moved?.length || toBringBack(removed) || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+  return toAnswer(removed).length || requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }

@@ -50,11 +50,13 @@ export interface StudioRehearsal {
   readonly spaces: readonly StudioRehearsedSpace[];
 }
 
+/** How many entries a space has of what the plugin is about, and how many of them the next version shows; `after` is absent where that could not be counted. */
+export interface StudioRehearsedEntries { readonly before: number; readonly after?: number }
 /** One entry before and after, for the person's own page and nobody else. */
 export interface StudioRehearsalTold { readonly before?: unknown; readonly after?: unknown }
 /** The same, as the person sees it: whose space it is, and what the entries say. Kept in memory for as long as the versions are the same. */
 export interface StudioRehearsalView {
-  readonly spaces: readonly (Omit<StudioRehearsedSpace, "findings"> & { readonly partition_id: string; readonly name: string; readonly findings: readonly (StudioRehearsalFinding & { readonly told?: readonly StudioRehearsalTold[] })[] })[];
+  readonly spaces: readonly (Omit<StudioRehearsedSpace, "findings"> & { readonly partition_id: string; readonly name: string; readonly entries?: StudioRehearsedEntries; readonly findings: readonly (StudioRehearsalFinding & { /** In the reader's language. */ readonly text?: string; readonly told?: readonly StudioRehearsalTold[] })[] })[];
 }
 
 export const stopsReplacement = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_STOPS as readonly string[]).includes(code);
@@ -65,5 +67,10 @@ export const mayNotStart = (found: FoundInOne): boolean => found.some(({ code })
 /** What is told of a space before anybody puts the version in: what stops it, what is different, and that it may not start. */
 export const worthSaying = (found: FoundInOne): boolean => found.some(one => stopsReplacement(one) || isDifference(one)) || mayNotStart(found);
 export const isNote = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_NOTES as readonly string[]).includes(code);
+/** What another finding has said already: without a start nothing comes along, what did not come along is not seen either, and a read goes with its action. `gone`: whether the version has that action no more, which is told by itself. */
+export const saidAlready = ({ code, capability_id, count = 0 }: StudioRehearsalFinding, all: FoundInOne, gone: (capabilityId: string) => boolean): boolean => {
+  const has = (...codes: StudioRehearsalCode[]) => all.some(one => codes.includes(one.code));
+  return code === "rows-left" && has("start-failed") || code === "entries-gone" && (has("start-failed") || all.some(one => one.code === "rows-left" && (one.count ?? 0) >= count)) || code === "read-gone" && capability_id !== undefined && gone(capability_id);
+};
 /** What lies with this computer at the moment and not with the versions: another try may find it otherwise. */
 export const worthAnotherTry = ({ spaces }: StudioRehearsal): boolean => spaces.some(({ findings }) => findings.some(({ code }) => code === "no-room" || code === "not-tried"));

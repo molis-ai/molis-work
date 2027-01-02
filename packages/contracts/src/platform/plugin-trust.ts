@@ -89,6 +89,8 @@ export interface PluginInUseBy {
   readonly project_id: string | null;
   readonly plugin_id?: string;
   readonly session_id?: string;
+  /** The Assistant's conversation that is, where it is one of this space: it can be opened beside. */
+  readonly work_id?: string;
 }
 
 /** What of an installed plugin's data came along in one space, by the steps its version declares (`databases.partition.moved`). */
@@ -109,14 +111,40 @@ export interface PluginEarlierKept {
   /** The installed version is one they went back to. */
   readonly went_back?: true;
   readonly spaces: readonly PluginEarlierSpace[];
+  /** So many more that the person may not open now: nothing is told of them but that. */
+  readonly unopened?: number;
   /** There is something to clear, and nothing keeps it. */
   readonly clears: boolean;
   /**
    * What keeps it. `referred_to`: a table that stays refers to an old one, or a trigger stands on one. `numbered`: its rows have numbers SQLite gives, and the
-   * person has gone back since.
+   * person has gone back since. `not_open`: one of those they may not open now, which is not named.
    */
-  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered"; readonly project_id?: string; readonly table?: string }[];
+  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered" | "not_open"; readonly project_id?: string; readonly table?: string }[];
 }
+
+/** What a package changes by taking the installed one's place, as far as the two declare and the person's own places tell. */
+export interface PluginReplaceEffects {
+  /** What the installed version has and this one has not, by the names the person sees. A field is of an action. */
+  readonly removed: readonly { readonly kind: "action" | "page" | "object" | "block" | "button" | "input" | "output"; readonly name: string; readonly of?: string }[];
+  /** Places that use something of it that is gone, or that takes or answers something else now. */
+  readonly affected: readonly { readonly title: string; readonly detail?: string; readonly href?: string; readonly space?: string; readonly how: "gone" | "changed" }[];
+  /** The spaces that have it, which all get this version. */
+  readonly spaces: readonly string[];
+  /** Those of them that are closed, so that nobody there could be asked; and who else could not be, in the reader's words. */
+  readonly not_open: readonly string[];
+  readonly unknown: readonly string[];
+  /** Of going back: what is added from then on does not come along once this version is put in again, as its entries go by counted numbers. */
+  readonly numbered?: true;
+  /** They had gone back from a later version, and a later one goes in again: what was changed or deleted meanwhile is as that one has it. */
+  readonly again?: true;
+  /** What it uses that the installed one did not, besides its permissions: this computer's files and network, memories its AI reads and cards its prompts go by, files of other plugins it reads (each by its place in the list the sheet has), and background jobs by their ids. */
+  readonly more: { readonly files?: true; readonly network?: true; readonly reads: readonly number[]; readonly goes_by: readonly number[]; readonly artifact_reads: readonly number[]; readonly jobs: readonly string[] };
+  /** The installed one is kept, for the person to go back to. */
+  readonly kept?: true;
+}
+
+/** The first rows of each old table that did not come along in one space, by their own columns. */
+export interface PluginEarlierRows { readonly tables: readonly { readonly table: string; readonly left: number; readonly rows: readonly Readonly<Record<string, string | number | null>>[] }[] }
 
 /**
  * A permission a plugin declares that the person has turned off for it here (an explicit deny, C-09): it stays off through an uninstall, a
@@ -140,6 +168,8 @@ export interface PluginInstalledView {
   readonly service_id?: string;
   readonly ui_kind?: string;
   readonly permissions: readonly PluginPermissionView[];
+  /** Why its own code uses this computer's files or network, in its own words; absent where it does not. */
+  readonly local_reason?: string;
   /** Which of what it declares the person has turned off for it here; absent when none is. */
   readonly closed_permissions?: readonly ClosedPluginPermission[];
   /**
@@ -168,6 +198,10 @@ export interface PluginInstalledView {
   /** Present while an uninstall of this installation has not finished its cleanup (`plugin.uninstall_cleanup_pending`): the data choice it was
    * made with, which a retry keeps. The row stays listed, stopped, until the cleanup finishes. */
   readonly pending_keep_data?: boolean;
+  /** The person made it on this computer: where they have it changed. */
+  readonly made_here?: { readonly href: string };
+  /** A package of the kind they make, by nobody it names, and not made on this computer: it is changed where it was made. */
+  readonly made_elsewhere?: true;
   /** The person is still trying it (batch 114-2); absent once they keep it. */
   readonly trial?: { readonly since: string };
 }

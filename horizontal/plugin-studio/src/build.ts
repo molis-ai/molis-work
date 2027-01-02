@@ -11,6 +11,7 @@ import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifes
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { drawnIn } from "./drawn.js";
 import type { MovedProblem } from "./moved.js";
+import { STUDIO_REFERENCE } from "./files.js";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -87,7 +88,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out" | MovedProblem["code"];
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out" | "part_removed" | MovedProblem["code"];
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -109,7 +110,7 @@ export interface StudioBuildResult<Failure = StudioBuildFailure> {
 /** Which file and line of the draft each line of the built entry came from, for what the sandbox says about an error. */
 export const STUDIO_BUILD_MAP = "index.mjs.map";
 
-/** Not copied: a repository's history is no part of a plugin and is never bundled. */
+/** Not copied: a repository's history is no part of a plugin and is never bundled, nor is the package a draft is written anew from (`STUDIO_REFERENCE`). */
 const NOT_COPIED = new Set([".git"]);
 /**
  * How a directory's entries are reached while it is copied. Linux pins each directory by an open descriptor and reaches its entries through
@@ -159,7 +160,7 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string, liste
     if (!sameAsListed(pinned ? await pinned.stat() : await lstat(logical))) throw swapped();
     await mkdir(target, { recursive: true, mode: 0o700 });
     for (const name of await readdir(through)) {
-      if (NOT_COPIED.has(name)) continue;
+      if (NOT_COPIED.has(name) || !rel && name === STUDIO_REFERENCE) continue;
       const path = join(through, name), inDraft = join(rel, name), copy = join(target, name);
       const stat = await lstat(path);
       if (stat.isSymbolicLink()) {

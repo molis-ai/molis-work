@@ -4028,7 +4028,7 @@
     "workbench.suggestions.came-back": "你之前选择了明天再说。刚重新核对过，情况没有变化。",
     "workbench.suggestions.unfinished": "这件事已经交给{assistant}，还没有完成。",
     "workbench.suggestions.unfinished-waiting": "等待中，{day} 开始处理",
-    "workbench.suggestions.unfinished-open": "尚未完成，{day} 开始处理",
+    "workbench.suggestions.unfinished-open": "还没有完成，{day} 开始处理",
     "workbench.suggestions.muted": "已关闭「{kind}」类建议，可随时在设置中重新开启。",
     "workbench.suggestions.gone": "相关内容已变动或不存在，此建议已撤回。",
     "workbench.suggestions.inferred": "推测",

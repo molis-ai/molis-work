@@ -49,8 +49,20 @@ async fn version(
     key: &str,
     revision: i64,
 ) -> ApiResult<Value> {
-    db.prepare("SELECT revision,operation,key,base,value,attachments,action,created_at AS createdAt,(EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=sync_events.space AND p.namespace=sync_events.namespace AND p.revision=sync_events.revision) OR EXISTS(SELECT 1 FROM sync_version_retention r WHERE r.space=sync_events.space AND r.namespace=sync_events.namespace AND r.revision=sync_events.revision AND r.retained_until>unixepoch()*1000)) AS retained FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=?")
-        .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))
+    db.prepare(
+        "SELECT revision,operation,key,base,value,attachments,action,created_at AS createdAt,
+        (pinned OR revision<>current_revision) AS retained,pinned,deadline AS retainedUntil
+        FROM sync_visible_versions WHERE space=? AND namespace=? AND key=? AND revision=?",
+    )
+    .bind(&[
+        space.into(),
+        namespace.into(),
+        key.into(),
+        JsValue::from_f64(revision as f64),
+    ])?
+    .first::<Value>(None)
+    .await?
+    .ok_or(Failure(404, "SYNC_RECOVERY_MISSING"))
 }
 
 async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
@@ -62,9 +74,11 @@ async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let before = number(&value, "before", Some(9_007_199_254_740_991))?;
     policy_store::require_selection(db, space, namespace, None).await?;
     let current = head(db, space, namespace, key).await?;
-    let rows=db.prepare("SELECT e.revision,e.created_at AS createdAt,e.action,(EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=e.space AND p.namespace=e.namespace AND p.revision=e.revision) OR EXISTS(SELECT 1 FROM sync_version_retention r WHERE r.space=e.space AND r.namespace=e.namespace AND r.revision=e.revision AND r.retained_until>unixepoch()*1000)) AS retained FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? ORDER BY e.revision DESC LIMIT 21")
+    let rows=db.prepare("SELECT revision,created_at AS createdAt,action,(pinned OR revision<>current_revision) AS retained,
+        pinned,deadline AS retainedUntil FROM sync_visible_versions
+        WHERE space=? AND namespace=? AND key=? AND revision<? ORDER BY revision DESC LIMIT 21")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(before as f64)])?.all().await?.results::<Value>()?;
-    let items=rows.iter().take(20).map(|row|json!({"revision":row["revision"],"createdAt":row["createdAt"],"action":row["action"],"retained":row["retained"]==1,"current":row["revision"]==current["revision"]})).collect::<Vec<_>>();
+    let items=rows.iter().take(20).map(|row|json!({"revision":row["revision"],"createdAt":row["createdAt"],"action":row["action"],"retained":row["retained"]==1,"pinned":row["pinned"]==1,"retainedUntil":row["retainedUntil"],"current":row["revision"]==current["revision"]})).collect::<Vec<_>>();
     Ok(
         json!({"items":items,"more":rows.len()>20,"next":rows.get(19).map(|row|row["revision"].clone()),"currentRevision":current["revision"]}),
     )
@@ -84,7 +98,10 @@ async fn keys(
         string(&value, "after", 500)?
     };
     policy_store::require_selection(db, space, namespace, None).await?;
-    let rows=db.prepare("SELECT p.key,h.revision AS currentRevision,COUNT(DISTINCT p.revision) AS versions,MAX(p.retained_at) AS retainedAt FROM (SELECT space,namespace,key,revision,retained_at FROM sync_history_pins UNION SELECT r.space,r.namespace,r.key,r.revision,MAX(e.created_at,r.retained_until-2592000000) AS retained_at FROM sync_version_retention r JOIN sync_events e ON e.space=r.space AND e.namespace=r.namespace AND e.key=r.key AND e.revision=r.revision WHERE r.retained_until>unixepoch()*1000) p JOIN sync_heads h ON h.space=p.space AND h.namespace=p.namespace AND h.key=p.key WHERE p.space=?1 AND p.namespace=?2 AND p.key>?3 AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) AND (?4 IS NULL OR json_extract(?4,'$.live.'||json_quote(CASE WHEN p.namespace=?5 THEN json_extract(p.key,'$[0]') ELSE p.key END))=1) GROUP BY p.key ORDER BY p.key LIMIT 21")
+    let rows=db.prepare("SELECT key,current_revision AS currentRevision,COUNT(*) AS versions,MAX(retained_at) AS retainedAt
+        FROM sync_visible_versions WHERE space=?1 AND namespace=?2 AND key>?3 AND (pinned OR revision<>current_revision)
+        AND (?4 IS NULL OR json_extract(?4,'$.live.'||json_quote(CASE WHEN namespace=?5 THEN json_extract(key,'$[0]') ELSE key END))=1)
+        GROUP BY key ORDER BY key LIMIT 21")
         .bind(&[space.into(),namespace.into(),after.into(),super::projects::visible(team,db).await?,team_assets::GUIDANCE.into()])?.all().await?.results::<Value>()?;
     Ok(
         json!({"items":rows.iter().take(20).collect::<Vec<_>>(),"more":rows.len()>20,"next":rows.get(19).map(|row|row["key"].clone())}),
@@ -101,7 +118,7 @@ async fn inspect(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value
     let current = head(db, space, namespace, key).await?;
     let row = version(db, space, namespace, key, number(&value, "revision", None)?).await?;
     Ok(
-        json!({"event":event(&row)?,"createdAt":row["createdAt"],"retained":row["retained"]==1,"currentRevision":current["revision"]}),
+        json!({"event":event(&row)?,"createdAt":row["createdAt"],"retained":row["retained"]==1,"pinned":row["pinned"]==1,"retainedUntil":row["retainedUntil"],"currentRevision":current["revision"]}),
     )
 }
 
@@ -109,7 +126,7 @@ async fn archive(
     req: &mut Request,
     db: &D1Database,
     space: &str,
-    limit: i64,
+    grant: super::billing::Grant,
     team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
@@ -132,7 +149,7 @@ async fn archive(
     )
     .await?;
     head(db, space, mutation.namespace, mutation.key).await?;
-    mutation.commit(db, space, limit, team).await
+    mutation.commit(db, space, grant, team).await
 }
 
 async fn pin(
@@ -172,7 +189,7 @@ async fn restore(
     req: &mut Request,
     db: &D1Database,
     space: &str,
-    limit: i64,
+    grant: super::billing::Grant,
     team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
@@ -227,7 +244,7 @@ async fn restore(
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
     let row = version(db, space, namespace, key, source).await?;
-    super::mutation::restore(db, space, &value, &row, Some(source), limit, team).await
+    super::mutation::restore(db, space, &value, &row, Some(source), grant, team).await
 }
 
 async fn purge(
@@ -262,7 +279,7 @@ async fn purge(
         "SYNC_CONFLICT",
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
-    crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=? AND revision<>? AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=sync_events.space AND h.namespace=sync_events.namespace AND h.key=sync_events.key AND h.revision=? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000)) AND EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=sync_events.space AND n.value=sync_events.namespace)")
+    crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=? AND revision<>? AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=sync_events.space AND h.namespace=sync_events.namespace AND h.key=sync_events.key AND h.revision=? AND sync_events.revision IS NOT h.trash_revision AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000)) AND EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=sync_events.space AND n.value=sync_events.namespace)")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(source as f64),JsValue::from_f64(base as f64),JsValue::from_f64(base as f64)])?]).await?;
     let remaining=db.prepare("SELECT revision FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=?").bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(source as f64)])?.first::<Value>(None).await?;
     require(remaining.is_none(), 409, "SYNC_CONFLICT")?;
@@ -275,7 +292,7 @@ pub(crate) async fn handle(
     db: &D1Database,
     space: &str,
     permanent_cleanup: bool,
-    limit: i64,
+    grant: super::billing::Grant,
     team: Option<&Team>,
 ) -> ApiResult<Response> {
     let url = req.url()?;
@@ -297,9 +314,9 @@ pub(crate) async fn handle(
         (Method::Get, "/v1/history") => list(req, db, space).await,
         (Method::Get, "/v1/history/keys") => keys(req, db, space, team).await,
         (Method::Get, "/v1/history/version") => inspect(req, db, space).await,
-        (Method::Post, "/v1/history/archive") => archive(req, db, space, limit, team).await,
+        (Method::Post, "/v1/history/archive") => archive(req, db, space, grant, team).await,
         (Method::Post, "/v1/history/pin") => pin(req, db, space, team).await,
-        (Method::Post, "/v1/history/restore") => restore(req, db, space, limit, team).await,
+        (Method::Post, "/v1/history/restore") => restore(req, db, space, grant, team).await,
         (Method::Post, "/v1/history/purge") => purge(req, db, space, team).await,
         _ => Err(Failure(404, "NOT_FOUND")),
     }?;

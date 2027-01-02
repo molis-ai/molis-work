@@ -254,9 +254,10 @@ export function assistantPortsFor(
   agentHost: AgentHost,
   agentReady: () => Promise<void>,
   page?: { reference: LocalHostProjectReference; title: string | undefined },
+  accountName?: () => string | undefined,
 ): AssistantHttpPorts & { projectRef?: LocalHostProjectReference } {
   const home = { homeDirectory };
-  return { localHost, homeDirectory, agentHost, agentReady, ...(page ? { projectRef: page.reference } : {}),
+  return { localHost, homeDirectory, agentHost, agentReady, ...(page ? { projectRef: page.reference } : {}), ...(accountName ? { accountName } : {}),
     projectReference: async projectId => projectId === page?.reference.project_id ? page.reference : composition.withCatalog(home, catalog => {
       const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
     projectTitle: async projectId => projectId === page?.reference.project_id && page.title !== undefined ? page.title
@@ -588,7 +589,7 @@ const projectBoardCursor = (store: ProjectRuntimeContext["store"], projectId: st
   store.eventCursor(projectId) + (homeDirectory ? existingPartitionPluginHost(homeDirectory)?.partitionJournalCursor(projectId) ?? 0 : 0);
 
 const projectAssistant = ({ serverOptions, composition, localHost, agentHost, agentReady, hostReference, options }: ProjectRuntimeContext) => serverOptions.homeDirectory
-  ? assistantPortsFor(serverOptions.homeDirectory, composition, localHost, agentHost, agentReady, { reference: hostReference, title: options.project?.display_name }) : null;
+  ? assistantPortsFor(serverOptions.homeDirectory, composition, localHost, agentHost, agentReady, { reference: hostReference, title: options.project?.display_name }, serverOptions.accountName) : null;
 
 export const homeDockRoute: WebRoute<ProjectRuntimeContext> = { id: "home-dock", handle: ({ request, response, url, homeActions, webViewCache, options }) =>
   handleHomeDockJudgmentHttp(request, response, url, { actions: homeActions, invalidateWebView: () => webViewCache.delete(options.databasePath) }) };

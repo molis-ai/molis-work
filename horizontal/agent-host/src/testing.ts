@@ -72,7 +72,9 @@ export {
 } from "./adapters/prologue-stream.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
 export { unsettledNow } from "./checks/before-stopping.js";
-export { createLandedLook } from "./checks/landed-look.js";
+export { createWorkStandings } from "./checks/work-standing.js";
+export type { WorkPorts } from "./checks/work-rounds.js";
+export { createLandedLook, leftStanding } from "./checks/landed-look.js";
 export type { PrologueRunRef } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
 export { symbolReplies } from "./adapters/prologue-symbol-tools.js";

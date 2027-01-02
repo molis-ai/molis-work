@@ -1,8 +1,10 @@
+import { cloudReminder } from "../subscription/reminder.js";
 import type { Indicator } from "./dialogs.js";
-(() => {
-  if (!document.querySelector<HTMLElement>("[data-sync-indicator]")!) return;
+function initializeIndicator() {
+  if (!document.querySelector<HTMLElement>("[data-sync-indicator]")) return;
   const readText = globalThis.t.text,
     control = new AbortController();
+  const reminder = cloudReminder(control.signal);
   let busy = false,
     again = false,
     running = false;
@@ -34,6 +36,7 @@ import type { Indicator } from "./dialogs.js";
         fallback: readText("workbench.sync-indicator.sync-temporarily-unavailable"),
       });
       if (control.signal.aborted || document.hidden) return;
+      reminder(value.available && !value.expired ? value.spaceId : undefined);
       const available = Boolean(value.available) || value.expired === true;
       running = value?.running === true;
       if (value.expired === true) {
@@ -132,4 +135,8 @@ import type { Indicator } from "./dialogs.js";
     { once: true },
   );
   void load();
-})();
+}
+
+// The account menu creates the sync row on DOMContentLoaded when the shell runs during parsing.
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initializeIndicator, { once: true });
+else initializeIndicator();

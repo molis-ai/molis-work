@@ -191,7 +191,7 @@ test("S-conversations-search a conversation that is to use nothing from before f
   const { f, send, from } = await talks(t), old = await send("东门几点开"), asking = await send("上次放映会怎么定的", { remembering: { incognito: true, no_earlier: true } }), other = await send("换个话题");
   const refused = async (change: Partial<ActionCallContext>, who = other) => { for (const ask of [(client: BoundActionClient) => search(client, { query: "东门" }), (client: BoundActionClient) => client.invoke(discussionActions.search, { query: "东门", project_ids: [f.other.project_id] }),
     (client: BoundActionClient) => client.invoke(discussionActions.around, { project_id: f.other.project_id, thread_id: null })])
-    await assert.rejects((async () => ask(await from(who, f.project.project_id, change)))(), (error: { code?: string }) => /^actions\.(forbidden|plugin_permission|audience|not_granted|not_available|permission|unavailable|not_found)/u.test(error.code ?? ""), JSON.stringify(change)); };
+    await assert.rejects((async () => ask(await from(who, f.project.project_id, change)))(), (error: { code?: string }) => /^actions\.(?:forbidden|plugin_permission)$/u.test(error.code ?? ""), JSON.stringify(change)); };
   await refused({}, asking);
   // Put in 无痕 while it is looked through, it is not told of.
   const late = await send("东门谁来开"), found = async () => (await search(await from(other), { query: "东门" })).conversations.map(one => one.conversation);
@@ -251,7 +251,7 @@ test("S-conversations-search the person alone asks for every project at once and
   const client = await from(asking);
   assert.ok(!JSON.stringify(await search(client, { query: "东门" })).includes("地铁"), "what people said to each other is not the Assistant's to find");
   for (const ask of [() => search(client, { query: "东门", all: true }), () => client.invoke(conversationActions.read, { conversation: talk.conversation, discussion: true }), () => client.invoke(discussionActions.search, { project_ids: [f.other.project_id] }), () => client.invoke(discussionActions.around, { project_id: f.other.project_id, thread_id: thread.id })])
-    await assert.rejects(ask(), (error: { code?: string }) => /^actions\.(forbidden|not_available|audience|permission|unavailable|not_found)/u.test(error.code ?? ""));
+    await assert.rejects(ask(), { code: "actions.forbidden" });
 
   // Others may read the work records: they have that the person looked, here and in the discussions, and never for what.
   const records = async () => (await client.invoke(observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 })).records, before = new Set((await records()).map(record => record.record_id));

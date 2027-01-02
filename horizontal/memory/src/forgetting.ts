@@ -194,9 +194,11 @@ export function createMemoryForgetting(ports: {
       const about = ids.has(candidate_id) || !!note?.memory_id && ids.has(note.memory_id) || !!note?.supersedes && ids.has(note.supersedes);
       // One the person turned down only shares a message with it: its words are gone already, and that they said no stays known.
       const turnedDown = !entry && note?.state === "discarded";
-      if (!chosen.has(candidate_id) && !about && (turnedDown || !refs.some(one => sources.has(one.event_id)))) continue;
+      const itself = chosen.has(candidate_id) || about;
+      if (!itself && (turnedDown || !refs.some(one => sources.has(one.event_id)))) continue;
       selected.push({ candidate_id, version: entry?.version ?? note?.version ?? chosen.get(candidate_id)! });
-      associated.push(...refs.map(one => one.event_id));
+      // One that only shares a message goes; what else it rests on the person said about something they did not forget.
+      if (itself) associated.push(...refs.map(one => one.event_id));
     }
     return { selection_mode: "related", memories, candidates: selected.sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)),
       source_event_ids: [...new Set([...sources, ...associated])].sort() };

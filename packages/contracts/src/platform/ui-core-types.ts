@@ -404,10 +404,10 @@ export type UiEmbedTarget = { readonly surface: string; readonly itemId?: string
 /** How the person shows something on an embedded view: they press the part they mean, or draw over it. */
 export type UiEmbedMarkWay = "part" | "drawing";
 /**
- * What the person showed on an embedded view. A part goes by what it is called there, where its element stands in that page, and the words in it;
+ * What the person showed on an embedded view. A part goes by what it is called there, where its element stands in that page, and the words in it, and by which kind of element it is (`element`) and which of those in view (`nth`, from 1);
  * a drawing is a picture of the view as it looked, with what they drew on it.
  */
-export type UiEmbedMark = { readonly kind: "part"; readonly name: string; readonly path: string; readonly words: string } | { readonly kind: "drawing"; readonly picture: Blob };
+export type UiEmbedMark = { readonly kind: "part"; readonly name: string; readonly path: string; readonly words: string; readonly element: string; readonly nth: number } | { readonly kind: "drawing"; readonly picture: Blob };
 
 // What a plugin page may ask about installing a package (`UiPluginClientHost.packageInstall`), published through the
 // `platform/ui` subpath. The preview, the person's choices, the keys they type and every write stay with the trusted shell and Host.

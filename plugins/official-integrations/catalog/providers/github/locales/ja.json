@@ -90,7 +90,7 @@
     "github.research.open-report": "パッケージレポートを開く",
     "github.does.things": "Issue・PR・リポジトリのファイル",
     "github.does.writes": "Issue・PR の管理、コメント、レビュー、マージ、チェックの再実行",
-    "github.does.watches": "未読の通知と、アシスタントが待っているプルリクエスト、チェック、Issue、リリース",
+    "github.does.watches": "未読の通知と、{assistant}が待っているプルリクエスト、チェック、Issue、リリース",
     "github.pull.reply": "GitHub · スレッドに返信",
     "github.pull.reply.help": "プルリクエストのコード上のスレッドに返信します。",
     "github.pull.comment": "GitHub · 行にコメント",

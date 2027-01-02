@@ -95,6 +95,17 @@ export interface SyncConflictsReadInput {
   readonly snapshot?: string;
 }
 
+/** Milliseconds on the service clock. Only superseded, unpinned drafts expire. */
+export interface SyncHistoryRetention {
+  pinned: boolean;
+  retainedUntil: number | null;
+}
+
+/** A text-only projection by the owner of the already decoded record. */
+export interface SyncHistoryProjection {
+  historyPreview?(key: string, value: unknown): import("../platform/plugin-sync.js").SavedWorkProduct | null;
+}
+
 export interface SyncHistoryReadInput {
   readonly namespace: string;
   /** Omit to list retained history keys; provide to list versions for that key. */

@@ -26,7 +26,7 @@ test("a work's older changes survive unrelated activity and visibility filtering
   // Identical timestamps exercise the insertion-order tie break.
   const save = (id: string, workId: string, space = "project-a", actor: string = person.actor_id) => f.ledger().saveChange({
     actor_id: actor, spaces: [space], change_id: id, memory_id: "m-" + id, text: id,
-    kind: "kept", by: "person", rule: null, reason: null, work: { work_id: workId, title: "Same title" },
+    kind: "kept", by: "person", rule: null, reason: null, work: { work_id: workId },
     at: "2026-01-01T00:00:00.000Z", undoable: false, undo: null, state: "active",
   });
   const work = "work's id";
@@ -244,7 +244,7 @@ test("M25: changes pushes down spaces and work_id past >900 later changes withou
         by: "person",
         rule: null,
         reason: null,
-        work: { work_id: `work-later-${i % 25}`, title: `Later Work ${i % 25}` },
+        work: { work_id: `work-later-${i % 25}` },
         at: ts,
         undoable: false,
         undo: null,

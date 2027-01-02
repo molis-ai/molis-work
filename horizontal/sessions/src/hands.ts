@@ -45,11 +45,11 @@ export class SessionHands {
     return readable.filter((_, at) => here[at]);
   }
 
-  /** Whether the tool is on this computer. Finding out starts it for a moment, and every round's list asks: a tool that is started is looked for anew. */
+  /** Whether the tool is on this computer and runs. Finding out starts it for a moment, and every round's list asks: a tool that is started is looked for anew. */
   private here(entry_id: ExternalToolId, directory: string): Promise<boolean> {
     const known = this.found.get(entry_id), now = nowDate(this.ports).getTime();
     if (known && now - known.at < LOOKS_AGAIN_MS) return known.here;
-    const here = this.ports.control!.ready(entry_id, directory, AbortSignal.any([])).then(failure => failure !== "tool_missing", () => false);
+    const here = this.ports.control!.ready(entry_id, directory, AbortSignal.any([])).then(failure => failure !== "tool_missing" && failure !== "tool_unusable", () => false);
     this.found.set(entry_id, { at: now, here });
     return here;
   }

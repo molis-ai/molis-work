@@ -377,7 +377,7 @@ function fileNumbers(events: readonly ModelEvent[], root?: string): Pick<SavedRo
 }
 
 async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["attempts"][number], events: readonly ModelEvent[], reads: SavedRoundReads, openings: Set<string>): Promise<SavedRoundRecord> {
-  const run = { session_id: index.ref.id, run_id: attempt.run_id! }, failures = await reads.failures(run), ends = await reads.ends(run, new Set(events.flatMap(event => event.type === "command-receipt" ? [event.callId] : [])));
+  const run = { session_id: index.ref.id, run_id: attempt.run_id! }, failures = await reads.failures(run), ends = await reads.ends(run, new Set(events.flatMap(event => event.type === "command-receipt" ? [event.callId] : event.type === "tool-call" && event.call.name === "start-command" ? [event.call.id] : [])));
   const original = originalInputOf(index, attempt.original_input?.ref ?? attempt.original_input_ref), { stop_intent, stop_reason, stop_category, capability_words, timing, frozen } = attempt;
   // C-02: this copy leaves the device, so a key someone wrote is taken out of every text in it as the SDK takes it out of the events. The words here stay as written.
   const words = Object.fromEntries(Object.entries(capability_words ?? {}).map(([id, one]) => [id, { ...one, title: redactText(one.title), provider: { ...one.provider, title: redactText(one.provider.title) } }]));
@@ -397,7 +397,8 @@ async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["atte
 /** A check still running when the Host stopped has no result, and will have none. */
 const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
 /** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02), and so does what is only kept to check it later. */
-const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}) })) });
+const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
+  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactText(run.errors.first.text) } } } : {}) })) });
 const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) && checks.runs.every(run => text(run?.run_id) && text(run.check_id) && text(run.display_name) && text(run.at) && AGENT_CHECK_MOMENTS.includes(run.when)
   && AGENT_CHECK_STATES.includes(run.state) && optional(run.reason, (reason: AgentCheckReason) => AGENT_CHECK_REASONS.includes(reason)) && Array.isArray(run.files) && run.files.every(text) && optional(run.exit_code, Number.isInteger));
 

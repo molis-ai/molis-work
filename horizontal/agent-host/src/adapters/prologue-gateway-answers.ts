@@ -46,7 +46,34 @@ export function gatewayAnswers(isGateway: (credentialRef: { readonly id: string 
       const said = (name: string) => REJECTION.map(at => rejection[at + name]);
       const code = said("code").find(value => typeof value === "string"), retryable = said("retryable").find(value => typeof value === "boolean");
       if (answer && (code !== undefined || retryable !== undefined)) answer.error = { ...(code === undefined ? {} : { code }), ...(retryable === undefined ? {} : { retryable }) };
-      return { sendAgain: retryable === true && FEES.flatMap(said).every(fee => fee === undefined || fee === "0" || fee === 0) };
+      const fees = FEES.flatMap(said).filter(fee => fee !== undefined);
+      const allowed = said("retryable").every(flag => flag === undefined || flag === true);
+      const stopped = said("code").some(value => value === "CLIENT_CANCELLED" || value === "TEAM_AI_CANCELLED" || value === "UPSTREAM_CHARGED");
+      return { sendAgain: !stopped && status !== 499 && allowed && retryable === true && fees.length > 0 && fees.every(fee => fee === "0" || fee === 0) };
     },
+  };
+}
+
+/** HTTP 200 can end in a gateway error before any assistant delta. Read only the
+ * structured error event, across transport chunks, without retaining the answer. */
+export function gatewayStreamErrors(): ((chunk: string) => void) | undefined {
+  const answer = heard.getStore();
+  if (!answer) return undefined;
+  let tail = "";
+  return chunk => {
+    const events = (tail + chunk).split(/\r?\n\r?\n/u);
+    tail = events.pop()!.slice(-4096);
+    for (const event of events) {
+      if (!event.startsWith("event: error")) continue;
+      const lines = event.split(/\r?\n/u);
+      if (lines[0] !== "event: error") continue;
+      const data = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5)).join("\n");
+      try {
+        const detail = JSON.parse(data);
+        if (detail?.code === "UPSTREAM_CHARGED" && detail.retryable === false) {
+          answer.error = { code: "UPSTREAM_CHARGED", retryable: false };
+        }
+      } catch { /* The runtime handles malformed provider frames. */ }
+    }
   };
 }

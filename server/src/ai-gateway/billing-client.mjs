@@ -230,7 +230,7 @@ export function buildSettleCapRequest({
   }, {
     mode: 'CAP_TO_HOLD',
     requestedUnits: requireAmountString(requestedUnits),
-    procurement,
+    procurement: { ...procurement, terminationReason: procurement.terminationReason ?? 'UNKNOWN' },
   });
   return {
     holdId,
@@ -357,7 +357,7 @@ export async function readSubscription(env, bearer, ownerKind, ownerId) {
   const origin = typeof env.BILLING_ORIGIN === 'string' ? env.BILLING_ORIGIN.replace(/\/+$/u, '') : '';
   if (origin) {
     try {
-      const response = await fetch(`${origin}/api/v1/subscriptions?${params}`, {
+      const response = await (env.fetchImpl ?? fetch)(`${origin}/api/v1/subscriptions?${params}`, {
         method: 'GET',
         redirect: 'manual',
         headers: { Authorization: bearer },

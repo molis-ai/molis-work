@@ -1,3 +1,4 @@
+import { renderAssistantShown } from "./assistant-shown.js";
 import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -137,7 +138,7 @@ function languageAsset(tag: UiLanguageTag): LanguageAsset | null {
 export function renderLanguageHead(htmlLang: string): string {
   const language = WORKBENCH_LANGUAGES.languages.find(row => row.html_lang === htmlLang || row.tag === htmlLang);
   const asset = language && languageAsset(language.tag);
-  return asset ? `<script data-ui-language-resource src="${asset.href}"></script>` : "";
+  return asset ? `${renderAssistantShown()}<script data-ui-language-resource src="${asset.href}"></script>` : "";
 }
 
 export interface InlinePageText { readonly slot: string; readonly producer: string; readonly packs: readonly UiLocalePack[] }

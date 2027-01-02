@@ -172,6 +172,7 @@ export class AIBillingGuard {
       const next = {
         ...state,
         phase: state.phase === 'done' ? 'done' : 'settling',
+        terminationReason: body.terminationReason ?? state.terminationReason ?? 'UNKNOWN',
         statusHint: typeof body.status === 'string' ? body.status : state.statusHint,
         errorCodeHint: typeof body.errorCode === 'string' || body.errorCode === null
           ? body.errorCode
@@ -185,6 +186,7 @@ export class AIBillingGuard {
       if (state && !sameIdentityField(state, body)) return jsonResponse({ error: 'IDENTITY_MISMATCH' }, 409);
       await this.store.put(STATE_KEY, {
         phase: 'done',
+        terminationReason: body.terminationReason ?? state?.terminationReason ?? 'UNKNOWN',
         requestId: body.requestId ?? state?.requestId ?? null,
         attemptId: body.attemptId ?? state?.attemptId ?? null,
       });
@@ -205,6 +207,7 @@ export class AIBillingGuard {
   async markDone(state) {
     await this.store.put(STATE_KEY, {
       phase: 'done',
+      terminationReason: state?.terminationReason ?? 'UNKNOWN',
       requestId: state?.requestId ?? null,
       attemptId: state?.attemptId ?? null,
     });
@@ -278,6 +281,7 @@ export class AIBillingGuard {
         state.lastActivityAt = latest.lastActivityAt;
       }
       if (latest.phase === 'settling') state.phase = 'settling';
+      if (latest.terminationReason) state.terminationReason = latest.terminationReason;
       if (typeof latest.statusHint === 'string') state.statusHint = latest.statusHint;
       if (typeof latest.errorCodeHint === 'string' || latest.errorCodeHint === null) {
         state.errorCodeHint = latest.errorCodeHint;
@@ -325,7 +329,7 @@ export class AIBillingGuard {
       try {
         const existing = await readLedgerRow(this.env.DB, identity);
         if (existing) {
-          await this.markDone(state);
+          await this.markDone({ ...state, terminationReason: existing.termination_reason });
           return;
         }
         // A persisted receipt without a ledger row always needs CAP_TO_HOLD closure;

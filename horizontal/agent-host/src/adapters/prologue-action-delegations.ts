@@ -112,6 +112,7 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
     case "formation-off": return feedback("memoryOff");
     case "suggestion-off": return feedback("memorySuggestionsOff");
     case "incognito": return feedback("memoryIncognito");
+    case "cleared": return feedback("memoryCleared");
     default: return feedback(error.code === "memory.off" ? "memoryOff" : "memoryDenied");
   }
 }

@@ -84,10 +84,10 @@ interface NotedPorts {
   opened?(): void;
   signal?: AbortSignal;
 }
-/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, or in this same line elsewhere on the page. */
+/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, in the settings, or in this same line elsewhere on the page. */
 export const changedElsewhere = (event: Event, mine: object): boolean => {
   const { from, noted } = (event as CustomEvent<{ from?: string; noted?: object }>).detail ?? {};
-  return from === "memory" || noted !== undefined && noted !== mine;
+  return from !== undefined || noted !== undefined && noted !== mine;
 };
 export function notedAnswers({ post, find, reload: reread, opened, signal: portSignal }: NotedPorts) {
   const mine = {}, timers = new Map<string, number>();

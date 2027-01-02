@@ -28,7 +28,7 @@ evidence: in every draft, what it rests on, as one or more pairs. source_id: the
 suggested_basis: explicit when text says what the quote says, only tidied up. inferred when they did not say it outright and you concluded it; draft that only when the quote clearly supports it.
 slot_id: from destinations, by kind. What you draft applies only where this work belongs; never write in text that it applies elsewhere.
 card: the id from cards whose keeps line fits. Omit it when none does.
-applies_when.task: the situation it is limited to, such as writing a weekly report. Omit it when there is none. If the destination has a task, copy it exactly or omit it.
+applies_when.task: the situation it is limited to, such as writing a weekly report. Name it in text as well, for text is often read alone. Omit it when there is none. If the destination has a task, copy it exactly or omit it.
 until: the last day it holds, when they said it is only for a while. Naming the day in text is not enough: this field is what ends it. The day is never before said_on, so near the end of a year look at the year too. Such an exception is a new draft and never replaces the lasting one.
 check_first: true when it may well have changed by the time it is used, such as a permission, a quota, a price, a version or who is on duty; how the person lives or likes things done is not of this kind. Then say in text which day it was so.
 

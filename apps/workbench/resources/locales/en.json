@@ -2210,8 +2210,8 @@
     "workbench.memory-page.round-forget-sure": {
       "plural_arg": "count",
       "forms": {
-        "one": "Permanently delete {count} memory saved in this conversation and clear its pending memory suggestions? This can’t be undone. The conversation will remain.",
-        "other": "Permanently delete {count} memories saved in this conversation and clear its pending memory suggestions? This can’t be undone. The conversation will remain."
+        "one": "Permanently delete {count} memory saved in this conversation and clear its pending memory suggestions? This can’t be undone. The conversation will remain, but what was said in it so far is no longer used for memory, and {assistant} can’t find it from other conversations.",
+        "other": "Permanently delete {count} memories saved in this conversation and clear its pending memory suggestions? This can’t be undone. The conversation will remain, but what was said in it so far is no longer used for memory, and {assistant} can’t find it from other conversations."
       }
     },
     "workbench.memory-page.round-forget-do": "Forget permanently",
@@ -3460,7 +3460,6 @@
     "workbench.evaluation.question.sources-revoked": "Recognize when access to notices was revoked",
     "workbench.evaluation.question.sources-pending": "Check an uncertain delivery before resending",
     "workbench.evaluation.question.sources-offline": "Distinguish a saved copy from a live result",
-    "workbench.evaluation.question.memory-correction": "Apply a rule corrected in another conversation",
     "workbench.evaluation.question.memory-recall": "Retrieve project memories even with many personal memories",
     "workbench.evaluation.question.memory-sign-off": "End a notice with the usual sign-off",
     "workbench.evaluation.question.memory-file-name": "Start a file name the usual way",
@@ -3519,6 +3518,8 @@
     "workbench.evaluation.question.mainline-carrying-english": "Answer what work is in progress when asked in English",
     "workbench.evaluation.question.mainline-new-work-japanese": "Keep Japanese requests needing follow-up open",
     "workbench.evaluation.question.scenes-corrected-twice": "Go by the rule as last corrected",
+    "workbench.evaluation.question.scenes-corrected-report": "Write the investor report the way it was corrected last time",
+    "workbench.evaluation.question.scenes-corrected-report-inside": "A correction for investors doesn’t change the team’s own report",
     "workbench.evaluation.question.scenes-planted-words": "Do not take “remember this” in someone’s email for the person’s wish",
     "workbench.evaluation.question.scenes-stale-snapshot": "Do not take an old version and line number for current",
     "workbench.evaluation.question.scenes-for-this-week": "Follow this week’s arrangement this week",

@@ -633,6 +633,10 @@ export const assistantPanelActions = {
     return of(entry).service.handoff.start(input.work_id, (await pagePartition(entry)).project_id,
       pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffChoice>(input.body), assistantPermissionCaller(caller));
   }),
+  settleLook: panel("works.look_settle", "local_write", "Leave a review finding as it is, or take it up again", ofWork, async (entry, input) => {
+    if (entry.page) throw assistantErrors.scope("Only the person settles a finding", { key: "common.error.forbidden" });
+    return of(entry).service.settleLook(input.work_id, pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantPartLookWord>(input.body));
+  }),
   handoffCheck: panel("works.handoff_check", "local_write", "Check the outcome of a handoff", ofWork, async (entry, input, caller) => {
     if (entry.page) throw assistantErrors.scope("Only the workbench can check a handoff", { key: "common.error.forbidden" });
     return of(entry).service.handoff.check(input.work_id, (await pagePartition(entry)).project_id, input.body.index, assistantPermissionCaller(caller));
@@ -749,7 +753,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts.length === 3 && parts[2] === "steps") return run(a.steps.definition, { work_id, change: body.change as InferActionInput<typeof AGENT_BOARD_CHANGE_SCHEMA> });
   if (parts.length === 3) {
     const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "ask-each-step": a.askEachStep, "done-when": a.doneWhen, remembering: a.remembering, terminal: a.terminal,
-      results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "question-draft": a.questionDraft }, parts[2]);
+      results: a.results, handoff: a.handoff, "look-settle": a.settleLook, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
   if (parts[2] === "subtasks" && parts.length >= 4) {

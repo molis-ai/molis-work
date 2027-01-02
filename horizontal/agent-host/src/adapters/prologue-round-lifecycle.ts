@@ -466,10 +466,11 @@ export function resultSubmissionTool(schema: NonNullable<AgentRoleDeclaration["r
     run: async ({ origin, args, signal }) => {
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.submitSession, select));
       assertJsonMatches(schema, args, (_kind, reason) => { throw new Error(reason); });
-      const refused = origin.run === undefined ? undefined : await refuse?.(args as Record<string, unknown>, { session_id: sessionId, run_id: origin.run });
-      if (refused !== undefined) throw new Error(refused);
+      const held = origin.run === undefined ? undefined : await refuse?.(args as Record<string, unknown>, { session_id: sessionId, run_id: origin.run });
+      if (typeof held === "string") throw new Error(held);
       await beforeEffect();
       signal?.throwIfAborted();
+      await held?.keep();
       return toolReply(TOOL_PROMPTS.submitReceipt, select);
     },
   };

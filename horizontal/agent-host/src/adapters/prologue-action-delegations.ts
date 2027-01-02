@@ -322,7 +322,7 @@ async function supplyInformation(args: Record<string, unknown>, { signal, dispat
 /** The delegation tools, each a thin call into the caller's delegation (which owns limits and the works themselves). */
 export function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
   const tool = delegationTool(given, guarded, feedback, "noDelegate");
-  const receipt = (work: AgentDelegatedWork) => work.taken_back ? { ...work, note: feedback("delegateTakenBack") } : work;
+  const receipt = (work: AgentDelegatedWork) => work.taken_back ? { ...work, note: feedback("delegateTakenBack") } : work.review ? { ...work, note: feedback("delegateReviewed") } : work;
   return {
     [DELEGATION_TOOLS.start]: tool(async (delegate, args, { signal, dispatchWrite, callId }) => {
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
@@ -345,7 +345,8 @@ export function delegationExecutors(given: Gateway["client"]["delegate"], guarde
       const permit = role ? await delegate.permit?.({ ...handed, role, ...(folder ? { folder } : {}) }, signal) : undefined;
       const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ ...handed, ...(role ? { role } : {}), ...(permit ? { permit } : {}),
         ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(callId ? { call_id: callId } : {}) }, signal));
-      return JSON.stringify({ delegated: receipt(started), ...(started.taken_back ? {} : { note: feedback("delegated") }) });
+      // One that is over already has brought its result along: nothing of it comes back later.
+      return JSON.stringify({ delegated: receipt(started), ...(started.taken_back || started.result_run_id !== undefined ? {} : { note: feedback("delegated") }) });
     }),
     [DELEGATION_TOOLS.check]: tool(async (delegate, args, { signal }) => {
       if (args.report !== undefined) {

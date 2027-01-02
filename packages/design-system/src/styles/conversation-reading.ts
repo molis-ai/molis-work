@@ -145,12 +145,23 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   .mw-turn-end__name > small { font-size: 12px; line-height: 18px; }
   .mw-turn-end__act, .mw-turn-end__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .mw-turn-end__act { margin: 14px 0 6px 20px; }
+  .mw-turn-end__act[data-alone] { margin: 4px 0; }
+  .mw-turn-end__act > span { flex: 0 1 auto; min-width: 0; }
   .mw-turn-end__acts { margin-top: 8px; }
   .mw-turn-end__line { display: flex; flex-wrap: wrap; gap: 0 22px; }
   .mw-turn-end__left + .mw-turn-end__line { margin-top: 10px; }
   .mw-turn-end__line > .mw-turn-end__fact { display: inline-flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 7px; box-sizing: border-box; min-height: 28px; padding-block: 4px; font-variant-numeric: tabular-nums; }
   button.mw-turn-end__fact:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
   .mw-turn-end .mw-did__behind > p { margin: 0; max-width: 60ch; }
+  .mw-look__proof p { max-width: 60ch; margin: 0 0 8px; line-height: 1.75; }
+  .mw-look__proof > p:first-child { color: var(--ink); }
+  .mw-look__low { color: var(--muted); }
+  .mw-turn-end + .mw-look__low { max-width: 60ch; margin: 6px 0 0 20px; font-size: 13px; line-height: 20px; }
+  .mw-look__proof > .mw-look__output { max-height: 280px; margin: 0 0 8px; overflow: auto; }
+  .mw-look__code { max-width: 60ch; max-height: 280px; margin: 0 0 8px; padding: 8px 0; overflow: auto; border-radius: 10px; background: var(--surface-soft); font: 12px/1.7 var(--font-mono, ui-monospace, monospace); }
+  .mw-look__code > span { display: block; padding: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mw-look__code > [data-kind=added] { background: color-mix(in srgb, var(--green) 9%, transparent); }
+  .mw-look__code > [data-kind=removed] { background: color-mix(in srgb, var(--red) 9%, transparent); }
   .mw-turn-end__foot > .mw-check-row { min-height: 28px; margin-inline: 8px; gap: 10px; color: var(--muted); font-size: 13px; }
   .mw-turn-end__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-inline-start: -8px; }
   * + .mw-turn-end__foot { margin-top: 6px; }

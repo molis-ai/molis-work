@@ -117,7 +117,7 @@ export function notedAnswers({ post, find, reload: reread, opened, signal: portS
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: MemoryKept) => {
     if (!KEPT.has(change.kind)) { await ask(`/changes/${encodeURIComponent(change.change_id)}/undo`); await reload(); return; }
-    const { forget_id, until } = await ask("/forget", { memory_ids: [change.memory_id] }) as MemoryForgetting, over = Date.parse(until);
+    const { forget_id, until } = await ask("/forget", { memory_ids: [change.memory_id], taken_back: true }) as MemoryForgetting, over = Date.parse(until);
     forgotten.set(change.change_id, { forget_id, until: over, text: change.text });
     clearTimer(change.change_id);
     if (!disposed) {

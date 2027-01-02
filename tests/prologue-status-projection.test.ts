@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   applyUnknownCommandOutcomes,
+  commandReceipts,
   PrologueAgentAdapter,
   type PrologueRuntimePort,
   type PrologueEvent,
@@ -74,6 +75,62 @@ test("a round read back after a restart takes each receipt once, and tries one i
     const last = await read();
     assert.deepEqual([last.ends, last.asked], [[0, 7, 7], []]);
     assert.deepEqual(heard, [[0, 7, undefined], [0, 7, 7]], "who follows the round hears what a read learned, once");
+  } finally { await adapter.close(); }
+});
+
+test("a read of a round finds every receipt in one pass through it, and one that is missing, mismatched or doubled costs the others nothing", async () => {
+  const run_id = "one-pass", root = { kind: "authorized-root", id: "root", revision: 1 }, session = { kind: "session", id: ref.session_id, revision: 1 };
+  const kept = new Map<string, unknown>();
+  const wrote = (callId: string, exitCode: number, resource = callId): PrologueEvent => {
+    const effectRef = { kind: "effect", id: resource, revision: 1 };
+    kept.set(resource, { kind: "workspace-command-receipt", version: 1, rootRef: root, executable: "test", argv: [],
+      receipt: { commandId: resource, effectRef, exitCode, stdout: resource, stderr: "", truncated: false, timedOut: false, cancelled: false } });
+    return { type: "command-receipt", callId, commandId: resource, effectRef, receiptRef: { kind: "resource", id: resource, revision: 1 } };
+  };
+  const receipts: Record<string, PrologueEvent[]> = { passed: [wrote("passed", 0)], failed: [wrote("failed", 7)], missing: [wrote("missing", 0)],
+    mismatched: [wrote("mismatched", 0)], doubled: [wrote("doubled", 0), wrote("doubled", 0, "doubled-again")] };
+  const missing = kept.get("missing"), mismatched = kept.get("mismatched");
+  kept.delete("missing");
+  kept.set("mismatched", { ...mismatched as object, rootRef: { ...root, id: "another-root" } });
+  const events: PrologueEvent[] = [...Object.entries(receipts).flatMap(([id, written]): PrologueEvent[] => [
+    { type: "tool-call", call: { id, name: "run-command" } },
+    ...written,
+    { type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0" },
+  ]), { type: "completed" }];
+  const elsewhere = [wrote("passed", 3, "passed-elsewhere")];
+  let passes = 0;
+  const bytesOf = (id: string) => new TextEncoder().encode(JSON.stringify(kept.get(id)));
+  const port = commandReceipts({
+    index: { read: async () => ({ ref: session, attempts: [run_id, "another-round"].map(id => ({ run_id: id, root_ref: root })) }) },
+    state: { commandEvents: new Map() },
+    runtime: {
+      sessions: { open: async () => ({ terminalRuns: async () => [run_id, "another-round"].map(id => ({ kind: "run", id, revision: 1 })),
+        replay: async (run: { id: string }) => { passes++; return run.id === run_id ? events : elsewhere; } }) },
+      resources: {
+        inspect: (resource: { id: string }) => kept.has(resource.id) ? { ref: resource, byteLength: bytesOf(resource.id).byteLength } : undefined,
+        readChunk: async (resource: { id: string }, offset: number) => ({ offset, bytes: bytesOf(resource.id).slice(offset), done: true }),
+      },
+    },
+  } as unknown as Parameters<typeof commandReceipts>[0]);
+  const saved = { ref: { session_id: ref.session_id, run_id }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "One pass", owner, runs: [saved] }) },
+    ...port, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  const read = async () => { passes = 0; const view = await adapter.read(saved.ref); return [view.activity.map(item => item.command_end), passes]; };
+  try {
+    assert.deepEqual(await read(), [[0, 7, undefined, undefined, undefined], 1]);
+    kept.set("missing", missing);
+    kept.set("mismatched", mismatched);
+    assert.deepEqual(await read(), [[0, 7, 0, 0, undefined], 1], "the ones that could not be read are looked for again, together");
+    passes = 0;
+    const output = (call_id: string) => adapter.readCommandOutput(ref, { run_id, call_id });
+    assert.equal((await output("failed")).stdout, "failed", "one asked for alone is read as before");
+    await assert.rejects(output("doubled"), /multiple runs/);
+    await assert.rejects(output("never-ran"), { code: "agent.command_receipt_unknown" });
+    assert.equal(passes, 3, "one asked for later looks at the round as it then is");
+    const both = await Promise.all([run_id, "another-round"].map(id => port.readCommandOutput(ref.session_id, { run_id: id, call_id: "passed" })));
+    assert.deepEqual(both.map(one => one.exit_code), [0, 3], "an id two rounds used is each round's own");
   } finally { await adapter.close(); }
 });
 

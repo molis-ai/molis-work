@@ -268,7 +268,15 @@ test("117-5 a successful empty report, a missing report and an interrupted look 
     ["failed", false, "failed"], ["stopped", false, "stopped"], ["needs-check", false, "unknown"]] as const) {
     const b = bench(), work = await b.arrive();
     const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date(), { lookOver: b.looks.over } as never, new AbortController().signal);
-    const handler = assistantRunningRegistration(() => ({ running: () => [] }) as never, () => ({ gate: b.gate, looks: b.looks, enabled: () => true })).handlers[0]!;
+    const handler = assistantRunningRegistration(
+      () => ({ running: () => [] }) as never,
+      () => ({ gate: b.gate, looks: b.looks, enabled: () => true }),
+      () => ({
+        standingIn: async projectId => { assert.equal(projectId, PROJECT); return []; },
+        withdraw: async () => assert.fail("reading a look must not stop a wait"),
+      }),
+      id => b.store.changeWaits.get(id),
+    ).handlers[0]!;
     const last = async () => (await handler.handle(b.caller, {}) as { items: { last: { state: string } }[] }).items[0]!.last.state;
     if (submit) await b.handIn();
     notices.notice(work, "running");

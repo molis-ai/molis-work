@@ -42,7 +42,7 @@ test("each kind of work object has at most one owner that pins it, and every pin
   assert.deepEqual(undeclared, []);
   assert.deepEqual([...pinners.keys()].sort(), [
     "brief", "cognia_domain", "cognia_material", "cognia_source", "dataset", "feed_rule", "form", "generated_image", "goal",
-    "image_job", "jelly_item", "jelly_note", "lingguang_spark", "pages_document", "presentation", "risk", "source", "todo_item", "workflow",
+    "image_job", "jelly_item", "lingguang_spark", "pages_document", "presentation", "risk", "source", "todo_item", "workflow",
   ]);
 });
 

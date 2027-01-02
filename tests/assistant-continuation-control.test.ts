@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -59,7 +60,7 @@ test("assistant web shutdown while the schedule loads leaves no job subscribers"
     attached.resolve(pending);
     return pending;
   });
-  attachWebAssistant(listenerAttachments(server).closed, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en");
+  attachWebAssistant(listenerAttachments(server).closed, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en", { every: () => () => undefined } as never);
   await f.entered;
   server.emit("close");
   f.release();
@@ -768,4 +769,32 @@ test("P1-11: stopping a work skips recovered reconcile-required SDK helpers with
     helpersByRun.set(strictRun.run_id, [makeHelper(strictRun, id, { state: "running" })]);
     await assert.rejects(service.control(strictWork.work_id, { kind: "stop" }), expected);
   }
+});
+
+test("120-4 while something a conversation waits for is called off only that it has nothing left to wait for is not told as done: what it asks, and how a round ended, is", async () => {
+  const work = { work_id: "w", title: "报价", scope: { project_id: "p" }, executor: { kind: "assistant" } }, observed = new Map([["w", "waiting"]]), raised: string[] = [], text = { owner: "workbench", key: "workbench.assistant-notice.waited-revoked" };
+  let state = "waiting", run_id = "r1";
+  const store = { observed: { of: (_actor: string, id: string) => observed.get(id) ?? null, set: (_actor: string, id: string, now: string) => observed.set(id, now) }, rounds: () => [{ run_id }], get: () => work,
+    notices: { raise: (kind: string, _partition: string, told: { text: { key: string } }) => { raised.push(`${kind}:${told.text.key.split(".").at(-1)}`); return true; }, over: () => 0, standing: () => [], stands: () => false, told: () => false, settle: () => 0, all: { close: () => 0 } } };
+  const notices = new AssistantNotices(store as never, {} as never, "person", () => new Date(), { phases: new Map(), rewinding: new Set(), news: new Map(), assistantPart: async () => ({ sourceViews: [] }), stateSafely: async () => state, scheduled: { lost: () => false }, delegations: { underWay: async () => false },
+    continuations: { personsWaits: async () => [], waiting: async () => [], fromParts: async () => null } } as never, new AbortController().signal);
+  const calledOff = async (meanwhile: string) => {
+    observed.set("w", "waiting"); raised.length = 0;
+    await notices.calledOff(work as never, async () => { state = meanwhile; notices.notice(work as never, meanwhile as never); return true; }, text as never);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return [...raised].sort();
+  };
+  assert.deepEqual(await calledOff("completed"), ["stuck:waited-revoked"]);
+  assert.deepEqual(await calledOff("waiting-input"), ["confirm:waiting-input", "stuck:waited-revoked"]);
+  assert.deepEqual(await calledOff("failed"), ["stuck:waited-revoked", "unfinished"].map(one => one === "unfinished" ? "stuck:failed" : one).sort());
+  // The round that was under way as it began is done meanwhile.
+  observed.set("w", "running"); raised.length = 0;
+  await notices.calledOff(work as never, async () => { state = "completed"; notices.notice(work as never, state as never); return true; }, text as never);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([...raised].sort(), ["done:completed", "stuck:waited-revoked"]);
+  // Another round began meanwhile, and that one is done.
+  observed.set("w", "running"); raised.length = 0;
+  await notices.calledOff(work as never, async () => { run_id = "r2"; state = "completed"; return true; }, text as never);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([...raised].sort(), ["done:completed", "stuck:waited-revoked"]);
 });

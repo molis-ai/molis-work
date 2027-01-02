@@ -112,6 +112,30 @@ export async function checkWorkspaceFile(
   }
 }
 
+/**
+ * A mark that changes when the file does, and when it last changed or came to be at its place: told by its entry alone, without opening it, under
+ * the checks `readWorkspaceFile` makes.
+ */
+export async function workspaceFileMark(
+  query: { workspace_id: string; path: readonly string[] },
+  workspaces: readonly ProjectWorkspaceRef[],
+  options?: WorkspaceFileReadOptions,
+): Promise<{ readonly outcome: "file"; readonly mark: string; readonly changed_at: string } | { readonly outcome: "missing" | "denied" | "unsupported" }> {
+  const segments = parseFilePath(query.path);
+  const workspace = workspaces.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
+  if (!workspace) return { outcome: "denied" };
+  try {
+    const resolved = await resolveTargetInside(workspace.canonical_path, segments), status = authorizeResolved(resolved, workspace.workspace_id, options);
+    if (status !== "found") return { outcome: status };
+    // Not followed again: a path swapped for a link after it was resolved is not the file.
+    const seen = await fs.lstat((resolved as Extract<ResolvedTarget, { kind: "found" }>).path, { bigint: true });
+    if (!seen.isFile()) return { outcome: "unsupported" };
+    return { outcome: "file", mark: `${seen.size}:${seen.mtimeNs}:${seen.ino}`, changed_at: new Date(Number(seen.mtimeMs > seen.ctimeMs ? seen.mtimeMs : seen.ctimeMs)).toISOString() };
+  } catch (error) {
+    return probeFailure(error);
+  }
+}
+
 /** Read-only adapter; Projects remains the owner of the live workspace membership. */
 export async function readWorkspaceFile(
   query: WorkspaceFileQuery,

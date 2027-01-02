@@ -61,7 +61,7 @@ export async function admitTeamAi(request, admit, teamId) {
     body = await response.json();
   } catch { throw new GatewayError(503, 'AUTH_UNAVAILABLE'); }
   if (status === 200) {
-    if (typeof body?.userId === 'string' && body.teamId === teamId) return body.userId;
+    if (typeof body?.userId === 'string' && body.teamId === teamId) return body;
     throw new GatewayError(403, 'FORBIDDEN');
   }
   const code = typeof body?.error === 'string' ? body.error : null;
@@ -69,4 +69,21 @@ export async function admitTeamAi(request, admit, teamId) {
   if (status === 429) throw new GatewayError(429, code ?? 'SYNC_RATE_LIMITED', {retryable: true});
   if (status >= 400 && status < 500) throw new GatewayError(403, code ?? 'FORBIDDEN');
   throw new GatewayError(503, code ?? 'AUTH_UNAVAILABLE');
+}
+
+export async function proofRevoked(db, proof) {
+  if (!proof || typeof proof !== 'object' || typeof proof.space !== 'string'
+      || typeof proof.userId !== 'string' || !proof.versions || typeof proof.versions !== 'object') {
+    return true;
+  }
+  const rows = await db.prepare(
+    'SELECT scope, version FROM team_revocations WHERE space=? AND user_id=?',
+  ).bind(proof.space, proof.userId).all();
+  const current = new Map((rows?.results ?? []).map(row => [row.scope, row.version]));
+  for (const [scope, expected] of Object.entries(proof.versions)) {
+    if (!Number.isSafeInteger(expected)) return true;
+    const actual = current.get(scope);
+    if (actual !== undefined && actual !== expected) return true;
+  }
+  return false;
 }

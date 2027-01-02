@@ -6,7 +6,7 @@ import { excludedKnowledgeCards, isOrPart, type ExcludedKnowledgeCard } from "@m
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { BackgroundTasksReadResult, HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { toldOnce } from "@molis-ai/molis-work-contracts/services/work-line";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -19,7 +19,9 @@ import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, partitionOverviewL
 import { overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
+import { matchingActions } from "./local-host-project-line.js";
 import { localOwnerContext } from "./local-web-actions.js";
+import { projectStandingOf } from "./project-standing.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 
 /**
@@ -269,6 +271,7 @@ const FAMILY_WORD: Record<string, string> = {
 const familyOf = new Map<string, string>(STATE_RING_FAMILIES.flatMap(family => family.states.map(state => [state, family.key] as const)));
 /** The states of a task being done or taking its turn: work a restart cuts short, and a reason not to put the project to sleep. */
 const UNDER_WAY = new Set(["running", "waiting", "syncing", "retrying"]);
+const underWay = (task: { readonly state: StateRingState }) => UNDER_WAY.has(familyOf.get(task.state) ?? "");
 /** The states that hold only while this Host process runs: a row in one written before it started was cut off. */
 const PROCESS_BOUND = new Set(["running", "answer", "paused"]);
 /** How long an ended task that reports to the Assistant stays listed after it ended (`reports_to`). */
@@ -347,24 +350,33 @@ export async function homeBackgroundTasks(source: HomeOverviewSource, partitions
 /**
  * The Home's list of background tasks as this Host serves it: every partition's overview rows, and the tasks of the Host's own providers
  * (the Assistant's work: not a plugin, so not in the overview, V17 point 5), asked as before in each project open now and never opening
- * one. Nothing before the Home catalog is bound.
+ * one. Nothing before the Home catalog is bound. One that stands as it did when it had nothing under way is not asked again: a page that shows
+ * this list asks at every change, and each time every open project was asked.
  */
+const systemTasks = new WeakMap<MolisWorkLocalHost, Map<string, { readonly stood: string; readonly read: BackgroundTasksReadResult }>>();
 async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<CollectedBackgroundTasks> {
   const source = hostOverviewSource(host);
   if (!source) return { tasks: [], issues: [] };
   const partitions = await host.partitions(), names = new Map(partitions.map(partition => [partition.project_id, spaceName(partition)]));
   const opened = host.projects().filter(row => row.state !== "closing");
   const readable = new Set(host.overviewReadable(overviewPerson, opened.map(row => row.project_id)));
+  const known = systemTasks.get(host) ?? new Map<string, { stood: string; read: BackgroundTasksReadResult }>(), standing = projectStandingOf(host);
+  systemTasks.set(host, known);
+  for (const id of known.keys()) if (!opened.some(row => row.project_id === id)) known.delete(id);
   const [overview, own] = await Promise.all([homeBackgroundTasks(source, partitions), Promise.all(opened.filter(row => readable.has(row.project_id)).map(async (reference): Promise<HomeBackgroundTasksReadResult> => {
     // A source that could not be read stays in the answer as an issue (QEA-14): an empty list alone never says there is no work.
-    let read: Awaited<ReturnType<typeof readBackgroundTasks>>;
+    const stood = standing(reference), kept = known.get(reference.project_id);
+    let read: BackgroundTasksReadResult;
     try {
-      read = await host.withProject(reference, async () => {
+      // Quietly: looking at this list must not keep every open project awake.
+      read = kept?.stood === stood ? kept.read : await host.quietly(() => host.withProject(reference, async () => {
         const caller = await localOwnerContext(host, reference), client = host.actionClient(reference);
-        const views = (await client.discover({ ...caller, query_only: true })).filter(view => view.provider.kind === "system");
+        const views = await matchingActions(client, { ...caller, query_only: true }, ({ action }, provider) => provider.kind === "system" && action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE);
         return readBackgroundTasks(caller, client, views);
-      });
+      }));
+      if (read.issues.length || read.tasks.some(underWay)) known.delete(reference.project_id); else known.set(reference.project_id, { stood, read });
     } catch (error) {
+      known.delete(reference.project_id);
       return { tasks: [], issues: [{ project_id: reference.project_id, source: null, code: error instanceof ActionError ? error.code : "actions.execution_failed" }] };
     }
     return {
@@ -373,9 +385,9 @@ async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<Collect
       issues: read.issues.map(issue => ({ project_id: reference.project_id, source: issue.source, code: issue.code })),
     };
   }))]);
-  const systemTasks = own.flatMap(part => part.tasks);
-  return { tasks: [...overview.tasks, ...systemTasks].sort(byUpdated),
-    currentTasks: () => [...(overview.currentTasks?.() ?? overview.tasks), ...systemTasks].sort(byUpdated),
+  const ownTasks = own.flatMap(part => part.tasks);
+  return { tasks: [...overview.tasks, ...ownTasks].sort(byUpdated),
+    currentTasks: () => [...(overview.currentTasks?.() ?? overview.tasks), ...ownTasks].sort(byUpdated),
     ...(overview.refreshing && { updating: true, refreshing: overview.refreshing }), issues: [...overview.issues, ...own.flatMap(part => part.issues)] };
 }
 
@@ -410,5 +422,5 @@ export function backgroundTaskAttention(host: MolisWorkLocalHost) {
  */
 export async function backgroundWorkUnderWay(source: HomeOverviewSource, partition: HomeOverviewPartition): Promise<boolean> {
   const { tasks, updating } = await homeBackgroundTasks(source, [partition]);
-  return updating === true || tasks.some(task => UNDER_WAY.has(familyOf.get(task.state) ?? ""));
+  return updating === true || tasks.some(underWay);
 }

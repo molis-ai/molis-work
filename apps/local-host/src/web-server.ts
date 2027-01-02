@@ -309,7 +309,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
     }).service;
     closed.signal.addEventListener("abort", bindHomeAssistant(storageHome, assistant), { once: true });
-    attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed);
+    attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed, periodic);
     if (!fixture && catalogAccess) finishLeftOverDeletions(closed.signal, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
     const core: SpaceWebSurface = {
       handleRequest,

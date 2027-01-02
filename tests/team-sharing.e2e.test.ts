@@ -21,7 +21,7 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
   const source = new URL("../apps/workbench/src/browser/project-sharing.ts", import.meta.url);
   const bundled = await build({ stdin: { resolveDir: dirname(fileURLToPath(source)), contents:
     'export {bindProjectSharing,projectInvitations} from "./project-sharing.ts"; ' +
-    'export {bindMyWorkbench} from "./team-workbench.ts"; export {installTextForTest,t} from "@molis-ai/molis-work-plugin-sdk/ui";' },
+    'export {bindMyWorkbench} from "./team-workbench.ts"; export {teamAiPanel} from "./team-space-switcher.ts"; export {installTextForTest,t} from "@molis-ai/molis-work-plugin-sdk/ui";' },
     bundle: true, write: false, format: "iife", globalName: "Sharing" });
   const calls: Record<string, unknown>[] = [];
   let locale = "zh", taken = false, unanswered = false;
@@ -115,6 +115,7 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
       assert.equal(calls[1]?.role,"viewer");
       assert.equal(calls[1]?.membershipId,"mb");
       await page.click("fieldset details summary");
+      assert.equal(await page.evaluate("document.querySelector('fieldset details option[value=byok]') === null"), true);
       await page.evaluate("document.querySelector('fieldset textarea').value='Summarize in private'");
       await page.click("fieldset details button");
       await page.wait("document.querySelector('fieldset details [role=status]').textContent.includes('Visible only here')");
@@ -168,6 +169,18 @@ test("team sharing confirms a takeover and defaults ordinary invitations to view
         const form = await page.evaluate<string>("document.body.innerText");
         assert.ok(form.includes("Studio"));
         assert.equal(form.includes(visibility),role !== "OWNER");
+        await page.evaluate(`(() => {
+          const status = { teamId:"team", role:document.body.dataset.role };
+          document.body.replaceChildren(Sharing.teamAiPanel(new AbortController().signal, status));
+          document.querySelector('.team-ai-fields textarea').value='Team request';
+        })()`);
+        assert.equal(await page.evaluate("document.querySelector('.team-ai-settings select') === null"), true, role);
+        const sent: number = calls.length;
+        await page.click(".team-ai-settings summary");
+        await page.click(".team-ai-fields button");
+        await page.wait("document.querySelector('.team-ai-fields textarea:nth-of-type(2)').value === 'Visible only here'");
+        assert.equal(calls.length, sent + 1, role);
+        assert.equal(calls[sent]?.track, "managed", role);
       }
     }
   } finally { await browser.close(); }

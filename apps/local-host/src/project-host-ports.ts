@@ -104,6 +104,8 @@ export interface HostAuthorizationAccess {
   holdAuthorizationProject: HostHomeCatalog["holdAuthorizationProject"];
   assistantFolders: HostHomeCatalog["assistantFolders"];
   assistantDefaultFolder: HostHomeCatalog["assistantDefaultFolder"];
+  assistantFileAccess: HostHomeCatalog["assistantFileAccess"];
+  projectFolderAt: HostHomeCatalog["projectFolderAt"];
   assistantFolderReplaced: HostHomeCatalog["assistantFolderReplaced"];
   readAuthorizationFolder: HostHomeCatalog["readAuthorizationFolder"];
   overviewReadable: HostHomeCatalog["overviewReadable"];

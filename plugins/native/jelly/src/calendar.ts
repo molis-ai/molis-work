@@ -1,6 +1,6 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addLocalDays, finishCursorPage, hasErrorCodePrefix, isCalendarDate, isIsoTimestamp, isTimeZone, recurrenceDates, recurrenceIncludes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
+import { pageSize as validatePageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { addLocalDays, hasErrorCodePrefix, isCalendarDate, isIsoTimestamp, isTimeZone, recurrenceDates, recurrenceIncludes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { seriesRule } from "./series-rule.js";
 import type { JellySeriesPatch } from "./actions.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
@@ -37,11 +37,6 @@ export const JELLY_PAGE_SIZE = 100;
 
 export function pageSize(request: PageRequest): number {
   return validatePageSize(request.page_size, JELLY_PAGE_SIZE);
-}
-
-/** The caller reads one extra row to distinguish a full final page from a page with a successor. */
-export function pageOf<T>(rows: T[], size: number, cursorOf: (row: T) => string): Page<T> {
-  return finishCursorPage(rows, size, cursorOf);
 }
 
 /** The one category that is always there and cannot be renamed or deleted; entries of a deleted category move to it. */

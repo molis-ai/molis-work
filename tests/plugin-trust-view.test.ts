@@ -427,6 +427,7 @@ test("every package from elsewhere says plugins are not fully separated, whateve
     "asks for much": { ...plain, permissions: [{ permission: "model:invoke", reason: "Sum up", fresh: false }], local_access: { files: true, network: true, reason: "Sync" } },
     replaces: { ...plain, replacing: true },
     "joins another space": { ...plain, already_installed: true, installed_elsewhere: true },
+    "joins another space and asks there": { ...plain, permissions: [{ permission: "vcs:run", reason: "Show what changed", fresh: true }], already_installed: true, installed_elsewhere: true, asks_here: ["vcs:run"] },
     "a page's word that it is on trial": { ...plain, trial: { state: "starts", renews: false } },
   };
   const own: PackageInstallSheet = { ...plain, trial: { state: "starts", renews: false }, own_work: true };

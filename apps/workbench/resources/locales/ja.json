@@ -10863,6 +10863,7 @@
     "workbench.install-review.lasting": "許可は再インストール後も継続します。「設定 › 権限と許可」でいつでも取り消せます。",
     "workbench.install-review.here": "このスペースにインストール済みです",
     "workbench.install-review.joined": "インストール済みのため、このスペースに追加する際に再度の許可は不要です。",
+    "workbench.install-review.joined-asks": "インストール済みのため、ここに追加できます。このスペースではさらに次の権限が必要です。追加すると、このスペースに限って同意したことになります。",
     "workbench.install-review.join": "このスペースに追加",
     "workbench.install-review.complete": "「{plugin}」を「{space}」にインストールしました",
     "workbench.install-review.check": "再確認",

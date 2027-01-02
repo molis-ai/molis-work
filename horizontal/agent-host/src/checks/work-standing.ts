@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isTerminalAgentPhase, leftRunning, stepsInOrder, WorkStanding, type AgentRunRef, type AgentRunView, type CommandEnd, type CommandStand, type WorkBefore, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { didNotPass, isTerminalAgentPhase, leftRunning, stepsInOrder, WorkStanding, type AgentRunRef, type AgentRunView, type CommandEnd, type CommandStand, type WorkBefore, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SessionIndex, SessionIndexStore } from "../adapters/prologue-session-index.js";
 import { readWorkRound, type WorkPorts } from "./work-rounds.js";
 
@@ -10,13 +10,14 @@ import { readWorkRound, type WorkPorts } from "./work-rounds.js";
 
 /** In one folder, after the rounds taken in. `failing`: since which round it has not passed (its place among the conversation's), and whether that is the work's own (1). `open`: left in the background, its end still to come. */
 interface KeptStanding { readonly changed?: true; readonly failing: readonly (readonly [command: string, own: 0 | 1, since: number])[]; readonly passed: readonly string[]; readonly open?: readonly Open[] }
-interface Open { readonly task: string; readonly command: string; readonly at: number }
+/** `own`: should it not pass, the work had brought that about by when it was started. */
+interface Open { readonly task: string; readonly command: string; readonly at: number; readonly own: 0 | 1 }
 /** `through`: how many of the session's rounds are in it. */
 export interface KeptWork { readonly through: number; readonly folders: Readonly<Record<string, KeptStanding>> }
 
 /** The newest of each that are kept; one that is let go counts as never run. */
 const COMMANDS_KEPT = 300;
-/** A conversation from before this was kept is taken up from its newest rounds on. */
+/** A conversation nothing was kept of is taken up from its newest rounds on, and one of its newest that cannot be read is tried again. */
 const ROUNDS_AT_ONCE = 8;
 
 const marks = new Map<string, string>();
@@ -32,6 +33,8 @@ function markOf(command: string): string {
 /** In the order its steps were done. */
 class Standing extends WorkStanding {
   open: readonly Open[] = [];
+  /** Of the commands of the round just taken in whose end is not known, whether it would be the work's own. */
+  readonly begun = new Map<string, boolean>();
   static from(kept: KeptStanding | undefined): Standing {
     const standing = new Standing(kept?.changed ? { changed: true } : {});
     for (const [command, own, since] of kept?.failing ?? []) standing.failing.set(command, { own: own === 1, since });
@@ -43,7 +46,16 @@ class Standing extends WorkStanding {
     return { ...(this.changed ? { changed: true as const } : {}), failing: [...this.failing].slice(-COMMANDS_KEPT).map(([command, { own, since }]) => [command, own ? 1 : 0, since]), passed: [...this.passed].slice(-COMMANDS_KEPT), ...(this.open.length ? { open: this.open } : {}) };
   }
   take(round: WorkRound, at: number): void {
-    for (const { step } of stepsInOrder(round)) if (step.kind === "change") this.change(); else if (step.kind === "command" && step.command) this.ran(markOf(step.command), step.end, at);
+    this.begun.clear();
+    for (const { step } of stepsInOrder(round)) if (step.kind === "change") this.change(); else if (step.kind === "command" && step.command) {
+      if (step.end === "unknown") this.begun.set(markOf(step.command), this.brings(markOf(step.command)));
+      this.ran(markOf(step.command), step.end, at);
+    }
+  }
+  /** One left in the background has ended: it is judged by what had changed when it was started. */
+  ended({ command, at, own }: Open, end: CommandEnd): void {
+    if (end === 0) this.failing.delete(command);
+    else if (didNotPass(end) && !this.failing.has(command)) { this.failing.set(command, { own: own === 1, since: at }); this.passed.delete(command); }
   }
 }
 const pick = (standing: WorkStanding, commands: Iterable<string>, named: (command: string) => string): WorkBefore => {
@@ -52,6 +64,8 @@ const pick = (standing: WorkStanding, commands: Iterable<string>, named: (comman
 };
 export const commandsOf = ({ run, children = [] }: WorkRound): string[] => [run, ...children.map(child => child.run)].flatMap(({ activity }) => activity.flatMap(item => item.activity_kind === "command" && item.target ? [item.target] : []));
 
+/** A command as a try at a step ran it. `by`: the sub-task that did; `until`: no run after that time is meant. */
+export interface RanThere { readonly command: string; readonly by?: string | undefined; readonly until?: number | undefined }
 export type WorkStandings = ReturnType<typeof createWorkStandings>;
 export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "update">, ports: WorkPorts) {
   const turns = new Map<string, Promise<unknown>>();
@@ -68,21 +82,24 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
   const upTo = (session_id: string, place?: number) => inTurn(session_id, async () => {
     const saved = await index.read(session_id);
     if (!saved) return undefined;
-    const { attempts, work } = saved, to = place ?? attempts.length, was = JSON.stringify(work ?? null), tasks = ports.background(session_id);
+    const { attempts } = saved, to = place ?? attempts.length, was = JSON.stringify(saved.work ?? null), tasks = ports.background(session_id);
+    // A session that took over goes on with what the one before it had come to; none of its rounds are this one's.
+    const earlier = saved.work || !saved.continues ? undefined : (await index.read(saved.continues).catch(() => undefined))?.work;
+    const work: KeptWork | undefined = saved.work ?? (earlier && { through: 0, folders: Object.fromEntries(Object.entries(earlier.folders).map(([folder, { open: _open, ...kept }]) => [folder, { ...kept, failing: kept.failing.map(([command, own]) => [command, own, -1] as const) }])) });
     if (work && work.through > to) return undefined;
     const standings = new Map(Object.entries(work?.folders ?? {}).map(([folder, kept]) => [folder, Standing.from(kept)]));
-    for (const standing of standings.values()) standing.open = standing.open.filter(({ task, command, at }) => {
-      const now = tasks.find(one => one.id === task);
-      if (now?.going) return true;
-      // Its result came after everything taken in by now.
-      if (now?.end !== undefined) standing.ran(command, now.end, at);
-      return false;
+    for (const standing of standings.values()) standing.open = standing.open.filter(one => {
+      const now = tasks.find(({ id }) => id === one.task);
+      if (now?.end !== undefined) standing.ended(one, now.end);
+      return now?.going === true;
     });
     const keep = (through: number): KeptWork => ({ through, folders: Object.fromEntries([...standings].map(([folder, standing]) => [folder, standing.kept()])) });
-    const from = Math.max(work?.through ?? 0, to - ROUNDS_AT_ONCE), stood = new Map<number, WorkBefore>();
+    const from = saved.work?.through ?? Math.max(0, to - ROUNDS_AT_ONCE), stood = new Map<number, WorkBefore>();
     let kept = keep(from), settled = true;
     for (let at = from; at < to; at++) {
       const attempt = attempts[at]!, round = attempt.refused || !attempt.run_id ? undefined : await readWorkRound(ports, { session_id, run_id: attempt.run_id }).catch(() => undefined);
+      // One that is only being started, or could not be read just now, is not done with.
+      if (!round && !attempt.refused && (attempt.run_id ? at >= to - ROUNDS_AT_ONCE : at === attempts.length - 1)) settled = false;
       if (round) {
         const standing = standings.get(folderOf(attempt)) ?? new Standing(), lines = commandsOf(round), activity: AgentRunView["activity"] = round.run.activity;
         standings.set(folderOf(attempt), standing);
@@ -92,7 +109,7 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
         const again = new Set(lines.map(markOf));
         standing.open = [...standing.open.filter(one => !again.has(one.command)), ...activity.flatMap((item, place): Open[] => {
           const task = leftRunning(item) && !item.cut_off ? tasks.find(one => one.run_id === attempt.run_id && item.output?.includes(one.id)) : undefined;
-          return task && !activity.slice(place + 1).some(later => later.activity_kind === "command" && later.target === item.target) ? [{ task: task.id, command: markOf(item.target), at }] : [];
+          return task && !activity.slice(place + 1).some(later => later.activity_kind === "command" && later.target === item.target) ? [{ task: task.id, command: markOf(item.target), at, own: standing.begun.get(markOf(item.target)) ? 1 : 0 }] : [];
         })];
       }
       if (settled) kept = keep(at + 1);
@@ -118,23 +135,21 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
       const then = await upTo(session_id, at);
       return then && pick(then.standings.get(folderOf(attempt)) ?? new WorkStanding(), commands, command => command);
     },
-    /**
-     * Whether what this command came to in a round is still left: the work had brought it about by then, and it has not passed since. `by`: the sub-task
-     * that ran it; `until`: no run after that time is meant.
-     */
-    async left(ref: AgentRunRef, command: string, { by, until = Infinity }: { readonly by?: string; readonly until?: number | undefined } = {}): Promise<boolean> {
-      const round = await readWorkRound(ports, ref), steps = stepsInOrder(round), same = ({ step }: typeof steps[number]) => step.kind === "command" && step.command === command ? step.end : undefined;
-      const counts = (end: CommandEnd | undefined) => end !== undefined && end !== "unknown" && end !== "cancelled";
-      const last = steps.map(one => counts(same(one)) && one.by === by && (by !== undefined || !(Date.parse(round.run.activity[one.index]?.at ?? "") > until))).lastIndexOf(true);
-      // Not among what the round has on record: its own receipt stands.
-      if (last < 0) return true;
-      const standing = new WorkStanding(await this.before(ref, [command])), done = steps.slice(0, last + 1), first = done.findIndex(({ step }) => step.kind === "change");
-      done.forEach(({ step }, place) => { if (step.kind === "change") standing.change(); else if (step.kind === "command") standing.ran(step.command, step.end, place); });
-      if (standing.stoodSo(command, first < 0 ? Infinity : first) || steps.slice(last + 1).some(one => same(one) === 0)) return false;
-      const now = await upTo(ref.session_id), at = now?.attempts.findIndex(one => one.run_id === ref.run_id) ?? -1;
-      if (!now || at < 0) return true;
-      const failing = now.standings.get(folderOf(now.attempts[at]!))?.failing.get(markOf(command));
-      return failing !== undefined && failing.since <= at;
+    /** Which of these, that did not pass in a round, are still left: the work had brought it about by then, and it has not passed since. */
+    async left<One extends RanThere>(ref: AgentRunRef, asked: readonly One[]): Promise<One[]> {
+      const round = await readWorkRound(ports, ref), steps = stepsInOrder(round), before = await this.before(ref, asked.map(one => one.command)), now = await upTo(ref.session_id), at = now?.attempts.findIndex(one => one.run_id === ref.run_id) ?? -1;
+      const failing = at < 0 ? undefined : now!.standings.get(folderOf(now!.attempts[at]!))?.failing;
+      return asked.filter(({ command, by, until = Infinity }) => {
+        const same = ({ step }: typeof steps[number]) => step.kind === "command" && step.command === command ? step.end : undefined, counts = (end: CommandEnd | undefined) => end !== undefined && (end === 0 || didNotPass(end));
+        const last = steps.map(one => counts(same(one)) && one.by === by && (by !== undefined || !(Date.parse(round.run.activity[one.index]?.at ?? "") > until))).lastIndexOf(true);
+        // Not among what the round has on record: its own receipt stands.
+        if (last < 0) return true;
+        const standing = new WorkStanding(before), done = steps.slice(0, last + 1), first = done.findIndex(({ step }) => step.kind === "change");
+        done.forEach(({ step }, place) => { if (step.kind === "change") standing.change(); else if (step.kind === "command") standing.ran(step.command, step.end, place); });
+        if (standing.stoodSo(command, first < 0 ? Infinity : first) || steps.slice(last + 1).some(one => same(one) === 0)) return false;
+        const held = failing?.get(markOf(command));
+        return at < 0 || held !== undefined && held.since <= at;
+      });
     },
   };
 }

@@ -600,7 +600,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
-  const workRounds: WorkPorts = { rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.readAlone(run), children: async run => await port.subagents?.list(run) ?? [],
+  const workRounds: WorkPorts = { rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
     stopped: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.stopped_by_person === true, ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls),
     background: session => runtime.background.list({ session }).map(task => { const end = backgroundEndOf(task); return { id: task.id, run_id: task.run?.id, going: end === undefined, ...(end === undefined || end === "unknown" ? {} : { end }) }; }) };
   const workStandings = createWorkStandings(index, workRounds);

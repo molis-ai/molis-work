@@ -3,7 +3,7 @@ import { WORKSPACE_COMMAND_RECEIPT_KIND } from "@prologue/sdk";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 import { AGENT_CHECK_LIMITS, didNotPass, type AgentBoardStepWork, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WorkPorts } from "../checks/work-rounds.js";
-import type { WorkStandings } from "../checks/work-standing.js";
+import type { RanThere, WorkStandings } from "../checks/work-standing.js";
 import { agentErrors } from "../errors.js";
 import { commandEndOf, commandLine } from "./prologue-common.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
@@ -76,11 +76,14 @@ export function stepWorkReader({ runtime, index, boards, rounds, standings }: { 
           ran(attempt, item.target, item.cut_off ? { cut_off: true } : item.command_end === undefined ? {} : { end: item.command_end }, helper);
       });
     }
-    const newest = [...commands.values()], unpassed = new Set((await Promise.all(newest.map(async ({ command, end, attempt }) => {
-      const at = end !== undefined && didNotPass(end) ? roundOf(attempt) : undefined;
-      // A round names a long line by its beginning. Where it cannot be read, what the step's own receipt says stands.
-      return at && await standings.left(at.ref, clipStreamText(command), { ...(at.by ? { by: at.by } : {}), until: attempt.settledAtMs }).catch(() => true) ? [command] : [];
-    }))).flat());
+    const newest = [...commands.values()], amiss = new Map<string, { readonly ref: AgentRunRef; readonly asked: (RanThere & { readonly line: string })[] }>();
+    for (const { command: line, end, attempt } of newest) {
+      const at = end !== undefined && didNotPass(end) ? roundOf(attempt) : undefined, key = at && JSON.stringify(at.ref);
+      // A round names a long line by its beginning.
+      if (at) amiss.set(key!, { ref: at.ref, asked: [...amiss.get(key!)?.asked ?? [], { line, command: clipStreamText(line), by: at.by, until: attempt.settledAtMs }] });
+    }
+    // Where a round cannot be read, what the step's own receipts say stands.
+    const unpassed = new Set((await Promise.all([...amiss.values()].map(({ ref, asked }) => standings.left(ref, asked).catch(() => asked)))).flat().map(one => one.line));
     // Only a round's own report carries the round it was made in. What the Host writes to close a step for somebody is no word of theirs.
     const said = node.reports.filter(report => report.madeIn && !report.handover && report.note.trim()).at(-1)?.note.trim(), run = node.attempts.filter(attempt => attempt.session.id === session).at(-1)?.run?.id;
     return { generation: node.generation, ...(ENDED.has(node.state) ? { ended: node.state as NonNullable<AgentBoardStepWork["ended"]> } : {}), ...(run ? { run_id: run } : {}), ...(said ? { said } : {}),

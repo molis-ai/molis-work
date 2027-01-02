@@ -131,7 +131,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     read: (ref: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputRef) => readSupplementaryInput(ref, {
       locate: async input => this.#runtime.sessions.locateInput?.(input.session_id, input.input_id),
       latest: async id => this.#store.sessions.get(id)?.runs.at(-1) ?? (await this.#runtime.sessions.readStatus?.(id))?.latest?.ref,
-      read: run => this.readAlone(run),
+      read: run => this.read(run),
     }),
   };
   readonly sessionLifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
@@ -177,7 +177,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     }
     if (runtime.schedule) this.schedule = runtime.schedule;
     if (runtime.memory) this.memory = runtime.memory;
-    if (runtime.subagents) this.subagents = guardedSubagents(runtime.subagents, run => this.readAlone(run), this.#store);
+    if (runtime.subagents) this.subagents = guardedSubagents(runtime.subagents, run => this.read(run), this.#store);
     if (runtime.recovery) this.recovery = guardedRecovery(this.#store, runtime, runtime.recovery);
     if (runtime.checkpoints) this.checkpoints = guardedCheckpoints(this.#store, runtime.checkpoints);
     this.mcpLibrary = runtime.mcpLibrary;
@@ -255,7 +255,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const latest = record?.runs.at(-1);
     const planned = record ? [...record.runs].reverse().find(ref => this.#store.requireRun(ref.run_id).view.frozen.execution_plan) : projected?.planned;
     // Who holds the unfinished steps of the latest planned round: a directory shows what waits on the person.
-    const steps = await readOpenStepCounts(record ? async ref => (await this.readAlone(ref)).step_board : this.#runtime.readStepBoard, planned);
+    const steps = await readOpenStepCounts(record ? async ref => (await this.read(ref)).step_board : this.#runtime.readStepBoard, planned);
     // A live run may end while the step graph is being read; sample its phase at return.
     const facts = record ?? projected!, goes_on_runs = projected?.goes_on_runs ?? record!.runs.flatMap(({ run_id }) => this.#store.requireRun(run_id).view.frozen.goes_on ? [run_id] : []);
     const live = latest && this.#store.requireRun(latest.run_id).view, phase = record ? live?.phase ?? null
@@ -297,7 +297,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         // continuation can consume only the indicated answer, even if more inputs have arrived by now.
         if (request.queued !== "carry") request = { ...request, queued: [expected.queued_input_id] };
       }
-      try { return await startPrologueRun({ runtime: this.#runtime, ports: this.#ports, descriptor: this.descriptor, store: this.#store, read: run => this.readAlone(run) }, request, session, execution); }
+      try { return await startPrologueRun({ runtime: this.#runtime, ports: this.#ports, descriptor: this.descriptor, store: this.#store, read: run => this.read(run) }, request, session, execution); }
       catch (error) {
         // A durable start intent may exist even when no handle was returned.
         if (this.#runtime.sessions.restore) this.#store.invalidateSession(request.session.session_id);
@@ -316,12 +316,6 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   }
 
   async read(run: AgentRunRef): Promise<AgentRunView> {
-    const view = await this.readAlone(run), before = await this.#runtime.workBefore?.(view).catch(() => undefined);
-    return before ? { ...view, before } : view;
-  }
-
-  /** A round by its own record, without what stood before it in the conversation. */
-  async readAlone(run: AgentRunRef): Promise<AgentRunView> {
     const record = await this.#loadRun(run);
     // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
     const view = structuredClone(record.view);
@@ -352,6 +346,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     }
     return view;
   }
+
+  workBefore(run: AgentRunView): Promise<AgentRunView["before"]> { return this.#runtime.workBefore?.(run) ?? Promise.resolve(undefined); }
 
   /**
    * The task board of a conversation (91-2T), with what the board itself cannot say: a task whose round is asking the person a

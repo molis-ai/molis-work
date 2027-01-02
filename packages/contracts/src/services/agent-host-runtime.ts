@@ -520,6 +520,8 @@ export interface AgentRuntimeAdapter {
   readonly checks?: import("./agent-host-checks.js").AgentChecksCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
+  /** What the conversation's work had come to before a round (`AgentRunView.before`), for whoever shows what its commands came to. `read` leaves it out. */
+  workBefore?(run: AgentRunView): Promise<AgentRunView["before"]>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
   /** `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`). */
   control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer, heard?: true): Promise<void>;

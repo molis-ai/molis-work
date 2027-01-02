@@ -137,11 +137,11 @@ test("a later round of the person's starts afresh: what an earlier one left is n
 const at = (second: number) => new Date(second * 1_000).toISOString();
 const wrote = (path: string, second: number): TrailActivity => ({ call_id: `w${second}`, name: "write", activity_kind: "file-change", target: path, state: "completed", at: at(second) });
 const ran = (target: string, end: number, second: number): TrailActivity => ({ call_id: `c${second}`, name: "run-command", activity_kind: "command", target, state: "completed", command_end: end, at: at(second) });
-type Round = { readonly activity: readonly TrailActivity[]; readonly by_itself?: true; readonly telling?: true; readonly turns?: readonly object[]; readonly children?: readonly Partial<AgentSubagentView>[]; readonly checks?: readonly Partial<AgentCheckRun>[] };
+type Round = { readonly activity: readonly TrailActivity[]; readonly by_itself?: true; readonly telling?: true; readonly goes_on?: "wait"; readonly turns?: readonly object[]; readonly children?: readonly Partial<AgentSubagentView>[]; readonly checks?: readonly Partial<AgentCheckRun>[] };
 /** What the last of these rounds would be told. `childChecks`: what the person's checks came to in the sub-tasks' rounds. */
 const unsettledOf = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckRun>[] = []) => {
-  const index = { attempts: rounds.map((one, n) => ({ run_id: `r${n}`, frozen: { directory: { canonical_path: "/app" } }, ...(one.by_itself ? { by_itself: true as const } : {}), ...(one.telling ? { telling: true as const } : {}) })) }, of = ({ run_id }: { readonly run_id: string }) => rounds[Number(run_id.slice(1))]!;
-  const ports: WorkPorts = { rounds: async () => index.attempts, stopped: async () => false, ends: async () => ({}), background: () => [],
+  const index = { attempts: rounds.map((one, n) => ({ run_id: `r${n}`, frozen: { directory: { canonical_path: "/app" }, ...(one.goes_on ? { goes_on: one.goes_on } : {}) }, ...(one.by_itself ? { by_itself: true as const } : {}), ...(one.telling ? { telling: true as const } : {}) })) }, of = ({ run_id }: { readonly run_id: string }) => rounds[Number(run_id.slice(1))]!;
+  const ports: WorkPorts = { rounds: async () => index.attempts as never, stopped: async () => false, ends: async () => ({}), background: () => [],
     read: async ref => { const one = of(ref); return { ref, phase: "completed", frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
     children: async ref => (of(ref).children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...(childChecks.length ? { checks: { runs: childChecks } } : {}), ...child }) as AgentSubagentView) };
   return unsettledNow(ports, createWorkStandings({ read: async () => structuredClone(index) as never, update: async (_id, change) => { await change(index as never); } }, ports), { session_id: "talk", run_id: `r${rounds.length - 1}` });
@@ -185,8 +185,16 @@ test("what a round of the person's goes on to repair and leaves as it was is tol
   assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, again]), left, "written in one round, and first tested in the next");
 });
 
+test("where the platform goes on by itself, the model is told what the page shows: by what stood before each round, whoever read first", async () => {
+  const again = { by_itself: true as const, activity: [ran("pnpm test", 1, 5), wrote("a.ts", 6), ran("pnpm test", 1, 7)] }, left = [{ what: "command", command: "pnpm test", end: 1 }];
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ran("pnpm test", 1, 2)] }, { activity: [] }, again]), left, "the round the person wrote did nothing but wait");
+  assert.deepEqual(await now([{ activity: [ran("pnpm test", 1, 1), wrote("a.ts", 2)] }, { activity: [] }, again]), []);
+  assert.deepEqual(await now([{ activity: [ran("pnpm test", 1, 1), wrote("a.ts", 2)] }, { activity: [wrote("b.ts", 3)] }, again]), [], "red before any of it");
+});
+
 test("a round started only to pass something on does not part a piece of work", async () => {
   assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, { telling: true, activity: [] }, { by_itself: true, activity: [] }]), [unchecked(1)]);
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, { goes_on: "wait", activity: [] }]), [unchecked(1)], "nor does the person who only had it go on sooner");
 });
 
 test("more commands than can be named are counted, the newest named, and the next end is not held up by the rest", async () => {

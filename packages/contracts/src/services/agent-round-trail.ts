@@ -328,11 +328,14 @@ export class WorkStanding {
     for (const [command, stand] of Object.entries(commands)) if (stand === "passed") this.passed.add(command); else this.failing.set(command, { own: stand === "own", since: -1 });
   }
   change(): void { this.changed = true; this.passed.clear(); }
+  /** Should it not pass now, the work has brought that about. */
+  brings(command: string): boolean { return this.changed && !this.passed.has(command); }
   ran(command: string, end: CommandEnd, at = 0): void {
     if (!cameToResult({ end })) return;
     if (end === 0) { this.failing.delete(command); this.passed.delete(command); this.passed.add(command); return; }
-    if (!this.failing.has(command)) this.failing.set(command, { own: this.changed && !this.passed.has(command), since: at });
-    this.passed.delete(command);
+    const held = this.failing.get(command) ?? { own: this.brings(command), since: at };
+    // The newest stand last, whichever way they came out: those that are let go first are the ones not run for longest.
+    this.failing.delete(command); this.failing.set(command, held); this.passed.delete(command);
   }
   of(command: string): CommandStand | undefined { const failing = this.failing.get(command); return failing ? failing.own ? "own" : "before" : this.passed.has(command) ? "passed" : undefined; }
   /** It was not passing already before this point, and that is none of the work's doing. One that passed after it and then did not is not that, though nothing changed in between. */
@@ -347,13 +350,15 @@ interface Result { readonly ran: Ran; readonly stale: boolean; readonly failed_b
  */
 function resultsOf(rounds: readonly WorkRound[], told: readonly Told[], apart = false): Result[] {
   const changes = ofKind(told, "change"), first = changes[0]?.at ?? Infinity, last = changes.at(-1)?.at ?? -1, before = new Map<number, boolean>();
-  let standing = new WorkStanding(), round = -1;
-  for (const one of told) {
+  let standing = new WorkStanding();
+  rounds.forEach(({ run: { before: known } }, round) => {
     // What the work had come to before a round is on its record, where that is known.
-    if (one.round !== round) { round = one.round; const known = rounds[round]!.run.before; if (known) standing = new WorkStanding(known); }
-    if (one.step.kind === "change") standing.change();
-    else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end, one.at); before.set(one.at, standing.stoodSo(one.step.command || one.step.key, first)); }
-  }
+    if (known) standing = new WorkStanding(known);
+    for (const one of told) if (one.round === round) {
+      if (one.step.kind === "change") standing.change();
+      else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end, one.at); before.set(one.at, standing.stoodSo(one.step.command || one.step.key, first)); }
+    }
+  });
   const since = new Map<string, { readonly records: Set<string>; readonly keys: Set<string | number> }>(), newest: Result[] = [];
   for (const one of ofKind(told, "command").filter(one => one.at > first && cameToResult(one.step)).reverse()) {
     const record = `${one.round}:${one.by ?? ""}`, later = since.get(lineOf(one)) ?? { records: new Set<string>(), keys: new Set<string | number>() };

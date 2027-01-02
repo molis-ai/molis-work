@@ -15,18 +15,20 @@ type Round = readonly TrailActivity[] | { readonly activity: readonly TrailActiv
 function conversation(...rounds: Round[]) {
   const all = rounds.map(one => "activity" in one ? one : { activity: one }), reads: string[] = [], tasks: { id: string; run_id: string; going: boolean; end?: number }[] = [];
   const attempt = (one: typeof all[number], n: number) => ({ run_id: `r${n}`, frozen: { directory: { canonical_path: one.folder ?? FOLDER } } });
+  const broken = new Set<string>(), others = new Map<string, unknown>();
   const saved: { attempts: ReturnType<typeof attempt>[]; work?: unknown } = { attempts: all.map(attempt) };
   const ports: WorkPorts = {
-    rounds: async () => saved.attempts, background: () => tasks, stopped: async () => false, ends: async () => ({}),
-    read: async ({ run_id }) => { const one = all[Number(run_id.slice(1))]!; reads.push(run_id); return { ref: { session_id: "s", run_id }, phase: one.phase ?? "completed", frozen: { directory: { canonical_path: one.folder ?? FOLDER } }, activity: one.activity, turns: [] } as unknown as AgentRunView; },
+    rounds: async () => saved.attempts as never, background: () => tasks, stopped: async () => false, ends: async () => ({}),
+    read: async ({ run_id }) => { const one = all[Number(run_id.slice(1))]!; reads.push(run_id); if (broken.has(run_id)) throw new Error("unreadable"); return { ref: { session_id: "s", run_id }, phase: one.phase ?? "completed", frozen: { directory: { canonical_path: one.folder ?? FOLDER } }, activity: one.activity, turns: [] } as unknown as AgentRunView; },
     children: async ({ run_id }) => (all[Number(run_id.slice(1))]!.children ?? []).map(child => ({ workspace_path: FOLDER, state: "completed", child_run: { session_id: "child", run_id: "c" }, ...child }) as AgentSubagentView),
   };
-  const open = () => createWorkStandings({ read: async () => structuredClone(saved) as never, update: async (_id, change) => { await change(saved as never); } }, ports);
+  const open = () => createWorkStandings({ read: async id => structuredClone(others.get(id) ?? saved) as never, update: async (_id, change) => { await change(saved as never); } }, ports);
   let held = open();
-  return { tasks, saved, /** What was read since this was last asked. */ reads: () => reads.splice(0), restart: () => { held = open(); },
+  return { tasks, saved, broken, others, /** What was read since this was last asked. */ reads: () => reads.splice(0), restart: () => { held = open(); },
     add: (one: Round) => { const next = "activity" in one ? one : { activity: one }; all.push(next); saved.attempts.push(attempt(next, all.length - 1)); return all.length - 1; },
     before: (n: number, ...commands: string[]) => held.before({ session_id: "s", run_id: `r${n}` }, commands),
-    left: (n: number, command: string, more?: Parameters<typeof held.left>[2]) => held.left({ session_id: "s", run_id: `r${n}` }, command, more) };
+    left: async (n: number, command: string, more: { readonly by?: string; readonly until?: number } = {}) => (await held.left({ session_id: "s", run_id: `r${n}` }, [{ command, ...more }])).length > 0,
+    leftOf: (n: number, ...commands: string[]) => held.left({ session_id: "s", run_id: `r${n}` }, commands.map(command => ({ command }))) };
 }
 /** Whose it is that the tests do not pass as the last of these rounds begins. */
 const stand = async (...rounds: Round[]) => (await conversation(...rounds, []).before(rounds.length, T))?.commands?.[T];
@@ -53,6 +55,13 @@ test("a round is read once, by whatever asks after it, and never again: not as t
   const old = conversation(...Array.from({ length: 40 }, () => again));
   await old.before(39, T);
   assert.deepEqual([old.reads().length, await old.before(5, T)], [8, undefined], "a conversation nothing was kept of is taken up from its newest rounds on");
+  const many = conversation([wrote(), ...Array.from({ length: 10 }, (_, n) => ran(`test ${n}`, 1))], []);
+  await many.before(1); many.reads();
+  assert.deepEqual([(await many.leftOf(0, ...Array.from({ length: 10 }, (_, n) => `test ${n}`))).length, many.reads()], [10, ["r0", "r1"]], "a step with ten that did not pass reads its round once, and the newest");
+  const quiet = conversation([wrote()], []);
+  await quiet.before(1, T);
+  for (let n = 0; n < 12; n++) quiet.add([]);
+  assert.deepEqual(await quiet.before(13, T), { changed: true }, "rounds that asked nothing are taken in late, and none of what was before them is lost");
 });
 
 test("what is kept stays small, and holds no command line", async () => {
@@ -61,6 +70,9 @@ test("what is kept stays small, and holds no command line", async () => {
   const kept = JSON.stringify(talk.saved);
   assert.doesNotMatch(kept, /secret/);
   assert.ok(kept.length < 60_000, String(kept.length));
+  // What was not run for longest goes first: the tests, red from the start and run each time, are still known as that.
+  const red = conversation(again);
+  for (let n = 1; n < 12; n++) { red.add([ran(T, 1), wrote(), ...Array.from({ length: 60 }, (_, k) => ran(`grep ${n}-${k}`, 1)), ran(T, 1)]); assert.equal((await red.before(n, T))?.commands?.[T], "before", String(n)); }
 });
 
 test("a command left in the background is taken in once it has ended; a round that still goes on, or whose sub-task does, is read again", async () => {
@@ -79,6 +91,33 @@ test("a command left in the background is taken in once it has ended; a round th
   assert.deepEqual(await waits.before(1, T), {});
   handed.children[0] = { state: "completed", activity: [wrote("b.ts"), ran(T, 1)] as never };
   assert.equal((await waits.before(1, T))?.commands?.[T], "own");
+});
+
+test("a test started before a change and ended after it was not brought about by that; a round that is only starting, or could not be read, is taken in later", async () => {
+  const spans = conversation([beside(T, "bg-1")], [wrote()], []);
+  spans.tasks.push({ id: "bg-1", run_id: "r0", going: true });
+  await spans.before(2, T);
+  spans.tasks[0] = { id: "bg-1", run_id: "r0", going: false, end: 1 };
+  assert.equal((await spans.before(2, T))?.commands?.[T], "before");
+  const talk = conversation([wrote(), ran(T, 1)]), starting = talk.add([wrote(), ran(T, 0)]), attempt = talk.saved.attempts[starting]! as { run_id?: string };
+  delete attempt.run_id;
+  assert.equal(await talk.left(0, T), true);
+  attempt.run_id = `r${starting}`;
+  assert.equal(await talk.left(0, T), false);
+  const lost = conversation([wrote(), ran(T, 1)], []);
+  lost.broken.add("r0");
+  assert.deepEqual(await lost.before(1, T), {});
+  lost.broken.clear();
+  assert.equal((await lost.before(1, T))?.commands?.[T], "own");
+});
+
+test("a session that took over goes on with what the one before it had come to", async () => {
+  const first = conversation(changed, failed, []), next = conversation(again);
+  await first.before(2, T);
+  Object.assign(next.saved, { continues: "earlier" }); next.others.set("earlier", first.saved);
+  assert.equal((await next.before(0, T))?.commands?.[T], "own");
+  next.add([]);
+  assert.equal((await next.before(1, T))?.commands?.[T], "own");
 });
 
 test("what did not pass at a step is left until it passes, and a later failure of the same command is not that step's", async () => {

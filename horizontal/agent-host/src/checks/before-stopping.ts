@@ -18,9 +18,9 @@ export interface Unsettled { readonly items: readonly AgentUnsettledItem[]; read
 export async function unsettledNow(ports: WorkPorts, standings: Pick<WorkStandings, "before">, { session_id, run_id }: AgentRunRef): Promise<Unsettled> {
   const rounds = (await ports.rounds(session_id)).filter(one => !one.refused), at = rounds.findIndex(one => one.run_id === run_id);
   if (at < 0) return { items: [] };
-  const from = pieceFrom(rounds, at), read = await readPiece(ports, session_id, rounds.slice(from, at + 1)), stopped = read.some(one => one.stopped), [first, ...later] = read;
-  if (!first) return { items: [] };
-  const before = await standings.before(first.run.ref, read.flatMap(commandsOf)), work = [{ ...first, run: { ...first.run, ...(before ? { before } : {}) } }, ...later];
+  const from = pieceFrom(rounds, at), read = await readPiece(ports, session_id, rounds.slice(from, at + 1)), stopped = read.some(one => one.stopped);
+  // Each with what stood before it, as the page has it: the same round is told of alike in both.
+  const work = await Promise.all(read.map(async one => { const before = await standings.before(one.run.ref, commandsOf(one)); return before ? { ...one, run: { ...one.run, before } } : one; }));
   const said = work.flatMap(({ run }, round) => run.turns.flatMap(({ reminder, sequence }) => reminder?.kind === "unsettled" ? [{ ...reminder, round, sequence: sequence ?? Infinity }] : [])), told = new Set(said.flatMap(({ items }) => items.map(unsettledKey)));
   // Once there were too many commands to name, the model goes by its own steps for those it had run by then: naming the next few each time it ends would
   // keep it from ending. One it has run since is news.

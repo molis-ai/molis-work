@@ -322,7 +322,10 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
     ...registerSubagentActions(register, ports),
     register(agentHostCapabilities.readRun, async (context, [session, run]) => {
       await requireRun(context, session, run);
-      return ports.readableRun(context, await ports.agentHost(context).adapter(session.runtime_id).read(run));
+      const adapter = ports.agentHost(context).adapter(session.runtime_id), view = await adapter.read(run);
+      // A round is read all the same where what stood before it is not to be had.
+      const before = await adapter.workBefore?.(view).catch(() => undefined);
+      return ports.readableRun(context, before ? { ...view, before } : view);
     }),
 
     // Following a live round (run-wait.ts). The answer is dropped if the caller lost its authority while it waited.

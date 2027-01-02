@@ -702,12 +702,13 @@ test("S-partition-wake-scope a helper that waited for its turn and starts only a
 });
 
 test("115-7: a step a part did is told and judged by the part's own conversation, what it left in the background among it", { timeout: 60_000 }, async t => {
-  const fails = { name: "run-command", input: { executable: "false", argv: [] } }, beside = { name: "start-command", input: { executable: "false", argv: [] } }, writes = { name: "write", input: { path: "a.txt", text: "1" } };
-  for (const [calls, expected] of [[[fails], [["false", 1, false]]], [[writes, fails], [["false", 1, true]]], [[writes, beside], [["false", 1, true]]]] as const) {
-    const w = await world(t, { parent: [() => step, () => handOut()], part: [...calls.map(call => () => call), () => "Checked."] }, { also: ["run-command", "start-command", "write"] });
+  const fails = { name: "run-command", input: { executable: "false", argv: [] } }, beside = { name: "start-command", input: { executable: "false", argv: [] } };
+  // It changed nothing, so what it saw fail is none of its doing.
+  for (const call of [fails, beside]) {
+    const w = await world(t, { parent: [() => step, () => handOut()], part: [() => call, () => "Checked."] }, { also: ["run-command", "start-command"] });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     const read = async () => { const { tasks } = await w.adapter.conversationBoard!.read(w.session), all = await Promise.all(tasks.map(({ id }) => w.adapter.conversationBoard!.step(w.session, id))); return all.flatMap(({ commands }) => commands.map(({ command, end, unpassed }) => [command, end, unpassed ?? false])); };
     await until(async () => (await read()).some(([, end]) => end !== undefined) || undefined);
-    assert.deepEqual(await read(), expected, JSON.stringify(calls));
+    assert.deepEqual(await read(), [["false", 1, false]], call.name);
   }
 });

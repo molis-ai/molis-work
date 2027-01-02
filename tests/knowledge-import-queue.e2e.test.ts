@@ -103,16 +103,26 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   await b.click("[data-knowledge-import-submit]");
   await b.waitFor("window.__importHeld === true");
   await b.pick([added]);
-  await b.click('[data-knowledge-import-dialog] input[name="kind"][value="online"]');
-  await b.waitFor("document.querySelector('[data-knowledge-import-source] option')");
-  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), true);
-  await b.click('[data-knowledge-import-dialog] input[name="kind"][value="files"]');
+  const files = '[data-knowledge-import-dialog] input[name="kind"][value="files"]';
+  const online = '[data-knowledge-import-dialog] input[name="kind"][value="online"]';
+  const checkBusy = async () => {
+    assert.equal(await b.evaluate(`document.querySelector('${files}').matches(':checked:disabled')`), true);
+    assert.equal(await b.evaluate(`document.querySelector('${online}').disabled`), true);
+    assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), true);
+  };
+  await checkBusy();
   await b.click('[data-knowledge-import-dialog] header [data-knowledge-import-close]');
   await b.click("[data-knowledge-import-open]");
+  await checkBusy();
   await b.evaluate("window.__releaseImport()"); await b.idle();
   assert.deepEqual(await b.rows(), [
     { name: "good.txt", failed: false, done: true }, { name: "large.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },
   ], "adding a file does not replace the running batch's result rows");
+  // Once the batch finishes, switching sources must keep the pending files for retry.
+  await b.click(online);
+  await b.waitFor("document.querySelector('[data-knowledge-import-source] option')");
+  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), true);
+  await b.click(files);
   await b.click("[data-knowledge-import-submit]"); await b.idle();
   assert.deepEqual(await b.rows(), [
     { name: "added.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },

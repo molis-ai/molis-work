@@ -17,7 +17,7 @@ class DigestStream extends WritableStream {
   }
 }
 
-export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject, teamAuth } = {}) {
+export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject, teamAuth, billing } = {}) {
   const trace = new AsyncLocalStorage();
   const calls = [];
   const {db, sql} = openD1(operation => {
@@ -57,7 +57,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
   const context = createContext({
     Request, Response, Headers, ReadableStream, WritableStream, TransformStream, URL, URLSearchParams,
     TextEncoder, TextDecoder, ArrayBuffer, Uint8Array, WebAssembly, AbortController, atob, btoa,
-    Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, addEventListener() {}, fetch: auth,
+    Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, setTimeout, clearTimeout, addEventListener() {}, fetch: auth,
   });
   const dist = new URL('../../apps/sync-worker/dist/', import.meta.url);
   const module = new SourceTextModule(readFileSync(new URL('rust-worker.js', dist), 'utf8'), { context });
@@ -78,7 +78,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live', BILLING_ORIGIN: 'https://billing.example.test',
     BillingInternal: new Fetcher((request,Response) => new URL(request.url).searchParams.get('ownerKind') === 'TENANT'
       ? teamAuth.billing(request,Response)
-      : Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:5*2**30}}})) });
+      : billing ? billing(request,Response) : Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,historyRetentionDays:'30',storageLimitBytes:'5368709120'}}})) });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);
     if (init.body instanceof Uint8Array) headers.set('content-length', String(init.body.byteLength));

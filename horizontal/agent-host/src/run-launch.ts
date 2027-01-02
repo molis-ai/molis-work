@@ -301,7 +301,7 @@ async function freezeStartCapabilities(
     // This round's number for the catalog's count of its own picks (SKL-02), and the person's 「这次不用技能」 when they asked for it.
     round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
   const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale, starter: authority.turn_context });
-  const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context, pieces_of_work } };
+  const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory: memory && { ...memory, ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, context, pieces_of_work } };
   const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
   let gateway = request.action_gateway ? await frozenGateway(source, character, characterTools.some(handsOut), role) : undefined;
   if (gateway && handing?.delegate) gateway = { ...gateway, client: { ...gateway.client, delegate: handing.delegate } };
@@ -479,7 +479,7 @@ export async function launchAgentRun(
       goneSources: goneFor(authority, runtimeId), keptFromAi: subject => ctx.keptFromAi?.(session.owner.project_id, subject) ?? false, ...(authority.goes_on ? { goes_on: authority.goes_on } : {}), ...(saw_pick ? { saw_pick } : {}),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work, session_id: session.session.session_id }, request, context, memory, lookups).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work, session_id: session.session.session_id }, request, context, source.round.memory, lookups).subagentGateway } : {}),
       ...(work ? { work: structuredClone(work) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });

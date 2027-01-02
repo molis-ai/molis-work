@@ -197,7 +197,7 @@ export class IntegrationRegistry implements ConnectorIntegrations {
   accountSource(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
     const service = this.connectionService(serviceId);
     if (!service || !acceptsAccounts(service)) return;
-    return this.listIntegrations("source", partitionId).find(entry => entry.plugin_id === service.owner && entry.declaration.service_id === serviceId)?.declaration;
+    return this.listIntegrations("source", partitionId).find(({ plugin_id, declaration }) => plugin_id === service.owner && declaration.service_id === serviceId && !declaration.only_messages)?.declaration;
   }
 
   /** Capture the same worker and grant through the caller's final save. */
@@ -290,7 +290,7 @@ export class IntegrationRegistry implements ConnectorIntegrations {
   hasSource(serviceId: string): boolean {
     // The declarations hold a plugin only while it runs somewhere. What is installed answers the same before and after a pull has started it.
     return this.declarations.hasSource(serviceId) || acceptsAccounts(this.connectionService(serviceId))
-      && !!existingPartitionPluginHost(this.home)?.declaring(one => one.kind === "source" && one.service_id === serviceId).length;
+      && !!existingPartitionPluginHost(this.home)?.declaring(one => one.kind === "source" && one.service_id === serviceId && !one.only_messages).length;
   }
 
   integration(integrationId: string): RegisteredIntegration | undefined {

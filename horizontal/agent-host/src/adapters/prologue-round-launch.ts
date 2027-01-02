@@ -561,6 +561,8 @@ export async function finalizeStartedRound(
     hasActions: Boolean(gateway.actionTools?.names.length), projectDirectory: materials.projectDirectory,
     plan, stepBoard: materials.stepBoard, stopping: () => fences.stopping.current !== undefined || fences.isAborted(),
   });
+  // Before the round can settle what it was given.
+  await materials.inbox?.delivered();
   lifecycle.markReady();
   // Recorded once with the round, and reported only when the owner update succeeded: the files the SDK actually packed, and which languages it can understand (A4).
   const freeze = async <K extends "instructions" | "code_intelligence">(key: K, value: AgentFrozenStart[K] | undefined) => value

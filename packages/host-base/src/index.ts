@@ -31,6 +31,7 @@ export {
   logPreviewFailure,
   logSearchIndexFailure,
   repeatingFailure,
+  withBareLog,
   type HostLogEntry,
   type HostLogField,
   type HostLogLevel,

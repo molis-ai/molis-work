@@ -4,6 +4,8 @@ export type { SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, S
 export interface PluginSyncCollection {
   readonly id: string;
   readonly title: string;
+  /** Read-only projection of an authorized, decoded version. Grants no storage or retention rights. */
+  readonly history_preview?: "document" | "slides";
   readonly schema_version: number;
   /** Required collections in this same plugin; cross-owner record refs stay in the payload. */
   readonly requires: readonly string[];

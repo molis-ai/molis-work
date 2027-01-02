@@ -93,5 +93,5 @@ export const pluginTurnAction = { capability_id: "context.turn.read", operation:
  */
 export interface PluginContextSettings {
   readonly enabled: boolean;
-  readonly plugins: readonly { readonly plugin_uuid: string; readonly title: string; readonly enabled: boolean; readonly side_panel?: boolean }[];
+  readonly plugins: readonly { readonly plugin_uuid: string; readonly title: string; readonly enabled: boolean; readonly side_panel?: boolean; readonly history_preview?: import("./plugin-sync.js").PluginSyncCollection["history_preview"] }[];
 }

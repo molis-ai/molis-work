@@ -371,7 +371,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   h.reviewing({
     sandbox: () => ({
       observePage: async (_own, id, check) => ({ visible: await check(), completed: id === "expenses.add" && !loseOnRestart }),
-      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused,
+      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused, spaces: unused, trySpace: unused, leaveSpace: unused,
       preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance }),
       invoke: async (own, call) => {
         assert.equal(own.conversation, "isolated");

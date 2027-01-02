@@ -36,7 +36,7 @@ export function realtimeUpstream(roles = {}) {
       }
       const seatAssigned = state.active && assigned;
       return Response.json({data:{ownerKind:'TENANT',ownerId:'t',product:'WORK',active:state.active,
-        mySeatAssigned:assigned, seatAssigned, entitlements:seatAssigned ? {syncEnabled:true,storageLimitBytes:'1000000'} : null}});
+        mySeatAssigned:assigned, seatAssigned, entitlements:seatAssigned ? {syncEnabled:true,historyRetentionDays:'180',storageLimitBytes:'1000000'} : null}});
     },
   };
   return {state,teamAuth};

@@ -458,6 +458,7 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       invoke: async () => { throw new Error("unused"); },
       preview: async () => { throw new Error("unused"); },
       rehearse: async () => { throw new Error("unused"); },
+      spaces: async () => { throw new Error("unused"); }, trySpace: async () => { throw new Error("unused"); }, leaveSpace: async () => { throw new Error("unused"); },
       kept: () => [],
       reset: async () => { throw new Error("unused"); },
       observePage: async () => { throw new Error("Unexpected page check"); },

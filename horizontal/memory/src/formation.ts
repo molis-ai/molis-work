@@ -14,7 +14,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameSuggestion } from "./candidates.js";
 import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
-import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
+import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords, workOf } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, isPattern, newMemoryClassification, quotesOf } from "./policy.js";
 import { lookedId, matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
 import type { MemoryNightlyApi } from "./nightly.js";
@@ -103,7 +103,7 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
     actor_id: caller.actor_id, spaces: facts.spaces, character_id: facts.character_id, formal_expires_at: note.until ?? target?.meta.expires_at ?? null, ...(note.check_first ? { check_first: true as const } : {}), ...(fromPlugin ? { from_plugin: true as const } : {}), ...(matter ? { matter } : {}),
     kind: entry.meta.kind as MemoryKind, text: entry.text, applies: facts.applies, basis,
     why: basis === "explicit" ? tryUiText("workbench.memory.formation.why-explicit") ?? "Said by you in this work" : tryUiText("workbench.memory.formation.why-inferred") ?? "Inferred from what you said in this work",
-    from: "extraction", work: caller.work ?? null,
+    from: "extraction", work: workOf(caller),
     hold_reason: automaticMemoryHold({ text: entry.text, quotes: theirs ? quotesOf(entry.meta) : [], originals: originals.map(source => source.text), enabled: snapshot.place!.auto }),
     supersedes: entry.replacement?.memory_id ?? null, card_id: note.card_id ?? null, new_card: null, state: "pending",
     created_at: new Date(entry.created_at_ms).toISOString(), memory_id: null };
@@ -204,7 +204,7 @@ export function createMemoryLearning(ports: LearningPorts) {
   const placeFor = (caller: MemoryCaller): FormationPlace | undefined => {
     const space = spaceOf(caller), prefs = ports.preferences.prefsIn(caller.actor_id, space);
     if (!prefs.enabled || !prefs.learn_from_work || !ports.preferences.formAllowed(caller.actor_id, space)
-      || !ports.conversations.keeps(caller)
+      || !ports.conversations.keeps(caller) || ports.conversations.clearedSince({ ...caller, space })
       || !bindableSpaces(caller, { prefsFor: ports.preferences.prefsFor, access: ports.access, gives: ports.conversations.gives }).includes(space)) return undefined;
     const kinds = MEMORY_KINDS.filter(kind => !caller.plugin_id || pluginReadsKind(kind, [space], space));
     return kinds.length ? { space, auto: prefs.auto, kinds } : undefined;
@@ -242,10 +242,11 @@ export function createMemoryLearning(ports: LearningPorts) {
   const worthLearning = (caller: MemoryCaller, said: readonly string[]): boolean =>
     !!(said.at(-1) ?? "").trim() && !said.some(text => DO_NOT_REMEMBER.test(text)) && placeFor(caller) !== undefined;
 
-  /** What was said in 无痕, or made a memory the person forgot, is not shown to the model again. */
-  const mayDrawOn = (caller: MemoryCaller) => (source: AgentMemorySourceSnapshot): boolean =>
-    ports.conversations.keeps({ ...caller, said_at: new Date(source.occurred_at_ms).toISOString() }) && ports.sourceAllowed(caller.actor_id, [source])
-      && !(caller.session_id && ports.conversations.clearedAt(caller.actor_id, caller.session_id) >= source.occurred_at_ms);
+  /** What was said in 无痕, or made a memory the person forgot, or was said before they cleared what was learned, is not shown to the model again. */
+  const mayDrawOn = (caller: MemoryCaller) => (source: AgentMemorySourceSnapshot): boolean => {
+    const speaker = { ...caller, said_at: new Date(source.occurred_at_ms).toISOString() };
+    return ports.conversations.keeps(speaker) && ports.sourceAllowed(caller.actor_id, [source]) && !ports.conversations.clearedSince({ ...speaker, space: spaceOf(caller) });
+  };
   const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source => mayDrawOn(caller)(source) && !DO_NOT_REMEMBER.test(source.text));
 
   /** Nothing, where the person has the nightly tidying off. */

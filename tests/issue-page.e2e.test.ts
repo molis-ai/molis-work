@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { ISSUES_API, ISSUES_PAGE, issueView, personalIssues } from "./fixtures/issue-browser.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setTouchInput } from "./fixtures/touch-input.js";
 
+const chrome = sharedGoalChrome();
+
 test("129-2 Issues draws in both frames, saves the original text and refreshes the other view", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "empty", undefined, null);
+  const browser = await openGoalBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
   assert.ok(browser);
   const capture = await issueView(t, browser);
   const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
@@ -53,7 +56,10 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await capture.chord();
   await capture.composerFocused();
   await capture.press("[data-issue-find]");
-  assert.equal(await capture.ask("$('[data-issue-filter]').classList.contains('mw-input')"), true, "side issue filter input carries .mw-input");
+  assert.equal(await capture.ask("$('[data-issue-filter]').matches('input.mw-input[type=search]')"), true, "side issue filter is a search input");
+  for (const button of ["submit", "back", "edit", "delete", "cancel", "redo", "save"]) {
+    assert.equal(await capture.ask(`getComputedStyle($('[data-issue-${button}]')).paddingBlock`), "4px", button);
+  }
   await capture.type("no-such-recent-record");
   await capture.until("$('.issues-recent [role=status]').checkVisibility() && !$('[data-issue-id]').checkVisibility()");
   await capture.escape();
@@ -114,7 +120,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
 });
 
 test("Issues keeps the edited record and returns to its filtered directory after selecting it again", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "empty", undefined, null);
+  const browser = await openGoalBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
   assert.ok(browser);
   await browser.setViewport(1440, 900);
   await personalIssues(browser);
@@ -155,7 +161,7 @@ test("Issues keeps the edited record and returns to its filtered directory after
 });
 
 test("closing a nested capture frame keeps the next Tab in the visible workbench", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", seedBoard, undefined, undefined, undefined, { chrome });
   assert.ok(browser);
   const capture = await issueView(t, browser);
   await capture.viewport(1440);
@@ -197,7 +203,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   const standIn = await startModelStandIn(standInKey, JSON.stringify({ status: "named", title, type: "bug" }));
   t.after(() => standIn.close());
   // No text model yet: the capture waits for one.
-  const browser = await openGoalBrowser(t, "empty");
+  const browser = await openGoalBrowser(t, "empty", seedBoard, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 960);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -284,7 +290,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0);
 });
 
-test("P2-9 Issues filter guards IME Escape, clears stale filter text on empty/reload, uses .mw-input, and pads wrapped buttons", async () => {
+test("P2-9 Issues filter guards IME Escape, clears stale filter text on empty/reload", async () => {
   const savedT = (globalThis as { t?: unknown }).t;
   const savedDoc = (globalThis as { document?: unknown }).document;
   const savedWin = (globalThis as { window?: unknown }).window;
@@ -294,15 +300,7 @@ test("P2-9 Issues filter guards IME Escape, clears stale filter text on empty/re
   (globalThis as { format?: unknown }).format = { date: (s: string) => s };
   (globalThis as { window?: unknown }).window = new EventTarget();
   try {
-    const { ISSUES_STYLES } = await import("../plugins/native/issues/src/styles.js");
-    assert.match(ISSUES_STYLES, /\[data-issue-side\] \.issues :is\(\.issues-bar,\.issues-detail-bar\)>\.mw-btn\{[^}]*padding-block:4px/u);
-    const { renderIssuesWorkbench } = await import("../plugins/native/issues/src/browser/workbench.js");
     const { installList } = await import("../plugins/native/issues/src/browser/list.js");
-    let renderedHtml = "";
-    const fakeWorkbench = { dataset: {} as Record<string, string>, toggleAttribute() {}, set innerHTML(v: string) { renderedHtml = v; }, get innerHTML() { return renderedHtml; } };
-    renderIssuesWorkbench(fakeWorkbench as unknown as HTMLElement, true);
-    assert.match(renderedHtml, /<input class="mw-input" type="search" data-issue-filter\b/u, "side filter input includes .mw-input");
-
     // Mount installList with lightweight DOM controls to test IME Escape guard and stale filter reset on empty & reload.
     const makeControl = () => {
       const target = new EventTarget();

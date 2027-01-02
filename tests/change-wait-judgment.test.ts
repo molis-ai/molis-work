@@ -11,7 +11,7 @@ import { arrivalAsk } from "../horizontal/assistant/dist/assistant-change-waits.
 import { CHANGE_WAIT_QUESTIONS, type ChangeWaitQuestion } from "./fixtures/change-wait-questions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const askOf = ({ waits_for, object, came }: ChangeWaitQuestion) => arrivalAsk([{ waits_for, becomes: object !== undefined, among: came.map((_, at) => `t${at + 1}`) }],
+const askOf = ({ waits_for, object, since, came }: ChangeWaitQuestion) => arrivalAsk([{ waits_for, ...(since ? { waiting_since: since } : {}), becomes: object !== undefined, among: came.map((_, at) => `t${at + 1}`) }],
   came.map(({ kind, happened, title, text }, at) => ({ key: `t${at + 1}`, change: { subject: { plugin_uuid: "p", kind, id: `o${at}` }, what: happened === "appeared" ? "made" : "changed", at: `2027-01-04T0${at + 1}:00:00.000Z` }, context: { title, content: text } })));
 
 test("120-4 every question has one right answer among what came, half of them that none is it, and most are kept from whoever words the instruction", () => {

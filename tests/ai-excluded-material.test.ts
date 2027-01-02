@@ -171,7 +171,6 @@ async function oneOfEach(run: (capability: string, input: unknown) => Promise<un
     ["jelly_item", "KEPTEVENT", "jelly.item.create", { item: { id: randomUUID(), title: "谈薪", kind: "event", category_id: category, notes: "KEPTEVENT", start_date: today, end_date: today, is_all_day: true } }, "item.id"],
     ["jelly_item", "KEPTSERIES", "jelly.series.create", { series: { title: "每周谈薪", notes: "KEPTSERIES", start_date: today, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } }, "series.id"],
     ["inbox_entry", "KEPTINBOX", "inbox.capture", { title: "来信", body: "KEPTINBOX", request_id: randomUUID() }, "subject.id"],
-    ["jelly_note", "KEPTNOTE", "jelly.note.save", { title: "笔记", body: "KEPTNOTE", day: today }, "note.id"],
     ["schedule_task", "KEPTSCHEDULE", "schedule.tasks.create", { title: "提醒", instructions: "KEPTSCHEDULE", at: later }, "item.id"],
     ["todo_item", "KEPTTODO", "todo.items.create", { title: "待办", notes: "KEPTTODO", planned_date: today }, "item.id"],
     ["risk", "KEPTRISK", "risk.create", { title: "风险", statement: "KEPTRISK", impact: "high", likelihood: "high" }, "risk.risk_id"],

@@ -103,7 +103,10 @@ pub(super) fn prepare_insert(
     db: &D1Database,
     space: &str,
     m: &Mutation<'_>,
+    grant: super::billing::Grant,
+    team: bool,
 ) -> ApiResult<worker::D1PreparedStatement> {
+    let days = super::retention_policy::classify(m.namespace, m.key, team).replacement_days(grant);
     let statement = db.prepare(include_str!("insert_event.sql")).bind(&[
         space.into(),
         m.namespace.into(),
@@ -117,6 +120,7 @@ pub(super) fn prepare_insert(
         m.action.into(),
         m.source
             .map_or(JsValue::NULL, |r| JsValue::from_f64(r as f64)),
+        days.map_or(JsValue::NULL, |days| JsValue::from_f64(days as f64)),
     ])?;
     Ok(statement)
 }

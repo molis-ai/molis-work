@@ -62,8 +62,9 @@ export function notedLine(kept: readonly MemoryKept[], place: NotedPlace, night 
   if (!kept.length) return "";
   const button = (label: string, act: string, { change_id }: MemoryKept, variant: "secondary" | "ghost" = "secondary") => renderButton({ label, size: "sm", variant, attrs: { "data-memory-noted": act, "data-memory-change": change_id } });
   const here = kept.filter(one => !takenBack(one));
-  // What replaced an older one and was taken back left the older one in force: then it is not said that nothing is kept.
-  const text = !here.length ? say(kept.every(one => KEPT.has(one.kind)) ? "workbench.memory-page.noted-undone" : "workbench.memory-page.ack-undone")
+  // What replaced an older one and was taken back left the older one in force: then it is not said that nothing is kept. Nor is it of the night's, which
+  // may have sorted what the person said themselves: with all of that taken back, it is in use again as they said it.
+  const text = !here.length ? say(!kept.every(one => KEPT.has(one.kind)) ? "workbench.memory-page.ack-undone" : night ? "workbench.memory-page.noted-night-undone" : "workbench.memory-page.noted-undone")
     : kept.length > 1 ? night ? say("workbench.memory-page.noted-night-n", { count: here.length }) : say("workbench.memory-page.noted-n", { count: here.length })
       : night ? say("workbench.memory-page.noted-night-one", { text: wordsOf(here[0]!) }) : say("workbench.memory-page.noted-one", { text: wordsOf(here[0]!) });
   return renderProcessLine({ state: "ended", brief: true, text, attrs: { "data-reading-key": night ? "noted-night" : "noted" }, steps: kept.map(one => {
@@ -84,10 +85,10 @@ interface NotedPorts {
   opened?(): void;
   signal?: AbortSignal;
 }
-/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, or in this same line elsewhere on the page. */
+/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, in the settings, or in this same line elsewhere on the page. */
 export const changedElsewhere = (event: Event, mine: object): boolean => {
   const { from, noted } = (event as CustomEvent<{ from?: string; noted?: object }>).detail ?? {};
-  return from === "memory" || noted !== undefined && noted !== mine;
+  return from !== undefined || noted !== undefined && noted !== mine;
 };
 export function notedAnswers({ post, find, reload: reread, opened, signal: portSignal }: NotedPorts) {
   const mine = {}, timers = new Map<string, number>();

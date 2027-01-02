@@ -18,7 +18,7 @@ type Attempt = Pick<SessionIndex["attempts"][number], "run_id" | "refused" | "to
 
 /** Rounds over a runtime that only keeps texts. */
 function rounds() {
-  const kept = new Map<string, string>(), attempts: Attempt[] = [], index = { attempts } as unknown as SessionIndex;
+  const kept = new Map<string, string>(), attempts: Attempt[] = [], index = { attempts } as Pick<SessionIndex, "attempts">;
   const runtime = { resources: {
     stage: () => { let text = ""; return { write: (bytes: Uint8Array) => { text = new TextDecoder().decode(bytes); }, discard() {}, publishDurable: async () => { const id = `r${kept.size}-${Math.random()}`; kept.set(id, text); return { ref: { kind: "resource", id, revision: 1 } }; } }; },
     inspect: (ref: { id: string }) => kept.has(ref.id) ? { ref, mediaKind: "text", byteLength: Buffer.byteLength(kept.get(ref.id)!) } : undefined,
@@ -308,7 +308,9 @@ test("a compaction in the middle of a round of the Assistant leaves it its board
     const [work] = (await f.call<{ items: Array<{ session_id: string }> }>(project, "/api/assistant/works")).body.items;
     return ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: work!.session_id }, { prompt: "", window_ratio: 0.8 });
   };
-  await say("List the steps."); await say("Go on by these terms.", { materials: [terms.pick] });
+  await say("List the steps.");
+  assert.ok(requests.some(one => holds(one, "NOTE_steps")), "the Assistant saw the contents of steps.txt in the first round");
+  await say("Go on by these terms.", { materials: [terms.pick] });
   assert.deepEqual(summaries.map(compactionOf).sort(), ["page", "stretch", "stretch"], "each of the two matters is written of once, and the page");
   const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
   assert.ok(after.length && after.length < requests.length);

@@ -66,6 +66,14 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await waitFor(`${said(round)}?.startsWith("已记录")`);
   await click(`${round} [data-memory-noted="everywhere"]`);
   await waitFor(`document.querySelector(${JSON.stringify(`${round} .memory-noted`)})?.innerText.includes("适用于所有空间")`);
+  // All of this conversation's forgotten for good in the block beside it: its words do not stand on under the answer.
+  await evaluate('document.querySelector("[data-assistant-memory]").click()');
+  const act = (name: string) => `[data-memory-act="${name}"]`;
+  await waitFor(`document.querySelector('${act("forget-round")}')?.checkVisibility()`);
+  await evaluate(`document.querySelector('${act("forget-round")}').click()`);
+  await waitFor(`document.querySelector('${act("forget-round-do")}')?.parentElement.parentElement.innerText.includes("在别的对话里也搜不到")`);
+  await evaluate(`document.querySelector('${act("forget-round-do")}').click()`);
+  await waitFor(`document.querySelectorAll(${JSON.stringify(`${round} ${LINE}`)}).length === 0`);
   const second = await say("好", first.work.work_id);
   await waitWork(page, first.work.work_id, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run_id);
   await waitFor(`document.querySelector('[data-round="${second.run_id}"] .assistant-msg--assistant')?.checkVisibility()`);
@@ -171,7 +179,7 @@ test("what the night added is said once, under the first answer after it, in Cod
   await page.wait(`document.querySelector(${JSON.stringify(`${round(second.run_id)} [data-memory-noted="undo"]`)})?.checkVisibility()`, { timeoutMs: 15_000 });
   await shot(take, "assistant-noted-night");
   await page.click(`${round(second.run_id)} [data-memory-noted="undo"]`);
-  await page.wait(`${line(round(second.run_id))} === "已撤销，没有记录"`, { timeoutMs: 15_000 });
+  await page.wait(`${line(round(second.run_id))} === "已撤销夜间整理时的记录"`, { timeoutMs: 15_000 });
   const third = await send("好", first.work.work_id);
   await answered(third.run_id);
   await page.wait(`![...document.querySelectorAll('[data-round] ${NIGHT}')].some(one => one.checkVisibility())`, { timeoutMs: 15_000 });

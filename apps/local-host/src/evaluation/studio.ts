@@ -51,6 +51,9 @@ export function connectionBreaks(): (last: Pick<AgentRunView, "ref" | "phase" | 
   };
 }
 
+/** The last thing the Studio said in words. */
+const lastSaid = (run: AgentRunView | null): string | undefined => run?.turns.filter(({ kind, text }) => kind === "assistant" && text.trim()).at(-1)?.text.trim();
+
 /** What the person says where a question takes words of their own: the evaluation has no wishes beyond the one message. */
 const AS_YOU_SEE_FIT: Readonly<Record<string, string>> = { zh: "按你觉得合适的来。", en: "Do what you think is best.", ja: "おまかせします。" };
 
@@ -103,7 +106,7 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
   const say = (text: string, refs: unknown[] = []) => call(pluginStudioActions.sessionSend, { build_uuid, text, request_id: randomUUID(), ...(refs.length ? { attachments: refs } : {}) } as never);
   await say(make.words, attachments);
 
-  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, last: AgentRunView | null = null;
+  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, last: AgentRunView | null = null, replied = false;
   const breaks = connectionBreaks();
   let counted = began;
   while (!ended) {
@@ -137,7 +140,15 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
         await say(pageSays("plugin-builder.page.pick.said", make.locale, way.title));
         answered.push({ asked: state.plan!.options.map(({ title }) => title).join(" / "), answer: way.title });
         quiet = undefined;
-      } else if (Date.now() - (quiet ??= Date.now()) > SETTLED_MS) break;
+      } else if (Date.now() - (quiet ??= Date.now()) > SETTLED_MS) {
+        // It ended its turn with nothing begun, so it waits for a word in the conversation itself: the person gives it, once.
+        const { version, requirements } = await call(pluginStudioActions.requirementsGet, { build_uuid }) as StudioQaState;
+        if (replied || last?.phase !== "completed" || version !== null || requirements.length) break;
+        replied = true;
+        answered.push({ asked: lastSaid(last) ?? "", answer: words });
+        await say(words);
+        quiet = undefined;
+      }
     }
     if (Date.now() - began > MAKE_MS) ended = "timed_out";
     if (!ended) await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
@@ -146,7 +157,7 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
   const qa = await call(pluginStudioActions.requirementsGet, { build_uuid }) as StudioQaState, verdict = studioQaVerdict(qa);
   ended ??= verdict === "met" ? "made" : verdict === "park" ? "to_try" : "unfinished";
   const now = await call(pluginStudioActions.get, { build_uuid }), done = ended === "made" || ended === "to_try";
-  const last_said = done ? undefined : last?.turns.filter(({ kind, text }) => kind === "assistant" && text.trim()).at(-1)?.text.trim();
+  const last_said = done ? undefined : lastSaid(last);
   const made = { plugin_id: plugin_uuid, name: now.draft.title, ended, answered, took_ms: Date.now() - began,
     ...(last_said ? { last_said } : {}), ...(!done && last?.stop_category ? { stopped: { category: last.stop_category, ...(last.model_failure ? { model_failure: last.model_failure } : {}) } } : {}),
     checks: new StudioQa(home).checks(build_uuid).map(({ passed, failed, unverifiable }) => ({ passed, failed, unverifiable })),

@@ -304,8 +304,8 @@ export class Dispatches {
           if (!under) throw refusal.step();
           return outside!.start(scene, from, under, tool, input, input.permit, holdParent, input.call_id);
         }
-        // A professional role, when asked for: exactly one that can be chosen here now, never a stand-in.
-        const role = input.role ? await roleNamed(scene, from, input.role) : undefined;
+        // A professional role, when asked for or where every part goes to one: exactly one that can be chosen here now, never a stand-in.
+        const role = input.role || scene.members ? await roleNamed(scene, from, input.role ?? "") : undefined;
         // One that works in another plugin goes there with the person's yes and nowhere without it, checked once more right before anything is opened there (C-09).
         const permit = input.permit?.tool === undefined ? input.permit : undefined, there = role?.works && role.ref.kind === "plugin" ? permit && placeOf(role.works, role.ref.role_id, permit) : undefined;
         if (role?.works && !there) throw refusal.leave();
@@ -372,6 +372,8 @@ export class Dispatches {
         const nodes = await boards.read(board);
         return Promise.all([...chosen().map(({ part, handout }) => view(part, handout, nodes)), ...inTools().map(({ part_id }) => viewOutside({ board, session_id }, part_id, nodes))]);
       },
+      ...(scene.decides ? { decides: true } : {}),
+      ...(scene.members ? { members: true } : {}),
       inform: async (id, pending, facts, signal) => {
         const from = now(), assertParent = await scene.holdParent(from, signal);
         if (scene.helpers && !scene.conversation(id)) return scene.helpers.inform(from, id, pending, facts, assertParent);

@@ -12,6 +12,14 @@ JSON export reads the saved presentation through the action service and returns 
 
 An edit carries the version it read. A save keeps slides that others added in the meantime. When both sides changed the same slide, both versions stay. When saving fails, the current input is kept, and publishing, export and leaving are blocked.
 
+## Editing and preparing a talk
+
+The slide strip and the current slide share the same layout as the player and the print view. On a narrow pane the strip runs horizontally and the text opens at reading size. The page menu moves, duplicates or deletes the current slide. To duplicate through `ppt.update`, include the original in the ordered list and add a slide with `duplicate_from` set to its ID. Send the current `read_version` and mark a caller-assigned new ID as edited. The store copies the saved text, notes, image and chart from this deck and refuses a stale source.
+
+The workbench previews pasted text or a selected document with `ppt.preview` or `ppt.preview_ai`. Both return an outline without changing the deck. Applying the reviewed `draft` through `ppt.outline` sends the version seen before preview. The existing direct text and document actions are available to other callers. Only the model path invokes the model.
+
+The plugin packages [Make a presentation](methods/ppt-compose.md) for the Assistant. The method covers audience, source checks, editable slides, speaker notes, data aggregation and verification before handoff. The outline dialog uses the separately registered `ppt.draft-outline` prompt.
+
 ## Pictures and charts
 
 `src/visuals.ts` is the one place that says where a slide's words, picture and chart stand and what a chart is made of. The preview, the presenting stage, the printed page and the `.pptx` file all draw from it, so a file shows what the person saw. In the file a chart is a group of plain shapes: every presentation app shows it alike, and it holds no link to a table.
@@ -48,7 +56,7 @@ For verification and the remaining scope of the system, see the [action architec
 
 The presentation directory `ppt.list` and the outline document picker `ppt.outline_pages` accept `cursor` and `page_size` and return `items` and `next_cursor`, with 50 items per page by default. The directory has "Show more", and the outline picker reads to the end by cursor. The directory and search refresh by the presentation they belong to, and switching back to the page re-reads the range that was expanded.
 
-When a document is selected, the `id` and the `page_source` returned by `ppt.outline_pages` together identify the source. When calling `ppt.outline` or `ppt.outline_ai`, pass `page_id` and the `page_source` unchanged (the `provider_id` and `capability_id` of the read action). The page always carries both fields. When the selected source is no longer valid, the person must select again, and a document with the same number must not be read instead. When an action is called directly with only `page_id`, the current caller must have exactly one content station that it can list and read, and with several stations the source must be specified.
+When a document is selected, the `id` and the `page_source` returned by `ppt.outline_pages` together identify the source. When calling `ppt.preview`, `ppt.preview_ai`, `ppt.outline` or `ppt.outline_ai` with a document, pass `page_id` and the `page_source` unchanged (the `provider_id` and `capability_id` of the read action). The page always carries both fields. When the selected source is no longer valid, the person must select again, and a document with the same number must not be read instead. When an action is called directly with only `page_id`, the current caller must have exactly one content station that it can list and read, and with several stations the source must be specified.
 
 ## Development requirements
 

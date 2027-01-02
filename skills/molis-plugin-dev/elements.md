@@ -116,11 +116,12 @@ Add your own check only when your data can tell more than the tasks do:
 
 ```ts
 const goalCheck = defineGoalCheckAction("notes.helper.check", ["storage:private"]);
-// Manifest: actions: [goalCheck], agent: { roles, conversation: { done: { done_action: goalCheck.capability_id } } }
+// Manifest: actions: [goalCheck], agent: { roles, conversation: { done: { done_action: goalCheck.capability_id,
+//   wants: "one note for each source, saved with `notes.create`" } } }
 bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue" }));
 ```
 
-Files that must be written or commands that must pass need no action of yours: `done: { changed_files: { paths: ["report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }] }`. `park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own: tune only the declared optional fields of `agent.conversation` (unknown fields are refused at pack time; see the helper example in [examples.md](examples.md)). Declare `agent:side-panel` (with `reason_text`) only when person-started rounds need the side-panel browser or computer.
+Files that must be written or commands that must pass need no action of yours: `done: { changed_files: { paths: ["report.md"] }, checks_passed: [{ command: "npm", args: ["test"] }] }`. `wants` ends the sentence "The goal still needs: " for the AI that would stop too early, so name what settles the check and who can bring it. `park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own: tune only the declared optional fields of `agent.conversation` (unknown fields are refused at pack time; see the helper example in [examples.md](examples.md)). Declare `agent:side-panel` (with `reason_text`) only when person-started rounds need the side-panel browser or computer.
 
 ## Work records
 

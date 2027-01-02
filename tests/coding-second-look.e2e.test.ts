@@ -84,3 +84,44 @@ test("115-8: what is left of a review stands under the answer, opens to what sho
   await home.ended(next);
   assert.equal(looks.length, before);
 });
+
+test("115-8: looked at more closely from the angles the person picks, each step stands there, and what did not hold is set apart with why", { timeout: 300_000 }, async t => {
+  const does = [write("waitlist.js", FIRST), say("有人退订，排第一的会自动补上。")];
+  let free = () => {}; const held = new Promise<void>(resolve => { free = resolve; });
+  const conversation = await openConversation(t, async request => {
+    if (!request.tools?.some(tool => tool.name === "submit-result")) return does.shift()?.() ?? cogniaModelResponse("没有了。");
+    const sent = JSON.stringify(request);
+    if (/"name":"submit-result","input"|"tool_use_id"|"role":"tool"/.test(sent)) return cogniaModelResponse(".");
+    if (sent.includes("Argue against each of these findings.")) {
+      const wrong = Number(/"number":(\d+)[^{}]*字太长/.exec(sent.replaceAll("\\", ""))?.[1]);
+      return cogniaScriptedResponse({ name: "submit-result", input: { verdicts: [1, 2].map(number => ({ finding: number, holds: number !== wrong, why: number === wrong ? "这里最多十个字。" : "退订前没有核对是谁。" })) } });
+    }
+    if (sent.includes("Your angle: security")) { await held; return handIn([finding({ problem: "知道编号的人，能退掉别人的名额。", line: 2 })])(); }
+    return handIn(sent.includes("Your angle: whether it works") ? [finding({ problem: "字太长时会断开。", line: 3 })] : [])();
+  }, "", { looks: "scripted" }), { home, page, frame, start } = conversation;
+  decide(t, conversation);
+  const ref = await start("有人退订，就让排队的第一个人自动补上。"), at = `[data-run="${ref.run_id}"]`;
+  const until = (selector: string, pattern: RegExp) => frame.waitFor(`[...document.querySelectorAll('${at} ${selector}')].some(one => one.checkVisibility() && ${pattern}.test(one.innerText.replace(/\\s+/g, ' ')))`, 60_000);
+  await home.ended(ref);
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await until(".mw-turn-end__fact", /评审 没发现问题/);
+  await frame.click(`${at} [data-reading-key="look:${ref.run_id}"]`);
+  await frame.click(`${at} [data-coding-deeper]`);
+  // Five are picked to begin with; the folder has no history, so that angle is not there to pick.
+  const picked = () => frame.evaluate<string[]>(`[...document.querySelectorAll('${at} [data-coding-angle]')].filter(one => one.checked).map(one => one.dataset.codingAngle)`);
+  await until(".coding-deeper", /开 5 个子任务/);
+  assert.deepEqual([await picked(), await frame.evaluate<boolean>(`Boolean(document.querySelector('${at} [data-coding-angle="past"]'))`)], [["logic", "rules", "quiet", "tests", "safe"], false]);
+  for (const angle of ["rules", "quiet", "tests"]) await frame.click(`${at} [data-coding-angle="${angle}"]`);
+  await until(".coding-deeper", /开 2 个子任务/);
+  await shot(conversation, "deeper-pick");
+  await frame.click(`${at} [data-coding-deeper-start]`);
+  await until(".mw-turn-end__fact", /评审 在仔细查/);
+  await until(".coding-deeper__row", /逻辑 .* 1 处/);
+  await shot(conversation, "deeper-going");
+  free();
+  await until(".mw-turn-end__fact", /评审 反驳掉 1 处，剩 1 处/);
+  await until(".mw-turn-end__item", /知道编号的人，能退掉别人的名额。 waitlist\.js 2 行 · 安全 · 读代码看出来的/);
+  await frame.click(`${at} [data-reading-key="look-refuted:${ref.run_id}"]`);
+  await until(".coding-look", /字太长时会断开。\s*这里最多十个字。/);
+  await shot(conversation, "deeper-done");
+});

@@ -10,6 +10,15 @@ import type { TrailActivity } from "./agent-round-trail.js";
  * nothing is allowed or refused by it.
  */
 
+/** What a deeper look looks for, each by an AI of its own, as the person picks (115-8). */
+export const AGENT_LOOK_ANGLES = ["logic", "rules", "past", "quiet", "tests", "types", "plain", "safe"] as const;
+export type AgentLookAngle = typeof AGENT_LOOK_ANGLES[number];
+/**
+ * What one look is made for: all of a piece of work (`whole`), the answer to what was found (`again`), packages and dependencies that were added (`structure`),
+ * one of the angles, or to argue against what those found (`refute`).
+ */
+export type AgentLookPart = "whole" | "again" | "structure" | "refute" | AgentLookAngle;
+
 /** One line of a file beside what a finding points at, as the comparison of before and now has it. */
 export interface AgentLookLine { readonly kind: "same" | "added" | "removed"; readonly text: string }
 
@@ -17,6 +26,8 @@ export interface AgentLookLine { readonly kind: "same" | "added" | "removed"; re
 export interface AgentLookFinding {
   /** Its name in this record, the same from one look to the next. */
   readonly id: string;
+  /** From where it was found, where that was not the look at all of it. */
+  readonly angle?: AgentLookAngle | "structure";
   /** A file of the changes, as the round's folder names it, and a line there that was changed or stands beside one. */
   readonly file: string;
   readonly line: number;
@@ -43,8 +54,26 @@ export interface AgentLookedFile { readonly path: string; readonly digest?: stri
 /** Why a look came to nothing. It never counts as one that found nothing. `stopped`: the round was, or the look by the person. `not-begun`: the round ended before there was one. */
 export type AgentLookMissing = "stopped" | "failed" | "no-result" | "not-begun";
 
-/** One round of a look. `found`: how many findings it came to, those that still hold among them; absent where it came to nothing. */
-export interface AgentLookRound { readonly run_id: string; readonly started_at: string; readonly ended_at?: string; /** It looked at the answer to what was found. */ readonly again?: true; readonly found?: number }
+/** One round of a look. `found`: how many findings it came to, those that still hold among them; absent where it came to nothing; of the one that argues against them, how many held. `part`: what it was made for, where that was not all of it or the answer. */
+export interface AgentLookRound { /** Absent where it could not even begin. */ readonly run_id?: string; readonly part?: Exclude<AgentLookPart, "whole" | "again">; readonly started_at: string; readonly ended_at?: string; /** It looked at the answer to what was found. */ readonly again?: true; readonly found?: number }
+
+/** What was found and did not stand once somebody had argued against all of it, and why. `same_as`: it says what that one does, by its name, which is among `findings`. */
+export interface AgentLookRefuted extends Pick<AgentLookFinding, "id" | "problem" | "file" | "line"> { readonly why: string; readonly same_as?: string }
+/**
+ * A deeper look the person asked for (115-8): each angle by an AI of its own, and then one that argues against all they found. Until it is done the rest of the
+ * record says what was known before; once it is, what held is in `findings`. `not-done`: none of them came to anything.
+ */
+export interface AgentDeeperLook {
+  readonly state: "looking" | "done" | "not-done";
+  readonly stop_category?: AgentStopCategory;
+  readonly started_at: string;
+  readonly ended_at?: string;
+  readonly angles: readonly AgentLookAngle[];
+  readonly looks: readonly AgentLookRound[];
+  readonly refuted: readonly AgentLookRefuted[];
+  /** Nobody could argue against what was found: it stands as it was found. */
+  readonly unargued?: true;
+}
 
 /** What the second look at one piece of work came to, kept with the round it was made in. */
 export interface AgentSecondLook {
@@ -69,6 +98,7 @@ export interface AgentSecondLook {
   /** What it covered, and what matters and could not be established, in its own words. */
   readonly covered?: string;
   readonly unverified: readonly string[];
+  readonly deeper?: AgentDeeperLook;
 }
 
 type ObjectSchema = Extract<JsonSchema, { type: "object" }>;
@@ -98,10 +128,27 @@ export const AGENT_LOOK_RESULT_SCHEMA: ObjectSchema = {
 
 /** A look's result as it was handed in. `earlier`: the number of the finding it still is, from 1. */
 export interface AgentLookResult {
-  readonly findings: readonly (Omit<AgentLookFinding, "id" | "stands" | "output" | "lines"> & { readonly earlier?: number })[];
+  readonly findings: readonly (Omit<AgentLookFinding, "id" | "stands" | "angle" | "output" | "lines"> & { readonly earlier?: number })[];
   readonly covered: string;
   readonly unverified: readonly string[];
 }
+
+/** What the one that argues against the findings hands in: a verdict on each, by its number from 1. `same_as`: it says what that one says. */
+export interface AgentRefuteResult { readonly verdicts: readonly { readonly finding: number; readonly holds: boolean; readonly why: string; readonly same_as?: number }[] }
+export const AGENT_REFUTE_RESULT_SCHEMA: ObjectSchema = {
+  type: "object", additionalProperties: false, required: ["verdicts"],
+  properties: {
+    verdicts: { type: "array", description: "One for each finding, by its number.", items: {
+      type: "object", additionalProperties: false, required: ["finding", "holds", "why"],
+      properties: {
+        finding: { type: "integer", minimum: 1, description: "The number of the finding." },
+        holds: { type: "boolean" },
+        why: { ...words, description: "One sentence: what in the code or in a command's output decides it." },
+        same_as: { type: "integer", minimum: 1, description: "Only where it says the same as another finding that holds: the number of that one." },
+      },
+    } },
+  },
+};
 
 /** A look as the Host asks the other AI for it. */
 export interface AgentLookAsked {
@@ -109,11 +156,10 @@ export interface AgentLookAsked {
   readonly of: AgentRunRef;
   /** The conversation an earlier look at this work was made in: this one goes on there. */
   readonly session_id?: string | undefined;
-  /** It is the look at the answer to what was found. */
-  readonly again: boolean;
+  readonly part: AgentLookPart;
   readonly materials: readonly AgentTextMaterial[];
   /** Why a result does not stand, in words for the model, given what the look did so far; undefined when it does. */
-  refuse(result: AgentLookResult, activity: readonly AgentLookActivity[]): string | undefined;
+  refuse(result: AgentLookResult | AgentRefuteResult, activity: readonly AgentLookActivity[]): string | undefined;
   /** Ends the look with the round it is made for. */
   readonly signal: AbortSignal;
   /** Its conversation is there, before anything runs in it; then its round is. */
@@ -122,12 +168,12 @@ export interface AgentLookAsked {
 }
 /** A step of the look's own, with what it printed where that is at hand. */
 export type AgentLookActivity = TrailActivity & { readonly output?: string };
-export type AgentLookAnswer = { readonly result: AgentLookResult; readonly activity: readonly AgentLookActivity[] } | { readonly missing: AgentLookMissing; readonly stop_category?: AgentStopCategory };
+export type AgentLookAnswer = { readonly result: AgentLookResult | AgentRefuteResult; readonly activity: readonly AgentLookActivity[] } | { readonly missing: AgentLookMissing; readonly stop_category?: AgentStopCategory };
 
 /** How another AI is asked for a look. `wanted`: whether the person has it done at all now (`AgentSecondLookDeclaration.setting`), asked right before each. */
 export interface AgentLooker {
   wanted(): boolean;
   look(asked: AgentLookAsked): Promise<AgentLookAnswer>;
 }
-/** A look the person asks for once the work is over. `only`: at what changed since the last one. */
-export interface AgentLookWish { readonly only?: "changed" }
+/** A look the person asks for once the work is over. `only`: at what changed since the last one. `angles`: a deeper one, from each of these. */
+export interface AgentLookWish { readonly only?: "changed"; readonly angles?: readonly AgentLookAngle[] }

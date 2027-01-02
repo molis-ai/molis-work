@@ -363,6 +363,24 @@ test("S-plugin-earlier-version the press that clears the old copy does clear it,
   }
 });
 
+test("114-4 a version that is in place and does not start says so on the sheet, and the person goes back from there", { ...sandboxTimeout, timeout: 240_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser } = p, project = browser.projectId!, base = `/projects/${project}/api/plugin-trust`;
+  const { plugin_uuid: id, bundles } = await moneyPackages(t, {}, { start: "throw new Error('no');" });
+  const { preview_id } = await p.client.post<{ preview_id: string }>(base + "/install/preview", { bundle: bundles[0]! });
+  await p.client.post(base + "/install/confirm", { preview_id, consent: true });
+  const digest = () => new PluginPackageStore(browser.homeDirectory).record(id)!.package_digest, first = digest();
+  await p.ask("money", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", bundles[1]!);
+  await p.staged("review"); await p.ready(); await p.press(p.control("confirm"));
+  await p.staged("failed");
+  assert.notEqual(digest(), first, "it did take its place");
+  assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${SHEET} [data-framed-control]`)})].map(one => one.dataset.framedControl)`), ["dismiss", "back"]);
+  await p.ready(); await p.press(p.control("back"));
+  await p.staged("review"); await p.ready(); await p.press(p.control("confirm"));
+  await p.staged("done");
+  assert.deepEqual([digest(), await p.answer("money")], [first, JSON.stringify({ status: "went_back", plugin_id: id })]);
+});
+
 test("B47-F3 S-94 the project repair button reopens the repaired package surface", sandboxTimeout, async t => {
   const root = await openTestHome(t);
   const project = await createPackageProject(root, "Package recovery");

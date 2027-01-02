@@ -71,7 +71,7 @@ export const pluginInstallActions = {
     title: "预览插件包的安装", description: "检查一个插件包（带代码的代码包，或只有声明的内容包）：包的完整性、ID 有没有被占用、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么）；不安装。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和内容摘要），两者使用同一个预览入口。包不合格在这里就被拒，什么也不写。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: previewInput,
-    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "already_installed", "already_installed_here", "replacing"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing: { type: "boolean" }, replacing_author: text,
+    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "already_installed", "already_installed_here", "replacing"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, stopped: { const: true }, replacing: { type: "boolean" }, replacing_author: text,
       takes_over_uninstalled: { type: "object", required: ["data_kept", "agreements_kept"], properties: { data_kept: { type: "boolean" }, agreements_kept: { type: "boolean" } } },
       preview_id: text, name: text, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } },

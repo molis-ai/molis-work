@@ -9,7 +9,7 @@ import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
 import { against, asked, connected, doesSomething, done, foundWrong, latestRound, leavesBehind, missing, notDone, renewalLost, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
-import { afterView, type ChangeFacts, type ChangeState, cutView, updateView } from "./change.js";
+import { afterView, type ChangeFacts, type ChangeState, cutView, stoppedView, updateView } from "./change.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -334,7 +334,7 @@ function standing(facts: StudioFacts, state: PanelState): string {
       if (busy === "sheet") return now + place;
       const cut = removals ? cutOf(state) : "", back = after?.earlier?.went_back === true, unfinished = !done(facts);
       // While they are asked what may go, that is what the screen is about. Then how the new version did with what they keep, and else what they use.
-      const main = cut ? "" : !newer ? lead(...inUse(facts, after?.earlier?.previous !== undefined && !back)) + (after && !state.working ? afterView(after, state) : "")
+      const main = cut ? "" : !newer ? facts.installed?.stopped ? stoppedView(after, state) : lead(...inUse(facts, after?.earlier?.previous !== undefined && !back)) + (after && !state.working ? afterView(after, state) : "")
         : state.change.trying ? nowView(t("plugin-builder.page.update.trying"), t("plugin-builder.page.update.trying-note"))
           : updateView(update, { busy, ...state.change, unfinished: unfinished ? newerWords(facts, state) : null, resumes: unfinished && state.stopped === null && !working(facts), gone: facts.qa.removed?.filter(({ gone }) => gone) ?? [] }, back);
       return now + change + cut + joinView(state, busy) + main + tablesView(facts, state) + place;

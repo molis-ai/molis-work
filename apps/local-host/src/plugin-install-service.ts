@@ -172,6 +172,8 @@ export interface BundledPluginList {
 export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
+  /** It is in place here and does not start: what is asked for has been done, and nobody can use it. */
+  stopped?: true;
   replacing: boolean;
   replacing_author?: string;
   takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
@@ -469,7 +471,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     preview_id, name, runtime_scope, replacing: replacing !== null, ...(asks_here ? { asks_here } : {}),
     ...(previous && previous.publisher_id && manifest.publisher?.publisher_id && previous.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: previous.publisher_id } : {}),
     ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
-    already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
+    already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest, ...(here?.record.package_digest === digest && (here.record.state === "crashed" || here.record.state === "quarantined") ? { stopped: true as const } : {}),
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
     ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on, turns_on_ids } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
     ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}), ...(earlier ? { goes_back: { replaced_at: earlier.replaced_at, ...(ports.madeHere?.(manifest.plugin_uuid) ? {} : { untried: true as const }) } } : {}), ...(effects ? { effects } : {}),

@@ -119,6 +119,13 @@ export function updateView(update: ChangeFacts["update"], state: ChangeState, we
     + buttons(resumes && !wentBack ? press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", size: "md", loading: busy === "go-on" }) : "", press("swap", t(wentBack ? "plugin-builder.page.back.again" : worry ? "plugin-builder.page.update.review" : "plugin-builder.page.update.use-new"), { variant: "primary", size: "md", loading: busy === "swap" }), foundIn(update?.told) !== null && !resumes ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", size: "md", loading: busy === "mend" }) : "", not);
 }
 
+/** What they have is in place and does not start. Nothing of theirs is lost, and where there is a version to go back to, that is the next thing to do. */
+export function stoppedView(after: StudioEarlier | undefined, { busy }: Pick<ChangeState, "busy">): string {
+  const earlier = after?.earlier, back = earlier?.previous !== undefined && !earlier.went_back;
+  return lead(t("plugin-builder.page.after.stopped-title"), t(back ? "plugin-builder.page.after.stopped-note" : "plugin-builder.page.after.stopped-alone"))
+    + (back ? buttons(press("earlier", t("plugin-builder.page.after.go-back"), { variant: "primary", size: "md", loading: busy === "earlier" })) : "");
+}
+
 /** What the last version that went in left to do: rows that did not come along, places whose turn it is when they are opened, who still uses what is gone, and the way back. */
 export function afterView({ earlier, follow }: StudioEarlier, { busy }: Pick<ChangeState, "busy">): string {
   const kept = earlier?.previous || earlier?.held.length || earlier?.clears ? earlier : null, goes_back = earlier?.previous !== undefined, left = (earlier?.spaces ?? []).filter(({ state }) => state === "left"), later = (earlier?.spaces ?? []).filter(({ state }) => state === "waiting"), unread = (earlier?.spaces ?? []).filter(({ state }) => state === "unreadable"), here = (earlier?.spaces ?? []).filter(({ state }) => state === "moved");

@@ -659,3 +659,16 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     assert.deepEqual(notes(), []);
   });
 });
+
+test("114-4 a version that is in place and does not start is not said to be refused: nothing to press again, and the way back where there is one", () => {
+  installHostUiText();
+  const sheet: PackageInstallSheet = { preview_id: "p", plugin_id: "money", name: "Money", replacing: true, runtime_scope: "project", publisher: { label: "" }, already_installed: false, permissions: [], jobs: [], own_work: true };
+  const kept = (more: object) => ({ name: "Money", kept: { previous: { replaced_at: "2026-12-28T09:00:00.000Z" }, spaces: [], held: [], clears: false, ...more } });
+  const drawn = (before?: ReturnType<typeof kept>) => packageInstallHtml(uiText.text, "Studio", { stage: "failed", stopped: true, sheet, step: 2, note: "", busy: false, answered: false, ...(before ? { before } : {}) });
+  const controls = (html: string) => [...html.matchAll(/data-framed-control="([^"]+)"/gu)].map(([, name]) => name);
+  for (const lang of ["zh", "en", "ja"] as const) runWithLocale(lang, () => {
+    const back = drawn(kept({})), word = (key: "stopped-title" | "stopped-note" | "stopped-alone") => escapeHtml(uiText.text(`workbench.plugin-update.${key}` as const));
+    assert.deepEqual([controls(back), back.includes(word("stopped-title")), back.includes(word("stopped-note"))], [["dismiss", "back"], true, true], lang);
+    for (const alone of [drawn(), drawn(kept({ went_back: true }))]) assert.deepEqual([controls(alone), alone.includes(word("stopped-alone"))], [["dismiss"], true], lang);
+  });
+});

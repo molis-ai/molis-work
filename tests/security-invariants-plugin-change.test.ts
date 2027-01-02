@@ -49,7 +49,7 @@ test("S-package-install-sheet a draft of the person's own says what changes, and
   assert.equal((await sheet({ operation: "confirm", preview_id: untried.body.preview_id })).status >= 400, true);
 
   const good = await sheet({ operation: "preview", bundle: await h.bundle() });
-  assert.deepEqual([good.body.tried!.stops, good.body.tried!.spaces.map(({ before, after }) => [before, after])], [[], [[5, 5]]]);
+  assert.deepEqual([good.body.tried!.stops, good.body.tried!.spaces.map(({ before, after }) => [before, after]), good.body.tried!.way_back], [[], [[5, 5]], true]);
   // Only the Studio's own page makes it the person's: the same package from another plugin's page is told as anybody's.
   const elsewhere = await (await h.page(h.maker))({ operation: "preview", bundle: await h.bundle() });
   assert.deepEqual([elsewhere.status, elsewhere.body.own_work, elsewhere.body.tried], [200, undefined, undefined]);
@@ -194,6 +194,23 @@ test("S-studio-sandbox-contained what a version has no more is the person's alon
   assert.deepEqual(rowsIn(library(h.f.home, h.id)).find(([name]) => name === "entries")![1].map(one => ({ ...one as object })), SPENT.map(([id, title, amount, note]) => ({ id, title, amount, note })));
   const done = await sheet({ operation: "confirm", preview_id: shown.body.preview_id });
   assert.equal(done.status, 200, JSON.stringify(done.body));
+});
+
+test("114-4 a version that is in place and does not start is told to be just that, with the way back, which was not promised as nobody had tried it", slow, async t => {
+  const h = await changing(t), sheet = await h.page(), stops = `if (db.get("SELECT 1 FROM entries")) throw new Error("Not with these");`;
+  // Its own code may read files, which no copy has: that it did not start there says nothing for sure, so the person decides.
+  await h.next({ declared: { local_access: { files: true, reason_text: { literal: "Reads receipts" } } }, start: stops });
+  const bundle = await h.bundle(), shown = await sheet({ operation: "preview", bundle }), before = h.digest();
+  assert.deepEqual([shown.status, shown.body.tried?.stops, shown.body.tried?.way_back], [200, [], false], JSON.stringify(shown.body.tried));
+  const failed = await sheet<{ details?: { install_phase?: string } }>({ operation: "confirm", preview_id: shown.body.preview_id });
+  assert.deepEqual([failed.status >= 400, failed.body.details?.install_phase, h.digest() === before], [true, "start", false], "it is the one that is there now");
+  const again = (await sheet<{ already_installed: boolean; stopped?: true }>({ operation: "preview", bundle })).body, drafted = async () => (await h.studio<{ installed: { current: boolean; stopped?: true } }>("drafts.get", { build_uuid: h.draft.build_uuid })).installed;
+  assert.deepEqual([again.already_installed, again.stopped, (await drafted()).current, (await drafted()).stopped], [true, true, true, true]);
+  const kept = (await sheet<{ target: object; kept: PluginEarlierKept }>({ operation: "earlier", plugin_id: h.id })).body;
+  assert.ok(kept.kept.previous && !kept.kept.went_back);
+  const back = await sheet({ operation: "back", plugin_id: h.id, target: kept.target });
+  assert.equal((await sheet({ operation: "confirm", preview_id: back.body.preview_id })).status, 200);
+  assert.deepEqual([h.digest(), (await drafted()).stopped, ((await h.installed(h.id, "money.list")) as { items: object[] }).items.length], [before, undefined, 2]);
 });
 
 test("S-studio-sandbox-contained S-plugin-earlier-version a team project they were taken out of is not copied, tried or named, and keeps the old tables until its rows are copied", slow, async t => {

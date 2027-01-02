@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { afterPress, codeOf, createImeGuard, isAbort, pluginRequest, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, pluginRequest, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { changeId, changeTitle, folderId, type readChangeId } from "../changes.js";
@@ -94,6 +94,8 @@ const defaultHooks: GitHooks = {
 export interface GitPage {
   readonly host: GitHost;
   readonly lifetime: GitLifetime;
+  /** A failure with no place of its own on the page. */
+  readonly failure: ReturnType<typeof createFailureToast>;
   readonly home: HTMLElement;
   readonly detail: HTMLElement;
   readonly body: HTMLElement;
@@ -173,7 +175,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
   const q = <E extends HTMLElement = HTMLElement>(selector: string) => required<E>(host.root, selector);
   const lists = [q("[data-git-list]"), q("[data-git-files]")];
   return {
-    host, lifetime, q, hooks: defaultHooks, rowsSettled: afterPress(target => lists.some(list => list.contains(target)), lifetime.signal),
+    host, lifetime, q, failure: createFailureToast(host.root, lifetime), hooks: defaultHooks, rowsSettled: afterPress(target => lists.some(list => list.contains(target)), lifetime.signal),
     home: q("[data-git-browser]"), detail: q("[data-git-results]"), body: q("[data-git-body]"), status: q("[data-git-status]"),
     refreshButton: q("[data-git-refresh]"), action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), notice: q("[data-git-notice]"),
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),

@@ -45,7 +45,7 @@ export interface RenamesRun {
 export function createMemoryRenames(ports: {
   ledger: MemoryLedgerPort; preferences: MemoryPreferencesApi; scopes: Pick<MemoryScopeCommandsApi, "located">; cards: MemoryCardsApi;
   /** Kept at once, as the AI's guess. */
-  keep(caller: MemoryCaller, habit: NightlyGuess): Promise<void>; now(): Date;
+  keep(caller: MemoryCaller, habit: NightlyGuess): Promise<unknown>; now(): Date;
   /** A pattern that is out of use with what it rests on is told of to no model. */
   stands(actorId: string): (entry: MemoryBackendEntry) => boolean;
   /** Whether the model that is asked may be shown this one. */

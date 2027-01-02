@@ -75,9 +75,9 @@ export type MemoryBasis = "explicit" | "repeated" | "inferred";
 export type MemoryState = "active" | "disabled";
 /**
  * Why a memory is switched off, stored as the runtime's `disabled.reason`: the person; the Assistant at their request; its expiry;
- * or what it rests on is gone, or a later lesson says otherwise. Only `basis-gone` comes back on by itself when its basis is readable again, or in use again for a pattern, of which it is never stored: it is asked at every read.
+ * or what it rests on is gone, or a later lesson says otherwise, or each thing it says was made a memory of its own. Only `basis-gone` comes back on by itself when its basis is readable again, or in use again for a pattern, of which it is never stored: it is asked at every read.
  */
-export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned"] as const;
+export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned", "sorted"] as const;
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
 export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
@@ -500,6 +500,8 @@ export interface MemoryUpkeepReport {
   patterns: number; filed: number; new_cards: number;
   /** Lessons a later one says otherwise than. */
   overturned: number;
+  /** Introductions made into a note for each thing said. */
+  sorted: number;
 }
 
 /* ---- export / import / clear ---- */
@@ -689,9 +691,9 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id"] }),
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number }, MemoryChangeResult>,
   forget: { capability_id: "memory.forget", operation: "command", action: { ...writes, effect: "destructive", audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
-    title: "Forget memories", description: "Forget these memories. Nobody reads them from now on. They can be taken back until the returned time, then they are erased for good, also when the app is closed in between.",
-    input_schema: inputSchemaFor<{ memory_ids: string[] }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId } }, required: ["memory_ids"] }),
-    output_schema: { type: "object", properties: { forget_id: text, memory_ids: { type: "array", items: text }, until: text }, required: ["forget_id", "memory_ids", "until"] } } } as ActionDefinition<{ memory_ids: string[] }, MemoryForgetting>,
+    title: "Forget memories", description: "Forget these memories. Nobody reads them from now on. They can be taken back until the returned time, then they are erased for good, also when the app is closed in between. taken_back: the person takes back that they were kept, so what was put away for them comes back.",
+    input_schema: inputSchemaFor<{ memory_ids: string[]; taken_back?: true }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId }, taken_back: { const: true } }, required: ["memory_ids"] }),
+    output_schema: { type: "object", properties: { forget_id: text, memory_ids: { type: "array", items: text }, until: text }, required: ["forget_id", "memory_ids", "until"] } } } as ActionDefinition<{ memory_ids: string[]; taken_back?: true }, MemoryForgetting>,
   look: { capability_id: "memory.look", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Move memories back to the list", description: "Count these memories as looked at now, so the page no longer folds them away as unused. The memories themselves are unchanged.",
     input_schema: inputSchemaFor<{ memory_ids: string[] }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId } }, required: ["memory_ids"] }),

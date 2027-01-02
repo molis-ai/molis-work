@@ -246,8 +246,9 @@ test("member saves a draft, owner inspects only after confirmation and loses the
         <script src="/panel.js"></script><script>
         Desk.installTextForTest({locale:"zh",packs:[{format_version:1,owner:"workbench",locale:"zh",messages:${JSON.stringify(messages)}}]});
         globalThis.t=Desk.t;globalThis.format={date:s=>s,number:String};
-        let lists=0, saves=0, failList;
+        let lists=0, saves=0, spaces=0, failList;
         globalThis.molisWorkRequest=async(url,init)=>{
+          if(url.includes("view=teams") && ++spaces===1)throw new Error("teams offline");
           if(init.body?.action==="save")saves++;
           if(url.includes("action=list") && ++lists<=2){
             if(lists===1)await new Promise(resolve=>{failList=resolve;});
@@ -255,6 +256,7 @@ test("member saves a draft, owner inspects only after confirmation and loses the
           }
           return (await fetch(url,{...init,body:JSON.stringify(init.body)})).json();
         };
+        molisWorkRequest.show=(target,error,fallback)=>{target.textContent=error?.message||fallback;};
         Desk.bindMyWorkbench(document.body);
         document.querySelector("aside").append(Desk.teamWorkbenchManagement("team",{teamId:"team",role:"OWNER",membershipId:"boss",workbenchEpoch:0},new AbortController().signal));
         </script></body>`);return;
@@ -284,7 +286,11 @@ test("member saves a draft, owner inspects only after confirmation and loses the
   try{
     const page=await browser.page();
     await page.command("Page.navigate",{url:"http://127.0.0.1:"+address.port+"/"});
+    // Not read at first: the page says why beside the retry, and both are gone once it is.
+    await page.wait("document.querySelector('[data-my-workbench] [role=alert]')?.textContent==='teams offline'");
+    await page.click("[data-my-workbench] button");
     await page.wait("!!document.querySelector('[data-my-workbench] summary')");
+    assert.equal(await page.evaluate("document.querySelector('[data-my-workbench] [role=alert]')"),null);
     assert.equal(await page.evaluate("document.querySelector('[data-my-workbench]').innerText.trim()"),messages["workbench.desk.products"]);
     await page.click("[data-my-workbench] summary");
     await page.wait("!!document.querySelector('[data-my-workbench] .desk-actions button')");

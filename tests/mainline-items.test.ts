@@ -626,6 +626,11 @@ test("MLC-10 the line of one item has every dated thing put in it, also where th
   const before = notes.state.valuesAsked.length, { events } = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   assert.equal(events.filter(event => event.subject.kind === "note").length, count);
   assert.deepEqual(notes.state.valuesAsked.slice(before).map(asked => asked.length).toSorted((a, b) => a - b), [count - 50, 50]);
+  // Not read, they are not simply gone: whose things are missing is said, once however many reads it took.
+  notes.state.valuesUnread = true;
+  const unread = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
+  assert.deepEqual(unread.events.filter(event => event.subject.kind === "note"), []);
+  assert.deepEqual(unread.issues.map(issue => issue.code), ["notes.unread"]);
 });
 
 test("MLC-13 after a refusal or a lost answer, restart without the note provider and rename or choose another kind", { timeout: 60_000 }, async t => {

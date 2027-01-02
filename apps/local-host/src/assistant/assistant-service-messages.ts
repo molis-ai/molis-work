@@ -33,10 +33,11 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
       const project = workPartition(work), host = existingPartitionPluginHost(home), asking = await caller(work), { integration_id, plugin_uuid, use: { service_id } } = of;
       const asks_with = (installedPluginDeclaration(home, plugin_uuid)?.manifest?.permissions ?? []).map(({ permission }) => permission).filter(permission => permission === PLUGIN_CONNECTIONS_PERMISSION || ASKS_WITH.test(permission));
       // Turned off or taken out of the project, or kept from its accounts or its service there, it says nothing: that is for the person to change, and the wait stands.
-      const on = () => { if (host?.isOn(plugin_uuid, project) === false || asks_with.some(permission => serviceSwitchedOff(() => localHost.permissions?.service, plugin_uuid, project, permission))) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" }); };
+      const may_ask = (partition: string) => host?.isOn(plugin_uuid, partition) !== false && !asks_with.some(permission => serviceSwitchedOff(() => localHost.permissions?.service, plugin_uuid, partition, permission));
+      const on = () => { if (!may_ask(project)) throw new ActionError("actions.plugin_unavailable", "The service's plugin is not on in this project", { text_key: "common.error.plugin-unavailable" }); };
       on();
-      // An account is the person's and no project's: where its plugin runs in their own space too, it is asked there, and no project is opened for it.
-      const partitionId = host?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
+      // An account is the person's and no project's: where its plugin may ask in their own space too, it is asked there, and no project is opened for it.
+      const partitionId = host?.isOn(plugin_uuid, PERSONAL_SPACE_PROJECT_ID) && may_ask(PERSONAL_SPACE_PROJECT_ID) ? PERSONAL_SPACE_PROJECT_ID : project;
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
         { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
           on();

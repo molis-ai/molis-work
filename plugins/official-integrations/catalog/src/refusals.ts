@@ -1,4 +1,4 @@
-import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionErrorKind, isRecord, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * What a request that brought no answer means. The platform may have refused to send it, the account may need connecting again, or the answer was larger than one request may bring; only the rest
@@ -31,6 +31,13 @@ export function googleForbidden(payload: unknown): GoogleForbidden | undefined {
   }
   return undefined;
 }
+
+/** Reads Google, which says with a 403 as well that it was asked too often: that is over by itself, and no permission that is missing. */
+export const askingGoogle = (call: ServiceCall): ServiceCall => ({ ...call, request: (path, init) => call.request(path, init).catch((error: unknown) => {
+  const reason = error instanceof ActionError ? error.details?.provider_code : undefined;
+  if (typeof reason === "string" && Object.hasOwn(GOOGLE_REASONS, reason.toLowerCase()) && GOOGLE_REASONS[reason.toLowerCase()] === "rate_limited") return call.refuse("rate_limited");
+  throw error;
+}) });
 
 /**
  * What a service's 401, 403 or 429 means for the person: wait, turn the API on, or sign in again. A 403 is a rate limit when its headers say

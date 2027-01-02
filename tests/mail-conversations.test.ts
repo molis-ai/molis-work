@@ -135,4 +135,7 @@ test("S-97 120-4 a mail conversation reads as its latest mails, each in its writ
     assert.match(content, /wang@venue\.example>? \(not all of it could be read here\): \n    附上全部图纸。/u, capability_id);
     assert.equal((await read(plugin_id, capability_id, account, "own")).revision, "none", capability_id);
   }
+  // Google says with a 403 as well that it was asked too often, which is no permission that is missing.
+  oauthNetwork(t, () => Response.json({ error: { code: 403, errors: [{ domain: "usageLimits", reason: "userRateLimitExceeded" }] } }, { status: 403 }));
+  await assert.rejects(read(GMAIL, "gmail.thread.context", gmail, "t0"), { code: "service.rate_limited" });
 });

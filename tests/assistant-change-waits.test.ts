@@ -820,7 +820,7 @@ test("S-97 120-4 what the service told of and does not show to the account is no
   assert.deepEqual([r.records.get(another)!.pending, r.records.get(another)!.problem, r.s.cut_off.length], [[], undefined, 4]);
 });
 
-test("S-97 120-4 what the service refuses to show holds up nothing else: the person is told once, it is asked for once an hour, and after a day it is left to them", async t => {
+test("S-97 120-4 what the service refuses to show holds up nothing else: the person is told once, and it is asked for now and then for as long as that lasts", async t => {
   const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); }, name = (id: string) => serviceSubjectId(ACCOUNT, id);
   r.s.unseen.add(name("M-1"));
   r.happens("mention", "M-1", "合同签好了", { what: "made" });
@@ -837,15 +837,22 @@ test("S-97 120-4 what the service refuses to show holds up nothing else: the per
   assert.deepEqual([reads() - asked, r.s.cut_off], [1, [true]]);
   // The app was let into that group.
   r.s.unseen.clear();
-  await hear(61); await hear(1); await hear(1);
+  await hear(121); await hear(31); await hear(1);
   assert.deepEqual([answerOf(r, wait), r.s.cut_off], ["arrived", [true, false]]);
   await r.pass(61); r.begin();
   const another = await r.watch({ waits_for: "合同签好了", kind: "mention" });
   r.s.unseen.add(name("M-3"));
   r.happens("mention", "M-3", "@所有人 放假通知", { what: "made" });
-  for (let n = 0; n < 25; n += 1) { await hear(61); await hear(2); }
+  // First looked at two days later, and for five days after that.
+  await r.waits.hearServices(); await r.pass(2 * 24 * 60);
+  const first = reads();
+  for (let n = 0; n < 5 * 24; n += 1) await hear(60);
   const { pending, problem, declined } = r.records.get(another)!;
-  assert.deepEqual([pending, problem, declined.map(({ subject, unsure }) => [subject.id, unsure]), r.s.cut_off], [[], undefined, [[name("M-3"), true]], [true, false, true, false]]);
+  assert.deepEqual([pending.map(({ subject }) => subject.id), problem, declined, r.s.cut_off], [[name("M-3")], "cut_off", [], [true, false, true]], "the person is not left to find out for themself");
+  assert.ok(reads() - first > 5 && reads() - first < 12, String(reads() - first));
+  r.s.unseen.clear();
+  await hear(24 * 60); await hear(31);
+  assert.deepEqual([r.records.get(another)!.pending, r.s.cut_off], [[], [true, false, true, false]]);
 });
 
 test("S-97 120-4 a thing that changed several times is told as it stands by now, once however many wait for it, and made when it was made", async t => {

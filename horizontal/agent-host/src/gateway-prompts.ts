@@ -177,9 +177,9 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.remember]: {
     description: internalPrompt("system:agent-host", "tool.remember",
-      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. For the Assistant, report the returned status, including any pending review or refusal. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Do not claim a pending suggestion has taken effect."),
+      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report the returned status: refused or awaiting their approval, it has not taken effect."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
-      "Text to remember. A unique verbatim match may let the Assistant save the person’s entire original message. Rewritten or ambiguous text may require approval. Use the returned status."),
+      "Text to remember. Word for word from one message of theirs, it may be saved at once, with that whole message. Reworded or ambiguous, it may require approval."),
     character: internalPrompt("system:agent-host", "tool.remember.character",
       "true only when the person wants it used by the current Character alone. Omit otherwise."),
     said: internalPrompt("system:agent-host", "tool.remember.said",
@@ -191,7 +191,7 @@ export const GATEWAY_GUIDES = {
     replaces: internalPrompt("system:agent-host", "tool.remember.replaces",
       "Existing memory id to supersede, from list-memories or memory Context."),
     expires: internalPrompt("system:agent-host", "tool.remember.expires",
-      "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = the last day of the week at 23:59:59 according to the locale's week start, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term."),
+      "Future ISO 8601 timestamp with offset for time-limited items: 23:59:59 in the situation's time zone today, on the last day of this week by the locale's week start, or of this month. Omit for long-term."),
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",

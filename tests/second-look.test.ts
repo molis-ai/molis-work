@@ -5,11 +5,11 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { agentHostNoticeText, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createSessionIndexStore, fileChange, lookProblem } from "@molis-ai/molis-work-service-agent-host/testing";
-import { LIMIT, run, say, write } from "./fixtures/after-write-round.ts";
+import { createSessionIndexStore, fileChange, lookProblem, refuteProblem } from "@molis-ai/molis-work-service-agent-host/testing";
+import { LIMIT, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
 import { handOut, step, world } from "./fixtures/dispatch-world.ts";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { finding, handIn, lookedOver, type Sent } from "./fixtures/second-look-round.ts";
+import { finding, handIn, lookedOver, type Next, type Sent } from "./fixtures/second-look-round.ts";
 
 const { createNodeHost } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk/node"));
 
@@ -94,7 +94,7 @@ test("the person stopping the round ends the look with it", LIMIT, async t => {
   await talk.adapter.control(ref, { kind: "stop" });
   const view = await talk.ended(ref), look = await talk.until(async () => { const now = await talk.look(ref); return now?.state === "looking" ? null : now; }, "the look's end");
   assert.deepEqual([view.phase, look.state, look.missing], ["stopped", "not-done", "stopped"]);
-  const there = await talk.ended({ session_id: look.session_id!, run_id: look.looks[0]!.run_id });
+  const there = await talk.ended({ session_id: look.session_id!, run_id: look.looks[0]!.run_id! });
   assert.notEqual(there.phase, "completed");
 });
 
@@ -148,7 +148,7 @@ test("a look asks the person nothing: a command that needs their yes is not run"
   const ref = await talk.ask("Say one."), view = await talk.ended(ref), look = await talk.look(ref);
   assert.deepEqual([view.phase, look?.state, look?.unverified], ["completed", "done", ["touch was not allowed"]]);
   assert.deepEqual(talk.queue.list(talk.owner.project_id, "pending"), []);
-  const there = await talk.adapter.read({ session_id: look!.session_id!, run_id: look!.looks[0]!.run_id });
+  const there = await talk.adapter.read({ session_id: look!.session_id!, run_id: look!.looks[0]!.run_id! });
   assert.notEqual(there.activity.find(item => item.activity_kind === "command")?.state, "completed");
 });
 
@@ -226,7 +226,7 @@ test("a look that cannot be followed is not left running", LIMIT, async t => {
   talk.adapter.observe = (run, listener) => { if (run.session_id !== talk.session.session_id) throw new Error("cannot be followed"); return observe(run, listener); };
   const ref = await talk.ask("Say one."), view = await talk.ended(ref), look = (await talk.look(ref))!;
   assert.deepEqual([view.phase, look.state, look.missing], ["completed", "not-done", "failed"]);
-  const there = await talk.ended({ session_id: look.session_id!, run_id: look.looks[0]!.run_id });
+  const there = await talk.ended({ session_id: look.session_id!, run_id: look.looks[0]!.run_id! });
   assert.notEqual(there.phase, "completed");
 });
 
@@ -463,6 +463,126 @@ test("where the person's choice cannot be read, nobody looks and the round ends 
   const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), say("Done.")], looksWanted: () => { throw new Error("database is locked"); } });
   const ref = await talk.ask("Say one.");
   assert.deepEqual([(await talk.ended(ref)).phase, await talk.look(ref), talk.looking.length], ["completed", undefined, 0]);
+});
+
+/** What each AI of a deeper look answers, whichever begins first: by the angle it is told, or as the one that argues against the others. */
+const fromAngles = (found: Readonly<Record<string, object[]>>, verdicts: (told: readonly { number: number; problem: string }[]) => object[]) => (sent: Sent) => {
+  const body = text(sent)!;
+  if (/"name":"submit-result"[^]*tool_result|tool_use_id/.test(body) && body.includes("tool_result")) return say(".");
+  if (!body.includes("Argue against each of these findings.")) return handIn(Object.entries(found).find(([words]) => body.includes(`Your angle: ${words}`))?.[1] ?? []);
+  const told = [...body.replaceAll("\\", "").matchAll(/"number":(\d+),[^}]*?"problem":"([^"]*)"/g)].map(([, number, problem]) => ({ number: Number(number), problem: problem! }));
+  return { tool: "submit-result", input: { verdicts: verdicts(told) } };
+};
+
+test("a deeper look has an AI for each angle and one that argues against them: what does not hold is set apart with why, what says the same is one", LIMIT, async t => {
+  const answers = fromAngles({ "security": [finding({ problem: "Anyone can change it." })], "whether it works": [finding({ problem: "Two at once break it." }), finding({ problem: "It is changed by anyone." })], "failures": [finding({ problem: "It is slow." })] },
+    told => told.map(({ number, problem }) => ({ finding: number, holds: problem !== "It is slow." && problem !== "It still says one.", why: `About ${problem}`, ...(problem === "It is changed by anyone." ? { same_as: told.find(one => one.problem === "Anyone can change it.")!.number } : {}) })));
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")], looks: [handIn([finding({ problem: "It still says one." })]), say("."), ...Array.from({ length: 12 }, () => answers)] });
+  const ref = await talk.ask("Say two.");
+  await talk.ended(ref);
+  await talk.lookOver(ref, { angles: ["safe", "logic", "quiet"] });
+  const going = await talk.look(ref);
+  assert.deepEqual([going?.state, going?.deeper?.state, stands(going)], ["done", "looking", ["left"]], "what was known stands until this is over");
+  const look = await talk.until(async () => { const now = await talk.look(ref); return now?.deeper?.state === "looking" ? null : now; }, "the deeper look's end");
+  assert.deepEqual(look.findings.map(one => [one.problem, one.angle, one.stands]).sort(), [["Anyone can change it.", "safe", "left"], ["Two at once break it.", "logic", "left"]]);
+  // What is the same as another is there as well, with which one that is: nothing anybody found goes without a word.
+  const safe = look.findings.find(one => one.angle === "safe")!.id;
+  assert.deepEqual(look.deeper?.refuted.map(one => [one.problem, one.why, one.same_as]).sort(), [["It is changed by anyone.", "About It is changed by anyone.", safe], ["It is slow.", "About It is slow.", undefined], ["It still says one.", "About It still says one.", undefined]]);
+  assert.equal(look.deeper?.unargued, undefined);
+  assert.deepEqual(look.deeper?.looks.map(one => [one.part, one.found]).sort(), [["logic", 2], ["quiet", 1], ["refute", 2], ["safe", 1]]);
+  assert.ok(look.deeper!.looks.every(one => one.ended_at));
+  assert.deepEqual((await talk.adapter.sessionsOf!(talk.owner)).sessions.map(one => one.session_id), [talk.session.session_id]);
+  assert.equal(talk.doing.length, 4, "the AI that did the work is told nothing of it");
+});
+
+test("a deeper look the person ends leaves what was known before, and one that came to nothing says so", LIMIT, async t => {
+  let begun = () => {}, lanes = 0;
+  const looking = new Promise<void>(resolve => { begun = resolve; }), stuck = () => { if (++lanes === 2) begun(); return new Promise<never>(() => {}); };
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")], looks: [handIn([finding()]), say("."), stuck, stuck, { broken: true }, { broken: true }] });
+  const ref = await talk.ask("Say two."), before = (await talk.ended(ref), await talk.look(ref));
+  await talk.lookOver(ref, { angles: ["safe", "logic"] });
+  await looking;
+  await talk.adapter.stopLook(ref);
+  assert.deepEqual(await talk.look(ref), before);
+  await talk.lookOver(ref, { angles: ["safe", "logic"] });
+  const look = await talk.until(async () => { const now = await talk.look(ref); return now?.deeper?.state === "looking" ? null : now; }, "the deeper look's end");
+  assert.deepEqual([look.state, stands(look), look.deeper?.state, look.deeper?.refuted], ["done", ["left"], "not-done", []]);
+});
+
+test("an angle whose look could not begin is on the record as one nobody came back from, and where nobody came to argue the record says so", LIMIT, async t => {
+  const answers = fromAngles({ "whether it works": [finding({ problem: "Two at once break it." })] }, () => []), argue = (sent: Sent): Next => text(sent).includes("Argue against each of these findings.") ? { broken: true } : answers(sent);
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say("."), ...Array.from({ length: 8 }, () => argue as never)] });
+  const ref = await talk.ask("Say two."), create = (await talk.ended(ref), talk.adapter.createSession.bind(talk.adapter));
+  let opened = 0;
+  t.mock.method(talk.adapter, "createSession", async (...given: Parameters<typeof create>) => { if (++opened === 1) throw new Error("No room"); return create(...given); });
+  await talk.lookOver(ref, { angles: ["safe", "logic"] });
+  const look = await talk.until(async () => { const now = await talk.look(ref); return now?.deeper?.state === "looking" ? null : now; }, "the deeper look's end");
+  const safe = look.deeper!.looks.find(one => one.part === "safe")!;
+  assert.deepEqual([safe.run_id, safe.found, Boolean(safe.ended_at)], [undefined, undefined, true]);
+  assert.deepEqual([look.deeper?.state, look.deeper?.unargued, look.findings.map(one => one.problem)], ["done", true, ["Two at once break it."]]);
+});
+
+test("a deeper look that is ended while the same work goes on reads as ended, and leaves what an earlier one had set apart", LIMIT, async t => {
+  const answers = fromAngles({ "security": [finding({ problem: "It is slow." })] }, told => told.map(({ number }) => ({ finding: number, holds: false, why: "It is not." })));
+  let hold = false, begun = () => {};
+  const looking = new Promise<void>(resolve => { begun = resolve; }), held = (sent: Sent) => { if (!hold) return answers(sent); begun(); return new Promise<never>(() => {}); };
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say("."), ...Array.from({ length: 8 }, () => held)] });
+  const ref = await talk.ask("Say two."), over = () => talk.until(async () => { const now = await talk.look(ref); return now?.deeper?.state === "looking" ? null : now; }, "the deeper look's end");
+  await talk.ended(ref);
+  await talk.lookOver(ref, { angles: ["safe"] });
+  const before = await over();
+  assert.equal(before.deeper?.refuted.length, 1);
+  hold = true;
+  await talk.lookOver(ref, { angles: ["logic"] });
+  await looking;
+  assert.equal((await talk.look(ref))?.deeper?.state, "looking");
+  await talk.adapter.stopLook(ref);
+  assert.deepEqual(await talk.look(ref), before);
+});
+
+test("what the one that looks at packages found stands beside what the first found at the same line, and also where the first came to nothing", LIMIT, async t => {
+  const added = { files: { "package.json": '{ "name": "x", "dependencies": {} }\n' }, does: [read("package.json"), write("package.json", '{ "name": "x", "dependencies": { "left-pad": "1.0.0" } }\n'), run("true"), say("Done."), say("Left.")] }, both = finding({ file: "package.json", line: 1, problem: "There is one already." });
+  for (const first of ["found", "failed"] as const) await t.test(first, LIMIT, async t => {
+    const answers = (sent: Sent): Next => text(sent).includes("tool_result") ? say(".") : text(sent).includes("Your angle: what was added") ? handIn([both]) : first === "found" ? handIn([{ ...both, problem: "It is not pinned." }]) : { broken: true };
+    const talk = await lookedOver(t, { ...added, looks: Array.from({ length: 6 }, () => answers as never) });
+    const ref = await talk.ask("Pad it."), look = (await talk.ended(ref), await talk.look(ref))!;
+    assert.deepEqual([look.state, look.findings.map(one => [one.problem, one.angle, one.stands]).sort()], first === "found" ? ["done", [["It is not pinned.", undefined, "left"], ["There is one already.", "structure", "left"]]] : ["not-done", [["There is one already.", "structure", "left"]]]);
+  });
+});
+
+test("where a package or a dependency was added, one more looks at that alone beside the first", LIMIT, async t => {
+  const answers = (sent: Sent) => text(sent)!.includes("tool_result") ? say(".") : handIn(text(sent)!.includes("Your angle: what was added") ? [finding({ file: "package.json", line: 1, problem: "There is one already." })] : []);
+  const talk = await lookedOver(t, { files: { "package.json": '{ "name": "x", "dependencies": {} }\n' }, does: [read("package.json"), write("package.json", '{ "name": "x", "dependencies": { "left-pad": "1.0.0" } }\n'), run("true"), say("Done."), say("Left.")], looks: Array.from({ length: 6 }, () => answers) });
+  const ref = await talk.ask("Pad it."), look = (await talk.ended(ref), await talk.look(ref))!;
+  assert.deepEqual([look.looks.map(one => one.part).sort(), look.findings.map(one => [one.problem, one.angle])], [["structure", undefined], [["There is one already.", "structure"]]]);
+});
+
+test("what was added to the project after that was looked at is looked at as well, by itself, and what was only taken out is not", LIMIT, async t => {
+  const pack = (...names: string[]) => `${JSON.stringify({ name: "x", dependencies: Object.fromEntries(names.map(name => [name, "1.0.0"])) })}\n`, told: string[] = [], adds: { send?: () => Promise<unknown> } = {};
+  const answers = async (sent: Sent): Promise<Turn> => {
+    if (JSON.stringify(sent.messages.at(-1)).includes("tool_result")) return say(".");
+    if (text(sent).includes("Your angle: what was added")) { told.push(text(sent)); await adds.send?.(); delete adds.send; }
+    return handIn([]);
+  };
+  const talk = await lookedOver(t, { files: { "package.json": pack("old") }, looks: Array.from({ length: 20 }, () => answers),
+    does: [read("package.json"), write("package.json", pack("old", "one")), run("true"), say("One."), read("package.json"), write("package.json", pack("old", "one", "two")), run("true"), say("Two as well."), read("package.json"), write("package.json", pack("one", "two")), run("true"), say("Gone.")] });
+  const ref = await talk.ask("Add one.");
+  // Asked for in the same piece of work, as that was being looked at.
+  adds.send = () => talk.adapter.inputs!.send(ref, { text: "And two.", key: `send.${randomUUID()}`, source: "person" });
+  await talk.ended(ref);
+  const added = told.map(one => [...one.replaceAll("\\", "").matchAll(/"added":\["(\w+)"\]/g)].map(([, name]) => name));
+  assert.deepEqual(added, [["one"], ["two"]], "the second time it is given only what came since");
+  // Looked at again with nothing new of that kind: it is not asked about once more.
+  await talk.lookOver(ref);
+  await talk.until(async () => { const now = await talk.look(ref); return now?.state === "done" && now.by_person; }, "the look's end");
+  await talk.ended(await talk.ask("Take the old one out."));
+  assert.equal(told.length, 2);
+});
+
+test("every finding gets one verdict, and is the same as one that holds by itself", () => {
+  const verdict = (finding: number, more: object = {}) => ({ finding, holds: true, why: "So.", ...more });
+  assert.equal(refuteProblem({ verdicts: [verdict(1), verdict(2, { same_as: 1 })] }, 2), undefined);
+  for (const verdicts of [[verdict(1)], [verdict(1), verdict(2), verdict(2)], [verdict(1, { holds: false }), verdict(2, { same_as: 1 })], [verdict(1, { same_as: 2 }), verdict(2, { same_as: 1 })], [verdict(1), verdict(2), verdict(3)]]) assert.ok(refuteProblem({ verdicts }, 2));
 });
 
 test("another conversation's record that cannot be read keeps none from being erased", LIMIT, async t => {

@@ -672,21 +672,27 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
 });
 
 test("116-5: what the Assistant noted by itself leads back to the conversation it was said in", { timeout: 120_000 }, async t => {
-  const f = await opened(t), kept = await f.write("外卖选少盐的"), at = new Date().toISOString();
+  const f = await opened(t), kept = await f.write("外卖选少盐的"), coding = await f.write("提交说明用中文写"), at = new Date().toISOString();
   // As learning keeps it: the person's words by the message they are in, and beside them the work that was in.
   // It was said otherwise in an earlier one: only the words that hold are quoted, and the earlier work is still named.
   const work = (id: string) => ({ kind: "work", text: null, ref: { kind: "work", id, project_id: f.project.project_id }, at });
-  const evidence = [work("work-0"), { kind: "said", text: "以后外卖选少盐的", ref: { kind: "memory-source", id: "message" }, at }, work("work-1")];
+  const said = (text: string) => ({ kind: "said", text, ref: { kind: "memory-source", id: "message" }, at });
+  // Said anew in Coding, which names no work: nothing leads to the conversation of the words before.
+  const evidence = { [kept.memory_id]: [work("work-0"), said("以后外卖选少盐的"), work("work-1")], [coding.memory_id]: [work("work-0"), said("提交说明改用中文写")] };
   await f.page.command("Page.enable");
   await f.page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const real = window.fetch; window.fetch = async (...asked) => { const answer = await real(...asked);
-    if (!String(asked[0]?.url ?? asked[0]).endsWith("/items/${kept.memory_id}")) return answer;
-    const body = await answer.json(); return Response.json({ ...body, item: { ...body.item, evidence: ${JSON.stringify(evidence)} } }); };
+    const evidence = ${JSON.stringify(evidence)}[String(asked[0]?.url ?? asked[0]).split("/items/")[1]];
+    if (!evidence) return answer;
+    const body = await answer.json(); return Response.json({ ...body, item: { ...body.item, evidence } }); };
     document.addEventListener("molis:assistant-open", event => { window.ledTo = event.detail.work_id; }, { capture: true }); }` });
   await f.open(); await f.show(kept.memory_id);
   await f.until(`${f.at(f.beside("see", "work-1"))}?.checkVisibility()`);
   assert.ok(await f.page.evaluate<boolean>(`${f.at("[data-side-memory] blockquote")}.innerText.includes("以后外卖选少盐的")`));
   await f.page.click(f.beside("see", "work-1"));
   await f.until('window.ledTo === "work-1"');
+  await f.show(coding.memory_id);
+  await f.until(`${f.at("[data-side-memory] blockquote")}?.innerText.includes("提交说明改用中文写")`);
+  assert.equal(await f.page.evaluate(`${f.at('[data-side-memory] [data-memory-act="see"]')} === null`), true);
 });
 
 test("the settings hold the switches, who may use them, and taking them out or forgetting them all, asked where it is pressed", { timeout: 120_000 }, async t => {

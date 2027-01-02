@@ -34,7 +34,7 @@ const TELLS: readonly ServiceKind[] = [{ plugin_uuid: TRACKER, integration_id: "
 type Judge = (waits_for: string, things: Asked["things"], among: readonly string[]) => string | Promise<string>;
 const holds: Judge = (waits_for, things, among) => among.find(key => things[key]!.text.includes(waits_for)) ?? "none";
 
-async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"), lists(TASKS, "task"), lists(TASKS, "secret", false)] }: { judge?: Judge; views?: ActionView[] } = {}) {
+async function rig(t: TestContext, { judge = holds, account, views = account ? [] : [lists(NOTES, "note"), lists(TASKS, "task"), lists(TASKS, "secret", false)] }: { judge?: Judge; views?: ActionView[]; /** This kind is read with an account of an outside service. */ account?: string } = {}) {
   const home = await mkdtemp(join(tmpdir(), "change-waits-")), db = openSqliteConnection(":memory:");
   let clock = START;
   const now = () => new Date(clock), due = openDueRegistry(home, { now }), owner = { install_id: CHANGE_WAITS_DUE_OWNER, plugin_id: CHANGE_WAITS_DUE_OWNER, partition_id: PROJECT };
@@ -82,7 +82,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
       } },
       awake: () => s.runs, quietly: read => read(), wrote: async () => s.wrote,
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => { s.given?.(); return s.may; }, rests_on: { keep: (id, _work, name) => { if (!s.barred.has(name)) rests.set(id, [...rests.get(id) ?? [], name]); }, of: id => rests.get(id) ?? [], drop: id => { rests.delete(id); } },
-      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES], ["external_session", SESSIONS], ["mention", TRACKER], ["ticket", TRACKER]].map(([kind, plugin]) => { const one = reader(plugin!, kind!, !s.off.has(kind!)); return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
+      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES], ["external_session", SESSIONS], ["mention", TRACKER], ["ticket", TRACKER]].map(([kind, plugin]) => { const read = reader(plugin!, kind!, !s.off.has(kind!)), one = kind === account ? { ...read, action: { ...read.action, account: { service_id: "tracker", methods: ["token"] } } } as ActionView : read; return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
         invoke: async (_reference, input) => {
           s.reads += 1;
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
@@ -772,8 +772,19 @@ test("S-97 120-4 what the service told of and does not show to the account is no
   const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); };
   r.s.tracker.told.push({ kind: "mention", id: "M-1", at: r.now().getTime(), what: "made" });
   r.s.tracker.granted = false;
-  await hear(3); await hear(3);
+  await hear(3);
+  // The service is being asked once more as it is found that this one is not shown.
+  let answer = () => {};
+  r.s.tracker.hold = new Promise(resolve => { answer = resolve; });
+  const asking = r.waits.hearServices();
+  await r.pass(1); answer(); await asking; r.s.tracker.hold = undefined;
+  await hear(3); await hear(61);
   assert.deepEqual([r.records.get(wait)!.pending.length, r.records.get(wait)!.problem, r.s.cut_off], [1, "cut_off", [true]]);
+  // What else comes does not wait for that.
+  r.happens("mention", "M-0", "合同还在看", { what: "made" });
+  await hear(3);
+  assert.deepEqual([r.asked.length, r.records.get(wait)!.pending.length], [1, 1]);
+  await r.pass(31);
   r.hold(serviceSubjectId(ACCOUNT, "M-1"), "合同签好了", "mention");
   r.s.tracker.granted = true;
   await hear(1);
@@ -819,4 +830,10 @@ test("S-97 C-09 120-4 the first question to the service ends with the round that
   tracker.fails = new ActionError("actions.forbidden", "another account", { kind: "forbidden", text_key: "common.error.forbidden" });
   await r.waits.hearServices();
   assert.deepEqual([r.s.ended.includes(other), r.s.cut_off], [true, []]);
+});
+
+test("S-97 120-4 what a service's plugin reads and does not say it tells of cannot be waited for: the service is not asked about it again and again", async t => {
+  const r = await rig(t, { account: "note" });
+  r.hold("n", "草稿", "note");
+  await assert.rejects(r.watch({ waits_for: "定稿", kind: "note", id: "n" }), { code: "assistant.invalid" });
 });

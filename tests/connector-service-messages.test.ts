@@ -48,8 +48,8 @@ test("S-97 120-4 one that was away, or begins later, is asked for from where it 
   s.events.push("e1", "e2", "e3");
   assert.deepEqual(await take("feed", { told: 2 }), { told: ["e3"], cursor: { told: 3 } });
   s.events.push("e4");
-  // From before anything that is held here; what both requests told is told once.
-  assert.deepEqual([await take("wait", { told: 1 }), asked], [{ told: ["e2", "e3", "e4"], cursor: { told: 4 } }, [2, 3, 1]]);
+  // From before anything that is held here; it goes on from where the others were a moment ago.
+  assert.deepEqual([await take("wait", { told: 1 }), asked], [{ told: ["e2", "e3", "e4"], cursor: { told: 3 } }, [2, 1]]);
   // How far the other had got is known, and nothing is asked twice for it.
   assert.deepEqual([await take("feed", { told: 3 }), asked.length], [{ told: ["e4"], cursor: { told: 4 } }, 3]);
   later(2);
@@ -137,4 +137,12 @@ test("S-97 120-4 a thing that is back where it was is told once more and not aga
   state = "closed"; t.mock.timers.tick(120_000);
   await ticket("wait", { state: "open" }); state = "open";
   assert.deepEqual(await ticket("other", { state: "open" }, "second"), []);
+});
+
+test("S-97 120-4 no more is held than so many, and whose place is not held any more is asked for from there", async t => {
+  const { s, asked, take, later } = await service(t);
+  await take("away", { told: 0 }); await take("feed", { told: 0 });
+  for (let n = 0; n < 5; n += 1) { s.page = 600; s.events.push(...Array.from({ length: 600 }, (_, at) => `e${n}-${at}`)); later(5); await take("feed", { told: n * 600 }); }
+  const before = asked.length, caught_up = await take("away", { told: 600 });
+  assert.deepEqual([(caught_up as { told: string[] }).told.length, asked.slice(before)], [600, [600]], "one page of its own");
 });

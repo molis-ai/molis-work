@@ -64,7 +64,7 @@ export interface CodeIntelligence {
   /**
    * The files this round has written, looked at together once they are on disk: while they were being written, one could not know of the others
    * (115-7). `again`: files of the work before it to be looked at with them, for what is changed here may mend or break those too; one whose server
-   * does not run is not looked at. A file that is gone is in no answer. Undefined: another write began meanwhile, so this says nothing any more.
+   * does not run is not looked at. A file that is gone, or is none of the folder's any more, is in no answer. Undefined: another write began meanwhile, so this says nothing any more.
    */
   checkLanded(left?: LeftErrors, again?: readonly string[]): Promise<readonly LandedFile[] | undefined>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
@@ -509,21 +509,25 @@ export function createCodeIntelligence(input: {
     return "";
   };
 
+  /** Undefined: there is no such file. Null: there is, but it cannot be read, or is too long to be looked at. */
+  const textOf = (file: string): Promise<string | null | undefined> => readFile(file, "utf8").then(text => text.length > MAX_TEXT_CHARS ? null : text, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR" ? undefined : null);
   /** One look at the files this round has written, all of them held meanwhile. */
   const lookAtWritten = async (signal: AbortSignal, before?: LeftErrors, again: readonly string[] = []): Promise<readonly LandedFile[]> => {
-    const unserved: string[] = [], earlier: Written[] = [];
+    const unread: string[] = [], earlier: Written[] = [], renamed = new Map<string, string>();
     for (const name of again) {
       const absolute = await insideRootForWrite(input.rootPath, name, input.protectedPath).catch(() => undefined);
-      if (!absolute || written.has(absolute)) continue;
+      if (!absolute) continue;
+      // Written by another way to the same file: what was left in it is under the name it had.
+      if (written.has(absolute)) { renamed.set(absolute, name); continue; }
       // By a server the round's own files already have: a look starts none.
       const spec = serverFor(input.servers, absolute), beside = spec && [...written.values()].find(one => serverFor(input.servers, one.absolute)?.spec === spec.spec);
       let one = revisited.get(absolute);
       if (!one) {
-        const text = await readFile(absolute, "utf8").catch(() => undefined);
+        const text = await textOf(absolute);
         if (text === undefined) continue;
-        if (beside) revisited.set(absolute, one = { absolute, path: name, server: { ...beside.server, languageId: spec.languageId }, before: text });
+        if (beside && text !== null) revisited.set(absolute, one = { absolute, path: name, server: { ...beside.server, languageId: spec.languageId }, before: text });
       }
-      if (one) earlier.push(one); else unserved.push(name);
+      if (one) earlier.push(one); else unread.push(name);
     }
     signal.throwIfAborted();
     // A server is not handed more than a round may hold open.
@@ -534,17 +538,17 @@ export function createCodeIntelligence(input: {
       const files = await Promise.all(known.map(async one => {
         // Asked again: a command may have put a link in its place, or taken it away.
         const there = await insideRootForWrite(input.rootPath, one.path, input.protectedPath).catch(() => undefined);
-        const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
+        const text = there === one.absolute ? await textOf(there) : undefined;
         // By the same program as it runs now: the next write may have started it again. A look starts none.
         const client = clients.get(one.server.key), server = client?.alive ? { ...one.server, client, capabilities: abilities.get(client) ?? {} } : undefined;
-        return { one, landed: { ...one, text: text === undefined || text.length > MAX_TEXT_CHARS ? undefined : text, server, left: before?.get(one.path) } as LandedText };
+        return { one, gone: text === undefined, landed: { ...one, text: text ?? undefined, server, left: before?.get(one.path) ?? before?.get(renamed.get(one.absolute) ?? "") } as LandedText };
       }));
       signal.throwIfAborted();
       try {
         const found = await checkLandedFiles(files.map(({ landed }) => landed), { closeDocument, signal });
-        return [...unserved.map((name): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "no-server", reason: "no language server runs for this file" }, standing: NONE, again: true })),
+        return [...unread.map((name): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "incomplete", reason: "no language server runs for this file, or it cannot be read" }, standing: NONE, again: true })),
           ...left.map((one): LandedFile => ({ path: one.path, diagnostics: { state: "unchecked", cause: "incomplete", reason: "more files were written than are looked at together" }, standing: NONE, ...only(one) })),
-          ...files.flatMap(({ one, landed }, at): LandedFile[] => landed.text === undefined ? [] : [{ path: one.path, ...found[at]!, ...only(one) }])];
+          ...files.flatMap(({ one, gone }, at): LandedFile[] => gone ? [] : [{ path: one.path, ...found[at]!, ...only(one) }])];
       } finally {
         // What a file had before the round does not change: it is asked for once, even by a look that is cut short.
         for (const { one, landed } of files) { if (landed.had) one.had = landed.had; if (landed.missed) one.missed = true; }

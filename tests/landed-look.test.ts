@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,7 +169,7 @@ test("a look says something only once there is an error, then also that it is go
   const clean = [at("src/a.go")], silent: Landed[] = [{ ...at("src/a.go"), diagnostics: { state: "unchecked", cause: "silent", reason: "" } }];
   const runs: AgentCheckRun[] = [], told: string[][] = [];
   let next: Landed[] = clean;
-  const kept: unknown[] = [], look = createLandedLook({ ...alone, keep: async now => { kept.push(Object.values(now.standing).flatMap(one => one.tally.map(([mark]) => mark))); }, lookOf: () => async () => next, record: async run => { runs.push(run); }, tell: async facts => { told.push(facts.errors.map(one => `${one.line} ${one.text}`)); } }, "s");
+  const kept: unknown[] = [], look = createLandedLook({ ...alone, keep: async now => { kept.push([Object.values(now.standing).flatMap(one => one.tally.map(([mark]) => mark)), now.told.length]); }, lookOf: () => async () => next, record: async run => { runs.push(run); }, tell: async facts => { told.push(facts.errors.map(one => `${one.line} ${one.text}`)); } }, "s");
   const land = async (what: Landed[]) => { next = what; look.landed("call"); look.look(); return look.settled(); };
   assert.equal(await land(clean), false);
   assert.equal(await land(silent), false);
@@ -181,7 +181,8 @@ test("a look says something only once there is an error, then also that it is go
   assert.deepEqual(told, [["3 x is missing"], ["1 y is missing"]]);
   assert.deepEqual(runs.map(({ state, reason, output }) => [state, reason ?? output]), [["failed", "src/a.go:3 x is missing (E1)"], ["failed", "src/a.go:9 x is missing (E1)"], ["failed", "src/a.go:9 x is missing (E1)\nsrc/a.go:1 y is missing (E1)"], ["not-run", "timed-out"], ["passed", undefined]]);
   assert.ok(runs.every(run => run.origin === "platform" && run.call_id === "call" && run.endings?.join() === ".go"));
-  assert.deepEqual(kept, [["x is missing"], ["x is missing"], ["x is missing", "y is missing"], ["x is missing", "y is missing"], []], "what stands is kept for the round that goes on from here, as long as nobody could say that it is gone");
+  const x = ["x is missing"], both = [...x, "y is missing"];
+  assert.deepEqual(kept, [[x, 0], [x, 1], [x, 1], [both, 1], [both, 2], [both, 2], [[], 2]], "what stands is kept for the round that goes on from here, as long as nobody could say that it is gone; what was told, only once it was");
 });
 
 test("an error the work before this round left standing is still its own, and one that was there before any of it is not", async t => {
@@ -226,11 +227,13 @@ test("what a reply changed while the one before was being looked at is looked at
 
 /** The rounds of a conversation, each with a server of its own over the same files, as the Host has them: what one left is on its record for the next. */
 function conversation(t: TestContext, entries: readonly object[] = SERVERS) {
+  process.env.FAKE_LSP_PULL = "1";
+  t.after(() => { delete process.env.FAKE_LSP_PULL; });
   const root = mkdtempSync(join(tmpdir(), "molis-piece-")), record: NonNullable<Parameters<typeof leftStanding>[0][number]>[] = [];
   mkdirSync(join(root, "src"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  /** `goes_on`: the platform went on by itself. `gone`: taken away by a command before the look. */
-  return async (files: Record<string, string>, { goes_on = false, gone = [] as readonly string[] } = {}) => {
+  /** `goes_on`: the platform went on by itself. `meanwhile`: what a command did before the look. */
+  return async (files: Record<string, string>, { goes_on = false, meanwhile = (_root: string) => {} } = {}) => {
     const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: name => name, servers: languageServersFrom({ servers: entries }), rootPath: root });
     const run_id = `r${record.length}`, runs: AgentCheckRun[] = [], told: string[] = [], round: { -readonly [Key in keyof typeof record[number]]: typeof record[number][Key] } = { run_id, ...(goes_on ? { by_itself: true } : {}), frozen: { directory: { canonical_path: root } } };
     record.push(round);
@@ -239,7 +242,7 @@ function conversation(t: TestContext, entries: readonly object[] = SERVERS) {
       await intelligence.checkWrite({ path, before: existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : undefined, after: text });
       writeFileSync(join(root, path), text);
     }
-    for (const path of gone) rmSync(join(root, path));
+    meanwhile(root);
     look.landed("call"); look.look();
     const held = await look.settled(), last = runs.at(-1);
     await intelligence.close();
@@ -258,13 +261,24 @@ test("what a piece of work left in one file is still said after a look at anothe
   await round({ "src/d.go": "BAD\n" });
   assert.equal((await round({ "src/c.go": "fine still\n" })).said, undefined);
   assert.deepEqual(await round({ "src/d.go": "BAD\nmore\n" }), { told: ["src/d.go bad line"], held: true, said: ["failed", 1, "src/d.go"] });
-  assert.deepEqual(await round({ "src/c.go": "fine too\n" }, { goes_on: true, gone: ["src/d.go"] }), { told: [], held: false, said: ["passed", 0, undefined] }, "a file that is gone has nothing wrong with it");
+  assert.deepEqual(await round({ "src/c.go": "fine too\n" }, { goes_on: true, meanwhile: root => rmSync(join(root, "src/d.go")) }), { told: [], held: false, said: ["passed", 0, undefined] }, "a file that is gone has nothing wrong with it");
 });
 
 test("a file whose server does not run in a later round of the piece is as it was left", { timeout: 90_000 }, async t => {
   const round = conversation(t, [...SERVERS, { extensions: [".rs"], command: process.execPath, args: [fake, "rust"], languageId: "rust" }]);
   await round({ "src/a.go": "BAD\n" });
   assert.deepEqual(await round({ "src/b.rs": "fine\n" }, { goes_on: true }), { told: [], held: false, said: ["failed", 1, "src/a.go"] });
+});
+
+test("a file that is there and cannot be looked at is as it was left; one that is written by another way to it keeps what was left in it", { timeout: 240_000 }, async t => {
+  const left = { told: [], held: false, said: ["failed", 1, "src/a.go"] };
+  const hidden = conversation(t);
+  await hidden({ "src/a.go": "BAD\n" });
+  assert.deepEqual(await hidden({ "src/c.go": "fine\n" }, { goes_on: true, meanwhile: root => writeFileSync(join(root, "src/a.go"), `BAD\n${"x".repeat(2_000_001)}`) }), left);
+  if (process.getuid?.()) assert.deepEqual(await hidden({ "src/c.go": "fine too\n" }, { goes_on: true, meanwhile: root => { writeFileSync(join(root, "src/a.go"), "BAD\n"); chmodSync(join(root, "src/a.go"), 0); } }), left);
+  const linked = conversation(t);
+  await linked({ "src/a.go": "BAD\n" }, { meanwhile: root => symlinkSync(join(root, "src"), join(root, "also")) });
+  assert.deepEqual((await linked({ "also/a.go": "BAD\nmore\n" }, { goes_on: true })).said, ["failed", 1, "also/a.go"]);
 });
 
 test("more errors than are told of are all still the work's own in the next round: mended but for a few, those are left", { timeout: 240_000 }, async t => {

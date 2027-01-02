@@ -348,7 +348,7 @@ interface ChildLedgerFacts {
   /** `sealed`: the attempt's ledger has the SDK's terminal event, so it takes no more events. */
   attempts: { ref: ExactRef<"run">; sealed: boolean; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
   latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category" | "model_failure"> & { result: string | null };
-  /** What the attempts before it changed and ran. */
+  /** The attempts before it that changed or ran something. All their steps: a check of the person's stands at whichever of them it followed. */
   earlier: { run: string; activity: PrologueStreamState["activity"] }[];
   /** The first attempt's one caller opening; shown as the task only once the parent's provenance proves that generation. */
   opening: string | undefined;
@@ -369,13 +369,13 @@ function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): Chi
     const stream = emptyPrologueStreamState();
     for (const event of events) applyRunEvent(stream, event, null);
     latest = stream;
-    if (at < attempts.length - 1) earlier.push({ run: ref.id, activity: stream.activity.filter(bearsOnWork) });
+    if (at < attempts.length - 1 && stream.activity.some(bearsOnWork)) earlier.push({ run: ref.id, activity: stream.activity.map(item => { if (bearsOnWork(item)) return item; const { output: _output, ...step } = item; return step; }) });
     const terminal = [...events].reverse().find(event => event.type === "completed" || event.type === "failed" || event.type === "cancelled")?.type as ChildLedgerFacts["attempts"][number]["terminal"];
     return { ref, sealed: events.some(event => isTerminalEventType(event.type)), ...(terminal ? { terminal } : {}),
       ...(stream.usage ? { usage: stream.usage } : {}), ...(stream.stop_reason ? { stop_reason: stream.stop_reason } : {}) };
   });
   return {
-    attempts: summaries, earlier: earlier.filter(({ activity }) => activity.length > 0),
+    attempts: summaries, earlier,
     latest: { activity: latest.activity, usage: latest.usage, stop_reason: latest.stop_reason, error_code: latest.error_code, stop_category: latest.stop_category,
       model_failure: latest.model_failure,
       result: latest.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n") || null },
@@ -505,6 +505,7 @@ export function createPrologueSubagents(
       const known = over.get(one.run);
       if (known) { one.activity = known; continue; }
       await readEnds(runtime, one.activity, attempts.find(({ ref }) => ref.id === one.run)!.events);
+      if (over.size > 200) over.clear();
       over.set(one.run, one.activity);
     }
     if (facts.attempts.every(attempt => attempt.sealed)) { await readEnds(runtime, facts.latest.activity, attempts.at(-1)!.events); settled.set(child, facts); }

@@ -276,12 +276,12 @@ export interface WorkRound { readonly run: WriteRun; readonly children?: readonl
 
 /**
  * All a sub-task did, its attempts one after another: asked something once it was over, or tried again, it still has to answer for what it did before.
- * A call's id names it within its own attempt only, so those before the newest are told apart.
+ * A call's id names it within its own attempt only, so those before the newest are told apart; a file's number does too, so each goes by its path.
  */
 export function childWork({ activity = [], checks, earlier = [] }: { readonly activity?: WriteRun["activity"]; readonly checks?: AgentRoundChecks; readonly earlier?: readonly Pick<WriteRun, "activity" | "checks">[] }): Pick<WriteRun, "activity" | "checks"> {
   const before = earlier.map((one, at) => ({ activity: one.activity.map(item => ({ ...item, call_id: `${at}/${item.call_id}` })), runs: (one.checks?.runs ?? []).map(run => run.call_id === undefined ? run : { ...run, call_id: `${at}/${run.call_id}` }) }));
   const runs = [...before.flatMap(one => one.runs), ...checks?.runs ?? []];
-  return { activity: [...before.flatMap(one => one.activity), ...activity], ...(checks || runs.length ? { checks: { ...checks, runs } } : {}) };
+  return { activity: before.length ? [...before.flatMap(one => one.activity), ...activity].map(({ file_number: _number, ...item }) => item) : activity, ...(checks || runs.length ? { checks: { ...checks, runs } } : {}) };
 }
 
 /** `by`: the sub-task whose step it is; none for the round's own, whose `index` is its place among the round's activity. */

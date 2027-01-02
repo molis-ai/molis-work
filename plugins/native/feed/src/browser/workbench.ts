@@ -68,7 +68,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
       ${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${p.escape(model.page.next_cursor ?? "")}"${model.page.next_cursor == null ? " hidden" : ""}>${uiText("feed.ui.show-more")}</button>` : ""}`,
   });
   return `${list}
-  <div class="plugin-stage-workspace feed-stage-workspace" data-feed-stage-workspace hidden>${details}<div class="feed-reader-empty mw-empty" data-feed-detail-empty hidden>${p.icon("rss")}<h1 data-feed-detail-empty-title>${uiText("feed.ui.loading-item")}</h1><p data-feed-detail-empty-copy hidden></p><button class="mw-btn mw-btn--secondary" type="button" data-retry-feed-detail hidden>${uiText("feed.ui.retry")}</button></div></div>`;
+  <div class="plugin-stage-workspace feed-stage-workspace" data-feed-stage-workspace hidden>${details}<div class="feed-reader-empty mw-empty" data-feed-detail-empty hidden>${p.icon("rss")}<h1 data-feed-detail-empty-title>${uiText("feed.ui.loading-item")}</h1><p data-feed-detail-empty-copy hidden></p></div></div>`;
 }
 
 interface FeedStageGroup {

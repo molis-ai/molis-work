@@ -32,6 +32,6 @@ export function roundPictures({ host, lifetime, s }: Page, block: HTMLElement, r
   return takenPictures(block, pictures, async ({ picture_id }) => {
     if (!runtime || !session) return null;
     const at = new URLSearchParams({ runtime, session, run: run.ref.run_id, picture: picture_id });
-    return pluginRequest({ pluginRoute: path => host.pluginRoute(path), route: path => host.route(path) }, { scope: lifetime, fallback: "" })<PictureData>("GET", `${PLUGIN_RUN_PICTURE_PATH}?${at}`, undefined, s.viewSignal);
+    return pluginRequest({ pluginRoute: path => host.pluginRoute(path), route: path => host.route(path) }, { scope: lifetime })<PictureData>("GET", `${PLUGIN_RUN_PICTURE_PATH}?${at}`, undefined, s.viewSignal);
   }, changedBetween, isTerminalOrReconcilingAgentPhase(run.phase) ? undefined : openBrowserPanel);
 }

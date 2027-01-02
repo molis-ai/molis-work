@@ -200,7 +200,8 @@ function heldLook(home: string, look: () => void): () => void {
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService): PluginInstallService {
   const packages = new PluginPackageStore(home);
   return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: homeConsentLedger(home), packages,
-    recordInstallConsent: async (manifest, projectId, caller, replaces) => replaces && projectId !== null ? recordReplacementConsent(permissions, manifest, projectId, caller) : recordInstallConsent(permissions, manifest, projectId, caller),
+    // Which of the person's memories it asks to read is for every space at once: the sheet that only adds it here does not ask for that again.
+    recordInstallConsent: async (manifest, projectId, caller, over) => over && projectId !== null ? recordReplacementConsent(permissions, over === "same" ? { ...manifest, memory: undefined } : manifest, projectId, caller) : recordInstallConsent(permissions, manifest, projectId, caller),
     closedPermissions: (manifest, projectId) => closedPluginPermissions(permissions, manifest, projectId),
     openPermissions: (manifest, projectId, caller, shown) => openPluginPermissions(permissions, manifest, projectId, caller, shown),
     unagreedPermissions: (manifest, projectId) => unagreedPluginPermissions(permissions, manifest, projectId),

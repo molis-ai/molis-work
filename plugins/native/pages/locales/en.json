@@ -591,7 +591,6 @@
     "pages.template.weekly-report.summary": "Done, in progress, next week, risks",
     "pages.template.weekly-report.title": "Weekly update",
     "pages.word.export": "Export",
-    "pages.word.failed": "Couldn’t export this version. Please try again.",
     "pages.word.lead": "Exports the title, body, and supported images from the selected fixed version. Comments, notes, and internal markers are excluded.",
     "pages.word.loading": "Loading this version…",
     "pages.word.no-version": "Word export uses a fixed version, and this document doesn’t have one yet. Save the current content as a fixed version first.",

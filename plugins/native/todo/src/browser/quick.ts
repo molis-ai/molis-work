@@ -1,4 +1,4 @@
-import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { showsText, type TodoQuickRead } from "../shared.js";
 import { arrive, iconSvg, isoDay, make, pad, undoOf, type ItemPayload, type TodoPage, type TodoRow } from "./page.js";
 
@@ -90,7 +90,7 @@ export function installQuick(page: TodoPage): void {
       try { await page.flush(); } catch { return; }
       let payload: ItemPayload;
       try { payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id }); }
-      catch (error) { page.showFailure(error, uiText.text("todo.note.not-added")); return; }
+      catch (error) { page.showFailure(error, stepOf(error) === "check_result" ? uiText.text("todo.note.not-added") : ""); return; }
       state.quickAttempt = null;
       if (submitted === edit) { el.quickInput.value = ""; state.dropped = new Set(); state.quickRead = null; page.renderQuick(); }
       const { title, id } = payload.item, undo = undoOf(payload), added = uiText.text("todo.note.added", { title });

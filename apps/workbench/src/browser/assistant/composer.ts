@@ -149,7 +149,7 @@ export function createComposer(options: Options) {
       return asOutcome(res, sent.request_id);
     }, (error: SendError) => {
       if (error.checkSend) return { state: "unknown", check: () => { editorState.sending += 1; return error.checkSend!(cleared).then(state => { if (state === "sent") folders.take(folder); return state; }).finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } };
-      return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined, feedback: error.feedback, unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
+      return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined, call_id: error.callId ?? undefined, feedback: error.feedback, unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
     });
   };
   const sendNow = async (sent: ComposerSubmission): Promise<ComposerOutcome> => {

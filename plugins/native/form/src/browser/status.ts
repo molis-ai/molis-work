@@ -35,7 +35,6 @@ export const pagePath = (path: string, size: number, cursor: string | null) =>
 export function formRequest(host: FormClientHost): FormRequest {
   const request = pluginRequest(host, {
     project: { id: () => host.projectId(), missing: () => uiText.text("form.error.no-project"), includeInRequest: true },
-    fallback: () => uiText.text("form.error.request"),
   });
   return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => {
     try {
@@ -168,14 +167,14 @@ export const showNote = (page: FormPage, text: string, isError: boolean, scope =
 export const showFailure = (
   page: Pick<FormPage, "note" | "noteScope"> & { readonly host?: { readonly scope?: { readonly alive?: boolean } } },
   error: unknown,
-  { steps, scope = "", fallback }: { steps?: UiFailureSteps; scope?: string; fallback?: string } = {},
+  { steps, scope = "" }: { steps?: UiFailureSteps; scope?: string } = {},
 ) => {
   if (page.host?.scope?.alive === false || isAbort(error)) return;
   page.noteScope = scope;
   const { note } = page;
   if (!note) return;
   note.hidden = false;
-  molisWorkRequest.show(note, error, fallback ?? uiText.text("form.error.request"), steps);
+  molisWorkRequest.show(note, error, undefined, steps);
   note.classList.add("is-error");
   note.scrollIntoView({ block: "nearest" });
 };

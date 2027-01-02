@@ -55,7 +55,7 @@ interface GoalsRuntimeState {
   readonly directGoalRequested: boolean;
   readonly readGoalView: ReturnType<typeof mountGoals>;
   readonly toastError: ReturnType<typeof createFailureToast>;
-  readonly showError: (fallback: string, error?: unknown) => void;
+  readonly showError: (error: unknown) => void;
   readonly q: <T extends Element = HTMLElement>(selector: string) => T | null;
   readonly visibleGoals: (source?: GoalsPageData) => GoalsPageData["goals"];
   readonly titleForGoal: (goalId: string, fallback?: string) => string;
@@ -78,7 +78,7 @@ interface GoalsRuntimeState {
 function createRuntimeState(host: GoalsHost, readGoalView: ReturnType<typeof mountGoals>, root: HTMLElement, goalData: HTMLElement, documentPane: HTMLElement): GoalsRuntimeState {
   // The frame owns the controls and the click handlers for the failure it received.
   const toastError = createFailureToast(root, host.scope);
-  const showError = (fallback: string, error?: unknown) => toastError(error, fallback);
+  const showError = (error: unknown) => toastError(error);
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
   const boardView = root.dataset.boardView || "current";
   document.body.classList.add("immersive-workbench");
@@ -373,7 +373,7 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
   const panels = panelsClient({ documentPane, activateFocusSection, queueSave: view.queueSave, openEventReader: eventDocument.openEventReader, getHash: currentHash, replaceHash });
   const relation = relationClient({ form, route, refreshBoard: (force) => refresh.refreshBoard(force), requireFormFacts, showFactorReceipt: (...args) => refresh.showFactorReceipt(...args) });
   const goalPageUrl = (goalId: string) => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId);
-  const refreshBoardSafely = (force?: boolean) => refresh.refreshBoard(force).catch((error) => { if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true); });
+  const refreshBoardSafely = (force?: boolean) => refresh.refreshBoard(force).catch(showError);
   const onGoalLeftView = (goalId: string) => {
     if (page.selected !== goalId) return;
     leaveDocument(); page.selected = ""; view.setWorkspaceMode("graph", false);

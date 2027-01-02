@@ -42,7 +42,7 @@ function say(page: GitPage, fill: string | ((target: HTMLElement) => void), next
 }
 
 const again = (page: GitPage) => ({ label: uiText.text("git.pr.check"), go: () => void look(page) });
-const failed = (page: GitPage, error: unknown) => say(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed")), again(page));
+const failed = (page: GitPage, error: unknown) => say(page, target => molisWorkRequest.show(target, error), again(page));
 
 /** Whether a pull request can be opened from this branch now, and what became of the last one asked for. */
 async function look(page: GitPage): Promise<void> {

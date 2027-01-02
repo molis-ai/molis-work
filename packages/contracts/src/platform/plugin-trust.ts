@@ -202,6 +202,8 @@ export interface PluginInstalledView {
   readonly made_here?: { readonly href: string };
   /** A package of the kind they make, by nobody it names, and not made on this computer: it is changed where it was made. */
   readonly made_elsewhere?: true;
+  /** Its package cannot be read, and one press puts the same one back (`plugins.installed.repair`) without a file to choose: what is kept of it, or the Studio's build of the person's own. */
+  readonly puts_back?: { readonly name: string };
   /** The person is still trying it (batch 114-2); absent once they keep it. */
   readonly trial?: { readonly since: string };
 }
@@ -216,6 +218,9 @@ export interface RestorablePlugin {
   readonly data_kept: boolean;
   readonly damaged: boolean;
 }
+
+/** An uninstalled plugin of which the person kept the data, and which did not ship with the application: what is there can still be taken out (S-plugin-data). */
+export interface KeptPlugin { readonly plugin_id: string; readonly name: string }
 
 /** The installation an uninstall from the settings names (BL-915); the Host checks every field against the trusted row, under the installation's lock. */
 export interface PluginUninstallTarget {

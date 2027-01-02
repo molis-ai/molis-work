@@ -38,7 +38,7 @@ export function stepWorkReader({ runtime, index, boards, rounds, standings }: { 
   return async (session: string, id: string): Promise<AgentBoardStepWork> => {
     const owner = (await index.read(session))?.owner, node = (await boards.read(session)).nodes.find(one => one.id === id);
     if (!owner || !node) throw agentErrors.plan_step_unknown("Step not found", { key: "workbench.agent-host.error.step-missing" });
-    const files = new Map<string, { before: string; after: string; helper: boolean }>(), commands = new Map<string, AgentBoardStepWork["commands"][number] & { readonly attempt: Attempt }>();
+    const files = new Map<string, { before: string; after: string; helper: boolean; run?: string | undefined }>(), commands = new Map<string, AgentBoardStepWork["commands"][number] & { readonly attempt: Attempt }>();
     const ran = (attempt: Attempt, command: string, more: Omit<AgentBoardStepWork["commands"][number], "command">, helper: boolean) => {
       const before = commands.get(command)?.end;
       // Run again and cancelled, it says nothing new: what it came to before still stands, here as in the round.
@@ -56,7 +56,7 @@ export function stepWorkReader({ runtime, index, boards, rounds, standings }: { 
         if (receipt.kind === "file") {
           const patch = await read<Patch>(runtime.effects.get(receipt.effectRef)?.proposal.reviewRef);
           if (patch?.kind !== "workspace-patch" || typeof patch.path !== "string" || typeof patch.nextText !== "string") { unreadable++; continue; }
-          files.set(patch.path, { before: files.get(patch.path)?.before ?? (patch.baseExists && typeof patch.baseText === "string" ? patch.baseText : ""), after: patch.nextText, helper });
+          files.set(patch.path, { before: files.get(patch.path)?.before ?? (patch.baseExists && typeof patch.baseText === "string" ? patch.baseText : ""), after: patch.nextText, helper, ...(helper ? {} : { run: attempt.run?.id }) });
           continue;
         }
         const kept = await read<CommandRecord>(receipt.receiptRef);
@@ -88,9 +88,9 @@ export function stepWorkReader({ runtime, index, boards, rounds, standings }: { 
     const said = node.reports.filter(report => report.madeIn && !report.handover && report.note.trim()).at(-1)?.note.trim(), run = node.attempts.filter(attempt => attempt.session.id === session).at(-1)?.run?.id;
     return { generation: node.generation, ...(ENDED.has(node.state) ? { ended: node.state as NonNullable<AgentBoardStepWork["ended"]> } : {}), ...(run ? { run_id: run } : {}), ...(said ? { said } : {}),
       commands: newest.map(({ output, attempt: _attempt, ...one }, index) => ({ ...one, ...(output && newest.length - index <= AGENT_CHECK_LIMITS.outputs ? { output } : {}), ...(unpassed.has(one.command) ? { unpassed: true as const } : {}) })),
-      ...(unreadable ? { unreadable } : {}), ...(elsewhere ? { elsewhere: true as const } : {}), files: [...files].map(([path, { before, after, helper }]) => {
+      ...(unreadable ? { unreadable } : {}), ...(elsewhere ? { elsewhere: true as const } : {}), files: [...files].map(([path, { before, after, helper, run: wrote }]) => {
         const { ops } = compareTexts(before, after), count = (kind: "insert" | "delete") => ops.filter(op => op.kind === kind).length;
-        return { path, added_lines: count("insert"), removed_lines: count("delete"), ...(helper ? { helper: true as const } : {}) };
+        return { path, added_lines: count("insert"), removed_lines: count("delete"), ...(wrote ? { run_id: wrote } : {}), ...(helper ? { helper: true as const } : {}) };
       }) };
   };
 }

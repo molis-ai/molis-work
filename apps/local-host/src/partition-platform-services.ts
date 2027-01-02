@@ -292,6 +292,8 @@ export function platformDueEntries(home: string, ownerId: string) {
     last: (partitionId: string, subject: ObjectChange["subject"], work: string) => read(due => due.lastOf(partitionId, subject, { plugin_uuid: ownerId, work })),
     /** What changed there since, without what this owner did itself (`DueRegistry.changesSince`). */
     since: (partitionId: string, at: string) => read(due => due.changesSince(partitionId, at, ownerId)),
+    /** What changed there since by this owner alone (`DueRegistry.ownSince`). */
+    ownSince: (partitionId: string, at: string) => read(due => due.ownSince(partitionId, at, ownerId)),
     cancel(partitionId: string, entryKey: string): void {
       const services = runningPartitionPlatformServices(home);
       if (services) { services.cancelDue(owner(partitionId), entryKey); return; }

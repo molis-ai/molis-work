@@ -97,8 +97,9 @@ export function sameInstalledRelease(expected: InstalledEdition, actual: Install
 const recoveryWords = () => ({ name: uiText.text("workbench.immersive-shell.plugin"), ui: { views: [{ view_id: "recovery", slot: "stage" as const, title: uiText.text("workbench.immersive-shell.plugin") }] } });
 
 /** A damaged install keeps its surface key. If its Manifest cannot be verified, only the Host's recovery card is placed there. */
-export function installedRepairStage({ record, manifest }: { record: PluginInstanceRecord; manifest?: PluginManifest },
+export function installedRepairStage({ record, manifest: readable, kept }: { record: PluginInstanceRecord; manifest?: PluginManifest; /** What the Studio's own copy of the package declares. */ kept?: PluginManifest },
   scope: SurfaceInstallationRef["scope"], prefix: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
+  const manifest = readable ?? kept;
   if (manifest && !manifest.ui.views?.some(view => view.slot === "stage")) return;
   const pluginId = record.plugin_id;
   if (record.package_source === "release") {
@@ -114,7 +115,7 @@ export function installedRepairStage({ record, manifest }: { record: PluginInsta
   return {
     directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
     unavailable: {
-      scope, surface: pluginId, label: words.name, reason: uiText.text("workbench.unavailable-plugin-stage.package-damaged"),
+      scope, surface: pluginId, label: words.name, reason: uiText.text(!readable && kept ? "workbench.unavailable-plugin-stage.package-in-studio" : "workbench.unavailable-plugin-stage.package-damaged"),
       packageRepair: { plugin_id: pluginId, target: { install_id, installation_generation, manifest_digest },
         needsFile: !manifest, uninstallHref: prefix + "/settings/plugins?installation=" + encodeURIComponent(install_id) },
     },

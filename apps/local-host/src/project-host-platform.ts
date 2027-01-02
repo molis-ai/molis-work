@@ -63,7 +63,10 @@ import { pluginContextProvider } from "./plugin-context-provider.js";
 import { pluginContextSettingsProvider } from "./plugin-context-settings-http.js";
 import { personalAccessSettingsProvider } from "./personal-access-http.js";
 import { voiceInputProvider, voiceSettingsProvider } from "./voice/voice-http.js";
-import { pluginDataActionProvider } from "./plugin-data-export.js";
+import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
+import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginDataActionProvider, pluginDataFilesFor } from "./plugin-data-export.js";
 import { pluginInstallProviderFor, pluginTrialRenewalOf } from "./plugin-install-composition.js";
 import { pluginStudioInstalled } from "./plugin-studio/installed.js";
 import { pluginStudioTrials } from "./plugin-studio/trials.js";
@@ -233,7 +236,10 @@ export function buildHostPlatformProviders(parts: {
       acceptanceProvider(callerClient, localHost, resolveProject),
       characterOriginalsProvider(home),
       lettersProvider(home, localHost, callerClient, resolveProject),
-      pluginDataActionProvider({ homeDirectory: home, resolveProject }),
+      pluginDataActionProvider({ homeDirectory: home, unnamed: () => uiText.text("workbench.immersive-shell.plugin"),
+        nameOf: manifest => pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest))).name,
+        shelve: async (caller, file) => (await callerClient(caller).invoke(caller, { capability_id: SHELF_ADMIT_ACTION.capability_id, provider_id: PLATFORM_RECEIVE_STATION }, { ...file, sensitive: true }) as { item: { item_id: string } }).item.item_id,
+      }, pluginDataFilesFor(home)),
       appearanceForHome(home).provider(),
       modelSettingsProvider(home),
       syncStatusActionsProvider(home),

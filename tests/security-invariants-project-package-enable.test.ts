@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureRuntimeStageOwner, runningPluginDirectory, effectivePluginManifests, exportPluginData, installedPluginDeclarations, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { captureRuntimeStageOwner, runningPluginDirectory, effectivePluginManifests, installedPluginDeclarations, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -165,8 +165,6 @@ test("A5 C-10/C-11 a replaced installation cannot acquire the old stage, declara
     const declaration = installedPluginDeclarations(f.home).find(entry => entry.plugin_id === pluginId);
     assert.ok(declaration?.record);
     assert.equal(declaration.manifest, undefined);
-    await assert.rejects(exportPluginData({ homeDirectory: f.home, resolveProject: async () => a.reference },
-      { plugin_id: pluginId, project_id: a.project_id }), { code: "host.plugin_data_not_found" });
     await assert.rejects(addProjectPlugin(f.web, b.project_id, pluginId), { code: "catalog.plugin_not_found" });
     assert.deepEqual(f.host.permissions!.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: b.project_id }),
       subjectKey: pluginSubjectKey(pluginId) }), []);

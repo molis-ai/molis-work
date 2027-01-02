@@ -1,10 +1,10 @@
-import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentCheckRun, type AgentRunView, type AgentToolActivity, agentHostNoticeText, commandEnd, didNotPass, editedPaths, leftRunning, namesItsObject, roundChecks, type CommandCheck, type HelperCommand, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentCheckRun, type AgentRunView, type AgentToolActivity, agentHostNoticeText, commandEnd, didNotPass, leftRunning, namesItsObject, roundChecks, type CommandCheck, type HelperCommand, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readTurn, renderTurn, type ReadingCheck, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { briefCommand, checkReasonText, dateArg, escapeHtml, renderButton, renderMenuItem, renderTurnEnd, renderEndList, t as uiText, type MwButtonOptions, type MwMadeRow, type MwEndFact, type MwEndRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { childStepLabel, codingText, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
-import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
+import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, helperFiles, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
 import { findingNamed, findingsSaid, leftBy } from "../round-look.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
 import { lookFact, lookItems, lookSteps, refutedFact, unlookedFact, type LookContext } from "./round-look-parts.js";
@@ -207,7 +207,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const checkStep = (one: AgentCheckRun): ReadingStep => {
     const name = ownCheckName({ state: one.state === "stopped-step" ? "failed" : one.state, run: one }), output = one.state === "passed" ? "" : (one.output ?? "").trim(), all = output.split("\n");
     return { id: `check:${one.run_id}`, icon: "clipboard", outcome: one.state === "running" ? "running" : one.state === "not-run" ? one.reason === "cancelled" || one.reason === "turned-off" ? "stopped" : "failed" : "done",
-      words: { name: checkTitle(one), doing: name, done: name }, shown: true,
+      // One the person set off once the round was over goes on all the same.
+      words: { name: checkTitle(one), doing: name, done: name }, shown: true, ...(one.state === "running" ? { outlives: true as const } : {}),
       // One that came to nothing did not run, and is no read that failed: its own row says so.
       ...(one.state === "not-run" ? { matters: true } : { tally: { key: "own-check", thing: one.check_id, ran: true as const, say: (count: number) => uiText.text("coding.checks.tally", { count }) } }), same: `check:${one.check_id}:${one.pace === "file" ? one.files[0] ?? "" : ""}`,
       ...(one.state === "failed" ? { unpassed: one.exit_code === undefined ? uiText.text("coding.checks.failed-short") : endWords(one.exit_code) } : {}), ...(one.state === "not-run" ? { reason: checkReasonText(one.reason) } : {}),
@@ -302,7 +303,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const files = edited.map((path, at): MwEndRow => { const counts = lines.get(path); return { name: path, ...(counts ? { counts } : {}), open: { "data-coding-file": path },
       behind: { id: `change:${id}@${writes}:${at}`, ...(edited.length === 1 ? { along: true as const } : {}) }, attrs: { "data-reading-key": `change:${id}:${at}` } }; });
     // What a sub-task wrote is read where it did it: the round's own comparison has none of it, and its lines are not counted with these.
-    const theirs = [...new Map((context.helpers ?? []).flatMap(({ session_id, run: child }) => editedPaths(child).flatMap(path => edited.includes(path) ? [] : [[path, session_id] as const]))).entries()].map(([path, session], at): MwEndRow => {
+    const theirs = helperFiles(edited, context.helpers).map(([path, session], at): MwEndRow => {
       const call = run.activity.find(item => item.child_run?.session_id === session)?.call_id, child = acts && call !== undefined ? context.children.get(call) : undefined;
       return { name: path, note: uiText.text("coding.outcome.helper-wrote"), ...(child !== undefined ? { open: { "data-coding-child-conversation": child } } : {}), attrs: { "data-reading-key": `helper-change:${id}:${at}` } }; });
     const all = [...files, ...theirs], name = all.length === 1 ? baseName(all[0]!.name) : uiText.text("coding.reading.files", { count: all.length });
@@ -316,7 +317,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   };
 
   const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): RoundRow[] => {
-    const { failed, passed, helped: theirs, rerun, own, broke, clear, none, pending } = checks, acts = !context.passive, told = new Set((run.turns ?? []).flatMap(({ reminder }) => reminder?.kind === "unsettled" ? reminder.items.flatMap(item => item.what === "command" ? [item.command] : []) : []));
+    const { failed, passed, helped: theirs, rerun, own, broke, clear, none, pending } = checks, acts = !context.passive;
     const note = (text: string) => `<p>${escapeHtml(text)}</p>`;
     const row = (check: CommandCheck, more: Partial<RoundRow>): RoundRow => {
       // One the round goes on with from before stands in the record of the round that ran it.
@@ -343,9 +344,10 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     // Of those that passed, the last speaks for the sub-tasks, as it does for the round.
     const helped = [...theirs.filter(one => one.end !== 0), ...theirs.filter(one => one.end === 0).slice(-1)].map(helper);
     const inspected = run.frozen?.role_id === "reader" && run.frozen.text_materials?.some(item => item.material_id === "rerun-check");
-    return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true, ...(told.has(check.command) ? { told: true as const } : {}),
+    return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true, ...(check.told ? { told: true as const } : {}),
       ...(check.failed_before ? { brief: { name: briefCommand(check.command) || uiText.text("coding.round.command"), value: uiText.text("coding.reading.check-failed-before") } } : { missed: true as const, left: { name: failedName(check), meta: [endWords(check.end), check.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ") } }) })),
       ...helped.filter(row => row.attention), ...mine.filter(row => row.attention), ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true, ...offer } : {}), brief: { name: briefCommand(passed.command) || uiText.text("coding.round.command"), value: checkWords(passed) } })] : []), ...helped.filter(row => !row.attention), ...mine.filter(row => !row.attention), ...unlooked,
+      ...own.filter(one => one.state === "running").map((one): RoundRow => ({ name: ownCheckName(one), mark: "idle", ...rowKey(run, `own-check:${one.check_id}`) })),
       ...(pending ? [{ name: briefCommand(pending.command) || uiText.text("coding.round.command"), meta: pendingWords(pending), mark: "idle" as const, ...rowKey(run, "check:pending") }] : []),
       ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn ? offer : {}), ...rowKey(run, "check:none") }] : []),
       ...(inspected ? [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle" as const, ...rowKey(run, "read-only-check") }] : [])];

@@ -71,7 +71,7 @@ export { FEED_ACTION_PERMISSIONS } from "./runtime-actions.js";
 
 export { FEED_STYLES } from "./styles.js";
 
-export { feedContentActions, createFeedContentHandlers, feedSubjectAction, feedSourceSubjectAction } from "./content-actions.js";
+export { feedContentActions, createFeedContentHandlers, feedSourceListAction, feedSubjectAction, feedSourceSubjectAction, type FeedSourceListRow } from "./content-actions.js";
 
 export { createFeedJudgments, feedCaptureContent, feedCaptureSubjectRevision, feedCaptureUse, feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedDirectoryJudgmentOptions, type FeedJudgmentOptions, type FeedJudgments } from "./judgments.js";
 export type { JudgmentAsked } from "./waiting-judgments.js";

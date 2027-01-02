@@ -11,6 +11,17 @@ applies_to: assistant
 
 Write for the audience and questions the person named. Follow their requested format and keep their edits as written.
 
+## When it continues an earlier piece
+
+The next issue, or the same again for a new period, starts from the latest one. Read it as it stands now, because the person may have changed it.
+
+1. **Period**: begin where that one stopped.
+2. **Material**: what this space holds may all be from before. Have every source it follows fetched again before you decide what there is, with the compare-sources Skill if available. Something that happened before the period is background, not news of this issue.
+3. **Form**: keep the parts, the order and the length the person left it in.
+4. **Thread**: do not tell again what it told. Come back to what it said to watch, and say what happened to each or that nothing was seen.
+
+Leave out what you cannot confirm and write from the rest. Only when every source was fetched and none brought anything from the period, tell the person so instead of writing the piece.
+
 ## Before writing
 
 Check the subject and period against the request and the available material. Ask only for missing context that would change the brief.

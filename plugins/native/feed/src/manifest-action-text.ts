@@ -44,6 +44,7 @@ export const ACTION_TEXT = {
   "feed.sources.discard": ["feed.actions.sources-discard.title", "feed.actions.sources-discard.description"],
   "feed.sources.restore": ["feed.actions.sources-restore.title", "feed.actions.sources-restore.description"],
   "feed.sources.delete": ["feed.actions.sources-delete.title", "feed.actions.sources-delete.description"],
+  "feed.sources.list": ["feed.actions.sources-list.title", "feed.actions.sources-list.description"],
   "feed.sources.running": ["feed.actions.sources-running.title", "feed.actions.sources-running.description"],
   "feed.sources.schedule": ["feed.actions.sources-schedule.title", "feed.actions.sources-schedule.description"],
   "feed.sources.enabled": ["feed.actions.sources-enabled.title", "feed.actions.sources-enabled.description"],

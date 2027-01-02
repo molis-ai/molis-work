@@ -65,6 +65,30 @@ test("S-97 120-4 one that was away, or begins later, is asked for from where it 
   assert.deepEqual(await take("last", { told: 0 }), { told: ["e1"], cursor: { told: 1 } });
 });
 
+test("S-97 120-4 a first read keeps nobody waiting, and what the others took while it ran is still told to it", async t => {
+  await service(t);
+  const home = await mkdtemp(join(tmpdir(), "service-messages-")), stream = { home, connection_id: randomUUID(), integration_id: "tracker", marker: "as signed in" };
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let upto = 1, answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; }), take = async (by: string, from: number | null, wait?: Promise<void>) => {
+    const { result } = await takeMessages(stream, { cursor: from === null ? null : { told: from }, by, ...(from === null ? { own: true } : {}) }, async cursor => {
+      const at = (cursor as { told: number } | null)?.told ?? 0, seen = upto;
+      await wait;
+      return { receipt_id: randomUUID(), driver_id: "tracker", started_at: "", completed_at: "", result: { ok: true, mode: "live", cursor_after: { told: seen }, events: Array.from({ length: seen - at }, (_, n) => ({ raw_event_id: `e${at + n + 1}`, provider_dedupe_id: "", occurred_at: null, observed_at: "", payload: {} })) } };
+    });
+    assert.ok(result.ok);
+    return { told: result.events.map(one => one.raw_event_id), cursor: result.cursor_after };
+  };
+  const first = take("wait", null, held);
+  await new Promise(resolve => setImmediate(resolve));
+  upto = 2;
+  assert.deepEqual(await take("feed", 1), { told: ["e2"], cursor: { told: 2 } });
+  answer();
+  assert.deepEqual(await first, { told: ["e1"], cursor: { told: 1 } });
+  t.mock.timers.tick(120_000);
+  assert.deepEqual([await take("wait", 1), await take("feed", 2)], [{ told: ["e2"], cursor: { told: 2 } }, { told: [], cursor: { told: 2 } }]);
+});
+
 test("S-97 120-4 nobody asks before the service said so, unless it is signed in anew; what is held is told while it does not answer", async t => {
   const { s, asked, take, later } = await service(t);
   s.events.push("e1");

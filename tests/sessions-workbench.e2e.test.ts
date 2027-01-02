@@ -927,9 +927,9 @@ test("coming back while the service cannot be reached keeps the list, the record
   await evaluate("(() => { window.__lists = 0; window.__scope = 'refused'; window.dispatchEvent(new Event('focus')); })()");
   await waitFor("!document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-detail] .mw-transcript')");
   await evaluate("window.__releaseList()");
-  await waitFor("document.querySelector('[data-sessions-body] [data-sessions-retry], [data-sessions-body] [data-session-key]')");
+  await waitFor("document.querySelector('[data-sessions-body] [data-molis-failure-step], [data-sessions-body] [data-session-key]')");
   assert.deepEqual({ ...await state(), lists: await evaluate("window.__lists") }, { rows: false, record: false, task: null, note: false, lists: 0 });
-  await evaluate("(() => { window.__scope = 'on'; document.querySelector('[data-sessions-retry]').click(); })()");
+  await evaluate("(() => { window.__scope = 'on'; document.querySelector('[data-sessions-body] [data-molis-failure-step]').click(); })()");
   await waitFor("document.querySelector('[data-sessions-body] [data-session-key]')?.checkVisibility()");
 });
 
@@ -1007,9 +1007,9 @@ for (const change of ["scope", "query", "retry"] as const) {
     await waitFor("document.querySelector('[data-sessions-droid-bar]').hidden === false");
     await evaluate("document.querySelector('[data-sessions-droid-run]').click()");
     if (change === "retry") {
-      await waitFor("document.querySelector('[data-sessions-retry]')?.checkVisibility()");
+      await waitFor("document.querySelector('[data-sessions-body] [data-molis-failure-step]')?.checkVisibility()");
       assert.equal(searches, 1);
-      await evaluate("document.querySelector('[data-sessions-retry]').click()");
+      await evaluate("document.querySelector('[data-sessions-body] [data-molis-failure-step]').click()");
       await waitFor("document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-body] [data-sessions-clear]')?.checkVisibility()");
       assert.equal(searches, 2);
       assert.equal(await evaluate("document.querySelector('[data-sessions-body] [data-session-key]')?.textContent.includes('Droid withdrawn hit')"), true);
@@ -1056,7 +1056,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
     };
     const input = document.querySelector('[data-sessions-search]'); input.value = 'Archive'; input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await waitFor("window.__queryFailed === true && document.querySelector('[data-sessions-retry]')?.checkVisibility()");
+  await waitFor("window.__queryFailed === true && document.querySelector('[data-sessions-body] [data-molis-failure-step]')?.checkVisibility()");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-page]:not(:disabled)'))"), false, "old query cursors are unavailable even after failure");
   await evaluate(`(() => {
@@ -1072,7 +1072,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
       }
       return response;
     };
-    document.querySelector('[data-sessions-retry]').click();
+    document.querySelector('[data-sessions-body] [data-molis-failure-step]').click();
   })()`);
   await waitFor("window.__listReceived === true");
   await evaluate(`(() => { const input = document.querySelector('[data-sessions-search]'); input.value = 'Fix contrast'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -1201,7 +1201,7 @@ for (const outcome of ["back", "failure"] as const) {
     if (outcome === "failure") {
       // Since #2345 a failed read of a listed row stays on that row with the error and a retry, not a transcript; the
       // person returns to the list from there.
-      await waitFor("Boolean(document.querySelector('[data-sessions-detail] .mw-alert[data-tone=\"danger\"] [data-detail-retry]'))");
+      await waitFor("Boolean(document.querySelector('[data-sessions-detail] .mw-alert[data-tone=\"danger\"] [data-molis-failure-step]'))");
       assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail] .mw-transcript'))"), false);
       assert.equal(await evaluate("document.querySelector('[data-session-failure] [data-molis-call-id]')?.dataset.molisCallId"), "history-503");
       assert.equal(await evaluate("document.querySelector('[data-session-failure]').textContent.includes('Transport unavailable')"), false);

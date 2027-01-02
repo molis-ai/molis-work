@@ -1,4 +1,5 @@
 import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting } from "@molis-ai/molis-work-contracts/services/memory";
+import { toastFailure } from "../browser-utils.js";
 
 /** The 「记忆」 page and the block beside it look at the same memories, so they share one reading of them (116-3). */
 export const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
@@ -68,7 +69,6 @@ let places: string[] = [];
 /** The receipts this memory is in. */
 const naming = (id: string): Leaving[] => [...leaving.values()].filter(one => one.rows.some(row => row.memory_id === id));
 const memoriesIn = (all: readonly Leaving[]): number => new Set(all.flatMap(one => one.rows.map(row => row.memory_id))).size;
-const failed = (error: unknown) => window.molisToast?.(molisWorkRequest.text(error), { tone: "error" });
 
 /** `shown`: the rows as they were before it was asked for; the board may have been read again since. */
 function putAway({ forget_id: id, memory_ids, until: over }: MemoryForgetting, shown: readonly MemoryBoardRow[]): Leaving {
@@ -92,7 +92,7 @@ export async function forget(ids: readonly string[]): Promise<void> {
   for (const row of rows) try {
     // One chosen here may have gone along with another of them.
     if (!gone.some(one => one.rows.some(({ memory_id }) => memory_id === row.memory_id))) gone.push(putAway(await send<MemoryForgetting>("/forget", { memory_ids: [row.memory_id] }), shown));
-  } catch (error) { failed(error); break; }
+  } catch (error) { toastFailure(error); break; }
   if (gone.length > 1) for (const receipt of gone) receipt.batch = gone[0]!.id;
   void store.load();
   if (!gone.length) return;
@@ -129,7 +129,7 @@ async function restore(one: Leaving): Promise<boolean> {
     return true;
   } catch (error) {
     one.asked = false;
-    failed(error);
+    toastFailure(error);
     changed();
     return false;
   }
@@ -158,7 +158,7 @@ export async function restoreBatch(batch: string): Promise<void> {
 
 /** 移回列表: looked at now. */
 export async function moveBack(id: string): Promise<void> {
-  try { await send("/look", { memory_ids: [id] }); store.patch(id, { looked_at: new Date().toISOString() }); void store.load(); } catch (error) { failed(error); }
+  try { await send("/look", { memory_ids: [id] }); store.patch(id, { looked_at: new Date().toISOString() }); void store.load(); } catch (error) { toastFailure(error); }
 }
 
 interface Change { memory_id: string; action: string; [field: string]: unknown }
@@ -174,9 +174,9 @@ export async function applyChange(body: Change, done?: string): Promise<MemoryCh
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});
   return result;
 }
-export const change = (body: Change, done?: string): Promise<MemoryChangeResult | undefined> => applyChange(body, done).catch(error => { failed(error); void store.load(); return undefined; });
+export const change = (body: Change, done?: string): Promise<MemoryChangeResult | undefined> => applyChange(body, done).catch(error => { toastFailure(error); void store.load(); return undefined; });
 export async function undoChange(id: string): Promise<boolean> {
-  try { await send("/changes/" + encodeURIComponent(id) + "/undo", {}); void store.load(); tellElsewhere(); return true; } catch (error) { failed(error); return false; }
+  try { await send("/changes/" + encodeURIComponent(id) + "/undo", {}); void store.load(); tellElsewhere(); return true; } catch (error) { toastFailure(error); return false; }
 }
 
 export async function applyCards(body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult> {
@@ -189,7 +189,7 @@ export async function applyCards(body: MemoryCardChange, done?: string, undo?: M
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await changeCards(undo); } } : {});
   return result;
 }
-export const changeCards = (body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult | undefined> => applyCards(body, done, undo).catch(error => { failed(error); return undefined; });
+export const changeCards = (body: MemoryCardChange, done?: string, undo?: MemoryCardChange): Promise<MemoryCardChangeResult | undefined> => applyCards(body, done, undo).catch(error => { toastFailure(error); return undefined; });
 
 /** Answers one of what waits: kept, or not wanted. */
 export async function settle(id: string, keep: boolean, seen: DOMStringMap): Promise<void> {
@@ -203,7 +203,7 @@ export async function settle(id: string, keep: boolean, seen: DOMStringMap): Pro
     await send(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${keep ? "accept" : "discard"}`, { expected_version, ...(correcting ? { expected_target_version } : {}) });
     if (board?.waiting) board = { ...board, waiting: board.waiting.filter(one => one.candidate_id !== candidate.candidate_id) };
     changed();
-  } catch (error) { failed(error); }
+  } catch (error) { toastFailure(error); }
   await store.load();
   document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: "memory" } }));
 }

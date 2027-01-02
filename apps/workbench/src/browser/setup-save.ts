@@ -8,6 +8,7 @@ import { keptOf, missedName, rowLabel, setupGroups, setupRows, setupWithout, tog
 import { SETUP_SAVE_STYLES } from "../styles/setup-save.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 import type { SetupSaveClient, SetupSaveHost } from "./shell/setup-save.js";
+import { toastFailure } from "./browser-utils.js";
 
 /**
  * 「把这套摆法存下来」 (118-4; docs/design/whole-product `ob-save`): no window opens. The workbench itself steps back, its content fades, and
@@ -122,7 +123,7 @@ function open(host: SetupSaveHost): void {
       }
       window.molisToast?.(say("workbench.setups.saved", { name: title }), { undo: async () => {
         try { await molisWorkRequest("/api/blueprints/delete", { body: { setup_id: setup.source.setup_id } }); }
-        catch (problem) { window.molisToast?.(molisWorkRequest.text(problem), { tone: "error" }); }
+        catch (problem) { toastFailure(problem); }
       } });
     } catch (problem) {
       const why = molisWorkRequest.text(problem);

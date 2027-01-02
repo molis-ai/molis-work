@@ -4,6 +4,7 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { conversationPath, openSide } from "./open.js";
 import { applyChange, change, forget, say, store, takeBack } from "./store.js";
 import { e, isOver, tagOf } from "./words.js";
+import { toastFailure } from "../browser-utils.js";
 
 /**
  * 「已查看 n 条记忆」 opened (116-4): which ones they were, each opening where it stands to what the person said, and there reworded, forgotten,
@@ -27,7 +28,6 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   /** What the person is rewording here, each by its memory: several can be open at once. */
   const editing = new Map<string, { text: string; why?: string }>();
   const path = (what: "skipped" | "skip") => conversationPath(session, what);
-  const failed = (error: unknown) => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); };
   const body = (row: MemoryBoardRow): string => {
     if (store.leaving(row.memory_id)) return `<div class="memory-noted"><span>${e(say("workbench.memory-page.forgotten"))}</span>${button(say("common.control.undo"), "back")}</div>`;
     const mine = editing.get(row.memory_id);
@@ -76,7 +76,7 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
     const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-looked-act]"), row = pressed?.closest<HTMLElement>("[data-memory-looked-row]"), id = row?.dataset.memoryLookedRow;
     if (!pressed || !row || !id || busy.has(id)) return;
     busy.add(id);
-    void Promise.resolve(ACTS[pressed.dataset.memoryLookedAct!]?.(id, row)).catch(failed).finally(() => busy.delete(id));
+    void Promise.resolve(ACTS[pressed.dataset.memoryLookedAct!]?.(id, row)).catch(error => toastFailure(error)).finally(() => busy.delete(id));
   }, { signal });
   place.addEventListener("toggle", event => { if ((event.target as HTMLDetailsElement).open) opened?.(); }, { signal, capture: true });
   store.watch(draw, signal); kept.shown.add(draw);

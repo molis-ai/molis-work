@@ -5,6 +5,7 @@ import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openSaid, type OpenItem } from "./open-said.js";
 import { say } from "./store.js";
 import { act, e, segments, shortDay } from "./words.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** 「以前的对话」 (116-4): what was said before, here and in outside tools, looked for where it is kept. One column; one opened shows a few lines in place. */
 type Part = "molis" | "outside";
@@ -68,7 +69,7 @@ function foundRows({ query, rows, paint, late, openItem, signal }: Rows) {
       const one = byKey(key), go = () => { if (one && !signal.aborted) openSaid(one, one.passages[opened?.key === key ? opened.at : 0]?.round, openItem); };
       if (!one || !putAway(one)) { go(); return; }
       molisWorkRequest(`/projects/${encodeURIComponent(one.project_id)}/api/assistant/works/${encodeURIComponent(one.subject!.id)}/archive`, { body: { archived: false } })
-        .then(() => { delete one.archived; paint(); go(); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
+        .then(() => { delete one.archived; paint(); go(); }, error => { toastFailure(error); });
     },
   };
   return { actions, close: () => { opened = undefined; }, html: () => `<ul class="memory-list" role="list">${rows().map(rowHtml).join("")}</ul>` };

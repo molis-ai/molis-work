@@ -10,6 +10,7 @@ import type { AssistantTaskPage } from "./subtask-entry.js";
 import { el, moveFocusByArrow, workApiPath } from "./stage.js";
 import { answeredSince, goOnAfterAnswer } from "./work-objects.js";
 import type { Api, Host, ReadText, Session, Subject, View } from "./types.js";
+import { toastFailure } from "../browser-utils.js";
 
 interface Options {
   thread: HTMLElement; panel: HTMLElement; session: Session; api: Api; host: Host; readText: ReadText;
@@ -59,7 +60,7 @@ export function createTurnActs(options: Options) {
   const objectOf = (subject: Subject) => session.view?.objects.find(object => sameSubject(object.subject, subject) && object.open) ?? session.view?.objects.find(object => sameSubject(object.subject, subject));
   const peek = async (subject: Subject, trigger: HTMLElement) => {
     release();
-    try { if (await listed?.act("peek", subject, trigger)) return; } catch (error) { host.showToast?.(error, true); return; }
+    try { if (await listed?.act("peek", subject, trigger)) return; } catch (error) { toastFailure(error); return; }
     // Its owner offers no look, or this page belongs to another project: the thing itself is what there is to see.
     const object = objectOf(subject);
     if (object?.open) showObject(object); else host.showToast?.(readText("workbench.assistant-reading.no-look"), true);
@@ -89,7 +90,7 @@ export function createTurnActs(options: Options) {
       if (taken?.state === "undone" && taken.capability_id) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: current.work_id, capability_id: taken.capability_id } }));
       host.showToast?.(taken?.state === "undone" ? readText("workbench.assistant-island.undone") : taken?.detail || readText("workbench.assistant-island.could-not-undo"), taken?.state !== "undone");
       adoptView(current.work_id, next);
-    } catch (error) { host.showToast?.(error, true); }
+    } catch (error) { toastFailure(error); }
   };
   thread.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-put-in-undo]");
@@ -107,12 +108,12 @@ export function createTurnActs(options: Options) {
     if (turn !== menuTurn || !button.isConnected) return;
     const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [];
     if (offers.includes("peek")) rows.push([readText("workbench.assistant-reading.look"), "eye", () => peek(subject, button)]);
-    for (const kind of ["place", "hand_off"] as const) if (offers.includes(kind)) rows.push([presentationWord(kind), kind === "place" ? "folder" : "arrow", () => listed?.act(kind, subject, button).catch(error => host.showToast?.(error, true))]);
+    for (const kind of ["place", "hand_off"] as const) if (offers.includes(kind)) rows.push([presentationWord(kind), kind === "place" ? "folder" : "arrow", () => listed?.act(kind, subject, button).catch(error => toastFailure(error))]);
     // The latest is taken back first: the words are of that one, not of how the round came to the object.
     const undo = undoOf(run, subject);
     if (undo) rows.push([readText(undo.made?.change === "created" ? "workbench.assistant-reading.undo-created" : "workbench.assistant-reading.undo-updated"), "undo", () => takeBack(undo.undo_id)]);
     // What could not be read is said, and is not nothing to do; taking it back is offered all the same.
-    if (unread) host.showToast?.(unread, true);
+    if (unread) toastFailure(unread);
     if (!rows.length) { if (!unread) host.showToast?.(readText("workbench.assistant-reading.no-more")); return; }
     menu.innerHTML = rows.map(([label, glyph], index) => renderMenuItem({ label, iconName: glyph, attrs: { "data-act": String(index) } })).join("");
     menu.onclick = event => { const at = (event.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act; if (at === undefined) return; menu.hidePopover(); void rows[Number(at)]![2](); };
@@ -144,7 +145,7 @@ export function createTurnActs(options: Options) {
       // Said where the question was. The Host keeps it with the step too, where the step is an action's: the round is read again for that.
       asked.set(key, outcome === "unknown" ? "no-word" : outcome === "not-dispatched" ? "not-run" : outcome);
       if (session.curId === id && outcome !== "unknown") await reload();
-    } catch (error) { asked.delete(key); if (session.curId === id) host.showToast?.(error, true); }
+    } catch (error) { asked.delete(key); if (session.curId === id) toastFailure(error); }
     finally { if (session.curId === id) render(); }
   };
 
@@ -152,7 +153,7 @@ export function createTurnActs(options: Options) {
     const id = session.curId;
     button.disabled = true;
     try { await api("/send", "POST", goOnAfterAnswer(session)); if (session.curId === id) await reload(); }
-    catch (error) { if (session.curId === id) host.showToast?.(error, true); }
+    catch (error) { if (session.curId === id) toastFailure(error); }
     finally { button.disabled = false; }
   };
 

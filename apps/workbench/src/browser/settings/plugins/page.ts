@@ -9,6 +9,7 @@ import type {
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PERMISSION_WORDS, permissionWords } from "../../../permission-words.js";
+import { toastFailure } from "../../browser-utils.js";
 import { closedNote } from "../../closed-permissions.js";
 import { actionButton, element as el } from "../elements.js";
 
@@ -66,7 +67,6 @@ export function pluginPage(root: HTMLElement) {
   const $ = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>("[data-plugin-trust-" + name + "]")!;
   const button = (text: string, variant: string) => actionButton(text, variant.replace(/^mw-btn--/, ""));
   const error = $("error");
-  const board = () => document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
   const showFailure = (failure: unknown, nothingInstalled = false) => {
     const fallback = readText("common.request-client.can-t-do-that-right-now-try-again");
     molisWorkRequest.show(error, failure, fallback);
@@ -77,11 +77,8 @@ export function pluginPage(root: HTMLElement) {
   };
   const fail = (failure: unknown, nothingInstalled?: boolean) => {
     const notice = showFailure(failure, nothingInstalled);
-    const target = board();
-    if (target) {
-      molisWorkRequest.toast(target, failure, readText("common.request-client.can-t-do-that-right-now-try-again"), { ms: 5000 });
-      if (notice) target.prepend(notice + " ");
-    }
+    toastFailure(failure);
+    if (notice) document.querySelector("[data-toast]")?.prepend(notice + " ");
   };
   const badPackage = (cause: unknown) => {
     const failure = cause as UiRequestFailure;

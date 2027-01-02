@@ -25,8 +25,9 @@ import type { createStrip } from "./tab-workspace-strip.js";
 export type ReadText = typeof globalThis.t.text;
 export type Route = (path: string) => string;
 export type ToastOptions = UiShowToastOptions & { action?: { label: string; onClick(): void }; undoLabel?: string };
+/** Words. A failure goes to `toastFailure`, which keeps its diagnostic ID and next step. */
 export type ShowToast = (
-  message: unknown,
+  message: string,
   options?: boolean | ToastOptions,
   action?: ToastOptions["action"] | null,
 ) => void;

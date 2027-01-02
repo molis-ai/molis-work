@@ -109,6 +109,8 @@ async function molisBusy<T>(
 }
 
 let hostToastNode: HTMLDivElement | null = null;
+/** What `molisToast` said last. A failure said on the same node since (`molisWorkRequest.toast`) took it away, and is not hidden with it. */
+let hostToastLabel: HTMLElement | null = null;
 let hostToastOwned = false;
 let hostToastTimer = 0;
 let hostToastRemaining = 0;
@@ -179,7 +181,7 @@ function hideHostToast(): void {
   hostToastPaused = false;
   hostToastPointerInside = false;
   hostToastFocusInside = false;
-  if (!hostToastNode) {
+  if (!hostToastNode || !hostToastLabel || !hostToastNode.contains(hostToastLabel)) {
     return;
   }
   if (hostToastOwned) {
@@ -253,6 +255,7 @@ function molisToast(message: string, options: boolean | MolisToastOptions = {}):
   // own copy of the words stays out of the reading, so they are neither said twice nor said by a region that changed its role.
   label.setAttribute("aria-hidden", "true");
   node.append(label);
+  hostToastLabel = label;
   const isError = opts.tone === "error";
   announce(message, { urgent: isError });
   node.classList.toggle("is-error", isError);

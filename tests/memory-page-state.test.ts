@@ -6,7 +6,9 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const t = { text: pageText("zh") };
-const globals = () => ({ t, crypto, document: new EventTarget(), CustomEvent, Intl, URL });
+/** A page with its toast, and the shared view that writes a failure on it. */
+const globals = () => ({ t, crypto, document: Object.assign(new EventTarget(), { querySelector: () => ({ dataset: {} }) }), CustomEvent, Intl, URL });
+const toast = () => {};
 
 for (const undo of [false, true]) test(`a late read cannot restore a forgotten memory ${undo ? "twice on undo" : "after expiry"}`, async () => {
   let late = Promise.withResolvers<void>();
@@ -29,7 +31,7 @@ for (const undo of [false, true]) test(`a late read cannot restore a forgotten m
     live.add("a");
   };
   const { store, forget, takeBack } = browserModule("memory/store", {
-    ...globals(), molisWorkRequest: request, window: {
+    ...globals(), molisWorkRequest: Object.assign(request, { toast }), window: {
       setTimeout(run: () => void) { const id = timers.size + 1; timers.set(id, run); return id; },
       clearTimeout(id: number) { timers.delete(id); },
     },
@@ -66,7 +68,7 @@ test("a failed second forget and an old read failure leave the first undo and th
   const ids = ["a", "b", "c"], tried: string[] = [];
   const { store, forget } = browserModule("memory/store", {
     ...globals(), window: { setTimeout: () => 1 },
-    molisWorkRequest: async (path: string, init?: { body: { memory_ids: string[] } }) => {
+    molisWorkRequest: Object.assign(async (path: string, init?: { body: { memory_ids: string[] } }) => {
       if (path === "/api/memory/board") {
         if (delayed) { delayed = false; await response.promise; }
         return { rows: ids.map(memory_id => ({ memory_id })), categories: [], waiting: [] };
@@ -76,7 +78,7 @@ test("a failed second forget and an old read failure leave the first undo and th
       if (id === "b") { pending.resolve(); await response.promise; }
       ids.splice(ids.indexOf(id), 1);
       return { forget_id: id, memory_ids: [id], until: new Date(Date.now() + 60_000).toISOString() };
-    },
+    }, { toast }),
   }) as typeof import("../apps/workbench/src/browser/memory/store.js");
   await store.load();
   delayed = true;
@@ -104,7 +106,7 @@ test("a card reply belongs to its draft, including after more typing, a failed s
   const { mountMemoryPage } = browserModule("memory/page", {
     ...globals(), window: new EventTarget(), CSS: { escape: (s: string) => s },
     FormData: class { get(key: keyof typeof form) { return form[key]; } },
-    molisWorkRequest: async (path: string, init?: { body: { operation_id: string } }) => {
+    molisWorkRequest: Object.assign(async (path: string, init?: { body: { operation_id: string } }) => {
       if (path === "/api/memory/board") return { rows: [], categories, waiting: [] };
       assert.equal(path, "/api/memory/cards");
       const { operation_id, ...body } = init!.body;
@@ -112,7 +114,7 @@ test("a card reply belongs to its draft, including after more typing, a failed s
       writes.push(body);
       await saving.promise;
       return { id: "new-card", categories };
-    },
+    }, { toast }),
   }) as typeof import("../apps/workbench/src/browser/memory/page.js");
   mountMemoryPage(root as unknown as HTMLElement, () => {});
   await setImmediate();
@@ -158,7 +160,7 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
     }
   };
   const { store, forget, restoreBatch } = browserModule("memory/store", {
-    ...globals(), molisWorkRequest: Object.assign(request, { text: () => "offline" }), window: {
+    ...globals(), molisWorkRequest: Object.assign(request, { toast }), window: {
       setTimeout(run: () => void) { const id = timers.size + 1; timers.set(id, run); return id; },
       clearTimeout(id: number) { timers.delete(id); },
       molisToast(message: string) { notices.push(message); },

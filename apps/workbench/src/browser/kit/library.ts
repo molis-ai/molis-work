@@ -1,5 +1,4 @@
 import { renderDetailTrail } from "@molis-ai/molis-work-design-system/capability-pack";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cardFace } from "../skill-cards.js";
 import { act, esc, readText } from "./common.js";
 import type { RetainedSettingsPage } from "../settings/elements.js";
@@ -100,15 +99,7 @@ export function readAction(body: HTMLElement, action: LibraryAction, initial?: H
       const message = document.createElement("p");
       message.setAttribute("role", "alert");
       content.replaceChildren(message);
-      molisWorkRequest.show(message, error, readText("workbench.kit.read-failed"), { retry: load });
-      if (!stepOf(error)) {
-        const retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
-        retry.textContent = readText("common.control.retry");
-        retry.addEventListener("click", load);
-        content.append(retry);
-      }
+      molisWorkRequest.show(message, error, readText("workbench.kit.read-failed"), { read_again: load });
     } finally {
       content.removeAttribute("aria-busy");
     }

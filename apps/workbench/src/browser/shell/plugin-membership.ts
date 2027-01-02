@@ -1,5 +1,5 @@
 import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
-import { pluginsOn } from "../browser-utils.js";
+import { pluginsOn, toastFailure } from "../browser-utils.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { MembershipHost, Route, ShowToast } from "./ports.js";
 import { requestTransfer } from "./spatial-transfer.js";
@@ -517,14 +517,14 @@ export const createMembership = (host: MembershipHost) => {
             await follow(pluginId, adding, quiet);
           } catch (error) {
             if (Array.isArray(outcome.result?.plugins)) showSavedMembership(outcome.result, readText);
-            if (!quiet) showToast?.(error, true);
+            if (!quiet) toastFailure(error);
           }
         }
       } else {
         tile?.classList.toggle("is-available", available);
         if (outcome.readbackRequired && revision === expectedRevision) revision = undefined;
       }
-      if (outcome.error && !quiet) showToast?.(outcome.error, true);
+      if (outcome.error && !quiet) toastFailure(outcome.error);
       return outcome;
     } finally {
       tile?.classList.remove("is-busy");
@@ -554,7 +554,7 @@ export const createMembership = (host: MembershipHost) => {
         wanted = -1;
         if (due) await follow(null, false, true);
       })
-      .catch((error) => showToast?.(error, true));
+      .catch((error) => toastFailure(error));
   };
   if (projectId && document.querySelector<HTMLMetaElement>('meta[name="molis-work-event-cursor"]')) {
     subscribeShellEvents(
@@ -617,7 +617,7 @@ export function createOpenObject(page: {
         return true;
       })
       .catch((error) => {
-        page.editing.showToast(error, true);
+        toastFailure(error);
         return false;
       });
   const asked = new URL(location.href),

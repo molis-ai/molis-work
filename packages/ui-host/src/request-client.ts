@@ -335,7 +335,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
   const stepControl = (step: string, surface: "page" | "toast", steps?: UiFailureSteps): UiViewElement | null => {
     const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connections" : "";
-    const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
+    const run = step === "retry" ? steps?.retry ?? steps?.read_again : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
       : step === "adjust_materials" ? steps?.adjust_materials : undefined;
     if (href === "" && !run) return null;
     const words = step === "open_model_settings" ? ports.readText("common.recovery.open-model-settings")
@@ -352,7 +352,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const place = (target: UiFailureTarget, surface: "page" | "toast", error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
     const message = text(error, fallback);
     const id = idOf(error);
-    const step = message === "" ? null : stepControl(stepOf(error), surface, steps);
+    const step = message === "" ? null : stepControl(stepOf(error) || (steps?.read_again ? "retry" : ""), surface, steps);
     target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
     // Keep a page's recovery and copy action together below the explanation. A toast
     // already lays out its controls and removes them individually when it expires.

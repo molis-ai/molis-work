@@ -19,6 +19,8 @@ const winListeners = new Map<string, EventListenerFn[]>();
 
 interface ShownCall { target: FakeElement; error: unknown; fallback?: string; steps?: Record<string, unknown> }
 const shownCalls: ShownCall[] = [];
+/** The failures that had no place of their own. */
+const toasted: unknown[] = [];
 let requestHandler: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown> = async () => ({});
 
 const tFn = Object.assign(
@@ -39,8 +41,15 @@ const molisWorkRequestMock = Object.assign(
       const msg = error instanceof Error && error.message ? error.message : fallback ?? "common.request-client.can-t-do-that-right-now-try-again";
       const callId = error && typeof error === "object" && "callId" in error ? String((error as { callId: unknown }).callId) : "";
       target.textContent = callId ? `${msg} [${callId}]` : msg;
+      // As the shared view does: the step the failure names, or reading again where that is all there is to do.
+      const step = (error as { recovery?: string } | null)?.recovery ?? (steps?.read_again ? "retry" : ""), run = step === "retry" ? steps?.retry ?? steps?.read_again : undefined;
+      if (!run) return;
+      const button = doc.createElement("button");
+      button.setAttribute("data-molis-failure-step", step);
+      button.addEventListener("click", run as EventListenerFn);
+      target.append(button);
     },
-    toast: () => {},
+    toast: (_target: FakeElement, error: unknown) => { toasted.push(error); },
   },
 );
 
@@ -86,6 +95,7 @@ function resetEnv() {
   winListeners.clear();
   delete doc.documentElement.dataset.knowledgePicker;
   shownCalls.length = 0;
+  toasted.length = 0;
   requestHandler = async () => ({});
 }
 
@@ -596,7 +606,7 @@ test("mainline switcher surfaces refresh error without wiping hydrated items", a
   assert.ok(loadEl.textContent.includes("mainline offline"));
 
   mode = "ok";
-  loadEl.querySelector("[data-ml-retry]")!.click();
+  loadEl.querySelector("[data-molis-failure-step]")!.click();
   await flush();
   assert.equal(loadEl.hidden, true);
   assert.ok(slot.textContent.includes("Launch"));
@@ -611,7 +621,8 @@ test("mainline switcher surfaces refresh error without wiping hydrated items", a
 test("inline matter materials ignore stale replies, distinguish errors from empty, and retry the same matter", async () => {
   const { createDetailReader } = await import("../apps/workbench/src/browser/matters/details.js");
   const state = { things: new Map(), failed: new Set<string>() };
-  const calls: string[] = [], warnings: unknown[] = [];
+  const calls: string[] = [];
+  resetEnv();
   type Contents = { entries: import("../apps/workbench/src/browser/mainline-ui.js").MainlineContentEntryView[] };
   let reply!: (value: Contents) => void;
   const delayed = new Promise<Contents>(resolve => { reply = resolve; });
@@ -622,7 +633,6 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
       if (calls.length === 2) throw makeError("temporarily unavailable");
       return { entries: [] };
     },
-    toast: error => warnings.push(error),
   }, state, () => {});
   const older = reader.load("guide");
   await reader.load("guide");
@@ -633,7 +643,7 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
   await older;
   assert.equal(state.things.has("guide"), false, "the older list must not reappear after the newer read failed");
   assert.equal(state.failed.has("guide"), true);
-  assert.equal(warnings.length, 1);
+  assert.equal(toasted.length, 1);
   await reader.load("guide");
   assert.deepEqual(calls, ["guide", "guide", "guide"]);
   assert.deepEqual(state.things.get("guide"), []);
@@ -644,7 +654,7 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   resetEnv();
   const box = doc.createElement("div");
   const calls: import("@molis-ai/molis-work-contracts/services/mainline").MainlineItemCreateRequest[] = [];
-  const errors: unknown[] = [];
+  resetEnv();
   const failure = makeError("reply lost");
   const sources = mountSwitcherCreate(box as unknown as HTMLElement, {
     create: async body => { calls.push(body); throw failure; },
@@ -670,7 +680,7 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   submit();
   submit();
   await flush();
-  assert.deepEqual(errors, [failure], "only the first submission ran");
+  assert.deepEqual(toasted, [failure], "only the first submission ran");
   assert.equal(input.value, title);
   assert.equal(form.hidden, false);
   assert.deepEqual(calls[0]?.create_as, { kind: "note", name: title });
@@ -794,7 +804,7 @@ test("work-item contents keeps last good list on refresh failure and never fakes
   assert.ok(root.querySelector("[data-ic-error]"));
 
   mode = "ok";
-  root.querySelector("[data-ic-retry]")!.click();
+  root.querySelector("[data-molis-failure-step]")!.click();
   await flush();
   assert.ok(root.textContent.includes("Roadmap"));
 
@@ -922,7 +932,7 @@ test("project-position shows error with retry on failure and keeps last good row
   assert.ok(root.textContent.includes("position read error"));
 
   mode = "ok";
-  root.querySelector("[data-home-position-retry]")!.click();
+  root.querySelector("[data-molis-failure-step]")!.click();
   await flush();
   assert.equal(root.querySelector("[data-home-position-error]"), null);
   assert.ok(root.textContent.includes("Ship PR"));
@@ -963,7 +973,7 @@ test("project-position-discussion says once that objects were not read, above th
   assert.equal(f.cleared.length, 0, "a failed read clears nothing");
 
   fails = false;
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
+  f.said()[0]!.querySelector("[data-im-object-retry], [data-molis-failure-step]")!.click();
   await flush();
   assert.ok(f.rows.every(row => row.textContent.includes("CHIP_OK")));
   assert.equal(f.said().length, 0);
@@ -983,7 +993,7 @@ test("project-position-discussion a message whose objects were not read in time 
   await flush();
   assert.equal(f.said().length, 1);
   late = [];
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
+  f.said()[0]!.querySelector("[data-im-object-retry], [data-molis-failure-step]")!.click();
   await flush();
   assert.equal(f.said().length, 0);
   assert.deepEqual(f.asked, [["m1", "m2"], ["m2"]]);
@@ -994,7 +1004,7 @@ test("project-position-discussion an object that is always slow keeps the others
   const f = discussionObjects(["m1", "m2", "m3"], views => { const late = (views as { message_id: string }[]).some(({ message_id }) => message_id === "m2"); return { groups: views.map(() => late ? { state: "unreadable", items: [] } : { state: "ok", items: [1] }) }; });
   await flush();
   assert.ok(f.rows.every(row => !row.textContent.includes("CHIP_OK 1")));
-  f.said()[0]!.querySelector("[data-im-object-retry]")!.click();
+  f.said()[0]!.querySelector("[data-im-object-retry], [data-molis-failure-step]")!.click();
   await flush();
   assert.deepEqual(f.asked, [["m1", "m2", "m3"], ["m1"], ["m2"], ["m3"]]);
   assert.deepEqual(f.rows.map(row => row.textContent.includes("CHIP_OK 1")), [true, false, true]);
@@ -1004,7 +1014,7 @@ test("project-position-discussion an object that is always slow keeps the others
 test("project-position-discussion what was read in time is drawn, and stays when less is read the next time", async () => {
   resetEnv();
   let items = [1];
-  const f = discussionObjects(["m1"], () => ({ groups: [{ state: "unreadable", items }] })), again = async () => { f.said()[0]!.querySelector("[data-im-object-retry]")!.click(); await flush(); };
+  const f = discussionObjects(["m1"], () => ({ groups: [{ state: "unreadable", items }] })), again = async () => { f.said()[0]!.querySelector("[data-im-object-retry], [data-molis-failure-step]")!.click(); await flush(); };
   await flush();
   assert.ok(f.rows[0]!.textContent.includes("CHIP_OK 1"));
   items = []; await again();
@@ -1017,7 +1027,7 @@ test("project-position-discussion a card that cannot be drawn is said to be unre
   resetEnv();
   let broken = true;
   const f = discussionObjects(["m1", "m2", "m3"], allRead, () => true, id => { if (broken && id === "m2") throw new TypeError("not a card"); });
-  const again = async () => { f.said()[0]!.querySelector("[data-im-object-retry]")!.click(); await flush(); }, drawn = () => f.rows.map(row => row.textContent.includes("CHIP_OK"));
+  const again = async () => { f.said()[0]!.querySelector("[data-im-object-retry], [data-molis-failure-step]")!.click(); await flush(); }, drawn = () => f.rows.map(row => row.textContent.includes("CHIP_OK"));
   await flush();
   assert.equal(f.said().length, 1);
   await again();

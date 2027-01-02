@@ -62,7 +62,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { packageManifest } from "./fixtures/code-package.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
@@ -1273,7 +1273,7 @@ test("Studio preview runs a page on the installed page's own host: words, first 
   const preview = await walk(previewPage, () => actions.invoke(studio.sandboxInvoke, { build_uuid, capability_id: "studio_parity.add", input: { text: "from elsewhere" } }));
   // A link of the workbench's to an entry of a plugin beside the draft: there is no other page here, so what would open is said around the page.
   const { item } = (await actions.invoke(studio.sandboxInvoke, { build_uuid, capability_id: "todo.items.create", plugin_uuid: TODO_PLUGIN_ID, input: { title: "Chase the racket" } })).output as { item: { id: string } };
-  const follow = (id: string) => previewPage.evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "/projects/studio-sandbox/?openObject=${TODO_SUBJECT_KIND}&openItem=${id}", textContent: "To it" }); document.body.append(link); link.click(); link.remove(); }`);
+  const follow = (id: string) => previewPage.evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "/projects/studio-sandbox/?openObject=todo_item&openItem=${id}", textContent: "To it" }); document.body.append(link); link.click(); link.remove(); }`);
   await follow(item.id);
   await waitFor("document.body.textContent.includes('this opens “Chase the racket” in')", WAIT_MS);
   await follow("00000000-0000-4000-8000-000000000001");

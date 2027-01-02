@@ -6,7 +6,6 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioCapability, type StudioQaState, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
-import { TODO_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-todo";
 import { studioSandboxPreviewHandle } from "../apps/local-host/dist/plugin-studio/sandbox.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
@@ -205,7 +204,7 @@ test("a draft is tried without a plugin it can do without, and its page is told 
   const preview = await h.studio<StudioSandboxPreview>("sandbox.preview", { build_uuid }), handle = studioSandboxPreviewHandle(h.f.home)!, at = new URL(preview.preview_url!, "http://studio").searchParams;
   const opens = (surface: string, id?: string, locale = "en") => handle.openPreview(build_uuid, at.get("i"), at.get("k"), locale, { surface, ...(id ? { id } : {}) });
   // By the plugin and the entry, or by the kind of the object, as a link of the workbench's names it.
-  for (const surface of [todo.plugin_uuid, TODO_SUBJECT_KIND]) assert.deepEqual(await opens(surface, item.id), { opens: true, text: "Once installed, this opens “Chase the racket” in Todo." }, surface);
+  for (const surface of [todo.plugin_uuid, "todo_item"]) assert.deepEqual(await opens(surface, item.id), { opens: true, text: "Once installed, this opens “Chase the racket” in Todo." }, surface);
   assert.deepEqual(await opens(todo.plugin_uuid, item.id, "zh"), { opens: true, text: "装好后会打开「待办」里的「Chase the racket」。" });
   assert.deepEqual(await opens(todo.plugin_uuid), { opens: true, text: "Once installed, this opens Todo." });
   assert.equal((await opens(todo.plugin_uuid, "00000000-0000-4000-8000-000000000001"))?.opens, false, "there is no such entry");

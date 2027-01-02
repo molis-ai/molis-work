@@ -12,6 +12,7 @@ import { CODING_COMPOSER, CODING_ONLY_LOOKS, CODING_SEND_READY, CODING_TAKEN, CO
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { asideReply } from "./fixtures/background-calls.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 /** One streamed Anthropic-format model turn: text, or one tool call. */
 function turn(text: string, tool?: { name: string; input: object }): string {
@@ -279,11 +280,7 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   const width = async (pixels: number) => {
     const touch = pixels === 390;
     await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: touch ? 844 : 900, deviceScaleFactor: 1, mobile: touch }, sessionId);
-    // The cross-origin plugin frame has its own DevTools session and pointer media queries.
-    const pointer = { enabled: touch, maxTouchPoints: 1 };
-    await command("Emulation.setTouchEmulationEnabled", pointer, sessionId);
-    await opened.frameCommand("Emulation.setTouchEmulationEnabled", pointer);
-    await waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    await setTouchInput(opened, touch, { frameCommand: opened.frameCommand, waitFor });
     await evaluate(`new Promise(resolve => { document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(resolve)); })`);
     await settle();
   };

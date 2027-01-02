@@ -597,6 +597,33 @@ test("S-partition-wake-scope only the platform subscribes to a kind or a project
   assert.deepEqual([mine?.others, "changes" in mine!, "missing" in mine!], [true, false, false], "a plugin is told that it changed, and no more");
 });
 
+test("S-partition-wake-scope 120-4 a subscription that names a piece of its owner's own work does not hear what that did or had done, and hears everybody else", t => {
+  const { registry, owner, times, of, later, minutes, hand, said, due } = changeRegister(t), ours = (work: string, led?: true) => ({ plugin_uuid: owner.plugin_id, work, ...(led ? { led } : {}) });
+  registry.subscribe(owner, "own", { to: { plugin_uuid: "forms", kind: "form" }, not_of: "talk", ...times });
+  registry.changed("p1", of("mine"), [ours("talk")]);
+  registry.changed("p1", of("handed out"), [ours("talk"), { plugin_uuid: "tasks", work: "part" }]);
+  // Handed on by another of the owner's own: both had it done.
+  registry.changed("p1", of("by a part's conversation"), [ours("larger talk"), ours("talk")]);
+  assert.deepEqual(due(), [], "nothing falls due for it");
+  // What somebody else did by themselves because of that is their own.
+  registry.changed("p1", of("led"), [ours("talk", true), { plugin_uuid: "flows", work: "run" }]);
+  // The same object changed by somebody else after that is heard, and so is another piece of the owner's work.
+  registry.changed("p1", of("mine")); registry.changed("p1", of("another"), [ours("other talk")]); registry.changed("p1", of("tasks"), [{ plugin_uuid: "tasks", work: "talk" }]);
+  later(2 * minutes);
+  assert.deepEqual(said(hand("own"))?.map(([id]) => id), ["led", "mine", "another", "tasks"]);
+  // What was told last of an object is known whoever did it.
+  registry.changed("p1", of("mine"), [ours("talk")], { state: "open" });
+  assert.deepEqual([registry.lastOf("p1", of("mine"))?.state, registry.lastOf("p1", of("nobody's"))], ["open", undefined]);
+  // To a plugin that waits, a change the person had the Assistant make is the person's: nothing of anybody's set it off.
+  registry.watch({ install_id: "flows", plugin_id: "flows", partition_id: "p1" }, "w", { subject: of("watched"), ...times });
+  registry.changed("p1", of("watched"), [ours("talk")]); later(2 * minutes);
+  assert.deepEqual(registry.asItStands({ install_id: "flows", plugin_id: "flows", partition_id: "p1", entry_key: "w" } as never).change?.behind, []);
+  // Said again it is the same subscription; for another piece it is another.
+  registry.changed("p1", of("another"));
+  registry.subscribe(owner, "own", { to: { plugin_uuid: "forms", kind: "form" }, not_of: "talk", ...times }); later(2 * minutes);
+  assert.deepEqual(said(hand("own"))?.map(([id]) => id), ["another"]);
+});
+
 test("120-4 a great many changes come in parts, none left out; each is kept for 30 days, and longer while somebody has still to hear of it", t => {
   const { registry, owner, times, of, later, minutes, hand, at } = changeRegister(t), day = 86_400_000;
   registry.subscribe(owner, "all", { to: "project", ...times });

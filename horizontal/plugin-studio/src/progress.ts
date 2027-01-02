@@ -1,3 +1,4 @@
+import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentRoundOver, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type AgentCollaborationSessionView, type AgentPartQuestion, heldForPerson, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -44,3 +45,13 @@ export function standingPicks(plan: StudioPlan, chosen: StudioPlanChoice): Studi
 export const toPick = ({ plan, chosen }: StudioPlanState): boolean => plan !== null && plan.options.length > 0 && chosen.option === undefined;
 /** It was built and QA looked at it: what was made and checked without a choice has got past the ways to choose from. */
 export const tried = ({ version, requirements }: Pick<StudioQaState, "version" | "requirements">): boolean => version !== null && requirements.some(({ result }) => result !== null);
+
+/**
+ * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
+ * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
+ * look of its own that nobody asked for, or while the person's data would not come along as it is.
+ */
+export function studioQaVerdict({ version, requirements, drawn, moved, previous }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (previous || version === null || drawn.length || moved?.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+  return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
+}

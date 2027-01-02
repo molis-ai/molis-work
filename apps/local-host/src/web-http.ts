@@ -50,14 +50,12 @@ export function parseLocalRequestUrl(raw: string | undefined): URL | null {
 export function requestAbortSignal(
   request: IncomingMessage,
   response: ServerResponse,
-  cancelMessage?: string,
+  cancelMessage = "Request connection closed",
 ): { readonly signal: AbortSignal; dispose(): void } {
   const controller = new AbortController();
   const abort = () => {
     if (!response.writableEnded && !controller.signal.aborted) {
-      controller.abort(cancelMessage === undefined
-        ? new Error("Request connection closed")
-        : new ActionError("actions.cancelled", cancelMessage, { text_key: "common.error.cancelled" }));
+      controller.abort(new ActionError("actions.cancelled", cancelMessage, { text_key: "common.error.cancelled" }));
     }
   };
   if (request.aborted || (response.destroyed && !response.writableEnded)) abort();

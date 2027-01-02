@@ -8,6 +8,8 @@ import test from "node:test";
 import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
 import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -24,7 +26,7 @@ const folio = "folio@1";
 const standard = "garden-pottery@1";
 
 test("the shared stylesheet applies each skin's own colors to the page, previews and a separately pinned terminal", async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?settings=appearance` }, b.sessionId));
   const skins = installedAppearanceChoices().skins.filter(skin => skin.ref.id !== BASELINE_SKIN.ref.id);
@@ -93,8 +95,13 @@ function luminance(color: string | number[]): number {
   }, 0);
 }
 
+function assertReadable(ink: string | number[], background: string | number[]) {
+  const a = luminance(ink), b = luminance(background);
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, JSON.stringify({ ink, background }));
+}
+
 test("the personal plugin enable prompt follows the workbench theme and skin while it stays open", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const scheme = (value: string) => b.command("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" }],
@@ -128,7 +135,7 @@ test("the personal plugin enable prompt follows the workbench theme and skin whi
 });
 
 test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a look to use at once, the toast undoes it, and the Issues frame follows without reloading", { timeout: 140_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const issue = await issueView(t, b, "batch-16-appearance");
   const requests: string[] = [];
@@ -170,8 +177,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
       return [sample(), background];
     })()`);
     assert.equal(colors[1][3], 255, `the ${theme} background is fully resolved`);
-    const text = luminance(colors[0]), ground = luminance(colors[1]);
-    assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
+    assertReadable(colors[0], colors[1]);
   }
   await issue.type("保留这段 Issue 草稿");
   assert.equal(await issue.ask("$('[data-issue-composer] [name=description]').value"), "保留这段 Issue 草稿");
@@ -204,9 +210,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
       const host = ${toast};
       return { ground: getComputedStyle(host).backgroundColor, message: getComputedStyle(host.querySelector('span')).color, undo: getComputedStyle(host.querySelector('[data-toast-action]')).color };
     })()`);
-    const text = luminance(colors.message), ground = luminance(colors.ground), undo = luminance(colors.undo);
-    assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
-    assert.ok((Math.max(undo, ground) + 0.05) / (Math.min(undo, ground) + 0.05) >= 4.5, JSON.stringify(colors));
+    assertReadable(colors.message, colors.ground);
+    assertReadable(colors.undo, colors.ground);
     await issue.shot(`workbench-issues-toast-${theme}`);
   }
 
@@ -236,7 +241,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
 });
 
 test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the Home, with nothing to retry", { timeout: 75_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1024, 900);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/settings/appearance" }, b.sessionId));
@@ -281,7 +286,7 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
 });
 
 test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in place", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const workbench = `${b.origin}/projects/${b.projectId}/?settings=appearance`;
   const navigate = (url: string) => b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
@@ -376,7 +381,7 @@ test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in pla
 });
 
 test("FSS-28 an old document preparation cannot repaint a newer Home selection", { timeout: 75_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1024, 900);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/settings/appearance" }, b.sessionId));
@@ -433,7 +438,7 @@ test("FSS-28 an old document preparation cannot repaint a newer Home selection",
 });
 
 test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three widths in three languages and both themes", { timeout: 150_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const capture = await issueView(t, b, "batch-16-appearance");
   for (const width of [1440, 1024, 390]) for (const language of ["zh", "en", "ja"]) for (const theme of ["light", "dark"]) {
@@ -471,7 +476,7 @@ test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three
 });
 
 test("FSS-20 FSS-35 after switching language the look in use is named in that language", { timeout: 75_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/locale?lang=zh&next=%2Fsettings%2Fappearance` }, b.sessionId));
@@ -511,7 +516,7 @@ test("FSS-20 FSS-35 after switching language the look in use is named in that la
 });
 
 test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", { timeout: 50_000 }, async t => {
-  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
   assert.ok(b);
   const english = "a[data-ui-language=en]";
   await b.setViewport(1024, 900);
@@ -542,4 +547,30 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
   assert.deepEqual(await b.evaluate("JSON.parse(sessionStorage.getItem('lookFadeClick'))"), { trusted: true, animation: "running", skin: folio });
   assert.deepEqual(await b.evaluate(`[location.pathname, ${pageSkin}, document.documentElement.dataset.uiFont, ${shown}]`),
     ["/settings/appearance", folio, "system-sans@1", "folio"]);
+});
+
+test("the project chooser shows a readable count for the tasks it opens", async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["coding"] });
+  if (!b) return;
+  assert.ok(b.projectId);
+  const library = codingLibrary(b.homeDirectory, b.projectId), at = new Date().toISOString();
+  try {
+    await library.sessions.create(noEffect, { project_id: b.projectId, session_id: "r1", title: "Prepare invoices", runtime_id: "prologue", at });
+    await library.sessions.setState(noEffect, b.projectId, "r1", "running", at);
+  } finally { library.close(); }
+  await b.setViewport(1800, 990);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/" }, b.sessionId));
+  const count = "document.querySelector('[data-side-tool=tasks] [data-background-tasks-count]')";
+  await b.waitFor(`${count}?.checkVisibility() && ${count}.textContent === "1"`);
+  for (const theme of ["light", "dark"]) {
+    await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+    await b.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
+    const [ink, ground] = await b.evaluate<[string, string]>(`[getComputedStyle(${count}).color, getComputedStyle(${count}).backgroundColor]`);
+    assert.ok(ground.startsWith("rgb("), ground);
+    assertReadable(ink, ground);
+  }
+  await b.click("[data-side-tool=tasks]");
+  const titles = "[data-background-tasks-list] .background-task-title";
+  await b.waitFor(`document.querySelector("${titles}")?.checkVisibility()`);
+  assert.deepEqual(await b.evaluate(`[...document.querySelectorAll("${titles}")].map(el => el.textContent)`), ["Prepare invoices"]);
 });

@@ -338,7 +338,8 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (nativeMcp && !mcp) throw agentErrors.mcp_refused("Original MCP call or tool binding unavailable", { key: "workbench.prologue.error.tool-changed" });
       const acting = subject?.what === "surface" ? subject.action : "", leaving = effect && subject?.what === "surface" ? runtime.surfaces.reviewTarget(effect.ref)?.expected.scope : undefined;
       const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, leaving) : [];
-      const app = places.length ? await attemptOf(deps, pending).then(async ({ index, attempt }) => {
+      const nobody = await nobodyIn(deps, pending);
+      const app = nobody === undefined && places.length ? await attemptOf(deps, pending).then(async ({ index, attempt }) => {
         const matched = await Promise.all(places.map(async (place): Promise<SurfaceAnswer | undefined> => index && ((leaving === BLANK_PAGE ? undefined : await options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place))
           ?? (servedHere(place) ? await localPage(index.owner, attempt?.frozen.directories, run, acting, surfaceReview!) : undefined))));
         // Where the step ends is what answers it; the page it leaves for another site has to be let as well.
@@ -363,9 +364,14 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const step = effect?.proposal.origin, theirs = Boolean(step?.run && step.toolCall && state.askedSteps.has(`${step.run}\0${step.toolCall}`));
       const refused = permission && options.reviewQueue?.refusal(permission);
       // What they let an AI do for good is for while somebody is there, but for what they let go out to one repository at the times they set (S-push-standing).
-      const nobody = await nobodyIn(deps, pending), left_out = nobody !== undefined && permission?.action !== undefined && !(nobody === "scheduled" && action?.view.action.to_repository);
+      const toRepo = action?.view.action.to_repository;
+      const scheduledRepoAction = nobody === "scheduled" && permission?.action !== undefined && Boolean(toRepo && !("folder" in toRepo));
+      const left_out = nobody !== undefined && !scheduledRepoAction && (permission?.action !== undefined || permission?.mcp !== undefined || permission?.download !== undefined);
       const rule = theirs || refused || left_out ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
-      const automatic = theirs || refused ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
+      const scheduledPushPreparer = nobody === "scheduled" && action?.view.operation === "command" && action.view.action.effect === "local_write"
+        && action.view.action.nothing_to_undo === true && action.view.action.external === true && Boolean(toRepo && "folder" in toRepo);
+      const automatic = theirs || refused ? undefined : (nobody === undefined || scheduledPushPreparer) && !facts && action && run.policy && action.automatic(run.policy)
+        || nobody === undefined && app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent };
       const left = refused || automatic || nobody !== "scheduled" ? undefined : nobodyAsked();
       const assertCurrent = () => {

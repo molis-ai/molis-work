@@ -1,6 +1,6 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { accessLost, createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
@@ -255,7 +255,7 @@ interface EntryCtx {
   refresh: () => Promise<void>;
   toast: (message: string, undo?: () => void) => void;
   fail: (error: unknown) => void;
-  failureToast: (error: unknown, fallback: string) => void;
+  failureToast: ReturnType<typeof createFailureToast>;
   calendarSeq: number;
   adding: boolean;
   pendingToggles: number;
@@ -289,6 +289,13 @@ async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
     state.error = null;
   } catch (error) {
     if (!current() || isAbort(error)) return;
+    if (accessLost(error)) { state.loaded = null; state.occurrences = []; }
+    // The days on screen were read before: they stay, and the failure is said at the foot of the page.
+    else if (state.loaded?.start === range.start && state.loaded.end === range.end) {
+      state.load = "ready";
+      ctx.failureToast(error, uiText.text("jelly.load.failed-text"), { retry: () => void ctx.refresh().catch(ctx.fail) });
+      return;
+    }
     state.load = "failed";
     state.error = error;
   }
@@ -575,7 +582,7 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
         signal: AbortSignal.any([host.scope.signal, life.signal]), timeElsewhere: true,
         preview: proposed => repeatPreview(draft, proposed),
         onChange: () => { const done = view.querySelector<HTMLButtonElement>('[data-jelly-act="repeat-done"]'); if (done) done.disabled = !editor?.usable(); },
-        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }) } : {}),
+        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }, { readOnly: true }) } : {}),
       });
     },
     close(outcome: "back" | "done" | "stop"): void {

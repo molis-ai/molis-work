@@ -118,7 +118,7 @@ test("122-3 a conversation stops before it changes what another one is changing;
   assert.deepEqual(await evaluate(`(() => { const round = document.querySelector('[data-assistant-panel] [data-round]'); return [round.textContent.includes('执行失败'), round.textContent.includes('AI 的原始回复'), [...round.querySelectorAll('.assistant-msg--assistant')].some(one => one.checkVisibility() && one.textContent.includes('正由另一段对话修改'))]; })()`), [false, false, true]);
 
   await click(`${TOLD} [data-mt-scene=first]`);
-  await waitFor(`${card(TOLD)}?.over[0] === '已设为先完成「更新入场指引」。它标为完成时，提醒你继续「补充排队须知」。撤销'`);
+  await waitFor(`${card(TOLD)}?.over[0] === '已设为先完成「更新入场指引」。「更新入场指引」标为完成后，会提醒你继续「补充排队须知」。撤销'`);
   await shot("told-6-ordered");
   await waitFor(`document.querySelector('${LINK}')?.textContent === '先完成「更新入场指引」'`);
   await click(`${TOLD} [data-mt-scene=undo]`);

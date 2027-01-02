@@ -6,7 +6,7 @@ export {
   HOME_DOCK_INSTRUCTIONS, admitDeclaredRulesIn, completeDeclaredRuleTargetsIn, forgetDeclaredRulesIn, forgetInstallJudgmentsIn,
   type DeclaredRuleSubject, type DeclaredUseRule, type ForgottenDeclaredRules,
 } from "./store.js";
-export { createFunctionsService, FunctionsService } from "./service.js";
+export { createFunctionsService, FunctionsService, readJudgmentNamesakes } from "./service.js";
 export type { FunctionsServiceOptions, NamesakeRules } from "./service.js";
 export type { JudgmentEvaluateResult, JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 export { createJudgmentProvider, readAnswer, type ChoiceQuestion, type JudgmentAnswer, type JudgmentAsk, type JudgmentQuestion } from "./provider.js";

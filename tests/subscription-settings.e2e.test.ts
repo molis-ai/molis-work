@@ -408,6 +408,24 @@ test("subscription settings with independently delayed Billing replies", { timeo
     assert.equal(await evaluate("calls.filter(c => c.method === 'POST').length"), 2);
   });
 
+  await t.test("the plan, the balance and the records stay when they cannot be read again, until the sign-in is gone", async child => {
+    const { complete, evaluate, reply, paths, action, ids, click } = await start(child);
+    await complete(0, [row("kept")]);
+    const shown = () => evaluate("[!!get('.sub-hero'), get('[data-balance] strong')?.textContent, !!get('[data-unread]'), get('[data-do=plans]').disabled]");
+    assert.deepEqual(await shown(), [true, "49.61", false, false]);
+    await action("refresh");
+    for (let i = 4; i < 8; i++) await reply(i, { error: "offline" });
+    assert.deepEqual(await shown(), [true, "49.61", true, true], "nothing can be ordered from what was not confirmed");
+    assert.deepEqual(await ids(), ["kept"]);
+    await click("[data-unread] [data-do=refresh]");
+    assert.deepEqual(await paths(8), fresh());
+    await complete(8, [row("kept")]);
+    assert.deepEqual(await shown(), [true, "49.61", false, false]);
+    await action("refresh");
+    await reply(12, { error: "login" });
+    assert.equal(await evaluate("!get('.sub-hero') && !get('details') && !!get('[data-unified-account-link]')"), true);
+  });
+
   await t.test("refresh, tab changes and a new account invalidate the right requests", async child => {
     const { complete, evaluate, reply, paths, action, ids } = await start(child);
     await complete(0, [row("alice")]);

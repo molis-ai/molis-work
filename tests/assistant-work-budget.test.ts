@@ -8,6 +8,7 @@ import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { combineAgentUsageCoverage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stopInWords } from "../horizontal/assistant/dist/assistant-service.js";
+import { CALL_USE, callUsage } from "../horizontal/assistant/dist/assistant-usage-ledger.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -112,6 +113,21 @@ test("usage keeps estimates, explicit zero and absent fields distinct after reop
   assert.equal(day.input + day.output, 100);
   assert.equal(day.unreported_rounds, 1);
   assert.deepEqual(day.coverage, { input: "partial-estimated", output: "partial-estimated", cached_input: "partial" });
+});
+
+test("120-4 what a model call outside any round used is in the day's and the conversation's totals, and is no round of either", t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), actor = "person", ended_at = "2026-12-12T12:00:00.000Z";
+  t.after(() => store.close());
+  const told = (tokens: number | undefined, source: "reported" | "estimated" = "reported") => ({ source: tokens === undefined ? "unknown" as const : source, tokens });
+  store.usage.record(actor, { run_id: "round", work_id: "w", ended_at, input: 10, output: 1, cached_input: 0, coverage: { input: "reported", output: "reported", cached_input: "reported" } });
+  // Two requests of one call; the second does not say what came out of the provider's cache.
+  const used = callUsage([{ input: told(100), output: told(2), cacheRead: told(40), promptIncludesCache: true }, { input: told(30), output: told(3, "estimated"), cacheRead: told(undefined), promptIncludesCache: true }]);
+  assert.deepEqual(used, { input: 130, output: 5, cached_input: 40, coverage: { input: "reported", output: "estimated", cached_input: "partial" }, fresh: 90 });
+  store.usage.record(actor, { run_id: `${CALL_USE}one`, work_id: "w", ended_at, ...used });
+  // One the provider told nothing of leaves no round unreported.
+  store.usage.record(actor, { run_id: `${CALL_USE}two`, work_id: "w", ended_at, ...callUsage([]) });
+  for (const totals of [store.usage.of(actor, ["w"]), store.usage.since(actor, ended_at)])
+    assert.deepEqual([totals.input, totals.output, totals.cached_input, totals.rounds, totals.unreported_rounds], [140, 6, 40, 1, 0]);
 });
 
 test("usage ledger follows shared field provenance when coverage is omitted and matches combineAgentUsageCoverage on every pair", async t => {

@@ -118,8 +118,10 @@ export const BACKGROUND_TASKS_OUTPUT_TYPE = "molis.background-tasks.collection.v
 /** A sentence in the provider's own words, whole: the page shows it as written. */
 export interface BackgroundTaskPhrase { text: string }
 
-/** What the person may do to a task: an action through the gateway with the input the provider wrote, so it is authorized and leaves its diagnostic line like any call. */
-export interface BackgroundTaskCommand { role: "stop" | "pause" | "resume"; action: ActionReference; input: Record<string, unknown>; summary: string }
+/** What the person may do to a task: an action through the gateway with the input the provider wrote, so it is authorized and leaves its diagnostic line like any call.
+ * `end`: everything under way in the object it opens in stops, and what is not done of it is taken back. The workbench runs it, once the person agreed, when they close
+ * the last tab of that object; a provider that gives none has its tab closed without a word and goes on. */
+export interface BackgroundTaskCommand { role: "stop" | "pause" | "resume" | "end"; action: ActionReference; input: Record<string, unknown>; summary: string }
 
 /**
  * One way to answer what a task asks: the provider's own action through the gateway, with the input the provider wrote. `revise`
@@ -217,7 +219,7 @@ export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
   waiting: { type: "boolean" }, started_at: bgInstant, updated_at: bgInstant,
   executor: { type: "object", properties: { kind: { enum: ["assistant", "character", "plugin", "platform"] }, label: nonemptyText }, required: ["kind", "label"] },
   serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, scope: { enum: ["project", "personal"] },
-  commands: { type: "array", items: command(["stop", "pause", "resume"]) }, decisions: { type: "array", items: BACKGROUND_TASK_DECISION_SCHEMA },
+  commands: { type: "array", items: command(["stop", "pause", "resume", "end"]) }, decisions: { type: "array", items: BACKGROUND_TASK_DECISION_SCHEMA },
   held_reviews: { type: "object", properties: { session_id: { ...bgId, maxLength: 500 }, ids: { type: "array", minItems: 1, items: bgId } },
     required: ["session_id", "ids"] },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] }, reports_to: { enum: ["assistant"] },
@@ -235,7 +237,7 @@ export function defineBackgroundTasksAction(capabilityId: string, kinds: string[
 // ── self-running.ts ──
 
 /**
- * What a project does by itself, with nobody asking for it at that moment: at a time, by a rule, or each time an object changes. Whoever keeps
+ * What a project does by itself, with nobody asking for it at that moment: at a time, by a rule, each time an object changes, or once something is there. Whoever keeps
  * such work declares one project-scope, read-only query of these types; the platform finds them by the types, asks each once and lists them
  * together (`automatic.read`), so a person sees in one place what will run. A reminder for a person is no such work.
  */
@@ -246,8 +248,8 @@ export interface SelfRunning {
   /** The owner's own id for it, stable while it is kept. */
   id: string;
   title: string;
-  /** When it runs: once at a time, by a rule, every so many minutes, whenever the object called `watches` changes, or after the person opens the project. */
-  when: { at: string } | { rule: RecurrenceTiming } | { every_minutes: number } | { watches: string } | { on_open: true };
+  /** When it runs: once at a time, by a rule, every so many minutes, whenever the object called `watches` changes, once when what is called `awaits` is there, or after the person opens the project. */
+  when: { at: string } | { rule: RecurrenceTiming } | { every_minutes: number } | { watches: string } | { awaits: string } | { on_open: true };
   /** Its next time; null when it is off, over or waits for a change. */
   next_at: string | null;
   /** `off`: it does not run by itself now, whether the person stopped it or it could not go on. `waiting`: it stands still until the person does something. */
@@ -263,7 +265,7 @@ export interface SelfRunningCollection { items: SelfRunning[] }
 const minutes = { type: "integer", minimum: 1 } as const;
 export const SELF_RUNNING_SCHEMA = { type: "object", properties: { id: { ...bgId, maxLength: 400 }, title: nonemptyText,
   when: { anyOf: [{ type: "object", properties: { at: bgInstant }, required: ["at"] }, { type: "object", properties: { rule: recurrenceTimingSchema }, required: ["rule"] },
-    { type: "object", properties: { every_minutes: minutes }, required: ["every_minutes"] }, { type: "object", properties: { watches: nonemptyText }, required: ["watches"] },
+    { type: "object", properties: { every_minutes: minutes }, required: ["every_minutes"] }, { type: "object", properties: { watches: nonemptyText }, required: ["watches"] }, { type: "object", properties: { awaits: nonemptyText }, required: ["awaits"] },
     { type: "object", properties: { on_open: { const: true } }, required: ["on_open"] }] },
   next_at: { anyOf: [{ type: "null" }, bgInstant] }, state: { enum: SELF_RUNNING_STATES },
   last: { type: "object", properties: { at: bgInstant, state: { enum: ["running", "waiting", "done", "failed"] } }, required: ["at", "state"] }, open: OPEN_TARGET_SCHEMA,

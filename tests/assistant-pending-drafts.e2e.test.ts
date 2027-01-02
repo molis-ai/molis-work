@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { a, b, check, checkDraft, chrome, field, flush, idle, otherWindow, restore, send, submitTwice, write } from "./fixtures/assistant-pending.js";
+import { a, b, check, checkDraft, chrome, field, flush, home, idle, otherWindow, restore, send, submitTwice, write } from "./fixtures/assistant-pending.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 
 async function displacedDraft(t: TestContext, place: "a new conversation" | "a saved conversation") {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const id = place === "a saved conversation" ? await seedWork(browser, "本周") : null;
   const open = async () => { if (id) await openWork(browser, id); await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`); };
   await open();
@@ -69,7 +69,7 @@ test("CUI-29: taking back a held message keeps its copy if that save and the nex
 });
 
 test("CUI-29: a draft that did not reach storage cannot look saved on return to the conversation", { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  const browser = await sendBrowser(t, true, ["pages"], {}, home);
   if (!browser) return;
   const id = await seedWork(browser, "展位交接"), other = await seedWork(browser, "另一轮");
   await openWork(browser, id);
@@ -132,7 +132,7 @@ for (const start of ["open", "first send"] as const) test(`CUI-29: a work stream
 });
 
 for (const retyped of [false, true]) test(`CUI-29: reconnect keeps the newer draft of another window (same words retyped: ${retyped})`, { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const id = await seedWork(browser, "核对明天的交接单");
   await openWork(browser, id);
   const network = (offline: boolean) => browser.command("Network.emulateNetworkConditions",
@@ -196,7 +196,7 @@ for (const retyped of [false, true]) test(`CUI-29: reconnect keeps the newer dra
 });
 
 for (const lost of [false, true]) test(`CUI-29: the following offline edit survives reconnection and reload (lost receipt: ${lost})`, { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const id = await seedWork(browser, "核对当天要发的单据");
   await openWork(browser, id);
   await browser.command("Network.enable", {}, browser.sessionId);
@@ -229,7 +229,7 @@ for (const lost of [false, true]) test(`CUI-29: the following offline edit survi
 });
 
 test("CUI-18: a missing draft acknowledgement keeps the edit without claiming that Send is pending", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const id = await seedWork(browser, "等待草稿");
   await openWork(browser, id);
   const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Response" }]);
@@ -254,7 +254,7 @@ test("CUI-18: a missing draft acknowledgement keeps the edit without claiming th
 });
 
 test("CUI-18: the first receipt adopts the pending bubble and the next draft in place", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const saves: string[] = [];
   await browser.command("Network.enable", {}, browser.sessionId);
   const off = browser.on("Network.requestWillBeSent", (event, session) => {

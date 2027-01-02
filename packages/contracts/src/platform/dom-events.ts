@@ -623,7 +623,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:surface-interaction", kind: "announcement", owner: "placement", on: "window",
-    detail: "none", summary: "Input or a pointer press in a visible isolated surface dismisses informational placement cards; it grants no action authority.",
+    detail: "number | null (interaction timestamp in ms, or null)", summary: "Input or a pointer press in a visible isolated surface dismisses informational placement cards; it grants no action authority.",
   },
   {
     name: "molis:surface-landing", kind: "request", owner: "context-actions", on: "element", bubbles: true,

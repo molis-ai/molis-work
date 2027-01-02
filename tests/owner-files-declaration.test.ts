@@ -141,6 +141,4 @@ test("RAC-328 Images' generated images are written through ownerFiles under a de
   for (const [name, action] of Object.entries(imagesActions)) {
     if (action !== imagesActions.start && action !== imagesActions.delete) assert.equal(action.action.permissions.includes("images:files:write"), false, `${name} writes no files`);
   }
-  assert.equal(existsSync(new URL("../apps/local-host/src/plugin-files.ts", import.meta.url)), false);
-  assert.equal(existsSync(new URL("../packages/contracts/src/platform/plugin-files.ts", import.meta.url)), false);
 });

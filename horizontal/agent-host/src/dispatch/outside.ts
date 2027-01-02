@@ -354,7 +354,7 @@ export class OutsideParts {
     // A tool goes online by itself: where the person turns the network off, one at work is stopped like a command that uses it.
     this.#offNetwork ??= adapter.onNetworkClosed?.(async () => {
       await Promise.all([...this.#live].map(async ([part_id, live]) => {
-        if (adapter.networkOpen?.(live.giver) !== true) await this.#ending({ session_id: live.giver }, part_id, checked(() => {}), (await this.#giver(boards, live.giver))?.actor_id);
+        if (adapter.networkOpen?.(live.giver) !== true) await (await this.#ending({ session_id: live.giver }, part_id, checked(() => {}), (await this.#giver(boards, live.giver))?.actor_id))?.();
       }));
     });
     for (const { giver: session_id, handout } of await boards.handouts.outside()) try {

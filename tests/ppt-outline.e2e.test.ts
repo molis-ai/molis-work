@@ -10,8 +10,7 @@ import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-p
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { seedBoard } from "./fixtures/goal-application.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
@@ -24,7 +23,7 @@ import type { OutlineDocument, PptRecord } from "@molis-ai/molis-work-plugin-ppt
 test("PPT sends the chosen text or document to the configured model and opens its new slides across languages", { timeout: 120_000 }, async t => {
   const slide = { title: "", bullets: ["First point", "Second point"], notes: "Speaker notes" };
   let model: Awaited<ReturnType<typeof recordingTextModel>>, invalid = "";
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+  const browser = await openProject(t, undefined, {
     projectPlugins: ["ppt", "pages"],
     prepareHome: async home => {
       model = await recordingTextModel(t, home, () => invalid || cogniaScriptedResponse({
@@ -131,11 +130,11 @@ test("PPT sends the chosen text or document to the configured model and opens it
 
 test("PPT keeps the selected reader when two sources share the same document ID, title and timestamp", { timeout: 120_000 }, async t => {
   const calls: unknown[] = [];
-  const browser = await openGoalBrowser(t, "user", seedBoard, async (prompt, options) => {
+  const browser = await openProject(t, async (prompt, options) => {
     if (options?.structured?.name !== "ppt_outline") return "";
     calls.push(extractFencedMaterials(prompt)?.data);
     return JSON.stringify({ title: "Slides", slides: [{ title: "Page selected", bullets: ["one"], notes: "" }] });
-  }, undefined, undefined, { projectPlugins: ["ppt", "pages", "dataset"] });
+  }, { projectPlugins: ["ppt", "pages", "dataset"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId, homeDirectory, databasePath, localHost: host } = browser;
   assert.ok(projectId && host);
@@ -223,7 +222,7 @@ test("PPT keeps the selected reader when two sources share the same document ID,
 });
 
 test("91B-3 PPT: the deck stays open to typing during a write, a failed save is retried in place, and the slide being written keeps its place", { timeout: 100_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["ppt"] });
+  const browser = await openProject(t, null, { projectPlugins: ["ppt"] });
   assert.ok(browser);
   const { origin, projectId, web, command, sessionId, navigate } = browser;
   const decks = `/projects/${projectId}/api/plugins/${PPT_PLUGIN_ID}/ppt`;

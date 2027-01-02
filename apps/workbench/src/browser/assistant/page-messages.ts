@@ -2,6 +2,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import { ASSISTANT_HAND_EVENT, type AssistantHandTo, type AssistantMaterial, type AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createComposer } from "./composer.js";
+import type { createDrafts } from "./drafts.js";
 import type { createHead, createInfo } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import { typeableOrCap, uuid, workApiPath } from "./stage.js";
@@ -30,6 +31,7 @@ interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
   readText: ReadText; host: Host; targeting: Selection; setWords: (text: string) => void;
   composer: ReturnType<typeof createComposer>; listing: ReturnType<typeof createWorks>;
+  drafts?: Pick<ReturnType<typeof createDrafts>, "draftFor">;
   switchTo: (id: string | null) => Promise<void>; heading: ReturnType<typeof createHead>;
   setPanel: (open: boolean) => void; info: ReturnType<typeof createInfo>; input: HTMLTextAreaElement;
   tray: Tray; materials: ReturnType<typeof createMaterials>; reload: () => Promise<void>;
@@ -147,8 +149,7 @@ export function createPageMessages(options: Options) {
     setPanel(true); typeableOrCap(input, session.signal);
   };
   // Until the first receipt arrives, the new draft still belongs to the message on its way.
-  const canHand = (sending: boolean) => {
-    const unsure = composer.checkingReceipt();
+  const canHand = (sending: boolean, unsure = composer.checkingReceipt()) => {
     if (!sending && !unsure) return true;
     host.showToast?.(readText(unsure ? "workbench.assistant-send.pending-request" : "workbench.assistant-send.one-at-a-time"));
     return false;
@@ -162,12 +163,22 @@ export function createPageMessages(options: Options) {
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
+    const hasBrought = hasMaterials || files.length > 0;
     if (named) { if (!listed(named) && !await findWork(named, detail.atOrigin)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
     else if (detail.new === true) {
-      // startNew binds the destination draft synchronously, even when another conversation was in front.
-      void heading.startNew(hasMaterials);
-      if (hasMaterials && !canHand(!!composer.getDraft()?.sending)) return;
-    } else if (detail.ask || files.length || hasMaterials) composer.askAssistant();
+      const newDraft = options.drafts
+        ? { sending: Boolean(options.drafts.draftFor(null).sending), checkingReceipt: composer.checkingReceipt("new") }
+        : session.newDraftStatus?.();
+      if (hasBrought && newDraft) {
+        // Check the new-conversation draft without switching views or clearing done-when when handoff must be refused.
+        if (!canHand(newDraft.sending, newDraft.checkingReceipt)) return;
+        void heading.startNew(true);
+      } else {
+        // startNew binds the destination draft synchronously, even when another conversation was in front.
+        void heading.startNew(hasBrought);
+        if (hasBrought && !canHand(!!composer.getDraft()?.sending)) return;
+      }
+    } else if (detail.ask || hasBrought) composer.askAssistant();
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
     const put = tray.files.slice(held);

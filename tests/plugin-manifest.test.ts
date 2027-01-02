@@ -359,3 +359,51 @@ test("decision 155: a plugin whose code brings in the Manifest as it was written
     assert.deepEqual([made.manifest.actions![0]!.action.audiences, Object.isFrozen(made)], [["user", "agent"], true]);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("S-push-standing to_repository.folder is restricted to external local_write nothing_to_undo commands on manifests declaring git VCS and workspace-writing review kinds", () => {
+  const pushAction = (overrides: Record<string, unknown> = {}) => ({
+    capability_id: "sample.push",
+    operation: "command",
+    action: {
+      title: "Push",
+      description: "Prepare push",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["user", "agent"],
+      permissions: ["vcs:run"],
+      subject_kinds: ["workspace"],
+      nothing_to_undo: true,
+      external: true,
+      to_repository: { folder: "workspace_id" },
+      input_schema: { type: "object", properties: { workspace_id: { type: "string" } }, required: ["workspace_id"] },
+      ...overrides,
+    },
+  });
+  const gitReviewManifest = (overrides: Record<string, unknown> = {}) => ({
+    ...currentManifest(),
+    permissions: [
+      { permission: "artifact:write", reason: "保存" },
+      { permission: "artifact:read", reason: "读取" },
+      { permission: "agent:run", reason: "执行" },
+      { permission: "vcs:run", reason: "运行 git" },
+      { permission: "review:sample-push", reason: "推送审批" },
+    ],
+    vcs: { programs: ["git"] },
+    reviews: { kinds: [{ kind: "sample-push", document: "operation", title_text: { key: "sample.push.title" }, writes_workspace: true }] },
+    actions: [pushAction()],
+    ...overrides,
+  });
+
+  assert.doesNotThrow(() => parsePluginManifest(gitReviewManifest()), "vetted git+reviews plugin with external nothing_to_undo command is accepted");
+
+  // External plugin without vcs or reviews.kinds (or with read-only review kind) is rejected.
+  assert.throws(() => parsePluginManifest({ ...currentManifest(), actions: [pushAction({ permissions: [] })] }), declarationRefusal(/to_repository\.folder requires declaring vcs\.programs/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ vcs: undefined, actions: [pushAction({ permissions: [] })] })), declarationRefusal(/to_repository\.folder requires declaring vcs\.programs/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ reviews: { kinds: [{ kind: "sample-push", document: "operation", title_text: { key: "sample.push.title" }, writes_workspace: false }] } })), declarationRefusal(/to_repository\.folder requires declaring vcs\.programs/));
+
+  // Action missing nothing_to_undo, missing external, or using external_send is rejected at action declaration check.
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ actions: [pushAction({ nothing_to_undo: undefined })] })), declarationRefusal(/to_repository must name text fields/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ actions: [pushAction({ external: undefined })] })), declarationRefusal(/to_repository must name text fields/));
+  assert.throws(() => parsePluginManifest(gitReviewManifest({ actions: [pushAction({ effect: "external_send", nothing_to_undo: undefined })] })), declarationRefusal(/to_repository must name text fields/));
+});

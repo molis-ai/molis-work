@@ -949,7 +949,9 @@ test("S-agent-works 124-8 what its rounds do is done for the piece of work it is
   const { open } = await w.over(await w.start("assistant", { work: "run-1" }));
   await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id: open!.id, text: "And one thing of mine.", request_id: crypto.randomUUID() });
   await until("the person's to be done", () => asked.length === 6);
-  assert.deepEqual(asked.slice(4), [pieces, undefined]);
+  // A conversation of the Assistant's is among them, for the platform alone: what it waits for itself does not hear of what it did (120-4).
+  const talk = { plugin_uuid: "system.assistant-waits", work: open!.id };
+  assert.deepEqual(asked.slice(4), [[...pieces, talk], [talk]]);
   // S-observation-records 14: what the desk may not read is kept from every round it is given the answer of, in another plugin and in the Assistant.
   assert.deepEqual([answered.filter(one => one === undefined).length, answered.filter(one => one !== undefined)], [2, [[DESK], [DESK], [DESK], [DESK]]]);
 });

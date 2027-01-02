@@ -27,6 +27,7 @@ import {
   readWholeTextBounded,
   recordSession,
   sessionFileTooLarge,
+  unreadAttachmentNote,
   walkFilesUnderRoot,
   type JsonlLineRecord,
   type JsonlReadStop,
@@ -312,7 +313,7 @@ export const piAgentAdapter = createJsonlAdapter({
       return null;
     }
   },
-  parseLines: (lines, stopped) => parsePiJsonlLines(lines, stopped),
+  parseLines: parsePiJsonlLines,
 });
 
 /** Current versions append to `<project>/chats/session-….jsonl` (a subagent's in `chats/<session>/`); older ones left one `.json` per session. */
@@ -416,7 +417,7 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
       for (const part of content) {
         if (!isRecord(part) || (isRecord(part.functionResponse) && part.functionResponse.id !== undefined && steps.has(part.functionResponse.id)) || ("thought" in part && part.thought === true)) continue;
         if (typeof part.text === "string" && part.text.trim()) push({ role, at, text: part.text }, Buffer.byteLength(part.text, "utf8"));
-        else if ("inlineData" in part || "fileData" in part) push({ role: "note", at, text: "[附件未读取]" }, 16);
+        else if ("inlineData" in part || "fileData" in part) { const note = unreadAttachmentNote(); push({ role: "note", at, text: note }, Buffer.byteLength(note, "utf8")); }
         else if (isRecord(part.functionCall)) {
           const fnName = typeof part.functionCall.name === "string" ? part.functionCall.name : "tool";
           const argsText = part.functionCall.args !== undefined ? JSON.stringify(part.functionCall.args) : fnName;

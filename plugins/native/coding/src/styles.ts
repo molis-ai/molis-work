@@ -152,6 +152,13 @@ export const CODING_STYLES = `
 [data-coding-workbench][data-coding-tabs] .coding-identity { flex:none; }
 [data-coding-workbench][data-coding-tabs] .coding-identity-copy { display:none; }
 .coding-record-path { flex:none; box-sizing:border-box; padding-block:8px 0; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
+/* What was done at a step leads its record. Over, it is the whole of it; under way, or with a conversation of its own, that goes on below. */
+.coding-record-work { max-height:45vh; overflow:auto; padding-block:12px; }
+[data-coding-workbench][data-coding-showing=step] .coding-record-work { flex:1 1 auto; max-height:none; min-height:0; padding-block:16px 40px; }
+.coding-step-verdict { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:28px; }
+.coding-step-verdict .mw-btn--ghost { border-color:transparent; background:none; box-shadow:none; color:var(--muted); font-weight:400; }
+.coding-step-verdict .mw-btn--ghost:hover { color:var(--ink); }
+.coding-step-verdict__notes { color:var(--ink); line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
 .coding-record { display:none; flex:1 1 auto; min-height:0; padding-block:16px 32px; padding-inline:var(--mw-page-insets,24px); outline:none; }
 .coding-record > * { max-width:var(--coding-reading); margin-inline:auto; }
 .coding-record-child { flex:1 1 auto; min-height:0; }
@@ -162,7 +169,7 @@ export const CODING_STYLES = `
 .coding-record-child .mw-subtask__context { box-sizing:border-box; margin-block:0; margin-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); padding:8px 0; background:none; }
 .coding-record-child .mw-subtask__context:not(:has([data-subtask-action])) { display:none; }
 .coding-record-child .mw-subtask__thread { padding-block:16px 32px; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
-[data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
+[data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board],[data-coding-showing=step]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
 [data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
 [data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
 [data-coding-workbench][data-coding-showing=round] [data-coding-turns] > :not([data-record-item]) { display:none; }
@@ -413,14 +420,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 
 /* How a round reads is the platform's (conversation-reading); here only where its parts sit in the column, and what Coding puts inside them. */
 .coding-reading { box-sizing:border-box; width:min(100%,var(--coding-reading)); min-width:0; margin:0 auto 6px; }
-.coding-reading .mw-made__row > .mw-state-ring + .mw-made__name { font-size:13px; font-weight:500; }
-@container (min-width:481px) {
-  .coding-reading .mw-made__row > .mw-state-ring ~ small { text-align:end; padding-inline-end:8px; }
-}
-.coding-reading .mw-made__changes { border:1px solid var(--line); border-radius:var(--r-row); }
-.coding-reading .mw-made__changes > .coding-step-output { margin:0; padding:12px 14px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
-.coding-reading button.mw-made__name[data-coding-change-open] { text-underline-offset:3px; }
-.coding-reading button.mw-made__name[data-coding-change-open]:hover { text-decoration:underline; }
 .coding-reading[hidden] { display:none; }
 .coding-kept { max-width:var(--coding-reading); margin:0 auto; }
 .coding-looked { width:100%; }
@@ -436,9 +435,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-step-more > summary { width:fit-content; color:var(--muted); font-size:12px; }
 .coding-prep-cards { display:grid; gap:8px; }
 .coding-prep-cards > div { width:100%; margin:0; }
-.coding-round-change + .coding-round-change { margin-top:16px; }
-.coding-round-change > h4 { display:flex; align-items:baseline; gap:10px; min-width:0; margin:0 0 6px; font-size:12px; font-weight:400; }
-.coding-round-change > h4 > code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); }
+.coding-reading .mw-diff .mw-diff-rows { margin:0; padding:4px 0; border-radius:10px; font-size:12px; line-height:20px; }
 .coding-round-commits { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
 .coding-round-commits > li { display:flex; align-items:baseline; gap:10px; min-width:0; }
 .coding-round-commits code { flex:none; color:var(--muted); font-size:12px; }
@@ -491,12 +488,18 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 @container molis-coding (max-width:640px) {
   /* Leave the fixed help key its 44px hit area and bottom inset, also when the resume prompt is present. */
   .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:46px; }
+  .coding-now-line { align-items:flex-start; }
+  .coding-now-line > .mw-state-ring { margin-top:3px; flex:none; }
+  .coding-now-line > [data-coding-now-words] { flex:1 1 0; white-space:normal; overflow-wrap:anywhere; }
 }
 
 
 /* The side block already names the conversation. Keep the list and rename actions in reach. */
 [data-page-side] {
   .coding-dialogue { padding:0; }
+  .coding-now-line { align-items:flex-start; }
+  .coding-now-line > .mw-state-ring { margin-top:3px; flex:none; }
+  .coding-now-line > [data-coding-now-words] { flex:1 1 0; white-space:normal; overflow-wrap:anywhere; }
   [data-coding-workbench] :is(.mw-btn,.mw-toggle,.coding-pull) { min-height:var(--compact-h); }
   .mw-layout-primitives .coding-dialogue-head { gap:4px; padding:6px 12px; }
   .coding-identity { flex:1 1 108px; gap:3px; }

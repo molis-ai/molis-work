@@ -58,7 +58,8 @@ export interface AgentCheckRun {
   readonly check_id: string;
   readonly display_name: string;
   readonly when: AgentCheckMoment;
-  readonly origin: AgentCheckOrigin;
+  /** `platform`: no check of the person's but the language server's look at what the round wrote (115-7). It is always there, and nobody turns it on or off. */
+  readonly origin: AgentCheckOrigin | "platform";
   /** After changes only: a run of the whole batch stands for all of it, a run of one file for that file. */
   readonly pace?: AgentCheckPace;
   /** After changes only: the endings it looks at. A file with another one changes nothing about what it found. None: every file. */
@@ -72,6 +73,8 @@ export interface AgentCheckRun {
   readonly exit_code?: number;
   /** The end of what one that did not pass wrote, bounded; the whole is in the command's receipt. */
   readonly output?: string;
+  /** What the language server found, for a page to say in its own words: how many errors in how many files, and the first of them. */
+  readonly errors?: { readonly count: number; readonly files: number; readonly first: { readonly path: string; readonly line: number; readonly text: string } };
   /** The one file it looked at is no longer there, so what it found is about nothing any more. */
   readonly gone?: true;
   /** Files the check itself changed (a formatter). They set off no other check. */

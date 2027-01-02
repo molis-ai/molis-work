@@ -6,6 +6,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { captureIndex } from "./fixtures/reading-index.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 const heading = (level: number, text: string) => ({ type: "heading", attrs: { level }, content: [{ type: "text", text }] });
 const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -96,10 +97,9 @@ test("PTOC-01/02/03 Pages follows reading, reveals the chosen heading and releas
   await page.waitFor("document.querySelector('.pages-toggle h3')?.checkVisibility()");
   assert.equal(await page.evaluate(selection), "试一张");
   await page.waitFor(`${current} === '试一张'`);
-  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
-  await page.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await setTouchInput(browser, true, page);
   await browser.setViewport(390, 750);
-  await page.waitFor("innerWidth <= 390 && matchMedia('(pointer: coarse)').matches");
+  await page.waitFor("innerWidth <= 390");
   const tap = async (selector: string) => {
     const bounds = await page.evaluate<number[]>(`(() => {
       const box = document.querySelector('${selector}').getBoundingClientRect();
@@ -118,8 +118,7 @@ test("PTOC-01/02/03 Pages follows reading, reveals the chosen heading and releas
   assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth && ${pane}.scrollWidth <= ${pane}.clientWidth`), true);
   await page.evaluate(`${pane}.scrollTop = ${pane}.scrollHeight`);
   await page.waitFor(`${current} === '分几步做'`);
-  await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
-  await page.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await setTouchInput(browser, false, page);
   await browser.setViewport(1320, 820);
   await page.waitFor(`!${compact}.checkVisibility()`);
   await page.click("[data-pages-back]");

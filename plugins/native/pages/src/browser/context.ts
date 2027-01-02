@@ -125,7 +125,7 @@ export async function loadGoals(page: PagesPage, onLoaded?: () => void) {
     return;
   }
   try {
-    const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {});
+    const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {}, { readOnly: true });
     page.goals = (payload.goals || []).map((item) => ({
       id: item.goal?.goal_id || item.goal_id || "",
       title: item.goal?.title || item.title || "",

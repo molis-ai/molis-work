@@ -83,7 +83,7 @@ export const workflowsManifest: PluginManifest = {
     { permission: "actions:delegate", reason: "按本次运行获得的权限执行步骤和判断规则；自动运行仅限你已授权的范围", reason_text: { key: "workflows.permission.actions-delegate.reason" } },
     // Decision 87 A2 / U-01: Feed items may come from connected private external accounts, so reading Feed stations requires an explicit
     // `feed:read` declaration on any delegating plugin rather than passing via `scope_default`.
-    { permission: "feed:read", reason: "在工作流读取「订阅」内容时访问相关消息", reason_text: { key: "workflows.permission.feed-read.reason" } },
+    { permission: "feed:read", reason: "在工作流读取订阅内容时访问相关消息", reason_text: { key: "workflows.permission.feed-read.reason" } },
     { permission: "model:invoke", reason: "在 AI 处理步骤中调用已配置的文字模型生成内容", reason_text: { key: "workflows.permission.model-invoke.reason" } },
     { permission: "agent:run", reason: "让助理或所选角色在对话中使用工具执行步骤", reason_text: { key: "workflows.permission.agent-run.reason" } },
     { permission: "workspace:read", reason: "让步骤读取这个项目文件夹里的文件", reason_text: { key: "workflows.permission.workspace-read.reason" } },

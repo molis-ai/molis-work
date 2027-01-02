@@ -1,10 +1,10 @@
 # 语言工具与 Runtime 可用性核查（2026-11，供第 35 批）
 
-状态：只读核查记录（2026-11-15，随路线书第 34 批可并行项完成）；不改 `horizontal/agent-host/src/code-intelligence/`、不改 `plugins/native/coding`、不改 `apps/desktop`。供[第 35 批](../post-anticorruption-roadmap/reference/batches/35.md)「代码智能与分析工具扩大（按需下载）」与 Onboarding 既有工作接续实现时直接引用。
+状态：只读核查记录（2026-11-15，随路线书第 34 批可并行项完成）；不改 `horizontal/agent-host/src/code-intelligence/`、不改 `plugins/native/coding`、不改 `apps/desktop`。供[第 35 批](../../post-anticorruption-roadmap/reference/batches/35.md)「代码智能与分析工具扩大（按需下载）」与 Onboarding 既有工作接续实现时直接引用。
 
 ## 1. 核查对象与依据
 
-对照 [Coding 下一阶段需求 §A4 代码智能](next-requirements.md#a4-代码智能) 与第 31 批已落地的代码智能底座：
+对照 [Coding 下一阶段需求 §A4 代码智能](../../coding-plugin/next-requirements.md#a4-代码智能) 与第 31 批已落地的代码智能底座：
 
 - 平台底座：`horizontal/agent-host/src/code-intelligence/index.ts`、`lsp-client.ts`、`tool-fetcher.ts`
 - 受管二进制下载先例：`apps/local-host/src/connector-native-release.ts`（GitHub Release 压缩包 + SHA-256 摘要校验 + Home 受管安装目录）

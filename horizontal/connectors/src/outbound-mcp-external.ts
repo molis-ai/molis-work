@@ -520,7 +520,7 @@ const projectMcpView = (owner: AgentSkillOwner, server: AgentMcpServerView) => (
 const managedCatalog = async (library: AgentMcpLibrary | undefined, caller: Pick<ActionCallContext, "project_id">) =>
   (await library?.catalog?.() ?? []).filter(({ owner }) => !caller.project_id || owner.project_id === caller.project_id);
 
-export const projectMcpUsages = defineConnectorUsagesAction("connectors.project_mcp.usages", "项目外部工具使用的连接", ["connectors:management:read"], "home");
+export const projectMcpUsages = defineConnectorUsagesAction("connectors.project_mcp.usages", "Connections used by project MCP servers", ["connectors:management:read"], "home");
 
 export function projectMcpUsagesHandler(home: string, port: ProjectMcpManagementPort, projectNames?: () => Promise<ReadonlyMap<string, string>>): ActionHandlerBinding {
   return bindActionHandler(projectMcpUsages, async ({ connection_id: id }, caller) => {

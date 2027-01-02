@@ -5,7 +5,7 @@ import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/age
 import { createContext, runInContext } from "node:vm";
 import type { ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingModule } from "./coding-piece.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // specs/conversation-execution-ui CUI-03, CUI-21, CUI-22: what the board says when part of it is folded away, stale or not readable.
 
@@ -171,11 +171,17 @@ test("paintBoard patches task rows and marks in place across elapsed-time ticks 
 
 test("drawRecords marks task record tabs inert when board is offline, unreadable, missing the task, or bound to a stale generation, and heads one with what was done at its step", async () => {
   const reads: string[] = [];
+  let away = false;
   const recPage = createContext({
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
-    HTMLElement: class {},
-    molisWorkRequest: async (path: string) => { reads.push(path); return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) }; },
+    HTMLElement: class {}, DOMException,
+    molisWorkRequest: async (path: string) => {
+      reads.push(path);
+      if (path.startsWith("/sessions/sess-2/")) throw new Error("Read failed");
+      if (away) throw new DOMException("The page is out of sight", "AbortError");
+      return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) };
+    },
   });
   runInContext(pageTextScript("zh", "coding"), recPage);
   const { drawRecords } = runInContext(codingModule("main/records"), recPage) as {
@@ -291,7 +297,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
 
   // What was done at the step stands at its head; it is read again as the step moves on, and not for every drawing.
   await setImmediate();
-  assert.match(workEl.innerHTML, /执行方：AI[^]*修改了 1 个文件[^]*src\/a\.ts[^]*运行了 1 条命令[^]*npm test[^]*成功/);
+  assert.match(workEl.innerHTML, /<span>AI<\/span>[^]*改了[^]*src\/a\.ts[^]*跑了[^]*npm test[^]*成功/);
   assert.equal(reads.at(-1), "/sessions/sess-1/steps?step=t-round");
   const before = reads.length;
   drawRecords(fakePage);
@@ -310,9 +316,28 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     drawRecords(fakePage); await setImmediate();
     return workEl.innerHTML;
   };
-  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /执行方：查资料/);
+  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /<h2>画按钮<\/h2><span>查资料<\/span>/);
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /执行方：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
+  assert.match(there, /<span>画图<\/span>[^]*data-step-work-there[^>]*>[^]*画图/);
+  assert.ok(there.slice(there.indexOf("data-step-work-there")).includes(pageText("zh", "coding")("coding.sub.open-there", { plugin: "画图" })));
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
-  assert.match(await headed("sub-gone"), /执行方：子任务/, "one that cannot be found any more is called a sub-task");
+  assert.match(await headed("sub-gone"), /<span>子任务<\/span>/, "one that cannot be found any more is called a sub-task");
+  // CUI-27. An identical step number belongs to a different session.
+  assert.match(workEl.innerHTML, /src\/a\.ts[^]*npm test/);
+  fakePage.s.current = "sess-2";
+  drawRecords(fakePage);
+  assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
+  await setImmediate();
+  assert.equal(reads.at(-1), "/sessions/sess-2/steps?step=t-who");
+  assert.match(workEl.innerHTML, /data-step-work-again/);
+  assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
+  // A reading broken off with the page out of sight is no failure, is not tried again by itself, and is made with the next drawing.
+  fakePage.s.current = "sess-3"; away = true;
+  const left = reads.length;
+  drawRecords(fakePage);
+  for (let turn = 0; turn < 5; turn++) await setImmediate();
+  assert.deepEqual([reads.length - left, /data-step-work-again/.test(workEl.innerHTML)], [1, false]);
+  away = false;
+  drawRecords(fakePage); await setImmediate(); drawRecords(fakePage);
+  assert.equal(reads.length - left, 2); assert.match(workEl.innerHTML, /src\/a\.ts/);
 });

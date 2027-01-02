@@ -13,6 +13,7 @@ import {
 } from "@molis-ai/molis-work-service-connectors";
 import { contextFailure, isStagedDigest, type ContextFailure, type ContextFileMetadata, type ContextJourney, type ContextSource, type ContextSourceKind, type ImportFile, type StagedText } from "./context-onboarding-store.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
+import { localizedToolName } from "./sessions-tool-name.js";
 
 const CONTEXT_DIRECTORY_KINDS = ["downloads", "documents", "desktop", "custom"] as const;
 const KINDS: ContextSourceKind[] = ["files", "directory", ...CONTEXT_DIRECTORY_KINDS, "browser", "mail", "chat", "sessions"];
@@ -292,13 +293,14 @@ function joinParts(entries: readonly ExternalSessionEntry[]): ExternalSessionEnt
 }
 
 /** What the material is called: the tool's own title (untrusted, and redacted for the AI), else the tool's name. */
-const sessionTitle = (row: ExternalSessionRow | ExternalSessionRowSummary) => row.title?.trim() || readWorkbenchText("workbench.context-onboarding.sessions-md.title-fallback", undefined, textArgs({ tool: row.tool.display_name }));
+const sessionTitle = (row: ExternalSessionRow | ExternalSessionRowSummary) => row.title?.trim() || readWorkbenchText("workbench.context-onboarding.sessions-md.title-fallback", undefined, textArgs({ tool: localizedToolName(row.tool.entry_id, row.tool.display_name) }));
 
 function sessionMarkdown(row: ExternalSessionRow | ExternalSessionRowSummary, entries: readonly ExternalSessionEntry[], partial: boolean, older: boolean, positions?: SessionPosition[]): string {
   const title = sessionTitle(row);
+  const tool = localizedToolName(row.tool.entry_id, row.tool.display_name);
   const meta = row.directory
-    ? readWorkbenchText("workbench.context-onboarding.sessions-md.meta-with-dir", undefined, textArgs({ tool: row.tool.display_name, directory: row.directory, at: row.last_activity_at }))
-    : readWorkbenchText("workbench.context-onboarding.sessions-md.meta", undefined, textArgs({ tool: row.tool.display_name, at: row.last_activity_at }));
+    ? readWorkbenchText("workbench.context-onboarding.sessions-md.meta-with-dir", undefined, textArgs({ tool, directory: row.directory, at: row.last_activity_at }))
+    : readWorkbenchText("workbench.context-onboarding.sessions-md.meta", undefined, textArgs({ tool, at: row.last_activity_at }));
   const lines = [
     `# ${title}`,
     "",

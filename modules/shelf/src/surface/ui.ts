@@ -156,7 +156,7 @@ function workspace(): string {
         <p class="shelf-kept" data-shelf-kept>${uiText("shelf.panes.the-materials-are-still-on")}</p>
       </div>
       <div class="shelf-bar-wrap">
-        <p class="shelf-bar-hint" data-shelf-bar-hint hidden></p>
+        <p class="shelf-bar-hint" role="status" data-shelf-bar-hint hidden></p>
         <div class="shelf-tools">
           <div class="shelf-pager" data-shelf-pager hidden>
             <button type="button" class="shelf-act" data-shelf-prev aria-label="${uiText("shelf.ui.previous-slide")}">${icon("chevron-left")}</button>

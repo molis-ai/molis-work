@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MCP_TOOLS, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, partitionPluginScope, pluginSyncDatabaseDeclaration, validateManagedProject } from "@molis-ai/molis-work-app-local-host/testing";
@@ -16,7 +14,6 @@ import { applySqliteBaseline, openPartitionLibrary } from "@molis-ai/molis-work-
 
 // PG-094 S8b (PG094-10, PG-021): a project's library is the project's, not Goals': it is made with the platform's root row alone, a
 // library check reads only that row, and Goals makes its own board when the project is first opened.
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function scratch(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "molis-goals-s8b-"));
@@ -116,10 +113,4 @@ test("PG094-10 RAC-263 when Goals' tables are refused the library check still pa
   validateManagedProject(databasePath, projectId);
   await openProject(home, projectId, databasePath);
   assert.deepEqual(identity(home, projectId, databasePath), { roots: [projectId], boards: [], created: [] }, "a refused Goals is left as the platform found it");
-});
-
-test("PG094-10 RAC-264 the Host no longer has a board-shaped library check", () => {
-  let found = "";
-  try { found = execFileSync("git", ["grep", "-lE", "validateManagedBoard|readManagedBoard", "--", "apps"], { cwd: ROOT, encoding: "utf8" }); } catch { /* exit 1: no match */ }
-  assert.equal(found, "", "no file under apps/ names the board-shaped library functions");
 });

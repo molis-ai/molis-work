@@ -101,7 +101,7 @@ test("114-3b the person takes the Studio's pick, answers what they can and gives
   assert.deepEqual(left.made.answered, [{ asked: "报销单抬头写什么？", answer: "公司" }, { asked: "一个月一张清单 / 按出差归好", answer: "一个月一张清单" }, { asked: left.made.answered[2]!.asked, answer: "" }]);
   assert.equal(left.reply, "", "there is nothing to use");
   assert.equal(asked.some(({ who }) => who === "assistant"), false);
-  assert.ok(asked.some(({ body }) => saidIn(body).includes("就按「一个月一张清单」做。")), "the pick is said as the page says it");
+  assert.ok(asked.some(({ body }) => saidIn(body).includes("请按「一个月一张清单」方案开始构建。")), "the pick is said as the page says it");
 });
 
 test("114-3b stopping a question that is being made ends its team with it", { timeout: 120_000 }, async t => {

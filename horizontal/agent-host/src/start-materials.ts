@@ -5,8 +5,8 @@ import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model
 import { platformErrorKind, type ActionProvider, type ActionSubject, type ActionSubjectContext, type ExactActionReference, ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { actionOfSource, AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse, type KnowledgeStandingRequest, type KnowledgeStandingResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { newestRun, trailOf, type AgentToolActivity, actionOfSource, AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -308,6 +308,44 @@ export async function goneSources({ sourceStands, skillCatalog, revocationSignal
     catch (error) { revocationSignal?.throwIfAborted(); if (closing(error)) throw error; return during === "archived" && saysArchived(error) ? undefined : quote; }
   }));
   return asked.filter(quote => quote !== undefined);
+}
+
+/** Each time holds the answers up for the slow ones by half a second: a busy computer is through in a few, and slow owners would otherwise use up the time there is. */
+const TOGETHER = 4;
+
+/**
+ * Asks the knowledge service whether a source still stands, for `AgentStartAuthority.sourceStands`. What is asked about at the same moment goes in
+ * one call for each kind: what can be read here is looked up once, not again for every source a long conversation was told of. Those not answered for
+ * in time are asked about again together, `TOGETHER` times in all while that answers for any; then each is asked about alone, and waited for alone.
+ * An answer without the source is that of one kept from AI.
+ */
+export function standsInKnowledge(ask: (input: KnowledgeStandingRequest) => Promise<KnowledgeStandingResponse>): (subject: ActionSubject) => Promise<void> {
+  type Asked = Map<string, { subject: ActionSubject; answers: { resolve(): void; reject(error: unknown): void }[] }>;
+  const keyOf = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]), waiting = new Map<string, Asked>();
+  const send = async (asked: Asked, time = 1) => {
+    try {
+      const { standing, waiting: late } = await ask({ subjects: [...asked.values()].map(({ subject: { kind, id } }) => ({ kind, id })) });
+      const said = new Map(standing.map(one => [keyOf(one.subject), one.refused])), left: Asked = new Map(late.flatMap(subject => { const key = keyOf(subject), one = asked.get(key); return one ? [[key, one]] : []; }));
+      for (const again of left.size < asked.size && time < TOGETHER ? [left] : [...left].map(one => new Map([one]))) if (again.size) void send(again, time + 1);
+      for (const [key, { answers }] of asked) {
+        if (left.has(key)) continue;
+        const refused = said.has(key) ? said.get(key) : { code: "knowledge.excluded", kind: "forbidden" as const, state: null };
+        for (const { resolve, reject } of answers) if (!refused) resolve();
+          else reject(new ActionError(refused.code, "The source cannot be read any more", { text_key: "common.error.subject-unavailable",
+            ...(refused.kind === null ? {} : { kind: refused.kind }), ...(refused.state === null ? {} : { details: { state: refused.state } }) }));
+      }
+    } catch (error) { for (const { answers } of asked.values()) for (const { reject } of answers) reject(error); }
+  };
+  return subject => new Promise((resolve, reject) => {
+    let asked = waiting.get(subject.kind);
+    if (!asked) {
+      const going: Asked = asked = new Map();
+      waiting.set(subject.kind, going);
+      setImmediate(() => { waiting.delete(subject.kind); void send(going); });
+    }
+    const key = keyOf(subject), one = asked.get(key) ?? { subject, answers: [] };
+    one.answers.push({ resolve, reject }); asked.set(key, one);
+  });
 }
 
 /** How much of a pick's own text a round takes: its first `pick_chars`, and whether that is only part of the piece. */
@@ -627,21 +665,23 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
     // A settled command appears only once, with its result below.
     if (document.kind === "command" && status !== "applied" && status !== "unverified") commands.push({ command: clip(shell(document.command, document.args), 200), status, note });
   }
-  let lastEdit = -1, lastPassed = -1;
-  run.activity.forEach((entry, at) => {
-    if (entry.activity_kind === "file-change" && entry.state === "completed") lastEdit = at;
-    if (entry.activity_kind !== "command") return;
+  // A receipt read back here says how its command ended, where the round's own record does not.
+  const ends = new Map<string, AgentToolActivity["command_end"]>();
+  for (const entry of run.activity) {
+    if (entry.activity_kind !== "command") continue;
     const output = outputs.get(entry.call_id);
     if (output) {
       const status = output.timed_out ? "timed_out" : output.cancelled ? "cancelled" : output.exit_code === null ? "unknown" : "exited";
-      if (status === "exited" && output.exit_code === 0) lastPassed = at;
+      ends.set(entry.call_id, output.timed_out ? "timed-out" : output.cancelled ? "cancelled" : output.exit_code ?? undefined);
       commands.push({ command: clip(output.command, 200), status, exit_code: output.exit_code });
     } else if (output === null || entry.state === "completed") {
       const exit_code = output === null || typeof entry.command_end !== "number" ? null : entry.command_end;
-      if (exit_code === 0) lastPassed = at;
+      if (output === null) ends.set(entry.call_id, undefined);
       commands.push({ command: clip(entry.target, 200), status: exit_code === null ? "unknown" : "exited", exit_code });
     }
-  });
+  }
+  // By the steps alone: a round cut off in the middle of a reply has no record yet of what that reply changed.
+  const passed = newestRun(trailOf({ activity: run.activity.map(entry => ends.has(entry.call_id) ? { ...entry, command_end: ends.get(entry.call_id) } : entry) }), ({ end }) => end === 0);
   const reads = [...new Set(run.activity.filter(entry => readsFile(entry.name) && entry.state === "completed" && entry.target).map(entry => entry.target))];
   const unfinished = run.activity.filter(entry => entry.state === "started" || entry.state === "unknown").map(({ name, target }) => ({ name, target }));
   const board = run.step_board, planOpen = Boolean(board && !board.terminal);
@@ -666,7 +706,7 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
     source: "stopped-round", round: index + 1, phase: run.phase, stop_category: run.stop_category,
     stop_reason: run.phase === "failed" ? run.stop_reason : undefined,
     writes: section(writes), commands: section(commands), reads: section(reads), unfinished: section(unfinished),
-    edits_after_check: lastPassed >= 0 && lastEdit > lastPassed,
+    edits_after_check: passed?.stale === true,
     steps: section(steps), plan_unfinished: planOpen, subtasks: subtasks && section(subtasks),
     announcement_without_tools: announced ? clip(announced, 120) : undefined,
     ...(resultTool ? { result_tool: SUBMIT_RESULT_TOOL } : {}),

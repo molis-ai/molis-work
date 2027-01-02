@@ -23,4 +23,4 @@
 
 最终实现决定：MCP 没有统一的稳定远端账号标识，显式新授权创建新连接，原连接的常规刷新保持自动；CLI 换号后旧连接拒绝读取。Sentry CLI 当前明确限定 sentry.io，Supabase CLI 要求至少2.118.0。UI中的OAuth、CLI及MCP不再同时保留重复旧表单，旧API端点仍兼容。
 
-验收与未完成项见 [verification.md](verification.md)，逐服务官方配置来源及真实账号状态见 [provider-verification.md](provider-verification.md)。当前实现和受控协议/消费者验证已完成；统一包构建待总交付owner回传；真实第三方账号验收缺少指定测试连接和应用配置，已向用户询问，不能将其标为全部可用。
+验收与未完成项见 [verification.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/connector-all-methods/verification.md)，逐服务官方配置来源及真实账号状态见 [provider-verification.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/connector-all-methods/provider-verification.md)。当前实现和受控协议/消费者验证已完成；统一包构建待总交付owner回传；真实第三方账号验收缺少指定测试连接和应用配置，已向用户询问，不能将其标为全部可用。

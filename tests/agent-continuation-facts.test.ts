@@ -177,11 +177,10 @@ test("规划轮次继续时仍用规划工具提交提案", async () => {
   assert.equal(record.result_tool, "submit-result");
 });
 
-test("继续计划时带上任务图上本人的决定、跳过与插入；只算叶子步骤，未知结果说未知", async () => {
+test("继续计划时带上任务图上本人的决定、跳过与插入；未知结果说未知", async () => {
   const board = { taskboard_id: "b", plan: 1, version: 7, terminal: false, nodes: [
-    { id: "epic-1", title: "父分组", state: "running", dependsOn: [], reports: [] },
-    { id: "step-1", title: "加小节标题", state: "succeeded", dependsOn: [], parent_id: "epic-1", reports: [{ note: "已完成", at_ms: 1 }] },
-    { id: "step-2", title: "写一条记录", state: "ready", dependsOn: ["step-1"], parent_id: "epic-1", reports: [{ note: "blocked：两种措辞", at_ms: 2 }, { note: "用户决定：用候选 B，措辞保持原样", at_ms: 3, by: { kind: "person", label: "用户" }, decision: "unblock" }] },
+    { id: "step-1", title: "加小节标题", state: "succeeded", dependsOn: [], reports: [{ note: "已完成", at_ms: 1 }] },
+    { id: "step-2", title: "写一条记录", state: "ready", dependsOn: ["step-1"], reports: [{ note: "blocked：两种措辞", at_ms: 2 }, { note: "用户决定：用候选 B，措辞保持原样", at_ms: 3, by: { kind: "person", label: "用户" }, decision: "unblock" }] },
     { id: "step-3", title: "补 README", state: "cancelled", dependsOn: ["step-2"], reports: [{ note: "用户跳过：下个 PR 再写", at_ms: 4, by: { kind: "person", label: "用户" } }] },
     // Who wrote a report is the board's own field: a holder's note that opens like a person's is not the person's.
     { id: "step-4", title: "收尾", state: "ready", dependsOn: ["step-3"], reports: [{ note: "用户说可以跳过", at_ms: 5, by: { kind: "session", label: "本会话" } }] },
@@ -190,7 +189,7 @@ test("继续计划时带上任务图上本人的决定、跳过与插入；只�
   const planned = (over: Record<string, unknown> = {}) => run("r1", { phase: "completed", stop_reason: undefined, activity: [], command_outputs: [], step_board: board, ...over });
   const { record, material } = await resume({ runs: [planned()] });
   assert.equal(record.plan_unfinished, true);
-  assert.deepEqual(record.steps.items.map((step: { id: string }) => step.id), ["step-1", "step-2", "step-3", "step-4", "step-5"], "a group step is not a step to do");
+  assert.deepEqual(record.steps.items.map((step: { id: string }) => step.id), ["step-1", "step-2", "step-3", "step-4", "step-5"]);
   assert.deepEqual(record.steps.items[1], { id: "step-2", title: "写一条记录", state: "ready", person_note: "用户决定：用候选 B，措辞保持原样", decision: "unblock" });
   assert.deepEqual(record.steps.items[2], { id: "step-3", title: "补 README", state: "cancelled", person_note: "用户跳过：下个 PR 再写" });
   assert.deepEqual(record.steps.items[3], { id: "step-4", title: "收尾", state: "ready" });

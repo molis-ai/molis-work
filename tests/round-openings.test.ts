@@ -273,7 +273,7 @@ test("a compaction the person asks for between two rounds is sent what stands, a
 
 test("a compaction in the middle of a round of Coding leaves it what it works by: its goal, its plan, its board and the document", { timeout: 180_000 }, async t => {
   let compact: () => Promise<unknown> = async () => undefined;
-  const c = await conversation(t, "Coding", [() => ({ name: "submit-result", input: { title: "Ship it", steps: [{ title: "READ_THE_NOTES", acceptance: "ALL_FOUR_READ" }], blockers: [], change_reason: "" } }), () => "Submitted.",
+  const c = await conversation(t, "Coding", [() => ({ name: "submit-result", input: { title: "Ship it", summary: "All four are read.", steps: [{ title: "READ_THE_NOTES", acceptance: "ALL_FOUR_READ" }] } }), () => "Submitted.",
     () => ({ name: "board-open", input: { node: "plan-1.step-1" } }), read("a.txt"), read("b.txt"), async () => { assert.deepEqual(await compact(), { status: "requested" }); return { name: "read", input: { path: "c.txt" } }; }, read("d.txt")], { plugins: ["coding", "goals"].map(builtinPluginUuid) });
   const { f, project, coding, requests, summaries, script, ends, say, open, shelved, goal } = c;
   script.push(finish(script, "Done."), () => "Yes.");
@@ -282,9 +282,8 @@ test("a compaction in the middle of a round of Coding leaves it what it works by
   const terms = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms"), at = `${coding}/${await open()}`;
   compact = async () => (await f.call(project, `${at}/compact`, {})).body;
   const planned = await say("Plan it.", { intent: "plan" });
-  const saved = await f.call<{ plan: { revision: number } }>(project, `${at}/plan`, { expected_revision: 0, run_id: planned!.run_id });
-  const { body: { plan } } = await f.call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project, `${at}/plan/confirm`, { expected_revision: saved.body.plan.revision });
-  await say("Carry it out by these terms.", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid, materials: [terms.pick] });
+  const { body: { revision } } = await f.call<{ revision: number }>(project, `${at}/plan`, { run_id: planned!.run_id });
+  await say("Carry it out by these terms.", { plan_revision: revision, materials: [terms.pick] });
   assert.deepEqual(summaries.map(compactionOf).sort(), ["page", "stretch", "stretch"], "each of the two matters is written of once, and the page");
   const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
   assert.ok(after.length && after.length < requests.length, "it was compacted on the way");

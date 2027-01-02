@@ -20,14 +20,14 @@ export async function signInAsPerson(home: string, serviceId: "feishu" | "lark")
 /** Feishu as it answers the person who signed in (林晚), or an app. Direct messages are in chats whose name begins with `p2p`. */
 export function feishuThings() {
   const NAMES: Readonly<Record<string, string>> = { ou_wang: "王", ou_li: "李", [ME]: "林晚" };
-  const world = { messages: [] as FakeChatMessage[], /** Conversations the account, or the app it was connected through, is not in. */ shut: new Set<string>(), /** In every group besides those who write. */ others: 0, /** The sign-in is over. */ over: false, asked: [] as string[], searched: [] as { filter: Record<string, unknown> }[], /** Found by search only from so many searches on. */ late: new Map<string, number>() };
+  const world = { messages: [] as FakeChatMessage[], /** Conversations the account, or the app it was connected through, is not in. */ shut: new Set<string>(), /** In every group besides those who write. */ others: 0, /** The sign-in is over, which it says with this status. */ over: 0, asked: [] as string[], searched: [] as { filter: Record<string, unknown> }[], /** Found by search only from so many searches on. */ late: new Map<string, number>() };
   const ok = (data: object) => Response.json({ code: 0, msg: "success", data }), no = (code: number, status = 400) => Response.json({ code, msg: "refused" }, { status });
   const shown = ({ id, chat, at, from, text, type = "text", content = { text }, deleted, mentions = [] }: FakeChatMessage) => ({ message_id: id, chat_id: chat, create_time: String(at), msg_type: type, deleted: deleted ?? false, sender: { id: from, id_type: from.startsWith("cli_") ? "app_id" : "open_id", sender_type: from.startsWith("cli_") ? "app" : "user" }, mentions, body: { content: JSON.stringify(content) } });
   const answer: OAuthNetworkAnswer = (url, init) => {
     const { pathname, searchParams } = new URL(url), path = pathname.slice("/open-apis/".length), person = init.headers.authorization === "Bearer fixture-person" || init.headers.Authorization === "Bearer fixture-person";
     if (path === "auth/v3/tenant_access_token/internal") return Response.json({ code: 0, tenant_access_token: "fixture-app", expire: 7_200 });
     world.asked.push(path);
-    if (world.over) return no(99_991_677);
+    if (world.over) return no(99_991_677, world.over);
     if (path === "authen/v1/user_info") return person ? ok({ name: "林晚", open_id: ME }) : no(20_005, 200);
     const group = /^im\/v1\/chats\/(\w+)\/members$/u.exec(path)?.[1];
     if (group) {

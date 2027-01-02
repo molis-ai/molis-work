@@ -285,8 +285,9 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   const service = (await homeIntegrationRegistry(home)).connectionService(account.service_id)!.declaration;
   const addable = service.additional_scopes!;
   const forSend = account.scopes!.filter(scope => addable.includes(scope));
-  // Search is only for a pasted key: a signed-in account is not offered its permission, which Slack would not give it.
-  assert.deepEqual([addable.includes("search:read"), initial?.missing_scopes], [true, addable.filter(scope => scope !== "search:read")]);
+  // Search, and reading the direct messages it finds, is only for a pasted key: a signed-in account is not offered what that takes, which Slack would not give it.
+  const pasted = ["search:read", "im:history", "mpim:history"];
+  assert.deepEqual([pasted.every(scope => addable.includes(scope)), initial?.missing_scopes], [true, addable.filter(scope => !pasted.includes(scope))]);
   assert.deepEqual(forSend, ["chat:write"]);
   await assert.rejects(call(operation, input), (error: any) => {
     assert.equal(error.code, "service.scope_required");

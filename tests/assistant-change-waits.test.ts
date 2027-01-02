@@ -44,7 +44,7 @@ async function rig(t: TestContext, { judge = holds, account, views = account ? [
   const instructions: string[] = [], rests = new Map<string, readonly string[]>(); let began = START;
   /** As the host does once the person refuses it. */
   const refuse = (name: string) => { s.barred.add(name); for (const [id, names] of rests) rests.set(id, names.filter(one => one !== name)); host.waits.soon("w"); };
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, to_read: [] as boolean[], as_read: undefined as (() => void) | undefined, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], signals: [] as AbortSignal[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), /** The service refuses these to the account. */ unseen: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, to_read: [] as boolean[], as_read: undefined as (() => void) | undefined, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], signals: [] as AbortSignal[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -88,6 +88,7 @@ async function rig(t: TestContext, { judge = holds, account, views = account ? [
           s.as_read?.();
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
           if (s.no_text.has(subject_id)) throw new ActionError("actions.subject_incompatible", "No text", { text_key: "common.error.invalid" });
+          if (s.unseen.has(subject_id)) throw new ActionError("service.forbidden", "no", { kind: "forbidden", text_key: "common.service.forbidden" });
           if (!one && subject_id.startsWith(ACCOUNT)) throw new ActionError("service.not_found", "gone", { kind: "not_found", text_key: "common.service.not-found" });
           if (!one) throw Object.assign(new Error("gone"), { code: "x.not_found" });
           return { subject: { kind: one.kind, id: subject_id }, revision: one.revision, title: one.title, content: one.text, truncated: false, next_cursor: null };
@@ -846,6 +847,34 @@ test("S-97 120-4 what the service told of and does not show to the account is no
   r.s.tracker.told.push({ kind: "mention", id: "M-2", at: r.now().getTime(), what: "made" });
   await hear(3);
   assert.deepEqual([r.records.get(another)!.pending, r.records.get(another)!.problem, r.s.cut_off.length], [[], undefined, 4]);
+});
+
+test("S-97 120-4 what the service refuses to show holds up nothing else: the person is told once, it is asked for once an hour, and after a day it is left to them", async t => {
+  const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); }, name = (id: string) => serviceSubjectId(ACCOUNT, id);
+  r.s.unseen.add(name("M-1"));
+  r.happens("mention", "M-1", "合同签好了", { what: "made" });
+  await hear(3);
+  assert.deepEqual([r.records.get(wait)!.problem, r.s.cut_off, r.asked.length], ["cut_off", [true], 0]);
+  const reads = () => r.s.reads, before = reads();
+  for (let n = 0; n < 10; n += 1) await hear(3);
+  assert.equal(reads(), before);
+  r.happens("mention", "M-2", "午饭吃什么", { what: "made" });
+  await hear(3);
+  assert.deepEqual([r.asked.length, r.records.get(wait)!.pending.length], [1, 1], "what else comes is looked at as soon as ever");
+  const asked = reads();
+  for (let n = 0; n < 12; n += 1) await hear(5);
+  assert.deepEqual([reads() - asked, r.s.cut_off], [1, [true]]);
+  // The app was let into that group.
+  r.s.unseen.clear();
+  await hear(61); await hear(1); await hear(1);
+  assert.deepEqual([answerOf(r, wait), r.s.cut_off], ["arrived", [true, false]]);
+  await r.pass(61); r.begin();
+  const another = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  r.s.unseen.add(name("M-3"));
+  r.happens("mention", "M-3", "@所有人 放假通知", { what: "made" });
+  for (let n = 0; n < 25; n += 1) { await hear(61); await hear(2); }
+  const { pending, problem, declined } = r.records.get(another)!;
+  assert.deepEqual([pending, problem, declined.map(({ subject, unsure }) => [subject.id, unsure]), r.s.cut_off], [[], undefined, [[name("M-3"), true]], [true, false, true, false]]);
 });
 
 test("S-97 120-4 a thing that changed several times is told as it stands by now, once however many wait for it, and made when it was made", async t => {

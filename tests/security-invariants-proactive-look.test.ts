@@ -371,9 +371,9 @@ test("S-task-report-read-only 117-7 what changed is judged by name first, as the
   b.world.changed = [{ id: "n1", what: "changed", at: 25, state: "open" }, { id: "n3", what: "made", at: 22 }, { id: "secret", what: "changed", at: 21 }, { id: "n9", what: "gone", at: 20 }];
   b.world.judges = "not_worth";
   assert.deepEqual(await changed(2), { hold: "not_worth" });
-  const material = JSON.parse(b.world.judged[0]!.material) as { changes: { title?: string; begins?: string; happened: string; state?: string }[]; open_now: string[] };
+  const material = JSON.parse(b.world.judged[0]!.material) as { changes: { title?: string; text_now?: string; text_goes_on?: true; happened: string; state?: string }[]; open_now: string[] };
   assert.deepEqual(material.changes.map(({ title, happened, state }) => [title, happened, state]), [[undefined, "deleted", undefined], ["n3", "appeared", undefined], ["n1", "changed", "open"]], "one it may not read is not named either");
-  assert.deepEqual([material.changes[1]!.begins!.length, material.changes[2]!.begins], [400, undefined], "only the beginning of what is new");
+  assert.deepEqual(material.changes.map(one => [one.text_now?.length, one.text_goes_on]), [[undefined, undefined], [400, true], [b.things.get("n1")!.length, undefined]], "only the beginning of what each says now");
   assert.deepEqual(material.open_now, ["周六放映"], "and the names of what is under way, not of what is done");
   assert.equal(b.store.list("person", { archived: "any" }).filter(one => one.look).length, 1, "no conversation is opened for it");
   assert.equal(b.gate.used().tokens, 15 + 205, "what it used counts with the looks");
@@ -438,6 +438,11 @@ test("117-7 what the person started is told by how it stands, and one left unfin
   assert.ok("look" in await changed(26));
   assert.deepEqual(before(), [[id, "waiting"]]);
   await assert.rejects(b.handIn({ unfinished: "made-up" }), refusal(/not something the person started/));
+  const again = { words: "提醒里的入口不对", sources: [{ kind: "note", id: "n1", quote: "入口在南门。17:30 集合。" }] };
+  await assert.rejects(b.handIn(again), refusal(new RegExp(`already started on \\(${id}\\).*unfinished set to ${id}`)), "not as something new, whatever it is called or however much is quoted");
+  b.world.states.set(work.work_id, "running");
+  await assert.rejects(b.handIn(again), refusal(/under way\. Leave it out/));
+  b.world.states.set(work.work_id, "waiting");
   assert.deepEqual(await b.handIn({ words: "场地两天没回", unfinished: id }), { kept: 1, said_before: 0, no_room: 0 }, "the conversation is what it rests on");
   const [shown] = await b.looks.read(project, b.reads);
   assert.deepEqual([shown!.words, shown!.unfinished?.work_id, shown!.unfinished?.title, shown!.unfinished?.state], ["场地两天没回", work.work_id, "改集合地点", "waiting"]);
@@ -454,6 +459,7 @@ test("117-7 what the person started is told by how it stands, and one left unfin
   await over();
   assert.ok("look" in await changed(3));
   assert.deepEqual(before(), [[undefined, "finished"]]);
+  assert.deepEqual(await b.handIn(again), { kept: 1, said_before: 0, no_room: 0 }, "once that is finished and it still says so, it may be said");
 });
 
 test("117-7 an empty hand-in says which kind of quiet it is", async () => {

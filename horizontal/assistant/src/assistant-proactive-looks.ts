@@ -44,7 +44,7 @@ const restsOn = ({ sources, occasions, unfinished }: KeptSuggestion): string => 
 export interface ChangedSince extends SettlingChanges { readonly changed: readonly ObjectChange[] }
 /** With what changed in the overviews of the projects joined to the personal space, where it is that one. */
 interface LookChanges extends ChangedSince { readonly elsewhere: NonNullable<LookEvent["elsewhere"]> }
-/** How much of what changed a glance is told of by name, how many other things it is told the person has open, and how much of a new one it reads. */
+/** How much of what changed a glance is told of by name, how many other things it is told the person has open, and how much of each one's text it reads. */
 const GLANCED = 20, OPEN_TOLD = 12, GLANCED_CHARS = 400;
 /** How much of what changed a look starts from; the rest it looks up itself. */
 const CHANGED_TOLD = 40, RECENT_MS = 7 * 86_400_000;
@@ -113,6 +113,14 @@ const BY_HAND = new Set(["workbench", "desktop"]);
 const didByHand = ({ fact, outcome, detail, entry, actor }: OccasionRecord): boolean =>
   fact === "action.call" && outcome === "succeeded" && detail.operation === "command" && BY_HAND.has(entry) && actor.principal_kind === "human";
 
+/** Something the person started from an earlier suggestion and that is not finished: what it rests on is in hand. */
+interface InHand { readonly suggestion_id: string; readonly state: Exclude<CameOf, "finished" | "gone">; readonly sources: KeptSuggestion["sources"] }
+/** Whether that passage and this one, just found in `content`, share any words of it. */
+const overlaps = (content: string, earlier: Passage, now: Passage): boolean => {
+  const still = readPassage(content, earlier), at = still && passageOf(content, still)?.at;
+  return at !== undefined && at < now.at + now.length && now.at < at + earlier.length;
+};
+
 /** The same project and observation use apply when a suggestion is checked again on the person's page. */
 async function readOccasions(reads: LookReads, project: string, ids: readonly string[]): Promise<Map<string, OccasionRecord>> {
   if (!ids.length) return new Map();
@@ -125,7 +133,7 @@ async function readOccasions(reads: LookReads, project: string, ids: readonly st
  * Checks what a look hands in against what is there now, and keeps nothing on the model's word: each quote stands in the object it names, and each
  * occasion is a record of something the person did by hand in this project. Refused as a whole, with what is wrong, so that the round can correct it.
  */
-async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, unfinished: (id: string) => Promise<KeptSuggestion["unfinished"]>, signal: AbortSignal): Promise<KeptSuggestion[]> {
+async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, unfinished: (id: string) => Promise<KeptSuggestion["unfinished"]>, inHand: readonly InHand[], signal: AbortSignal): Promise<KeptSuggestion[]> {
   const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
   const thing = (subject: ActionSubject) => { const key = actionSubjectKey(subject), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
   const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
@@ -144,6 +152,9 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
       else {
         const source = { subject: { kind, id }, title: found.title, passage };
         sources.set(passageKey(source), source);
+        // Started again as something new, the same work would be done twice.
+        const begun = one.unfinished === undefined ? inHand.find(({ sources }) => sources.some(({ subject, passage: earlier }) => subject.kind === kind && subject.id === id && overlaps(found.content, earlier, passage))) : undefined;
+        if (begun) wrong.push(`${said}: what it quotes of ${kind} ${id} is what the person already started on (${begun.suggestion_id}), and that is ${begun.state === "under_way" ? "under way. Leave it out." : `not finished. Hand it in with unfinished set to ${begun.suggestion_id} if a reminder is worth it, or leave it out.`} If this is another matter, quote the words that show it.`);
       }
     }
     const habit = kinds.get(one.kind)!.proactive === "habit";
@@ -263,6 +274,11 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     return came?.work && (came.state === "waiting" || came.state === "open") ? { suggestion_id: id, work_id: came.work.work_id, state: came.state } : undefined;
   };
 
+  const inHandIn = async (project: string): Promise<InHand[]> => (await Promise.all(gate.suggestions<KeptSuggestion>(project, false).filter(one => one.answer === "started").map(async one => {
+    const came = await cameOf(one);
+    return came && came.state !== "finished" && came.state !== "gone" ? [{ suggestion_id: one.suggestion_id, state: came.state, sources: one.body.sources }] : [];
+  }))).flat();
+
   /** What the Assistant may read there now, going by the conversation of its last look: there is none before the first one. */
   const readsThere = async (projectId: string) => { const [work] = lately(projectId), reads = work && await ports.reads(work); return work && reads ? { work, reads } : undefined; };
   /** What changed since in the overviews the Assistant may read from the personal space. No project is opened for it. */
@@ -285,7 +301,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   };
 
   /**
-   * One short judgment of whether what changed is worth a look (decision 159 ①): by name, state and the beginning of what is new, beside the names of what the person has
+   * One short judgment of whether what changed is worth a look (decision 159 ①): by name, state and the beginning of what it says now, beside the names of what the person has
    * open, all read as the Assistant may read it now. Null where it cannot be asked: the project is looked at then.
    */
   const glance = async (project: LocalHostProjectReference, { changed, elsewhere }: LookChanges, signal?: AbortSignal): Promise<ProactiveGlance | null> => {
@@ -295,7 +311,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     const told = async ({ subject: { plugin_uuid, kind, id }, what, state, at }: ObjectChange) => {
       if (what === "gone") return { kind, happened: "deleted", at, ...(state ? { state } : {}) };
       const thing = await lookAtThing(reads, views, project_id, { kind, id }, signal, plugin_uuid);
-      return !thing || thing === "gone" ? undefined : { kind, happened: what === "made" ? "appeared" : "changed", at, ...(state ? { state } : {}), ...(thing === "no-text" ? {} : { title: thing.title, ...(what === "made" ? { begins: thing.content.slice(0, GLANCED_CHARS) } : {}) }) };
+      return !thing || thing === "gone" ? undefined : { kind, happened: what === "made" ? "appeared" : "changed", at, ...(state ? { state } : {}), ...(thing === "no-text" ? {} : { title: thing.title, text_now: thing.content.slice(0, GLANCED_CHARS), ...(thing.content.length > GLANCED_CHARS ? { text_goes_on: true } : {}) }) };
     };
     const changes = [...(await Promise.all([...changed].reverse().slice(0, GLANCED).map(told))).flatMap(one => one ?? []), ...elsewhere.slice(0, GLANCED)];
     // Nothing of it may be read: a whole look could not say anything of it either.
@@ -371,7 +387,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       if (!reads) throw assistantErrors.state("Nothing can be read now", { key: "common.error.unavailable" });
       const { suggestions, quiet } = input as unknown as ProactiveHandIn;
       if (!suggestions.length && !quiet) throw refused("The list is empty and quiet does not say why. Hand in again with quiet.");
-      const found = await checked(input as unknown as ProactiveHandIn, kinds, reads, project.project_id, unfinishedIn(project.project_id), signal);
+      const found = await checked(input as unknown as ProactiveHandIn, kinds, reads, project.project_id, unfinishedIn(project.project_id), await inHandIn(project.project_id), signal);
       signal.throwIfAborted(); stands();
       // What still stands or was answered is not said again on the same grounds: these grounds have not changed. What nobody answered in its time may be.
       const before = new Set(gate.suggestions<KeptSuggestion>(project.project_id, false).filter(one => !gate.lapsed(one)).map(({ body }) => restsOn(body))), fresh = found.filter(one => { const key = restsOn(one), known = before.has(key); before.add(key); return !known; });

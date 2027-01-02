@@ -370,8 +370,8 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
       // One that may keep nothing has nothing to take out; of one that cannot be read nobody knows.
       if (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) {
         const out = dataOut({ route: host.route, plugin_id: plugin.plugin_id });
-        // What is under way there stays in sight.
-        if (!out.querySelector("[data-begin]")) box.open = true;
+        // What is under way there stays in sight; what came of it is there for them to close.
+        if (out.querySelector(".data-out__busy, .data-out__ask")) box.open = true;
         body.append(out);
       }
     }

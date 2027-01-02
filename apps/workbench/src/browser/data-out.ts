@@ -53,7 +53,7 @@ export function dataOut({ route, plugin_id, first = false }: DataOut): HTMLEleme
     kept.delete(key);
     draw(looking, busy(looking));
     let found: PluginDataPlaces;
-    try { found = await molisWorkRequest<PluginDataPlaces>(route("/api/plugin-trust/data/places"), { body: { plugin_id } }); } catch (failure) { failed(failure); return; }
+    try { found = await molisWorkRequest<PluginDataPlaces>(route("/api/plugin-trust/data/places"), { body: { plugin_id }, readOnly: true }); } catch (failure) { failed(failure); return; }
     if (!box.isConnected) return;
     const { places, unopened = 0 } = found, [only] = places;
     if (!only) { leave([read("workbench.plugin-data.none"), ...(unopened ? [read("workbench.plugin-data.unopened", { count: unopened })] : [])].join(" ")); return; }

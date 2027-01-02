@@ -44,7 +44,7 @@ const pulled = (receipt: ConnectorPullReceipt): receipt is Pulled => receipt.res
 /** Several pulls as the one they would have been, each event once. The same item says something else where it stands otherwise by now. */
 function joined(pulls: readonly Pulled[]): Pulled {
   const last = pulls.at(-1)!, seen = new Set<string>();
-  return structuredClone({ ...last, result: { ...last.result, events: pulls.flatMap(({ result }) => result.events).filter(({ raw_event_id, message }) => { const said = JSON.stringify([raw_event_id, message?.revision, message?.state]); return !seen.has(said) && seen.add(said); }) } });
+  return structuredClone({ ...last, result: { ...last.result, events: pulls.flatMap(({ result }) => result.events).filter(({ raw_event_id, message }) => { const said = JSON.stringify([raw_event_id, message?.revision, message?.state, message?.what]); return !seen.has(said) && seen.add(said); }) } });
 }
 /** What is held for who stands there. A place that was come back to is where it was last. */
 const since = ({ end, links }: Held, from: string) => { const at = from === end ? -1 : links.map(link => link.from).lastIndexOf(from); return at < 0 ? [] : links.slice(at); };

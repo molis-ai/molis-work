@@ -14,7 +14,7 @@ import { lookAtThing, type LookReads, readThing } from "./assistant-proactive-lo
 import { workPartition } from "./assistant-service-shared.js";
 import { actionKey } from "./change-undos.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { type Heard, hearOf, type HearsFrom, type ServiceKind, type ServiceMessages } from "./assistant-waited-messages.js";
+import { type Heard, hearOf, type HearsFrom, type ServiceKind, type ServiceMessages, unsettled } from "./assistant-waited-messages.js";
 import { PRESENT, type Standing, UNKNOWN, type WaitedThing } from "./assistant-waited-things.js";
 import type { WaitCheckRecords } from "./assistant-wait-rights.js";
 import { type AssistantUsageLedger, CALL_USE, callUsage } from "./assistant-usage-ledger.js";
@@ -31,8 +31,6 @@ const QUIET = { quiet_ms: 2 * 60_000, most_ms: 30 * 60_000 } as const;
 const NOT_AGAIN_MS = 30 * 60_000;
 /** What could not be judged or read is tried again after this long, later each time it fails again and at least once an hour; nothing is let go of. */
 const TRY_AGAIN_MS = 10 * 60_000, TRY_AGAIN_MOST_MS = 60 * 60_000;
-/** Where one thing of a service stands counts once the service said so twice; it is asked every other minute. */
-const ONCE_MORE_MS = 60_000;
 /** Watches whose changes are handed over at about the same time are looked at together. */
 const GATHER_MS = 1_000;
 /** What one judgment is given; the rest goes into the next one. */
@@ -59,7 +57,7 @@ export interface ChangeWait {
   readonly created_at: string;
   /** What has to be there, in the words of the round that waits: all it is judged by. */
   readonly waits_for: string;
-  /** From when on what is new counts, where that is a time: since the round that waits began. Not where it read a version that is older than that, or did not say which. */
+  /** From when on what is new counts, where that is a time: since the round that waits began. Not where the version it read is older than that, nor for what the platform looks at itself where nothing tells what it read. */
   readonly waiting_since?: string;
   readonly to: DueSubscription["to"];
   /** What the one object is called, where it is one. */
@@ -364,7 +362,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const work = workOf(workId);
     // A work that is gone took its rows along; one put away or stopped has none of its waits left.
     if (!work) return;
-    const partition = workPartition(work), paused = ports.paused(work), came = !paused && kept.some(({ answer, pending }) => !answer && pending.length) ? await access(work) : undefined;
+    const partition = workPartition(work), paused = ports.paused(work), came = !paused && kept.some(({ answer, pending, from }) => !answer && pending.length && !unsettled(from)) ? await access(work) : undefined;
     const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [], own_end = new Map<string, ObjectChange>(), taken_back = new Set<string>(), out_of_reach = new Set<string>();
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
@@ -379,8 +377,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       // An entry of a work's own is held back until the pause is over, and falls due then.
       if (paused) { remind(wait, partition, at); continue; }
       if (!came) continue;
-      // Where a service said for the first time that it stands there may be over the next moment (the checks that are there so far have passed, and more are yet to begin).
-      if (wait.from?.stands && wait.from.since <= wait.from.stands.at) { remind(wait, partition, later(ONCE_MORE_MS)); continue; }
+      // Taken up once the service was asked again (`hear`).
+      if (unsettled(wait.from)) continue;
       // Where the one object stands is told only to who may read it.
       if (isOne(wait.to) && ports.keptFromAi(work, wait.to)) { out_of_reach.add(wait.change_id); continue; }
       if (isOne(wait.to) && !came.may(wait.to, wait)) { if (wait.again_at && wait.again_at > at) remind(wait, partition, wait.again_at); else again(wait, partition, "unreadable"); continue; }
@@ -585,6 +583,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       if (!records.get(change_id) || ports.paused(work) || !ports.rests_on.of(change_id).length) return;
       // That it is not there for this account may be all the service says of what it does not show to it: it is asked from there again once it was granted what it lacks.
       const gone = heard.messages.find(({ what }) => what === "gone"), kept_back = !!gone && await hides(work, { plugin_uuid: of.plugin_uuid, kind: of.kind, id: serviceSubjectId(from.connection_id, gone.id) });
+      if (asking.aborted) return;
       tell(work, of, kept_back ? { ...heard, messages: heard.messages.filter(({ what }) => what !== "gone") } : heard);
       if (kept_back) { if (records.get(change_id)?.from?.cut_off !== "thing") cutOff(work, records.get(change_id) ?? wait, of, "thing"); return; }
       // A look may have found meanwhile that something is not shown: that stays said.
@@ -597,6 +596,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         records.change(change_id, ({ problem, ...row }) => ({ ...row, from: notCut(row.from!), ...(problem && problem !== "cut_off" && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
       }
       else if (!heard.failed && !now_from!.cut_off) records.change(change_id, ({ problem, ...row }) => ({ ...row, ...(problem && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
+      if (unsettled(from) && !unsettled(now_from) && pending.length) soon(work.work_id);
       // What was not shown to the account may be now: it is looked at again at once.
       if (unshown.length && !(await Promise.all(unshown.map(({ subject }) => hides(work, subject)))).some(Boolean)) {
         records.change(change_id, ({ again_at: _again, ...row }) => ({ ...row, pending: row.pending.map(({ unshown: _unshown, ...one }) => one) }));

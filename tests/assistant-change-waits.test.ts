@@ -719,15 +719,18 @@ test("S-97 120-4 one thing of a service is waited for by where it stands, told w
   await hear(3);
   assert.equal(answerOf(r, wait), undefined);
   r.happens("ticket", "T-1", "修好了", { state: "closed" });
-  await hear(3); await r.pass(1); await r.pass(1);
+  await hear(3); await r.pass(1);
   assert.equal(answerOf(r, wait), undefined, "said once, it may be over the next moment");
   r.happens("ticket", "T-1", "又开了", { state: "open" });
   await hear(3);
   r.happens("ticket", "T-1", "修好了", { state: "closed" });
   await hear(3);
   assert.equal(answerOf(r, wait), undefined);
-  // Said of it again, whatever else was said there meanwhile.
-  r.happens("ticket", "T-1", "修好了，谢谢", { state: "closed" });
+  // Of another version it is said for the first time, and that counts from then once: what goes on changing would never come.
+  r.happens("ticket", "T-1", "另一版", { state: "closed", revision: "2" });
+  await hear(1);
+  assert.equal(answerOf(r, wait), undefined);
+  r.happens("ticket", "T-1", "修好了，谢谢", { state: "closed", revision: "3" });
   await hear(1);
   assert.deepEqual([answerOf(r, wait), r.asked.length, r.material()], ["arrived", 0, [{ waited_for: "修好", outcome: "here", at: r.records.get(wait)!.answer!.object.at, kind: "ticket", id: `${ACCOUNT}:T-1`, title: "T-1", state: "closed" }]]);
 });

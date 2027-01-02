@@ -1,6 +1,6 @@
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { EvaluationPoint, EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
 import { LOCOMO_QUESTIONS } from "./locomo.js";

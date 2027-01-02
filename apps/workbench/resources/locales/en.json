@@ -1939,6 +1939,7 @@
     "workbench.memory-page.away-basis": "Supporting information unavailable",
     "workbench.memory-page.away-expired": "Expired",
     "workbench.memory-page.away-overturned": "A later lesson says otherwise",
+    "workbench.memory-page.away-sorted": "Split into separate memories",
     "workbench.memory-page.away-n": {
       "plural_arg": "count",
       "forms": {
@@ -17419,6 +17420,7 @@
     "workbench.memory.applies.personal-space": "Only in My Workbench",
     "workbench.memory.pattern.origin": "Summarized from several memories",
     "workbench.memory.introduction.reason": "Sorted from what you said when you first met",
+    "workbench.memory.introduction.sorted": "Split into separate memories",
     "workbench.memory.pattern.reason": "Summarized from several of your memories. Open to view the supporting memories.",
     "workbench.memory.change.accounted": "Summarized from your messages across several turns, each paragraph verified against your original words",
     "workbench.memory.change.assistant-disabled": "Paused by {assistant} at your request; you can undo it",

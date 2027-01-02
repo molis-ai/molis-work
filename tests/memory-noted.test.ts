@@ -95,15 +95,16 @@ test("the Assistant's page asks for the night's once for each latest answer, and
 });
 
 test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {
-  const sent: string[] = [], timers: (() => void)[] = [], told: string[] = []; let fail = false, over = false, reloads = 0;
+  const sent: string[] = [], flags: unknown[] = [], timers: (() => void)[] = [], told: string[] = []; let fail = false, over = false, reloads = 0;
   const { notedLine: draw, notedAnswers } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { dispatchEvent: (event: { type: string }) => { told.push(event.type); } }, CustomEvent,
     window: { setTimeout: (run: () => void) => { timers.push(run); } } }) as Noted;
   // Forgotten, the service gives none of its words any more.
   const one = change("a", ["river"]), gone = change("a", null, { text: "" }), shown = (now: MemoryKept) => acts(draw([now], place));
   const { takeBack, keepAfterAll } = notedAnswers({ find: () => one, reload: async () => { reloads++; },
-    post: async path => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + (over ? -1 : 60_000)).toISOString() }; } });
+    post: async (path, body) => { sent.push(path); flags.push((body as { taken_back?: true }).taken_back); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + (over ? -1 : 60_000)).toISOString() }; } });
   await takeBack(one);
   assert.deepEqual([shown(gone), reloads, told, sent], [["again"], 1, ["molis-work:memory-changed"], ["/forget"]]);
+  assert.deepEqual(flags, [true], "taken back is not only forgotten: what was put away for it comes back");
   assert.equal(line(draw([gone], place)), "已撤销，没有记录"); assert.match(words(draw([gone], place)), /通知里别用感叹号/u, "which one can come back is still said");
   fail = true; await assert.rejects(keepAfterAll(one), /offline/); assert.deepEqual(shown(gone), ["again"]);
   fail = false; await keepAfterAll(one); assert.equal(sent.at(-1), "/forget/gone-1/undo"); assert.deepEqual(shown(one), ["everywhere", "undo"]);

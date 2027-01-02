@@ -4,7 +4,7 @@ import { ActionError, type ActionDefinition, type ActionSubject, type BoundActio
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
-import type { WorkPathAhead } from "@molis-ai/molis-work-contracts/services/work-line";
+import { WORK_LINE_UNDER_WAY_STATES, type WorkPathAhead } from "@molis-ai/molis-work-contracts/services/work-line";
 import { hostLog, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { readPersonPath } from "@molis-ai/molis-work-service-assistant";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
@@ -14,6 +14,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { descriptionFromSummary, keepProjectLine, readProjectArrival } from "./project-arrival.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
+import { projectStandingOf } from "./project-standing.js";
 import { requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -35,10 +36,9 @@ const KEEP_EVERY_MS = 60_000;
  * The line in a few facts: what the person's own page would show first, by the same order. A thing goes by its own name here, never by what it
  * asks: a proposal's words are for the page the person answers it on, and this is kept.
  */
-async function readLine(host: HostPersonEntry, home: string, project: LocalHostProjectReference, signal: AbortSignal): Promise<ProjectLine> {
+async function readLine(host: HostPersonEntry, home: string, project: LocalHostProjectReference, signal: AbortSignal): Promise<{ line: ProjectLine; underWay: boolean }> {
   const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal }), now = new Date();
-  const putOffs = withPersonNotices(home, false, ({ all }) => all.putOffs().filter(one => one.partition_id === project.project_id)) || [];
-  const { path, mainline, issues } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffs, now);
+  const { path, mainline, issues, table } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffsOf(home, project.project_id), now);
   const nameOf = matterNames(client, mainline.items);
   /** The matter it is in, by its name too where that is another one, and the other one an order puts it before or behind. */
   const about = async (title: string, item: string | undefined, other: string | undefined) => {
@@ -59,14 +59,18 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   // What was settled in a conversation on the way is told there: it carries the words that were approved, a whole command among them.
   const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), its = first && await about(first.title || matter || "", first.item_id, otherMatter(first.reason)), source = first && (first.asks[0]?.origin ?? first.event?.origin);
   const nothing = !first && !rows.length && !done && !issues.length;
-  return {
+  return { underWay: table.tasks.some(task => WORK_LINE_UNDER_WAY_STATES.includes(task.state)), line: {
     // Counted as the head of the line counts: what stopped for them. A day that went by is shown, and is no one waiting.
     read_at: now.toISOString(), waiting: path.now.filter(step => step.asks.length || step.event?.waiting).length, yours: path.now.length, past: done ? { title: done.title, at: done.occurred_at } : null, rows,
     now: first ? { title: first.title || matter || "", subjects: from(first.subject, first.item_id), reason: first.reason, ...its, open: openOf(matterPlaceOf(first)), ...(first.reason.code === "arrived" && first.event?.summary ? { said: first.event.summary } : {}),
       ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
     ...(issues.length ? { partial: true as const } : {}), ...(nothing ? await aboutOf(client) : {}),
-  };
+  } };
 }
+
+const readPutOffs = (home: string) => withPersonNotices(home, false, ({ all }) => all.putOffs()) || [];
+/** What the person put off in this project. */
+const putOffsOf = (home: string, projectId: string, all = readPutOffs(home)) => all.filter(one => one.partition_id === projectId);
 
 /** The matter this one waits for, or waits for it, now or once its time has come. */
 const firstOf = (to: WorkPathAhead["then"]) => to && (to.code === "after" ? to.first : otherMatter(to));
@@ -91,8 +95,15 @@ async function aboutOf(client: BoundActionClient): Promise<Pick<ProjectLine, "ab
   return about ? { about } : {};
 }
 
-/** Reads the open projects' lines. One at a time and once each: a reading asked for while one is under way is that one. */
+/**
+ * Reads the open projects' lines. One at a time and once each: a reading asked for while one is under way is that one. An open project where
+ * nothing was used or written since its line was read says what was kept, as a sleeping one does: a reading takes every plugin there, so reading
+ * them all whenever the list is looked at made each look cost more with every project that was open.
+ */
 export function createProjectLines(host: HostPersonEntry, home: string) {
+  /** How each project stood as its line was read; none where a next look reads it again whatever happened. */
+  const readAt = new Map<string, string>(), stands = projectStandingOf(host);
+  const standing = (project: LocalHostProjectReference, putOffs = readPutOffs(home)) => JSON.stringify([stands(project), putOffsOf(home, project.project_id, putOffs)]);
   const reading = new Map<string, Promise<boolean>>(), visited = new Set<string>();
   let turn: Promise<unknown> = Promise.resolve();
   const openProjects = () => host.projects().filter(project => project.state === "ready");
@@ -105,8 +116,11 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
       const open = host.observeProjectActivity(project, hold.signal);
       // Taken off as it begins: one that cannot be read is tried again once the person is in it again, not every minute.
       visited.delete(project.project_id);
-      const line = await readLine(host, home, project, AbortSignal.any([open, AbortSignal.timeout(READ_TIMEOUT_MS)]));
+      readAt.delete(project.project_id);
+      const stood = standing(project), { line, underWay } = await readLine(host, home, project, AbortSignal.any([open, AbortSignal.timeout(READ_TIMEOUT_MS)]));
       keepProjectLine(home, project.project_id, line);
+      // Work under way may end without writing there, and the personal space shows matters of the projects that joined it.
+      if (!line.partial && !underWay && project.project_id !== PERSONAL_SPACE_PROJECT_ID) readAt.set(project.project_id, stood);
       return true;
     } catch (error) {
       if (host.lifecycle() === "running" && openProjects().some(one => one.project_id === project.project_id)) hostLog.warn("home", "project_line_not_read", error, { project_id: project.project_id });
@@ -125,9 +139,12 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
 
   return {
     live: (): ReadonlySet<string> => new Set(openProjects().map(project => project.project_id)),
-    /** Reads again those of them that are open, or every open one, and answers which did not say. */
+    /** Reads again those of them that are open, or every open one, where something may have changed, and answers which did not say. */
     async readOpen(these?: ReadonlySet<string>): Promise<ReadonlySet<string>> {
-      const asked = openProjects().filter(project => !these || these.has(project.project_id)), answers = await Promise.all(asked.map(read));
+      const open = openProjects(), { projects } = readProjectArrival(home), putOffs = readPutOffs(home);
+      for (const id of readAt.keys()) if (!open.some(project => project.project_id === id)) readAt.delete(id);
+      const unchanged = (project: LocalHostProjectReference) => readAt.has(project.project_id) && projects[project.project_id]?.line && readAt.get(project.project_id) === standing(project, putOffs);
+      const asked = open.filter(project => !these || these.has(project.project_id)), answers = await Promise.all(asked.map(project => unchanged(project) || read(project)));
       return new Set(asked.filter((_, at) => !answers[at]).map(({ project_id }) => project_id));
     },
     /** The person's own page asked something of this project, which is open. */

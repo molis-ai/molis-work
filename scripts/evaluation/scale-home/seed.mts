@@ -23,6 +23,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { feedQueryActions, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { JELLY_ACTIONS, JELLY_ACTION_PERMISSIONS, JELLY_PLUGIN_ID, createJellyActionHandlers, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
+import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID, createLingguangActionHandlers, lingguangActions, type LingguangStore } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, createPagesActionHandlers, pagesActions, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, createTodoActionHandlers, localDate, todoActions, type TodoStore } from "@molis-ai/molis-work-plugin-todo";
@@ -30,7 +31,7 @@ import { startStandInModelServer, type StandInAnswer, type StandInRequest } from
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "../../../tests/fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedSourceService } from "../../../tests/fixtures/feed-library.js";
-import { openJellyStore, openPagesStore, openTodoStore } from "../../../tests/fixtures/plugin-home-stores.js";
+import { openJellyStore, openLingguangStore, openPagesStore, openTodoStore } from "../../../tests/fixtures/plugin-home-stores.js";
 import { EvaluationCliUsageError, assertIsolatedScratchHome, withIsolatedEvaluationHome } from "../home-guard.mjs";
 import { STAND_IN_DUMMY_TOKEN, configureIsolatedModelProvider } from "../stand-in-server.mjs";
 import { code, dayFrom, markdown, paragraph, person, place, seeded, title } from "./content.mts";
@@ -49,7 +50,7 @@ const plan = SCALE_PLANS[values.size as ScaleSize];
 const PROVIDER = "scale-stand-in", MODEL = "stand-in";
 const projectIdOf = (project: ProjectPlan) => `project-onboarding-00000000-0000-4000-8000-${String(project.key).padStart(12, "0")}`;
 const REPEATS: readonly RecurrenceRule[] = [{ unit: "day", every: 1 }, { unit: "week", every: 1, weekdays: [5] }, { unit: "week", every: 2, weekdays: [1, 3] }, { unit: "month", every: 1, day: { on: "date", date: 15 } }];
-const PERSONAL_PLUGINS = ["todo", "jelly", "pages", "feed", "inbox"] as const;
+const PERSONAL_PLUGINS = ["todo", "jelly", "lingguang", "pages", "feed", "inbox"] as const;
 interface Space { readonly id: string; readonly name: string; readonly plan: SpacePlan }
 const spaces: readonly Space[] = [{ id: PERSONAL_SPACE_PROJECT_ID, name: "personal", plan: plan.personal }, ...plan.projects.map(project => ({ id: projectIdOf(project), name: project.name, plan: project }))];
 
@@ -82,10 +83,11 @@ function closedSpace(home: string, { id, plan: size }: Space) {
   };
   const never = () => { throw new Error("The seed asks no model and imports no file"); };
   if (size.todos) { const todo = keep(openTodoStore(home, undefined, id)); register(TODO_PLUGIN_ID, TODO_ACTIONS, createTodoActionHandlers({ ...ownPartitionStores<TodoStore>(run => run(todo)) })); }
-  if (size.events || size.series || size.notes) { const jelly = keep(openJellyStore(home, id)); register(JELLY_PLUGIN_ID, JELLY_ACTIONS, createJellyActionHandlers({ read: run => jelly.read(run), write: async run => jelly.write(run) }, { invalidate() {} })); }
+  if (size.events || size.series) { const jelly = keep(openJellyStore(home, id)); register(JELLY_PLUGIN_ID, JELLY_ACTIONS, createJellyActionHandlers({ read: run => jelly.read(run), write: async run => jelly.write(run) }, { invalidate() {} })); }
+  if (size.notes) { const ideas = keep(openLingguangStore(home, id)); register(LINGGUANG_PLUGIN_ID, LINGGUANG_ACTIONS, createLingguangActionHandlers({ ...ownPartitionStores<LingguangStore>(run => run(ideas)), modelAvailability: never })); }
   if (size.pages) { const pages = keep(openPagesStore(home, id)); register(PAGES_PLUGIN_ID, PAGES_ACTIONS, createPagesActionHandlers({ ...ownPartitionStores<PagesStore>(run => run(pages)), modelAvailability: never, prepareImport: never })); }
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: id, audience: "user", principal: { kind: "human", entry: "workbench" },
-    permissions: [...TODO_ACTION_PERMISSIONS, ...JELLY_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS] };
+    permissions: [...TODO_ACTION_PERMISSIONS, ...JELLY_ACTION_PERMISSIONS, ...LINGGUANG_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS] };
   return { client: bindActionClient(actions, () => caller), close() { for (const store of opened) store.close(); } };
 }
 
@@ -110,7 +112,7 @@ async function fillSpace(client: BoundActionClient, { id, plan: size }: Space): 
     await client.invoke(jellyActions.createSeries, { series: { title: `例会 · ${title(random, index)}`, start_date: dayFrom(anchor, -random.below(180)), start_time: 540 + 30 * random.below(16), rule: random.one(REPEATS) } });
   }
   for (let index = 0; index < size.notes; index += 1) {
-    await client.invoke(jellyActions.saveNote, { title: title(random, index), body: markdown(random, 1 + random.below(3)), day: random.chance(0.7) ? dayFrom(anchor, -random.below(300)) : null });
+    await client.invoke(lingguangActions.create, { title: title(random, index), body: markdown(random, 1 + random.below(3)) });
   }
   for (let index = 0; index < size.pages; index += 1) {
     // One in a hundred is a long one.
@@ -265,7 +267,7 @@ await runWithLocale("zh", () => withIsolatedEvaluationHome({ requestedHome: join
         const client = await reading.clientOf(space.id), rows: Partial<Record<keyof SpacePlan, number>> = {
           todos: await count(cursor => client.invoke(todoActions.list, { view: "all", ...(cursor ? { cursor } : {}) })) + await count(cursor => client.invoke(todoActions.list, { view: "closed", ...(cursor ? { cursor } : {}) })),
           pages: await count(cursor => client.invoke(pagesActions.list, cursor ? { cursor } : {})),
-          ...(space.plan.notes ? { notes: await count(cursor => client.invoke(jellyActions.notes, cursor ? { cursor } : {})) } : {}),
+          ...(space.plan.notes ? { notes: await count(cursor => client.invoke(lingguangActions.list, cursor ? { cursor } : {})) } : {}),
           ...(space.plan.feed_items ? { feed_items: await count(cursor => client.invoke(feedQueryActions.snapshot, { page_size: 100, ...(cursor ? { cursor } : {}) })) } : {}),
         };
         for (const [kind, found] of Object.entries(rows)) if (found !== space.plan[kind as keyof SpacePlan]) throw new Error(`${space.name}: ${found} ${kind}, planned ${space.plan[kind as keyof SpacePlan]}`);

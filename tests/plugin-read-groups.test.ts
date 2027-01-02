@@ -83,11 +83,11 @@ test("a malformed Manifest is refused as a Manifest, never by a TypeError from t
 });
 
 // PWA-148 (moved here from the Schedule task grant tests): the read groups the five plugins declare, as the batch decided them (§3.2,
-// 2026-11-05): 日程 is Jelly's calendar, not notes. Each Manifest is accepted as it is read.
+// 2026-11-05): 日程 is Jelly's calendar. Each Manifest is accepted as it is read.
 const MANIFESTS: Record<string, PluginManifest> = { todo: todoManifest, inbox: inboxManifest, goals: goalsManifest, jelly: jellyManifest, schedule: scheduleManifest };
 const EXPECTED: Record<string, Record<string, string>> = {
   todo: { todo: "待办" }, inbox: { inbox: "来信" }, goals: { goals: "目标" },
-  jelly: { calendar: "日历", notes: "随手记" }, schedule: { tasks: "定时" },
+  jelly: { calendar: "日历" }, schedule: { tasks: "定时" },
 };
 
 test("PWA-148 the five plugins declare their read groups, and each Manifest is accepted as it is read", () => {
@@ -107,13 +107,9 @@ test("PWA-148 the five plugins declare their read groups, and each Manifest is a
   }
 });
 
-test("PWA-148 日程 is Jelly's calendar: notes, and what is set to run on time, are groups of their own", () => {
+test("PWA-148 日程 is Jelly's calendar, and what is set to run on time is a group of its own", () => {
   const jelly = new Map(jellyManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
   assert.deepEqual([...jelly.get("calendar")!].sort(), ["jelly.calendar.list", "jelly.item.get", "jelly.item.subject.read"]);
-  for (const id of ["jelly.note.days", "jelly.note.list", "jelly.note.get", "jelly.note.subject.read", "jelly.content.read"]) {
-    assert.ok(jelly.get("notes")!.includes(id), `${id} is a note read`);
-    assert.ok(!jelly.get("calendar")!.includes(id), `and not in the calendar`);
-  }
   assert.deepEqual([...scheduleManifest.read_groups![0]!.actions].sort(), [scheduleActions.list, scheduleActions.get, scheduleActions.entries, scheduleActions.subject].map(action => action.capability_id).sort());
 });
 

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { memorySceneTaxonomy, onPluginChanged, watchPluginManifests, PREINSTALLED_LIST, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
+import { existingPartitionPluginHost, memorySceneTaxonomy, onPluginChanged, watchPluginManifests, PREINSTALLED_LIST, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
@@ -26,6 +26,7 @@ import { projectMembership } from "../apps/local-host/dist/project-plugin-state.
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
+import { memoryRuntimePolicy } from "../apps/local-host/dist/memory/memory-runtime-policy.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
@@ -233,6 +234,43 @@ test("a failed round still announces its changes and a later callback announces 
   resume.resolve();
   await later;
   assert.equal(changes, 2);
+});
+
+// PR 5084's shared test Home: each plugin of a closing project told three times that the Home's plugins changed, and every time all that the
+// other open projects run was read again, so closing 18 projects read the database two million times.
+test("closing a project is one change of the Home's plugins, however many plugins it stops and whatever else is open", async t => {
+  const { home, host, project, request } = await serveHomeRuntime(t);
+  const open = async (title: string) => {
+    const one = await project(title);
+    assert.equal((await request(`/projects/${one.project_id}/`)).status, 200);
+    return one;
+  };
+  const kept = await open("Stays open"), closing = await open("Closes");
+  const running = (projectId: string) => existingPartitionPluginHost(home)!.platforms(projectId).length;
+  const before = running(kept.project_id);
+  assert.ok(running(closing.project_id) > 1, "several plugins stop with it");
+  const seen: number[] = [];
+  t.after(onPluginChanged(() => seen.push(running(closing.project_id))));
+  assert.equal(await host.closeProject(closing.reference), true);
+  assert.deepEqual(seen, [0], "told once, when all of them have stopped");
+  assert.equal(running(kept.project_id), before);
+});
+
+test("the memory policy of a Home reads its plugins again for a change of that Home only", async t => {
+  const home = join(tmpdir(), "memory-policy-home"), other = join(tmpdir(), "memory-policy-other-home");
+  let reads = 0;
+  const scene = { ...feed.manifest, plugin_uuid: testPluginUuid("policy"), memory_scene: "policy-notes", judgment_uses: [] };
+  let declared: PluginManifest[] = [];
+  t.after(watchPluginManifests({ alive: () => true, knownPluginIds: () => [], effectiveManifests: () => { reads++; return declared; } }, null, home));
+  const scenes: unknown[] = [];
+  t.after(memoryRuntimePolicy(() => undefined, undefined, home).watchPolicy!(policy => { scenes.push(policy); }));
+  const before = reads;
+  pluginChanged(other);
+  assert.equal(reads, before, "another Home's change reads nothing here");
+  declared = [scene];
+  pluginChanged(home);
+  assert.equal(reads, before + 1);
+  assert.equal(scenes.length, 1, "its own new scene reaches the running policy at once");
 });
 
 test("SPC-C08 a failed membership enable recovers on the existing project page, leaving an unrelated crash alone", async t => {

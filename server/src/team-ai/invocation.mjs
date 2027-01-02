@@ -1,3 +1,4 @@
+import {proofRevoked} from '../ai-gateway/admission.mjs';
 import {sha256Text} from '../team-content.mjs';
 import { teamChatTask } from '../ai-gateway/task-context.mjs';
 import {
@@ -8,7 +9,7 @@ import {
   executeHoldRequest,
   renewHold,
 } from '../ai-gateway/billing-client.mjs';
-import {DEFAULT_MANAGED_MODEL, effectiveMaxOutput, validateTaskMetadata} from '../ai-gateway/budget.mjs';
+import {DEFAULT_MANAGED_MODEL, effectiveMaxOutput, planBalanceDowngrade, validateTaskMetadata} from '../ai-gateway/budget.mjs';
 import {deriveAttemptId, isValidGatewayId} from '../ai-gateway/identity.mjs';
 import {LedgerConflictError, gatewayEnvName, readLedgerRow, writeLedger, ZERO_LEDGER_AMOUNTS} from '../ai-gateway/ledger.mjs';
 import {measureInputBytes, measureMessageBytes, meterUsage, parseOfficialUsage} from '../ai-gateway/metering.mjs';
@@ -83,6 +84,11 @@ export class TeamAIInvocation {
     const cancel = new URL(request.url).pathname === '/cancel';
     if (cancel) this.controller?.abort();
     const op = this.enqueue(async () => {
+      if (new URL(request.url).pathname === '/discard') {
+        const state = await this.store.get('op');
+        if (state?.phase === 'done' && sameAccess(state.proof, body.proof)) await this.discard(state);
+        return reply({});
+      }
       if (cancel) {
         const old = await this.store.get('op');
         if (!old) await this.saveCompleted({failure:fail(cancelled())});
@@ -137,6 +143,7 @@ export class TeamAIInvocation {
     const state = await this.store.get('op');
     if (!state || state.phase === 'expired') return;
     if (state.phase === 'done') {
+      if (state.cleanupPending) await this.discard(state);
       if (state.expiresAt === undefined) return;
       if (state.expiresAt > Date.now()) await this.store.setAlarm(state.expiresAt);
       else await this.expire(state);
@@ -152,7 +159,7 @@ export class TeamAIInvocation {
     }
   }
 
-  async reserve(state) {
+  async reserve(state, rawByteLength) {
     try {
       const holdResult = await executeHoldRequest(this.env, state.holdRequest);
       const hold = holdResult?.hold;
@@ -168,6 +175,25 @@ export class TeamAIInvocation {
       await this.save(state);
     } catch (error) {
       if (error instanceof BillingInsufficientError) {
+        // Alarm recovery has no prompt. A reduced request is replayed verbatim.
+        if (error.available != null && rawByteLength !== undefined && !state.downgraded) {
+          const plan = planBalanceDowngrade({
+            availableUnits:error.available, rawByteLength, maxOutputTokens:state.effectiveMaxOutput,
+            pricing:teamPricing(state.logicalModel), promptId:state.promptId, thinking:false,
+          });
+          if (plan.ok && plan.allowedOut < state.effectiveMaxOutput) {
+            state.downgraded = true;
+            state.effectiveMaxOutput = plan.allowedOut;
+            state.estimatedOutputTokens = String(plan.allowedOut);
+            state.holdAmount = plan.quote.holdCredits;
+            state.holdRequest = {
+              key:state.referenceId + '.reduced',
+              body:{...state.holdRequest.body, amount:state.holdAmount},
+            };
+            await this.save(state);
+            return this.reserve(state);
+          }
+        }
         const failure = new GatewayError(402, 'TEAM_AI_CREDITS_INSUFFICIENT');
         this.applyFailure(state, failure);
         await this.complete(state);
@@ -260,20 +286,7 @@ export class TeamAIInvocation {
   }
 
   async proofRevoked(proof) {
-    if (!proof || typeof proof !== 'object' || typeof proof.space !== 'string'
-        || typeof proof.userId !== 'string' || !proof.versions || typeof proof.versions !== 'object') {
-      return true;
-    }
-    const rows = await this.env.DB.prepare(
-      'SELECT scope, version FROM team_revocations WHERE space=? AND user_id=?',
-    ).bind(proof.space, proof.userId).all();
-    const current = new Map((rows?.results ?? []).map(row => [row.scope, row.version]));
-    for (const [scope, expected] of Object.entries(proof.versions)) {
-      if (!Number.isSafeInteger(expected)) return true;
-      const actual = current.get(scope);
-      if (actual !== undefined && actual !== expected) return true;
-    }
-    return false;
+    return proofRevoked(this.env.DB, proof);
   }
 
   /**
@@ -577,7 +590,7 @@ export class TeamAIInvocation {
       };
       await this.save(state);
     }
-    if (state.phase === 'reserve') await this.reserve(state);
+    if (state.phase === 'reserve') await this.reserve(state, inputBytesOf(prompt, system));
     let failure = null;
     const deferred = {error:null};
     if (state.phase === 'held') {
@@ -596,7 +609,8 @@ export class TeamAIInvocation {
         keepAlive = this.startKeepAlive(state);
         let result;
         try {
-          result = await inference(this.env, 'run', modelInput, state.referenceId, signal);
+          const input = state.downgraded ? {...modelInput, maxOutputTokens:state.effectiveMaxOutput} : modelInput;
+          result = await inference(this.env, 'run', input, state.referenceId, signal);
           if (signal.aborted) throw cancelled();
         } catch (error) {
           failure = signal.aborted ? cancelled() : error;
@@ -748,6 +762,18 @@ export class TeamAIInvocation {
       this.store.put('op', {...result, phase:'done', expiresAt}),
       this.store.setAlarm(expiresAt),
     ]);
+  }
+
+  async discard(state) {
+    if (!state.reference) return;
+    // Persist the replay veto before D1 cleanup so an interrupted delete can be retried by alarm.
+    state.failure = fail(new GatewayError(403,'TEAM_ACCESS_CHANGED'));
+    state.cleanupPending = true;
+    await this.save(state);
+    await deleteResult(this.env.DB,state.reference);
+    delete state.cleanupPending;
+    delete state.reference;
+    await this.store.put('op',state);
   }
 
   async expire(state) {

@@ -1,5 +1,5 @@
-/** Jelly's personal calendar and notes, one row per entry. Calendar days are YYYY-MM-DD civil dates; times are minutes after midnight. */
-import type { OtherEditMark, RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+/** Jelly's calendar, one row per entry. Calendar days are YYYY-MM-DD civil dates; times are minutes after midnight. */
+import type { RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
 
 export const JELLY_PLUGIN_ID = "180d8725-84a4-4575-b313-1b2bc156db5b";
 /**
@@ -24,15 +24,8 @@ export interface JellySeries extends Omit<JellyItem, "completed_at"> {
 }
 /** One day's entry as the calendar shows it: a one-off item, or a series' occurrence (`series_id` and `original_date` set). */
 export interface JellyOccurrence extends JellyItem { series_id: string | null; original_date: string | null }
-/**
- * A plain-text or Markdown note, kept for a day or on its own. A save made on an older read merges by line (roadmap item
- * 75): `body_marks` are the lines another writer put in that the person had not seen, kept right after the person's
- * version (each write keeps only those still in the body), and `other_title` is another writer's title when both changed
- * it differently (cleared by the person's next title save). Neither is written into the title or body.
- */
-export interface JellyNote { id: string; title: string; body: string; day: string | null; revision: number; created_at: string; updated_at: string; other_title: string | null; body_marks: OtherEditMark[] }
-export type JellyRestoreRows = { categories?: JellyCategory[]; items?: JellyItem[]; series?: JellySeries[]; notes?: JellyNote[] };
+export type JellyRestoreRows = { categories?: JellyCategory[]; items?: JellyItem[]; series?: JellySeries[] };
 /** Pass the receipt returned by the removing action back to restore, including checks for rows it modified in place. */
 export type JellyRestoreReceipt = JellyRestoreRows & { modified?: { kind: "item" | "series"; id: string; digest: string }[] };
 /** What a change that made or edited rows replaced. `after` names every row it wrote as it left it (null: gone); one with no row here was made by it. */
-export type JellyUndoReceipt = JellyRestoreRows & { after: { kind: "category" | "item" | "series" | "note"; id: string; digest: string | null }[] };
+export type JellyUndoReceipt = JellyRestoreRows & { after: { kind: "category" | "item" | "series"; id: string; digest: string | null }[] };

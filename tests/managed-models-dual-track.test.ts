@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ModelProviderStore, bindManagedAccount, managedInferenceLease, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
@@ -221,7 +221,10 @@ test("team space on the managed track calls the team gateway route with the team
   withCloudOrigin(t);
   const home = makeHome(t, teamStorageSpace("https://auth.test", "app", "team-1"));
   bindLease(home, t, "bob");
-  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
+  assert.equal(readManagedPreferences(home).active_track, "managed");
+  assert.throws(() => saveManagedPreferences(home, { active_track: "byok" }), { code: "actions.forbidden" });
+  assert.equal(hostCompleteText({ homeDirectory: home, selection: { provider_id: "alice", model_id: "own" } }), undefined);
+  saveManagedPreferences(home, { model_id: "molis/deepseek-v4-pro" });
   const { calls, resolveInference } = fakeResolver(answer);
   const complete = hostCompleteText({ homeDirectory: home, resolveInference });
   assert.ok(complete);
@@ -230,6 +233,39 @@ test("team space on the managed track calls the team gateway route with the team
   assert.equal(calls[0].endpoint, "https://sync.example.test/v1/ai/team/team-1/chat/completions");
   assert.equal(calls[0].model, "molis/deepseek-v4-pro");
   assert.equal(calls[0].resolveCredential("molis-account-session"), "token-bob");
+});
+
+test("a space switch keeps the original payer and never borrows a provider on team refusal", async t => {
+  withCloudOrigin(t);
+  const local = makeHome(t);
+  const personal = makeHome(t, personalStorageSpace("https://auth.test", "app", "alice"));
+  const team = makeHome(t, teamStorageSpace("https://auth.test", "app", "research"));
+  const second = makeHome(t, teamStorageSpace("https://auth.test", "app", "sales"));
+  const { calls, resolveInference } = fakeResolver(answer);
+  for (const home of [local, personal, team, second]) {
+    bindLease(home, t);
+    addKeylessByokProvider(home);
+  }
+  for (const home of [local, personal]) {
+    saveManagedPreferences(home, { active_track: "byok" });
+    const complete = hostCompleteText({ homeDirectory: home, resolveInference });
+    assert.ok(complete);
+    const pending = complete("my notes");
+    const send = hostCompleteText({ homeDirectory: team, resolveInference });
+    assert.ok(send);
+    await Promise.all([pending, send("team notes")]);
+    assert.equal(readManagedPreferences(home).active_track, "byok");
+    assert.equal(await complete("my notes again"), "ok");
+    assert.equal(hostCompleteText({ homeDirectory: team, selection: { provider_id: "ollama", model_id: "llama-local" } }), undefined);
+  }
+  assert.equal(calls.filter(call => call.endpoint.startsWith("http://127.0.0.1:11434/")).length, 4);
+  assert.equal(calls.filter(call => call.endpoint.includes("/team/research/")).length, 2);
+  const refusal = fakeResolver(() => { throw Object.assign(new Error("Insufficient credits"), { status: 402 }); });
+  const send = hostCompleteText({ homeDirectory: second, resolveInference: refusal.resolveInference });
+  assert.ok(send);
+  await assert.rejects(send("sales notes"), { code: "model_provider.credits_insufficient",
+    text_key: "workbench.settings-models.managed-low-credits", details: { status: 402 } });
+  assert.deepEqual(refusal.calls.map(call => call.endpoint), ["https://sync.example.test/v1/ai/team/sales/chat/completions"]);
 });
 
 test("managed track 402 stays on managed and never silently falls back to a configured BYOK provider", async t => {

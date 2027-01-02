@@ -61,7 +61,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   let stage: SuggestionStage | undefined, open = false, loading: Promise<SuggestionProgram> | undefined;
   /** What became of one, in its place until the list is closed. */
   const settled = new Map<string, Settled>();
-  const asked = new Map<string, number>();
+  const asked = new Map<string, number>(), before = new Set<string>();
   const listeners = new Set<() => void>(), told = () => { for (const run of listeners) run(); };
   const at = (path: string) => host.route(`/api/assistant/proactive${path}`), post = <T>(path: string, body: object) => molisWorkRequest<T>(at(path), { method: "POST", body });
   const change = <T = { ok: true }>(body: ProactiveChange) => post<T>("/change", body);
@@ -121,14 +121,21 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       do {
         stale = false; readAt = Date.now();
         try {
-          const before = list;
+          const held = list;
           const now = await molisWorkRequest<ProactiveStanding | { same: true }>(at(known && `?known=${known}`));
-          if (before !== list) { stale = true; continue; } // Start overtook this read.
+          if (held !== list) { stale = true; continue; } // Start overtook this read.
           if (!("same" in now)) ({ suggestions: list, project, known } = now);
           failed = false;
         } catch { failed = true; }
       } while (stale);
-    })().finally(() => { reading = undefined; told(); speakUp(); });
+    })().finally(() => { reading = undefined; told(); speakUp(); see(); });
+  };
+  /** What stands in the open list is before the person: said once, so that one they never saw is not taken for one they left. */
+  const see = () => {
+    const ids = open ? list.filter(one => one.unseen && !one.resume && !before.has(one.suggestion_id)).map(one => one.suggestion_id) : [];
+    if (!ids.length) return;
+    for (const id of ids) before.add(id);
+    void change({ do: "seen", suggestion_ids: ids }).catch(() => { for (const id of ids) before.delete(id); /* Said again the next time it is read. */ });
   };
   const readSoon = () => { if (!late) late = setTimeout(() => void read(false), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
   let covered = false, arriving = false, returned = false, meanwhile = false, again: ReturnType<typeof setTimeout> | undefined, toldAt = 0, restsUntil = 0;
@@ -188,13 +195,14 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   });
   const note = (id: string, words: string, button = "", mark: "check" | "info" = "check"): StackItem => ({ id, title: words, note: true,
     draw: () => `<p class="work-stack-done" data-suggestion-done data-work-stack-note="${escapeHtml(id)}">${icon(mark)}<span id="${escapeHtml(`note-${id}`)}" title="${escapeHtml(words)}">${escapeHtml(words)}</span>${button}</p>` });
-  const row = (own: string, title: string, from: string): StackItem => {
+  /** `ahead`: said in the place of `from` while the row is closed. Open, what it says stands under it. */
+  const row = (own: string, title: string, from: string, ahead = from): StackItem => {
     const id = `suggestion:${own}`;
-    return { id, title, subject: { kind: SUGGESTION, id: own }, about: { kind: SUGGESTION, id: own }, draw: open => renderStackItem({ id, title, owner: { name: "", glyph: "assistant", hue: "" }, open, from, stays: true }) };
+    return { id, title, subject: { kind: SUGGESTION, id: own }, about: { kind: SUGGESTION, id: own }, draw: open => renderStackItem({ id, title, owner: { name: "", glyph: "assistant", hue: "" }, open, from: open ? from : ahead, stays: true }) };
   };
   return {
     items() {
-      const standing = list.filter(one => !settled.has(one.suggestion_id)).map(one => row(one.suggestion_id, one.words, one.kind.name));
+      const standing = list.filter(one => !settled.has(one.suggestion_id)).map(one => row(one.suggestion_id, one.words, one.kind.name, one.draft && t.text("workbench.suggestions.has-draft")));
       const over = [...settled].map(([id, { words, undo, later }]) => note(`suggestion:${id}`, words, (later ? `<button type="button" class="work-stack-open" aria-describedby="${escapeHtml(`note-suggestion:${id}`)}" data-suggestion-later="${escapeHtml(id)}">${t("workbench.suggestions.later")}</button>` : "") + (undo ? `<button type="button" class="work-stack-open" aria-describedby="${escapeHtml(`note-suggestion:${id}`)}" data-suggestion-undo="${escapeHtml(id)}">${t("workbench.mainline.undo")}</button>` : "")));
       const unread = failed && open ? [note("suggestions:failed", t.text("workbench.suggestions.failed"), `<button type="button" class="work-stack-open" data-suggestion-again>${t("workbench.suggestions.again")}</button>`, "info")] : [];
       const offer = project && !settled.has(project.card_id) ? [row(project.card_id, projectWords(project), t.text("workbench.suggestions.project"))] : [];

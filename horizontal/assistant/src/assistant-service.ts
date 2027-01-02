@@ -627,12 +627,13 @@ function wireAssistantCollaborators(
     },
     start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
   const stop = (work: StoredWork) => controlAssistantWork(work, { kind: "stop" }, { ...w.controlPorts(), alone: true });
+  /** The Skills named for a round nobody typed are read as the person's own choice is, with what that brings: a name alone tells the model nothing. */
+  const startWithMethods: HostedPlacePorts["start"] = async (work, text, asked, context, intent, caller) => {
+    const { chosen, categories, bindings, handoff } = await materials.chosenMethods(work, asked);
+    return hostStarted(() => dispatcher.dispatch(work, text, chosen, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, { ...intent, connector_categories: categories, ...(bindings ? { bindings } : {}) }, handoff));
+  };
   const scheduled = createScheduledWorks({ ...hosted, store, takers: ports.takers, reviews: async () => (await ports.host()).reviews, letAhead: (...args) => delegations.letAhead(...args), partsAsk: work => delegations.partsAsk(work),
-    // The Skills named for it are read as the person's own choice is, with what that brings.
-    start: async (work, text, asked, context, intent, caller) => {
-      const { chosen, categories, bindings, handoff } = await materials.chosenMethods(work, asked);
-      return hostStarted(() => dispatcher.dispatch(work, text, chosen, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, { ...intent, connector_categories: categories, ...(bindings ? { bindings } : {}) }, handoff));
-    }, stop: async work => { await stop(work); }, skills: async project => await ports.methods?.skills(project) ?? [],
+    start: startWithMethods, stop: async work => { await stop(work); }, skills: async project => await ports.methods?.skills(project) ?? [],
     reportTo: (...args) => { if (!ports.scheduledReport) throw assistantErrors.invalid("This Host binds no round reports", { key: "common.error.unavailable" }); return ports.scheduledReport.reportTo(...args); },
     stillReads: (...args) => ports.scheduledReport?.stillReads(...args) ?? false, pluginTitle: id => ports.pluginTitle?.(id) }), forPlugins: HostedPlacePorts = { ...hosted,
     asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
@@ -642,11 +643,12 @@ function wireAssistantCollaborators(
   const gate = store.proactiveGate(actorId, () => ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   // One an earlier Host left under way did not go on, and is not made up for.
   gate.endOpen();
-  const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
+  gate.tidyDrafts();
+  const looks: ProactiveLooks = createProactiveLooks({ ...hosted, start: startWithMethods, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changes: async (project, since) => await ports.proactive?.changes(project, since) ?? null, byHand: async (project, since) => await ports.proactive?.byHand(project, since) ?? [],
-    ownChanges: (projectId, since) => ports.proactive?.ownChanges(projectId, since) ?? [], keptFromAi: (work, subject) => ports.keptFromAi?.(workPartition(work), subject) ?? false,
+    ownChanges: (projectId, since) => ports.proactive?.ownChanges(projectId, since) ?? [],
     settleUse: () => usage.today(),
-    reads: work => onlyReads(work), judge: work => ports.judge?.(work), stop: async work => { await stop(work); },
+    reads: work => onlyReads(work), keptFromAi: (projectId, { kind, id }) => ports.keptFromAi?.(projectId, { kind, id }) ?? false, judge: work => ports.judge?.(work), stop: async work => { await stop(work); },
     erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },
     apart: run => { void hostStarted(run).catch(error => { if (!background.signal.aborted) hostLog.warn("assistant", "earlier_look_kept", error); }); } });
   // Switched off, whoever changed it: what is under way ends at once.

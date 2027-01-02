@@ -29,6 +29,10 @@ It is marked done, and what it was to bring about is not there.
 - It was closed because it is no longer wanted.
 - The missing part was dropped on purpose.
 
+## What to have ready
+
+The missing part, when it is something written and the sources say what belongs in it. A missing approval, file or measurement cannot be written ahead: then there is nothing to have ready.
+
 ## When they say go
 
 1. Look once more, also under another name.

@@ -631,7 +631,8 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     [text("workbench.suggestions.title"), `<style>${SUGGESTION_STYLES}</style><div class="work-line-input" style="position:relative;height:42px;margin-bottom:14px"><div class="suggestion-up" style="bottom:0">${renderSpeakUp(text("workbench.proactive.example"), 1)}</div></div>${
       pile(renderStackItem({ id: "suggestion", title: text("workbench.proactive.example"), owner: { name: "", glyph: "sparkles", hue: "" }, from: text("workbench.proactive.example-kind"), open: true, stays: true })
         .replace('<div class="work-stack-object" data-work-stack-object></div>', `<div class="work-stack-object suggestion-slot">${renderSuggestion({ suggestion_id: "s", project_id: "p", said_at: "2026-12-30T09:00:00.000Z", unspoken: false, kind: SAMPLE_KIND, words: "", first_step: text("workbench.catalog-board.line.suggestion-step"),
-          sources: [{ subject: { kind: "sample", id: "1" }, title: e.quote.title, quote: e.quote.note ?? e.quote.stateLabel }, { subject: { kind: "sample", id: "2" }, title: e.talk.title }], occasions: [] }, {})}</div>`))}`],
+          sources: [{ subject: { kind: "sample", id: "1" }, title: e.quote.title, quote: e.quote.note ?? e.quote.stateLabel }, { subject: { kind: "sample", id: "2" }, title: e.talk.title }], occasions: [],
+          draft: { title: e.exported.title, text: "", missing: [e.merge.title], changed: [e.quote.title], next_step: text("workbench.catalog-board.line.suggestion-step"), written_at: "2026-12-30T09:00:00.000Z" } }, {})}</div>`))}`],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [
     listName(id), `<section class="work-lists"><div class="work-lists-body"><div class="work-list" data-wl-list="${id}">${listRows(id)}</div></div></section>`,

@@ -60,8 +60,8 @@ test("121-2 (the parts): what the circle opens is one flat list, a row each with
     const stack = part(main(frame(locale)), "wl-stack");
     assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "export", "merge", "look", "suggestion"], locale);
     assert.deepEqual([...stack.matchAll(/data-work-stack-see aria-expanded="(true|false)"/gu)].map(match => match[1]), ["true", "true", "false", "false", "true"]);
-    // What the Assistant says by itself: what it rests on, what Start does first and the three answers, and the line that speaks up.
-    assert.deepEqual([...stack.matchAll(/data-suggestion="([a-z:0-9]+)"/gu)].map(match => match[1]), ["open:0", "open:1", "start", "skip", "mute"]);
+    // What the Assistant says by itself: what it rests on, what it wrote ahead and its copy, what Start does first and the three answers, and the line that speaks up.
+    assert.deepEqual([...stack.matchAll(/data-suggestion="([a-z:0-9]+)"/gu)].map(match => match[1]), ["open:0", "open:1", "draft", "copy", "start", "skip", "mute"]);
     assert.match(stack, /class="suggestion-up"[^]*data-suggestion-see/u);
     const [direct, asked, row] = stack.split('<article class="work-stack-card"').slice(1) as [string, string, string];
     // The question is answered in the list: the same decision as on the event's card (the page's one handler for [data-task-decision]), each answer with its digit.

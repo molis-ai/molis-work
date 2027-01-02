@@ -29,6 +29,10 @@ The same fact is written differently in two places that are both in use.
 - The difference is only wording, rounding or time zone.
 - The person is editing one of them now.
 
+## What to have ready
+
+The passage as it should read, ready to take the place of the old one, for each place that carries the outdated fact. Above it, the old wording struck through (`~~old~~`). Change only the fact, and leave every other word.
+
 ## When they say go
 
 1. Read both again. If they agree by now, say so and stop.

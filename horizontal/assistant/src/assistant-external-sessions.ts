@@ -166,12 +166,14 @@ export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "list
  * What a material the person sent may do in the rounds after: a text the person gave as their own copy stays, and so does what a sub-task was
  * handed (the Assistant's own surface: only a hand-out names it); one an owner has stays for as long as that owner lets the person read it. A
  * Skill or capability picked for this message is picked for no other: the next round is told it no longer holds. The rest is lent to its round alone: an outside session's content (S-sessions-untrusted-text),
- * the person's terminal, words nobody saved or sent, and a page's copy of something that names no owner to ask again.
+ * the person's terminal, words nobody saved or sent, a page's copy of something that names no owner to ask again, and what the Assistant wrote ahead
+ * from the overview of another space or from no object at all.
  */
 export function afterItsRound(material: ReadMaterial, stood: Stood): Pick<AgentTextMaterial, "quotes" | "during_round" | "told_once" | "this_round_only"> {
-  const { source, object, file_attachment } = material;
+  const { source, object, file_attachment, drawn_from } = material;
   if (isExternalSessionMaterial(material) || material.terminal || material.draft) return { this_round_only: true };
   if (object) return { ...quoting([object]), ...stood(object), told_once: true };
+  if (drawn_from) return drawn_from.length && drawn_from.every(({ space }) => space === undefined) ? { ...quoting(drawn_from), told_once: true } : { this_round_only: true };
   if (file_attachment) return { quotes: [file_attachment], told_once: true };
   if (material.method) return {};
   return source && source.surface !== "assistant" && (source.plugin_id || !material.url) ? { this_round_only: true } : { told_once: true };

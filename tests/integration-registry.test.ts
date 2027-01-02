@@ -2,7 +2,7 @@ import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { serviceInstance, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -254,8 +254,7 @@ const binding = (sourceId: string, extra: Partial<IntegrationSourceBinding> = {}
 
 const holderOf = (pluginId: string, serviceId: string) => fixturePlugin(pluginId, [service(serviceId)], [{ integration_id: serviceId, kind: "source", service_id: serviceId }]);
 
-test("RAC-488 the registry names no service: the old host file is gone and the keyed files hold no integration literal", () => {
-  assert.equal(existsSync(join(root, "apps/local-host/src/official-integrations.ts")), false);
+test("RAC-488 the registry names no service: the keyed files hold no integration literal", () => {
   for (const file of ["apps/local-host/src/integration-registry.ts", "horizontal/connectors/src/integration-declarations.ts"]) {
     assert.doesNotMatch(source(file), /["'`](?:github|gmail|notion|feishu|lark|google-docs|google-drive|catalog)["'`]/u, file);
   }

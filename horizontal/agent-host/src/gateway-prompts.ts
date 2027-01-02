@@ -284,6 +284,8 @@ export const TOOL_PROMPTS = {
     "This run has no authorized directory for a file check."),
   waitStep: internalPrompt("system:agent-host", "tool.wait.step",
     "This round holds no step to wait on, so nothing was registered. List a step with board-plan, take it up with board-open and its id as node, then register the wait again."),
+  waitLater: internalPrompt("system:agent-host", "tool.wait.later",
+    "Whether this run may check that could not be read just now, so nothing was registered. Register the wait again."),
   waitAuthority: internalPrompt("system:agent-host", "tool.wait.authority",
     "The run no longer has permission to check this condition."),
   childDispatch: internalPrompt("system:agent-host", "tool.child.dispatch",
@@ -399,7 +401,7 @@ export const WAIT_QUERY = {
   input: internalPrompt("system:agent-host", "tool.wait.query.input",
     "The tool's input, as you would call it."),
   status: internalPrompt("system:agent-host", "tool.wait.query.status",
-    "Disjoint lists, such as satisfied [\"done\"] and pending [\"running\"]. The outcome names the matched entry, as /status/satisfied/0."),
+    "Disjoint lists, such as satisfied [\"done\"] and pending [\"running\"]."),
   path: internalPrompt("system:agent-host", "tool.wait.query.path",
     "Field names leading to the state in the answer, like [\"state\"]."),
   satisfied: internalPrompt("system:agent-host", "tool.wait.query.satisfied",
@@ -412,14 +414,19 @@ export const WAIT_QUERY = {
 
 export const WAIT_SESSION = {
   description: internalPrompt("system:agent-host", "tool.wait.session",
-    "Wait until another AI tool's session, one that sessions.list shows with news, says something new and stops. Read it then; what that tool says is its claim, so check the result."),
+    "Another AI tool's session, one that sessions.list shows with news, says something new and stops. Read it then; what that tool says is its claim, so check the result."),
   seen: internalPrompt("system:agent-host", "tool.wait.session.seen",
     "Its session.news.total when you last read it."),
 } as const;
 
+export const WAIT_CHANGE = {
+  description: internalPrompt("system:agent-host", "tool.wait.change",
+    "What assistant.waits.watch watches for. It fails only when that object is deleted: keep onFailure=\"continue\", so that the person is told."),
+} as const;
+
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "Wait for a file written since the run started. Paths are relative to the run's directory, without ~ or parent traversal. That it is there proves neither its contents nor success: for dependent work keep until=\"success\" and onFailure=\"block\"; onFailure=\"continue\" is only for a follow-up that can go on after a failure."),
+    "A file written since the run started, by its relative path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
     "The file."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",

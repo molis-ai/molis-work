@@ -149,7 +149,7 @@ export class Dispatches {
     if (!of.board) return;
     const { adapter, boards } = await boardsOf(this.scene), { board } = of;
     await inHandoutEffect(adapter, control, () => boards.hold({ taskboard_id: board, note: "The user stopped this work; delegated subtask results await the user's next round" }));
-    if (of.session_id) await this.scene.outside?.stopAll(of.session_id, control, person);
+    if (of.session_id) await (await this.scene.outside?.stopAll(of.session_id, control, person))?.();
   }
 
   /** The parts `parent` handed out, as its board shows them. */

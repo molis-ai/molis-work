@@ -556,6 +556,47 @@ test("Subscription view formats credits cleanly without dropping tiny nonzero am
     futurePeriod: null,
     paidThroughAt: Date.UTC(2027, 0, 6),
   };
+  const current = { ...sub.currentPeriod, tierRank: 2, startsAt: Date.now() - 1000, endsAt: Date.now() + 86400000 };
+  const active = { ...sub, currentPeriod: current };
+  const latest = {
+    ...current, ...active, planVersion: 2, name: "Sync v2", currency: "CNY",
+    monthlyPriceMinor: "800", yearlyPriceMinor: "8000",
+  };
+  const demoted = { ...latest, tierRank: 1 };
+  const promoted = { ...latest, tierRank: 3 };
+  assert.deepEqual([...view.eligiblePlans(active, [demoted, promoted])], [promoted]);
+  assert.doesNotMatch(view.planSummary(active, [promoted]), /data-do="renew"/u);
+  assert.match(view.chooser([promoted], "YEAR", false, active), /升级套餐/u);
+  assert.doesNotMatch(view.chooser([promoted], "YEAR", false, active), /本期结束/u);
+  assert.equal(view.remainingTime(Date.UTC(2027, 2, 30), Date.UTC(2027, 0, 31), true, "UTC"), "1 个月 28 天");
+  assert.equal(view.remainingTime(Date.UTC(2028, 2, 31), Date.UTC(2028, 1, 29), true, "UTC"), "1 个月 0 天");
+  assert.equal(view.remainingTime(Date.UTC(2027, 2, 14, 16), Date.UTC(2027, 2, 13, 17), false, "America/New_York"), "1 天");
+  const higher = { ...latest, planId: "pro", tierRank: 3, monthlyCredits: "1" };
+  const lower = { ...latest, planId: "basic", tierRank: 1, monthlyCredits: "999999999999" };
+  const offers = [latest, higher, lower, { ...higher, tierRank: 2 }, { ...higher, tierRank: undefined }];
+  assert.deepEqual([...view.eligiblePlans(active, offers)], [latest, higher]);
+  assert.deepEqual([...view.eligiblePlans({ ...active, currentPeriod: null }, [lower])], [lower]);
+  assert.equal(view.eligiblePlans({ ...active, ownerKind: "TENANT" }, offers).length, 0);
+  assert.equal(view.eligiblePlans({ ...active, futurePeriod: current }, offers).length, 0);
+  assert.equal(view.eligiblePlans({ ...active, currentPeriod: { ...current, endsAt: Date.now() } }, offers).length, 0);
+  assert.equal(view.eligiblePlans({ ...active, currentPeriod: { ...current, tierRank: undefined } }, offers).length, 0);
+  assert.match(view.planSummary(active, [latest]), /续订/u);
+  assert.match(view.chooser([latest], "MONTH", false, active), /续订/u);
+  assert.match(view.chooser([latest], "YEAR", false, active), /本期结束/u);
+  assert.doesNotMatch(view.planSummary(active, [lower]), /升级套餐/u);
+  assert.match(view.confirmation(latest, "MONTH", { ...active, currentPeriod: { ...current, interval: "YEAR" } }), /本期结束/u);
+
+  for (const language of ["zh", "en", "ja"] as const) {
+    const localized = browserModule("settings/subscription/view", { ...realm, t: { text: pageText(language) } });
+    const preview = localized.confirmation(higher, "YEAR", active, { available: "100000001" });
+    assert.ok(preview.includes("1.00000001"));
+    const restart = localized.confirmation(demoted, "MONTH", { ...active, currentPeriod: null });
+    assert.ok(restart.includes(localized.t("limits")) && !restart.includes(localized.t("offline")));
+    assert.ok(preview.includes(localized.t("fullPrice")) && preview.includes(localized.t("fullGrant")));
+    assert.ok(!preview.includes(localized.t("offline")));
+    assert.ok(localized.planSummary({ ...active, futurePeriod: current }, offers).includes(localized.t("locked")));
+  }
+
   const html = view.overview(
     sub,
     { product: "WORK", ownerKind: "USER", ownerId: "alice", available: "4961036850", granted: "5000000000", reserved: "10000000", currentCreditPeriod: null },

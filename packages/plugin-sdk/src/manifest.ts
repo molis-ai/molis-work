@@ -235,9 +235,12 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     if (item?.action?.person_only !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare person_only: only the platform does`);
   }
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
+  const hasGitPushReview = Boolean(parsed.vcs?.programs?.includes("git") && parsed.reviews?.kinds?.some(entry => entry.writes_workspace));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
     if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))
       problems.push(`Invalid service account declaration for ${action.capability_id}`);
+    if (isRecord(action?.action?.to_repository) && "folder" in action.action.to_repository && !hasGitPushReview)
+      problems.push(`Action ${action.capability_id} to_repository.folder requires declaring vcs.programs (including "git") and a workspace-writing reviews.kinds entry`);
     for (const permission of Array.isArray(action?.action?.permissions) ? action.action.permissions : []) {
       if (!declaredPermissions.has(permission)) problems.push(`Action ${action.capability_id} uses undeclared permission ${permission}`);
     }

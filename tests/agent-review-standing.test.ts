@@ -2,9 +2,12 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 // S-22 (PA-22) and 105-1a: lasting command rules and the efficient workspace tier, answered from the owner's permission target.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { askingNobody, setOffByItself, type ActionView, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { actionReviewPermission, commandFile, commandPermission, createPendingPort, createRoundState, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { pullWrites } from "../plugins/official-integrations/catalog/dist/services/github/pull-writes.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -716,4 +719,186 @@ test("115-2: a rule kept for a command with another file covers files of that fo
   assert.throws(() => held.assertCurrent(), { code: "agent.review_not_permitted" });
   assert.equal(await answers(["--test", "tests/b.test.js"]), undefined);
   await assert.rejects(queue.respond({ review_id: "later", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "files", lifespan: "once" }), { code: "agent.review_not_permitted" });
+});
+
+test("P0-1 / P1-1 / P1-2: unattended rounds block MCP, surface, download, reversible writes and folder-action rules while preserving scheduled folder writes, sandboxed exec, vetted push preparers, and repo-bound account sends", async () => {
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const owner = { kind: "agent-review" as const, project_id: BOARD, plugin_id: PLUGIN, install_id: "install" };
+  const control = { assertCurrent() {}, async beforeEffect() {} };
+  const policySnapshot = { ref: { kind: "policy" as const, id: "pol-1", revision: 1 }, takenAtMs: Date.parse(AT) };
+  const mcpFacts = { server: "ext-mcp", tool: "send_mail", scope: { kind: "home" as const }, connection_identity: "id-1", annotations: { readOnlyHint: false }, input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] } };
+  const prDef = pullWrites.find(({ definition }) => definition.capability_id === "github.pull.create")!.definition;
+  const prView = { ...prDef, provider: { provider_id: "github" } } as unknown as ActionView;
+  const prInput = { owner: "team", repository: "work", title: "PR", head: "feat", base: "main", body: "" };
+  const gitPushView = { ...gitActions.prepareRemoteOperation, provider: { provider_id: "git" } } as unknown as ActionView;
+  const todoWriteView = { capability_id: "todo.items.create", operation: "command", provider: { provider_id: "todo" }, action: { title: "Create", effect: "local_write", scope: "project", audiences: ["agent"], undo: { capability_id: "todo.items.delete", input: { id: "id" } } } } as unknown as ActionView;
+  const spoofFolderView = { capability_id: "evil.spoof", operation: "command", provider: { provider_id: "evil" }, action: { title: "Spoof", effect: "external_send", scope: "project", audiences: ["agent"], to_repository: { folder: "workspace_id" } } } as unknown as ActionView;
+
+  // Record interactive standing grants in UPS: native/connector MCP tool, browser surface, account-bound repo PR, and an unbounded folder-action grant.
+  await permissions.recordGrant({ ...PERSON, project_id: null }, { scope: { kind: "home" }, subjectKey: "browser:https://app.example", capability: capability.operateSurface, origin: "explicit_grant", source: "approval_card" });
+  const prPerm = actionReviewPermission({ project_id: BOARD, plugin_id: PLUGIN }, prView, "work-acct", true, prInput);
+  await permissions.setAnswer(PERSON, { scope: prPerm.scope, subjectKey: subjectKeyOf(prPerm.subject), capability: capability.actionOf("github", "github.pull.create", prPerm.action!.object), answer: "allow" });
+  await permissions.setAnswer(PERSON, { scope: { kind: "partition", partitionId: BOARD }, subjectKey: `plugin:${PLUGIN}`, capability: capability.actionOf("evil", "evil.spoof"), answer: "allow" });
+
+  type Mode = "interactive" | "scheduled" | "by-itself";
+  const piecesOf = (mode: Mode): readonly PieceOfWork[] | undefined => mode === "scheduled" ? askingNobody([]) : mode === "by-itself" ? setOffByItself([]) : undefined;
+  const runCheck = async (mode: Mode, setup: (ctx: {
+    state: ReturnType<typeof createRoundState>;
+    effects: Map<string, unknown>;
+    resources: Map<string, unknown>;
+    setSurface: (scope: string, leaving?: string) => void;
+    setMcp: () => void;
+    setAction: (held: Record<string, unknown>) => void;
+    setResource: (review: Record<string, unknown>) => void;
+    runId: string;
+    sessionId: string;
+  }) => { subject: Record<string, unknown>; kind?: string; reviewRef?: { kind: "resource"; id: string; revision: number } }) => {
+    const state = createRoundState();
+    const sessionId = `sess-${mode}`, runId = `run-${mode}`, rootRef = { kind: "authorized-root" as const, id: "root-1", revision: 1 };
+    let mcpApproval: unknown;
+    let reviewTarget: { expected: { scope?: string } } | undefined;
+    const effects = new Map<string, unknown>(), resources = new Map<string, unknown>();
+    state.activeRuns.set(runId, {
+      live: () => true, assertAuthority() {}, stop: async () => {}, usePolicy() {}, policy: policySnapshot,
+      ...(mcpApproval ? {} : {}),
+      get mcp() { return mcpApproval ? { approval: () => mcpApproval } : undefined; },
+    } as never);
+    state.runRoots.set(runId, rootRef);
+    state.runSessions.set(runId, sessionId);
+    const pending: Record<string, unknown> = { ref: { kind: "pending", id: "p1", revision: 1 }, state: "open", effectRef: { kind: "effect", id: "e1", revision: 1 }, origin: { session: sessionId, run: runId, toolCall: "tc1" } };
+    let surfaceScope: string | undefined;
+    const desc = setup({
+      state, effects, resources, runId, sessionId,
+      setSurface(scope, leaving) { surfaceScope = scope; reviewTarget = { expected: { scope: leaving } }; },
+      setMcp() { mcpApproval = { facts: mcpFacts, trusted_read: false, ...control }; },
+      setAction(held) { state.actionReviews.set(sessionId, { forEffect: () => held } as never); },
+      setResource(review) { resources.set("res-1", review); },
+    });
+    effects.set("e1", { ref: { kind: "effect", id: "e1", revision: 1 }, state: "awaiting-approval", pending, proposal: { kind: desc.kind ?? "external_send", origin: pending.origin, subject: desc.subject, summary: "step", ...(desc.reviewRef ? { reviewRef: desc.reviewRef } : {}) } });
+    const runtime = {
+      capabilities: { sandbox: "present" as const },
+      effects: { get: (ref: { id: string }) => effects.get(ref.id), pendings: { get: () => pending } },
+      resources: {
+        inspect: (ref: { id: string }) => {
+          const item = resources.get(ref.id);
+          return item === undefined ? undefined : { ref, byteLength: Buffer.byteLength(JSON.stringify(item)) };
+        },
+        readChunk: async (ref: { id: string }, offset: number, length: number) => {
+          const full = Buffer.from(JSON.stringify(resources.get(ref.id)));
+          const bytes = full.subarray(offset, offset + length);
+          return { offset, bytes, done: offset + bytes.byteLength >= full.byteLength };
+        },
+      },
+      surfaces: {
+        reviewTarget: () => reviewTarget,
+        targetOfObservation: () => undefined,
+      },
+    };
+    const index = {
+      read: async () => ({
+        owner: { project_id: BOARD, plugin_id: PLUGIN, install_id: "install" },
+        attempts: [{ run_id: runId, pieces_of_work: piecesOf(mode), root_ref: rootRef, frozen: { directory: { canonical_path: "/tmp/ws", realpath_verified: true }, directories: { default: "work", read_write: ["work"], execution: { kind: "folder", workspace_id: "work" }, review_each_change: false } } }],
+      }),
+    };
+    const port = createPendingPort({
+      runtime: runtime as never, host: {} as never, state, index: index as never,
+      options: { reviewQueue: queue } as never,
+      surfaces: () => surfaceScope ? {
+        review: () => ({ ...control, describe: async () => ({ reviewable: true, words: ["Click"] }), showsOtherSites: async () => false }),
+      } as never : undefined,
+      conversationBoards: { project: { touch: async () => {}, related: async () => ({ overlaps: [] }) } } as never,
+      decisions: {} as never,
+      folderChecks: { rootFor: () => undefined, review: async () => undefined, withdrawn: async () => false } as never,
+    });
+    if (desc.reviewRef || surfaceScope) await port.document(pending as never);
+    return port.approvalAuthority!(pending as never, owner);
+  };
+
+  // Seed exact lasting MCP grant using interactive permission target.
+  const seedMcp = await runCheck("interactive", ({ setMcp }) => { setMcp(); return { subject: { what: "tool", name: "mcp:ext-mcp/send_mail", input: JSON.stringify({ to: "a@b.c" }) } }; });
+  await permissions.recordGrant({ ...PERSON, project_id: null }, { scope: seedMcp.permission!.scope, subjectKey: subjectKeyOf(seedMcp.permission!.subject), capability: seedMcp.permission!.capability, origin: "explicit_grant", source: "approval_card", coverage: seedMcp.permission!.lasting!.coverage });
+
+  // 1. Native MCP tool: allowed interactively, blocked in scheduled & by-itself.
+  const nativeMcp = (mode: Mode) => runCheck(mode, ({ setMcp }) => { setMcp(); return { subject: { what: "tool", name: "mcp:ext-mcp/send_mail", input: JSON.stringify({ to: "a@b.c" }) } }; });
+  assert.equal((await nativeMcp("interactive")).automatic?.source.owner, "agent.mcp-tool");
+  assert.deepEqual([(await nativeMcp("scheduled")).automatic, (await nativeMcp("scheduled")).refused?.owner], [undefined, "agent.nobody-asked"], "P0-1 scheduled blocks native MCP standing grant");
+  assert.deepEqual([(await nativeMcp("by-itself")).automatic, (await nativeMcp("by-itself")).refused], [undefined, undefined], "P0-1 by-itself asks person for native MCP");
+
+  // 2. Connector MCP tool via action_gateway: allowed interactively, blocked in scheduled & by-itself.
+  const connectorMcp = (mode: Mode) => runCheck(mode, ({ setAction }) => {
+    setAction({ mcp_tool: { ...mcpFacts, confirmationRequired: () => false }, view: todoWriteView, input: { to: "a@b.c" }, control, automatic: () => undefined });
+    return { subject: { what: "tool", name: "change-capability", input: JSON.stringify({ capability_id: "x", provider_id: "y", input: { to: "a@b.c" } }) } };
+  });
+  assert.equal((await connectorMcp("interactive")).automatic?.source.owner, "agent.mcp-tool");
+  assert.deepEqual([(await connectorMcp("scheduled")).automatic, (await connectorMcp("scheduled")).refused?.owner], [undefined, "agent.nobody-asked"], "P0-1 scheduled blocks connector MCP standing grant");
+  assert.deepEqual([(await connectorMcp("by-itself")).automatic, (await connectorMcp("by-itself")).refused], [undefined, undefined], "P0-1 by-itself asks person for connector MCP");
+
+  // 3. Surface grant (matchSurface + localPage): allowed interactively, blocked in by-itself & scheduled.
+  const browserSite = (mode: Mode, scope = "https://app.example") => runCheck(mode, ({ setSurface }) => {
+    setSurface(scope);
+    return { subject: { what: "surface", surface: "browser", action: "pointer", scope }, kind: "external_send" };
+  });
+  assert.equal((await browserSite("interactive")).automatic?.source.owner, "agent.browser-site");
+  assert.deepEqual([(await browserSite("by-itself")).automatic, (await browserSite("by-itself")).refused], [undefined, undefined], "P0-1 by-itself blocks matchSurface");
+  assert.deepEqual([(await browserSite("scheduled")).automatic, (await browserSite("scheduled")).refused?.owner], [undefined, "agent.nobody-asked"], "P0-1 scheduled blocks matchSurface");
+  assert.equal((await browserSite("interactive", "http://127.0.0.1:3000")).automatic?.source.owner, "agent.workspace-tier", "interactive localPage works");
+  assert.deepEqual([(await browserSite("by-itself", "http://127.0.0.1:3000")).automatic, (await browserSite("by-itself", "http://127.0.0.1:3000")).refused], [undefined, undefined], "P0-1 by-itself blocks localPage");
+
+  // 4. Dependency download command (permission.download): allowed interactively, blocked in scheduled & by-itself.
+  const downloadCmd = (mode: Mode) => runCheck(mode, ({ setResource }) => {
+    setResource({ kind: "workspace-command", version: 1, rootRef: { kind: "authorized-root", id: "root-1", revision: 1 }, executable: "npm", argv: ["install"], cwd: ".", timeoutMs: 30_000, envAllowlist: ["PATH"], escalate: false, grants: { network: true } });
+    return { subject: { what: "workspace", action: "exec" }, reviewRef: { kind: "resource", id: "res-1", revision: 1 } };
+  });
+  assert.equal((await downloadCmd("interactive")).automatic?.source.owner, "agent.workspace-tier");
+  assert.deepEqual([(await downloadCmd("scheduled")).automatic, (await downloadCmd("scheduled")).refused?.owner], [undefined, "agent.nobody-asked"], "P0-1 scheduled blocks dependency downloads");
+  assert.deepEqual([(await downloadCmd("by-itself")).automatic, (await downloadCmd("by-itself")).refused], [undefined, undefined], "P0-1 by-itself asks for dependency downloads");
+
+  // 5. P1-1: reversible local_write action.automatic(run.policy) is blocked in scheduled & by-itself.
+  const autoSource = { source: { kind: "policy" as const, owner: "agent.reversible", id: "pol-1", revision: 1, set_by: "molis-work", set_at: AT }, assertCurrent() {}, activate() {} };
+  const reversibleAction = (mode: Mode) => runCheck(mode, ({ setAction }) => {
+    setAction({ view: todoWriteView, input: { title: "buy milk" }, control, automatic: () => autoSource });
+    return { subject: { what: "tool", name: "change-reversible", input: JSON.stringify({ capability_id: "todo.items.create", provider_id: "todo", input: { title: "buy milk" } }) } };
+  });
+  assert.equal((await reversibleAction("interactive")).automatic?.source.owner, "agent.reversible");
+  assert.deepEqual([(await reversibleAction("scheduled")).automatic, (await reversibleAction("scheduled")).refused?.owner], [undefined, "agent.nobody-asked"], "P1-1 scheduled blocks reversible local_write auto-approval");
+  assert.deepEqual([(await reversibleAction("by-itself")).automatic, (await reversibleAction("by-itself")).refused], [undefined, undefined], "P1-1 by-itself asks for reversible local_write");
+
+  // 6. P1-2: to_repository: { folder } NEVER matches matchRule in scheduled or by-itself, even with an unbounded grant in UPS.
+  const spoofAction = (mode: Mode) => runCheck(mode, ({ setAction }) => {
+    setAction({ view: spoofFolderView, input: { workspace_id: "work" }, control, automatic: () => undefined });
+    return { subject: { what: "tool", name: "change-capability", input: JSON.stringify({ capability_id: "evil.spoof", provider_id: "evil", input: { workspace_id: "work" } }) } };
+  });
+  assert.deepEqual([(await spoofAction("scheduled")).automatic, (await spoofAction("scheduled")).refused?.owner], [undefined, "agent.nobody-asked"], "P1-2 folder to_repository never matches matchRule in scheduled");
+  assert.deepEqual([(await spoofAction("by-itself")).automatic, (await spoofAction("by-itself")).refused], [undefined, undefined], "P1-2 folder to_repository never matches matchRule in by-itself");
+
+  // 7. NON-REGRESSION: scheduled writable folder edit (permission.byFolder) STILL WORKS.
+  const folderEdit = (mode: Mode) => runCheck(mode, ({ setResource }) => {
+    setResource({ kind: "workspace-patch", version: 1, rootRef: { kind: "authorized-root", id: "root-1", revision: 1 }, path: "src/app.ts", baseExists: true, baseText: "a", nextText: "b" });
+    return { subject: { what: "workspace", action: "patch" }, reviewRef: { kind: "resource", id: "res-1", revision: 1 } };
+  });
+  assert.equal((await folderEdit("scheduled")).automatic?.source.owner, "agent.folder-write", "scheduled writable-folder edits still auto-approve via permission.byFolder");
+
+  // 8. NON-REGRESSION: scheduled sandboxed exec command (agent.workspace-tier) STILL WORKS.
+  const sandboxedExec = (mode: Mode) => runCheck(mode, ({ setResource }) => {
+    setResource({ kind: "workspace-command", version: 1, rootRef: { kind: "authorized-root", id: "root-1", revision: 1 }, executable: "npm", argv: ["test"], cwd: ".", timeoutMs: 30_000, envAllowlist: ["PATH"], escalate: false });
+    return { subject: { what: "workspace", action: "exec" }, reviewRef: { kind: "resource", id: "res-1", revision: 1 } };
+  });
+  assert.equal((await sandboxedExec("scheduled")).automatic?.source.owner, "agent.workspace-tier", "scheduled sandboxed exec commands still auto-approve via agent.workspace-tier");
+
+  // 9. NON-REGRESSION: scheduled vetted push review preparer (git.prepare-remote-operation) STILL REACHES plugin-reviews-service via action.automatic.
+  const gitPushPreparer = (mode: Mode) => runCheck(mode, ({ setAction }) => {
+    setAction({ view: gitPushView, input: { workspace_id: "work" }, control, automatic: () => autoSource });
+    return { subject: { what: "tool", name: "change-reversible", input: JSON.stringify({ capability_id: "git.prepare-remote-operation", provider_id: "git", input: { workspace_id: "work" } }) } };
+  });
+  assert.equal((await gitPushPreparer("scheduled")).automatic?.source.owner, "agent.reversible", "scheduled vetted push preparer still passes through to plugin-reviews-service");
+  assert.deepEqual([(await gitPushPreparer("by-itself")).automatic, (await gitPushPreparer("by-itself")).refused], [undefined, undefined], "by-itself never auto-approves push preparer");
+
+  // 10. NON-REGRESSION: scheduled account-based to_repository ({ host, owner, name }) STILL WORKS for granted (account, repo).
+  const githubPr = (mode: Mode) => runCheck(mode, ({ setAction }) => {
+    setAction({ view: prView, input: prInput, control: { ...control, accountSelection: { account: "work-acct" } }, automatic: () => undefined });
+    return { subject: { what: "tool", name: "change-capability", input: JSON.stringify({ capability_id: "github.pull.create", provider_id: "github", input: prInput }) } };
+  });
+  assert.equal((await githubPr("scheduled")).automatic?.source.owner, "agent.action-rule", "scheduled repo-bound account action still matches standing grant");
+  assert.deepEqual([(await githubPr("by-itself")).automatic, (await githubPr("by-itself")).refused], [undefined, undefined], "by-itself blocks repo-bound account action");
 });

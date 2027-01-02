@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { renderButton, t as uiText, type MwButtonVariant, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
 import { renderSideMemory } from "./memory/ui.js";
-import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
 import { DISCUSSION_STYLES, renderDiscussionPane, renderDiscussionTools } from "./discussion-pane.js";
 
 /**
@@ -708,7 +707,6 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
 ${DISCUSSION_STYLES}
-.side-tasks-list{display:flex;flex-direction:column;gap:4px;min-height:100%}
 :is(.side-tasks-empty,.side-parked-empty,.side-ic-body>.side-ic-empty):only-child{margin:16px 0;text-align:start;padding:0;color:var(--muted);font-size:13px}
 [data-side-help]{height:100%}
 [data-side-help]>.mw-help-side__title{flex:none;white-space:normal;font-size:15px;padding-top:8px}
@@ -723,7 +721,6 @@ ${DISCUSSION_STYLES}
 [data-side-help] details>div{padding:8px 0}
 [data-side-help] .mw-help-content>.mw-btn{align-self:start;margin-top:12px}
 
-${BACKGROUND_TASKS_STYLES}
 .side-panel-divider{position:fixed;z-index:11;top:calc(var(--side-top) + 16px);bottom:calc(var(--side-bottom) + 16px);right:calc(var(--side-panel-width,320px) + var(--frame-gap) - 1px);width:12px;margin:0;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none}
 .side-panel-divider::after{content:"";position:absolute;top:calc(50% - 14px);left:calc(50% - 1.5px);width:3px;height:28px;border-radius:4px;background:var(--line-strong,var(--line));opacity:0;transition:opacity var(--dur-hover) var(--ease-quint)}
 .side-panel-divider:is(:hover,:focus-visible)::after,body.is-side-resizing .side-panel-divider::after{opacity:1}

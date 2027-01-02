@@ -26,7 +26,7 @@ import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contra
 import { derivedDirectory } from "./plugin-vcs-files.js";
 import { DERIVED_NAME, validRemoteName, vcsErrors } from "./plugin-vcs-arguments.js";
 import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
-import { plainIdentity, validSshPublicKey } from "./plugin-vcs-process.js";
+import { plainIdentity, remoteUsesVcsHelper, validSshPublicKey } from "./plugin-vcs-process.js";
 import { holdFolders } from "./directory-access.js";
 import { refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
 
@@ -174,11 +174,14 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
   };
 }
 
-/** The one repository a push to `remote` goes to, as Git resolves it now; none where the remote has several addresses, or one that names no repository. */
-async function pushedRepository(vcs: PluginVcsClient | undefined, workspaceId: string, remote: string): Promise<string | undefined> {
-  const read = await vcs?.run({ program: "git", directory: { workspace_id: workspaceId }, args: ["remote", "get-url", "--push", "--all", "--", remote] });
+/** The one repository a push to `remote` goes to, as Git resolves it now; none where the remote has several addresses, uses a helper (`remote.<remote>.vcs`), or names no repository. */
+async function pushedRepository(vcs: PluginVcsClient | undefined, workspaceId: string, remote: string, directory: string): Promise<string | undefined> {
+  if (!vcs) return undefined;
+  const read = await vcs.run({ program: "git", directory: { workspace_id: workspaceId }, args: ["remote", "get-url", "--push", "--all", "--", remote] });
   const [address, ...others] = read?.exit_code === 0 ? read.stdout.split("\n").filter(Boolean) : [];
-  return address !== undefined && !others.length ? repositoryKey(address) : undefined;
+  const repository = address !== undefined && !others.length ? repositoryKey(address) : undefined;
+  if (repository === undefined || await remoteUsesVcsHelper(directory, remote, path.dirname(directory))) return undefined;
+  return repository;
 }
 
 /** The AI this call is made for, whose answer of the person's may stand for it: none for the person, another plugin's code, a workflow or an outside tool. */
@@ -364,7 +367,7 @@ async function preparePluginReview<Result>(
     }
     if (parsed.commitAs) document = { ...document, fields: [...document.fields ?? [], ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
     assertCallCurrent();
-    const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), alone = !unattended && wasSetOffByItself(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
+    const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), alone = !unattended && wasSetOffByItself(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo, first.workspace.canonical_path);
     const pushesTo = repository === undefined ? undefined : { remote: parsed.pushesTo!, repository };
     const lets = agent && repository !== undefined ? sendPermission(projectId, { plugin_id: agent, provider_id: manifest.plugin_uuid, capability_id: scope.definition.capability_id, object: repository, place: repository }) : undefined;
     const operation: AgentPluginOperation = {

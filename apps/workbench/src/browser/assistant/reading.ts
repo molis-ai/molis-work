@@ -123,7 +123,7 @@ function heldBack({ held_by }: AssistantActivity): { readonly reason: string; re
 }
 /** What the person's checks of the folder found amiss or did not look at, each a row under the answer. */
 function checkRows({ run_id, checks }: Round): ReadingCheck[] {
-  const row = (key: string, more: MwMadeRow): ReadingCheck => ({ ...more, own: true, attrs: { "data-reading-key": `check:${run_id}:${key}` } });
+  const row = (key: string, more: MwMadeRow): ReadingCheck => ({ ...more, told: true, attrs: { "data-reading-key": `check:${run_id}:${key}` } });
   return [...(checks?.amiss ?? []).map(({ check_id, name, state, reason, exit_code, output }) => row(check_id, { mark: state === "failed" ? "failed" : "verify", attention: true,
     name: say(state === "failed" ? "workbench.assistant-reading.check-failed" : state === "broke" ? "workbench.assistant-reading.check-broke" : "workbench.assistant-reading.check-not-run", { name }),
     meta: state === "not-run" ? checkReasonText(reason) : exit_code === undefined ? "" : say("workbench.assistant-reading.check-exit", { code: exit_code }),

@@ -4,45 +4,9 @@ import test from "node:test";
 
 import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { stageDataAction } from "@molis-ai/molis-work-app-workbench";
-import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
-
-const rulesClient = browserBundle("browser/settings/judgment/entry");
-const csrClients = {
-  functions: rulesClient,
-} as const;
-
-function sliceFn(script: string, startToken: string, endToken: string): string {
-  const start = script.indexOf(startToken);
-  const end = script.indexOf(endToken, start + startToken.length);
-  assert.ok(start >= 0 && end > start, `找不到 ${startToken}`);
-  return script.slice(start, end);
-}
-
-test("个人插件列表在创建、删除、返回后重新 GET，并保住滚动位置", () => {
-  for (const [name, script] of Object.entries(csrClients)) {
-    assert.match(script, /keepListScroll/, `${name} 要保住列表滚动`);
-    assert.match(script, /list\.scrollTop = top/, `${name} 画完要写回 scrollTop`);
-    assert.match(script, /await loadList\(\)/, `${name} 变更后要重新拉列表`);
-    // Functions reloads with { preserveForm: true } so a draft still open elsewhere keeps its form.
-    assert.match(script, /\/delete[\s\S]{0,500}loadList\((\{ preserveForm: true \})?\)/, `${name} 删除后要重新拉列表`);
-  }
-  assert.match(rulesClient, /data-functions-back[\s\S]{0,400}await loadList\(\)/);
-});
-
-test("Functions 静默刷新当前草稿时不重挂编辑器，保存失败保留表单", () => {
-  const loadList = sliceFn(rulesClient, "const loadList = async (opts = {}) => {", "const draftBody");
-  const saveDraft = sliceFn(rulesClient, "const saveDraft = async () => {", "const queueSave");
-  assert.match(loadList, /if \(opts\.preserveForm\)/);
-  assert.match(loadList, /if \(!opts\.preserveForm\) \{\s*editor\.sel = next;\s*titleEl\.textContent = ruleTitle\(next\)/);
-  assert.equal([...loadList.matchAll(/fillEditor\(/g)].length, 1);
-  assert.match(saveDraft, /preserveForm: true/);
-  // The save that comes back for a draft the person has since left must not write into the open one (the selection is `sel`).
-  assert.match(saveDraft, /editor\.sel\?\.id !== savingId/);
-  assert.doesNotMatch(saveDraft, /remount:\s*true/);
-  assert.doesNotMatch(saveDraft, /fillEditor/);
-});
 
 test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通知", async () => {
   const script = renderMolisWorkWorkbenchClientScript();

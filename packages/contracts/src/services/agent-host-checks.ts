@@ -73,6 +73,8 @@ export interface AgentCheckRun {
   readonly exit_code?: number;
   /** The end of what one that did not pass wrote, bounded; the whole is in the command's receipt. */
   readonly output?: string;
+  /** What the language server found, for a page to say in its own words: how many errors in how many files, and the first of them. */
+  readonly errors?: { readonly count: number; readonly files: number; readonly first: { readonly path: string; readonly line: number; readonly text: string } };
   /** The one file it looked at is no longer there, so what it found is about nothing any more. */
   readonly gone?: true;
   /** Files the check itself changed (a formatter). They set off no other check. */

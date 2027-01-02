@@ -14,6 +14,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import { formationAllowed, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
 
 type Options = NonNullable<PrologueNodeAdapterOptions["memory"]>;
@@ -251,7 +252,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
         previous = next;
       };
       refresh();
-      return onPluginChanged(refresh);
+      const own = home && resolveHomeDirectory(home);
+      // Another Home of this process (a team's space) changes nothing here.
+      return onPluginChanged(changedHome => { if (!own || changedHome === undefined || changedHome === own) refresh(); });
     },
     ...(extractor ? { extractor } : {}),
     async authorize(caller, request, session, target) {

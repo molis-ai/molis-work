@@ -2,7 +2,7 @@ import type {
   BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription,
 } from "./billing.js";
 import { pageSessionScope } from "../../../account-cache-key.js";
-import { btn, capacity, chooser, confirmation, creditMetric, overview, planSummary, t } from "./view.js";
+import { btn, capacity, chooser, confirmation, creditMetric, eligiblePlans, isRenewal, overview, planSummary, t } from "./view.js";
 import { style } from "./style.js";
 
 import {
@@ -59,6 +59,7 @@ function createController(root: HTMLElement) {
   let subAt = 0, balanceAt = 0, catalogAt = 0;
   let catalogNotice = "", notice = "", unread = false;
   let plans: BillingPlan[] = [], options: BillingPlan[] = [], renewal = false, interval: BillingInterval = "MONTH";
+  let quote = "";
   let chosen: BillingPlan | undefined, submitting = false;
   let intent: { key: string; ownerId: string; planId: string; interval: BillingInterval } | undefined;
   let receipt: ResponseData<BillingOrder> | undefined;
@@ -76,6 +77,7 @@ function createController(root: HTMLElement) {
   });
 
   function showHome() {
+    quote = "";
     chosen = undefined;
     options = [];
     choice.replaceChildren();
@@ -129,7 +131,7 @@ function createController(root: HTMLElement) {
   function syncActions() {
     const ready = Boolean(canOrder());
     for (const button of top.querySelectorAll<HTMLButtonElement>("[data-do=plans], [data-do=renew]")) {
-      button.disabled = !ready || !plans.length;
+      button.disabled = !ready || !sub || !eligiblePlans(sub, plans).length;
     }
     // Keep focus on the existing confirmation while its account and price are being checked.
     choice.querySelector("[data-do=submit]")?.setAttribute("aria-disabled", String(!ready));
@@ -187,6 +189,10 @@ function createController(root: HTMLElement) {
       notice = "";
     }
     owner = { ownerId: result.ownerId, ownerKind: result.ownerKind, spaceId: result.spaceId };
+    if (!choice.hidden && JSON.stringify(sub) !== JSON.stringify(next)) {
+      showHome();
+      notice = "quoteChanged";
+    }
     sub = next;
     subAt = Date.now();
     unread = false;
@@ -207,7 +213,13 @@ function createController(root: HTMLElement) {
       || !sameOwner(owner, result.data))) return conflict(r);
     r.pending--;
     if ("error" in result && !r.confirmed) return;
-    balance = "data" in result ? result.data : undefined;
+    const next = "data" in result ? result.data : undefined;
+    if (choice.querySelector("dialog[open]") && JSON.stringify(balance) !== JSON.stringify(next)) {
+      showHome();
+      notice = "quoteChanged";
+      notices();
+    }
+    balance = next;
     balanceAt = balance ? Date.now() : 0;
     find("[data-balance]").innerHTML = creditMetric(balance, false);
   }
@@ -223,9 +235,14 @@ function createController(root: HTMLElement) {
       r.pending--;
       return;
     }
+    const previous = plans;
     plans = (items ?? []).filter(p => p.ownerKind === sub!.ownerKind && p.product === "WORK");
     plans.sort((a, b) => a.currency.localeCompare(b.currency) || a.monthlyPriceMinor.length - b.monthlyPriceMinor.length
       || a.monthlyPriceMinor.localeCompare(b.monthlyPriceMinor));
+    if (!choice.hidden && JSON.stringify(previous) !== JSON.stringify(plans)) {
+      showHome();
+      notice = "quoteChanged";
+    }
     catalogAt = items ? Date.now() : 0;
     catalogNotice = !plans.length && sub.ownerKind === "USER" && !sub.futurePeriod ? (items ? "noPlans" : "noCatalog") : "";
     notices();
@@ -269,13 +286,53 @@ function createController(root: HTMLElement) {
       intent = intentOwner = undefined;
       notice = result.data.status === "PENDING_PAYMENT" ? "created" : result.data.status;
     }
-    refresh("data" in result);
+    refresh("data" in result || result.error === "rejected");
+  }
+
+  function snapshot(subscription: BillingSubscription, plan: BillingPlan, credits?: BillingBalance) {
+    const now = Date.now();
+    const current = subscription.currentPeriod;
+    if (!eligiblePlans(subscription, [plan]).length) return "";
+    if (current) {
+      const cycle = credits?.currentCreditPeriod;
+      if (!credits || !/^\d+$/u.test(credits.available) || !/^\d+$/u.test(credits.reserved ?? "")
+        || !cycle || !Number.isSafeInteger(cycle.startsAt) || !Number.isSafeInteger(cycle.expiresAt)
+        || !(current.startsAt <= cycle.startsAt && cycle.startsAt <= now && now < cycle.expiresAt)
+        || cycle.expiresAt > current.endsAt) return "";
+    }
+    return JSON.stringify([subscription.currentPeriod, subscription.billingTimeZone, plan, interval,
+      credits?.available, credits?.reserved, credits?.currentCreditPeriod]);
   }
 
   async function submit() {
-    if (!canOrder() || !sub || !chosen || submitting || !choice.querySelector("dialog[open]")) return;
-    if (!plans.some(plan => plan.planId === chosen!.planId && plan.planVersion === chosen!.planVersion)) return showHome();
+    if (!canOrder() || !sub || !owner || !chosen || submitting || !choice.querySelector("dialog[open]")) return;
+    const original = round;
+    const selected = chosen;
     submitting = true;
+    choice.querySelector("[data-do=submit]")?.setAttribute("aria-disabled", "true");
+    const [subscription, credits, catalog] = await Promise.all([
+      read<BillingSubscription>("subscriptions?fresh=1"),
+      read<BillingBalance>("credits/balance?fresh=1"),
+      read<{ items: BillingPlan[] }>("catalog/plans?fresh=1"),
+    ]);
+    if (!active() || round !== original || !choice.querySelector("dialog[open]")) {
+      submitting = false;
+      interrupted = true;
+      if (active()) syncActions();
+      return;
+    }
+    const offer = "data" in catalog && Array.isArray(catalog.data?.items)
+      ? catalog.data.items.find(p => p.planId === selected.planId && p.ownerKind === "USER" && p.product === "WORK") : undefined;
+    if (!quote || !offer || !("data" in subscription) || !("data" in credits) || !("data" in catalog)
+      || !sameSubject(owner, subscription) || !sameSubject(owner, credits) || !sameSubject(owner, catalog)
+      || subscription.data?.product !== "WORK" || !sameOwner(owner, subscription.data)
+      || credits.data?.product !== "WORK" || !sameOwner(owner, credits.data)
+      || quote !== snapshot(subscription.data, offer, credits.data)) {
+      submitting = false;
+      showHome();
+      notice = "quoteChanged";
+      return refresh(true);
+    }
     if (!intent || intent.ownerId !== sub.ownerId || intent.interval !== interval || intent.planId !== chosen.planId) {
       intentOwner = owner;
       intent = { ownerId: sub.ownerId, planId: chosen.planId, interval, key: crypto.randomUUID() };
@@ -304,7 +361,8 @@ function createController(root: HTMLElement) {
       if (action === "plans" || action === "renew") {
         renewal = action === "renew";
         interval = sub.currentPeriod?.interval ?? "MONTH";
-        options = renewal ? plans.filter(p => p.planId === sub!.currentPeriod?.planId) : plans;
+        options = eligiblePlans(sub, plans);
+        if (renewal) options = options.filter(p => isRenewal(sub!.currentPeriod, p));
       } else interval = action;
       home.hidden = true;
       choice.hidden = false;
@@ -313,7 +371,13 @@ function createController(root: HTMLElement) {
     if (action.startsWith("select-") && sub && !choice.querySelector("dialog")) {
       chosen = options[Number(action.slice(7))];
       if (!chosen) return;
-      choice.insertAdjacentHTML("beforeend", confirmation(chosen, interval, sub));
+      quote = snapshot(sub, chosen, balance);
+      if (!quote) {
+        showHome();
+        notice = "quoteChanged";
+        return refresh(true);
+      }
+      choice.insertAdjacentHTML("beforeend", confirmation(chosen, interval, sub, balance));
       const dialog = choice.querySelector("dialog")!;
       dialog.onclose = () => dialog.remove();
       syncActions();

@@ -320,9 +320,9 @@ function repositoryProblems(key: string, operation: unknown, a: ActionBody): str
   const to = a.to_repository, { properties, required } = isRecord(a.input_schema) ? a.input_schema as { properties?: unknown; required?: unknown } : {};
   const field = (name: unknown) => typeof name === "string" && isRecord(properties) && isRecord(properties[name]) && properties[name].type === "string" && Array.isArray(required) && required.includes(name);
   const names = isRecord(to) ? Object.keys(to).sort().join() : "";
-  return operation !== "query" && isRecord(to) && (names === "folder" && field(to.folder)
+  return operation !== "query" && isRecord(to) && (names === "folder" && operation === "command" && a.effect === "local_write" && a.nothing_to_undo === true && a.external === true && field(to.folder)
     || names === "host,name,owner" && typeof to.host === "string" && /^[a-z0-9.-]+$/u.test(to.host) && field(to.owner) && field(to.name) && a.effect === "external_send" && a.account !== undefined) ? []
-    : [`Action ${key} to_repository must name text fields that its input requires: the folder it pushes from, or, on a send from a connected account, the owner and name on a host`];
+    : [`Action ${key} to_repository must name text fields that its input requires: the folder it pushes from (on an external local_write command with nothing_to_undo), or, on a send from a connected account, the owner and name on a host`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

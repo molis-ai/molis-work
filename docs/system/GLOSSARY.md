@@ -506,54 +506,8 @@ The user approved every item below (U8 on 2026-11-04; U1–U7 and §4.1 on 2026-
 
 **U6 "角色" means both Character and Agent role; external AI tools and the workers inside them are both called "Agent"**
 
-- State at the time (2026-11 snapshot; current text has moved to each owner's `locales/*.json`): the "角色" page put "我的角色" (Character) and "系统与插件带来的角色" (Agent role) on one page (`apps/workbench/src/characters/ui.ts:41,47`); an old Coding hint wrote "已发布角色" and "左侧 Characters" in the same sentence.
-- State at the time (the word Agent): where the UI meant external AI tools, it had written "原生 Agent", "本地 Agent", "本机 Agent", "外部原生 Agent", "外部 Agent", "终端 Agent", "Agent CLI", and a bare "Agent" (the dropdown label in the import dialog, whose options were products such as Codex, Claude Code and Cursor; Shelf's default name for the tool it runs). The settings page "AI 与执行工具" wrote "Runtime" and "执行工具" (`apps/workbench/src/settings-renderer.ts:73-74`). Sorted one by one with the test in 2.3, almost all of them are products, import sources or run environments; only a few talk about the worker itself.
-- Scope: a literal search of the source for "Agent" in Chinese text (excluding tests, specs, docs and dictionary files). Every hit that means an external AI tool or a worker inside one is in the two tables below. Hits that mean the built-in Agent, a plugin's own Agent (Coding, Plugin Studio's "代码 Agent", Schedule's project Agent) or the concept of an Agent are not listed. Below is the complete literal list put to you for approval: only the noun changes, no other words.
-- Dictionaries (historical note): before batch 16, the old English dictionaries were spread across the `*en.ts` files and `messages.ts` (all now removed; each owner's `locales/<lang>.json` holds the words instead). The two tables below keep the original text as it stood at the 2026-10/11 review.
-
-A. Hits that mean a product, an import source or a run environment (by 2.3, a Runtime; when the product is known, write its name: `apps/workbench/src/browser/characters/import-client.ts:265` already writes names like "本地 Claude Code", so that one does not change)
-
-| Location | Text at the time | Proposed |
-| --- | --- | --- |
-| `apps/workbench/src/characters/import-ui.ts:3` | 把 Codex、Claude Code 等 Agent 已有的规则、Skills 和附件带进来 | 把 Codex、Claude Code 等已有的规则、Skills 和附件带进来 |
-| `import-ui.ts:5` | Dropdown label "Agent"; its options are Codex, Claude Code, Cursor and others | Label becomes "Runtime" |
-| `import-ui.ts:7` | The list's screen-reader label "发现的本地 Agent" | "发现的本地 Runtime" |
-| `apps/workbench/src/browser/characters/import-client.ts:163` | 指定配置目录时，请先选择 Agent。 | 指定配置目录时，请先选择 Runtime。 |
-| `import-client.ts:178` | 可以指定 Agent 配置目录后重试 | 可以指定 Runtime 配置目录后重试 |
-| `apps/workbench/src/characters/ui.ts:44` | 从 Codex、Claude Code 等本机 Agent 导入已有的规则与 Skills | 从 Codex、Claude Code 等导入已有的规则与 Skills |
-| `import-ui.ts:16` | Section title "本地 Agent" (the default when the source is unknown; it sits next to "Molis 内置引擎" in `import-ui.ts:15`, and the two sections are a pair of environments) | "本地 Runtime" |
-| `import-ui.ts:16` | Button "启动原生 Agent" | "启动本地 Runtime" |
-| `import-ui.ts:21` | 再选在 Coding（内置引擎）或本机原生 Agent 里执行 | 再选在 Coding（内置引擎）或本机 Runtime 里执行 |
-| `apps/local-host/src/characters-host.ts:92` | 预览已过期，请重新扫描本地 Agent | 预览已过期，请重新扫描本地 Runtime |
-| `apps/local-host/src/character-runs.ts` | 此角色没有本地 Agent 来源 | 此角色没有本地 Runtime 来源 |
-| `character-runs.ts` | 未发现对应 Agent CLI，请安装后重新检查；不会替换为其他引擎 | 未发现对应 Runtime 的命令行，请安装后重新检查；不会替换为其他引擎 |
-| `modules/characters/src/action-handlers.ts:121` | 本地 Agent 导入服务尚未接通 | 本地 Runtime 导入服务尚未接通 |
-| `apps/local-host/src/character-import-discovery.ts:75,82`, `packages/contracts/src/modules/character-import.ts:42` | 不支持的 Agent 来源 | 不支持的 Runtime 来源 |
-| `character-import-discovery.ts:83` | 手动目录必须指定对应 Agent | 手动目录必须指定对应 Runtime |
-| `apps/local-host/src/character-import-discovery.ts` (folded from former `character-import-plugins.ts`) | 此 Agent 的插件启用索引尚未支持…… | 此 Runtime 的插件启用索引尚未支持…… |
-| `horizontal/agent-host/src/character-import.ts:16,20` | 请使用本地 Agent (two errors) | 请使用本地 Runtime |
-| `plugins/native/coding/src/panels-messages.ts:466` | "· 需要原生 Agent" after the Skill name | "· 需要本地 Runtime" |
-| `apps/workbench/src/browser/characters/terminal.ts:40` | 正在连接原生 Agent… | 正在连接本地 Runtime… |
-| `modules/characters/src/actions.ts:44,46,50,55,62` | "用本机 Agent 运行", "查找可导入的 Agent", "本机 Agent 配置目录", "本机 Agent 设定" and "启动本机 Agent 执行任务" in the titles and descriptions of five actions (visible in the capability library and to Agents) | Likewise, only "Agent" becomes "Runtime" |
-| Shelf word list (formerly `messages.ts`, now in `modules/shelf` `locales/*.json`), keys `shelf.preview.*` and `shelf.bar.*` | 没有 Agent 也可以先提取 PDF 里的字；未发现终端 Agent。 (plus the two places where it is followed by "文件已留在架子上。") | Likewise, "Agent" becomes "Runtime" |
-| `modules/shelf/src/surface/settings-ui.ts:209,213,224` | 本机文字提取不调用 Agent；不需要 Agent、授权或联网；未发现终端 Agent。暂存、预览、拖出和本机文字提取仍然可用。 | Likewise, "Agent" becomes "Runtime" |
-
-B. Hits about the worker itself (it does things, uses its own permissions, asks for grants and asks questions; by 2.3, write "外部 Agent")
-
-| Location | Text at the time | Proposed |
-| --- | --- | --- |
-| `apps/local-host/src/character-runs.ts` | 原生 Agent 使用自己的登录、模型和权限，仍会读取本机实时规则、插件与 MCP。…… | 外部 Agent 使用自己的登录…… |
-| `apps/workbench/src/characters/ui.ts:66` | 外部原生 Agent 使用自己的工具与权限 | 外部 Agent 使用自己的工具与权限 |
-| `apps/workbench/src/browser/characters/terminal.ts:31` | 原生 Agent · 授权、提问和操作状态显示在终端中 | 外部 Agent · 授权、提问和操作状态显示在终端中 |
-
-Places that are in neither table:
-
-- Already consistent, no change: "不影响 Coding、外部 Agent 或你自己在页面里操作" in `apps/workbench/src/settings-assistant.ts:8` (it talks about the worker that uses actions, the group B wording); "AI 与执行工具" and "没有可探测的 Runtime" in `apps/workbench/src/settings-renderer.ts:73-74` (the group A wording); "Molis 内置引擎" (`apps/workbench/src/characters/import-ui.ts:15`, `apps/workbench/src/characters/ui.ts:66`) is the name of the built-in Runtime and does not call a product an Agent.
-- Prompt text: "不要调用终端 Agent" in `modules/shelf/src/surface/prompts.ts:58` is part of a registered prompt (`SHELF_INSTRUCTIONS`, `version: 1`), not UI text. Changing it means bumping the prompt version, so it does not change in this batch; it is discussed separately.
-- Four unused keys in the old English dictionaries were cleaned up when batch 16 removed the old `*en.ts` files; by point 5 of 2.7 they are not carried into the current `locales/*.json`.
-
-- Decision (2026-11-17; updated in Round-2, 2026-12): first separate the environment (Runtime) from the worker (Agent); a second pass the same day, aimed at people with no AI background, narrowed the UI words further. Docs and code keep writing `Runtime` / `Agent` strictly, but **the everyday UI no longer shows a bare `Runtime`, `Agent`, or internal runtime name `Prologue` to ordinary people**: external products installed on the computer are together called **"外部 AI 工具 / 电脑上的 AI 工具"** (English UI `External AI tools` / `AI tools on this computer`; Japanese `外部 AI ツール` / `このコンピューターの AI ツール`; when the specific software is known, write its name directly: `Claude Code`, `Codex` and so on), and the system's own ability to do work is **"AI"** or **"助理"** (`Assistant` / `アシスタント`; **"内置 AI"** / `Built-in AI` / `組み込み AI` when it must be contrasted with external tools). The umbrella name "角色" stays, and in Round-2 EN consumer UI unified `Character(s)` → `Role(s)` so ZH (`角色`), EN (`Role`/`Roles`), and JA (`ロール`) map 1:1 (`设置 › 角色` / `Settings › Roles` / `設定 › ロール`).
-- Related: Characters is a section of Settings (2.3). The text above that concerns it moved to new places when Characters was folded into the Host (CHR-1, 2026-10-22); the Location column above is a historical 2026-10/11 snapshot (several cited files have since been removed or reorganized, and UI copy now lives in owner `locales/*.json` files).
+- State at the time: early UI copy mixed "原生 Agent / 本地 Agent / 终端 Agent / Agent CLI / Runtime / 执行工具" for external AI tools and their workers, and mixed "角色" with raw English `Character(s)`; all UI copy has since moved to each owner's `locales/*.json` (and Characters was folded into the Host's Settings section, see 2.3).
+- Decision (2026-11-17; updated in Round-2, 2026-12): docs and code keep writing `Runtime` (the environment/product) and `Agent` (the worker) strictly, while **the everyday UI no longer shows a bare `Runtime`, `Agent`, or internal runtime name `Prologue` to ordinary people**: external products installed on the computer are together called **"外部 AI 工具 / 电脑上的 AI 工具"** (English UI `External AI tools` / `AI tools on this computer`; Japanese `外部 AI ツール` / `このコンピューターの AI ツール`; when the specific software is known, write its name directly: `Claude Code`, `Codex` and so on), and the system's own ability to do work is **"AI"** or **"助理"** (`Assistant` / `アシスタント`; **"内置 AI"** / `Built-in AI` / `組み込み AI` when it must be contrasted with external tools). The umbrella name "角色" stays, and in Round-2 EN consumer UI unified `Character(s)` → `Role(s)` so ZH (`角色`), EN (`Role`/`Roles`), and JA (`ロール`) map 1:1 (`设置 › 角色` / `Settings › Roles` / `設定 › ロール`).
 
 **U7 Plugin display names mix Chinese and English, and connection guides use English ids (approved 2026-11-17)**
 
@@ -666,26 +620,9 @@ Most R-A slices landed in October–November 2026 (`W5-14` slices 1–6, `T-111`
 - R-B7 the Workflows link type `function`: keeps its name. Saved workflows and instances store this value.
 - R-B8 Workflows' former `plugin_id` `io.molis.work.native.workflows`: retired when plugins switched to UUID identity (`WORKFLOWS_PLUGIN_ID` is now `"738c293f-f4f6-4752-9526-2580d65c2ae4"` in `plugins/native/workflows/src/errors.ts`).
 
-## 6. What the docs have not aligned yet
+## 6. Keeping old terms from coming back
 
-This glossary only fixes names; it did not change other docs. Below are current docs that still use or mention old names (found by literal search; a few only say that the old name was removed). A later docs-alignment slice handles them.
-
-| Old name | Where current docs use it |
-| --- | --- |
-| 判断场景 | `specs/action-architecture/spec.md` |
-| 判断函数 | `specs/action-architecture/spec.md` |
-| 共同目录, 能力目录, 能力板, 能力库 | `docs/SSOT-MATRIX.md`, `docs/modules/actions.md`, `docs/modules/shelf.md`, `skills/molis-code-review/references/05-plugin-platform.md`, `specs/action-architecture/spec.md` |
-| 函数调用 | `specs/action-architecture/spec.md` |
-| Functions plugin (Functions 插件) | `modules/judgment-rules/README.md`, `plugins/native/inbox/README.md`, `specs/action-architecture/spec.md` |
-| 行为 (meaning recommendation option) | `specs/action-architecture/spec.md` |
-| Board (meaning project / Goals board) | `plugins/native/goals/README.md` |
-| 连接器, 集成插件 (change to service connection or plugin, depending on what is meant) | `docs/installation.md`, `docs/SSOT-MATRIX.md`, `docs/platform/service-matrix.md`, `docs/modules/feed.md`, `skills/molis-code-review/references/`; the zh UI dictionaries have 4 more places, and changing UI words needs the user's approval first |
-
-Dated migration records and archived specs (`specs/action-architecture/migration.md`, `specs/archive/`, `specs/archive/molis-work-architecture-reorganization/`) keep the wording of their time and are not edited back.
-
-## 7. Keeping old terms from coming back
-
-No guardrail stops old terms from coming back: the W1-04 old-name count (`oldNames`, which only counted `goalboard` and `board_id` in source and was already at zero) was removed in `113-2` together with the number locks that only policed wording (user ruling 2026-11-29, first set, item 5). Old names are kept out by the rules in section 0 and by review.
+No guardrail stops old terms from coming back: the W1-04 old-name count (`oldNames`, which only counted `goalboard` and `board_id` in source and was already at zero) was removed in `113-2` together with the number locks that only policed wording (user ruling 2026-11-29, first set, item 5). Old names are kept out by the rules in section 0 and by review; dated historical logs and archived specs (`specs/archive/`) keep the wording of their time and are not edited back.
 
 ### Batch 33: words for Coding and the materials recovery loop
 

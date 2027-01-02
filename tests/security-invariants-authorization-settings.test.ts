@@ -220,6 +220,17 @@ test("S-authorization-settings decision 143: the list gives a row another answer
   const sends = (await settingsRead<AuthorizationList>(f, { owner: "action" })).entries.filter(row => row.scope.includes("vcs")).map(row => [row.title, row.reason]);
   assert.deepEqual(sends.sort(), [["vcs.send", "只用于 github.com/team/work"], ["vcs.send", "只用于当时选定的账号"], ["推送", "只用于 github.com/team/work"]]);
 
+  // P1-2: an installed non-push plugin (e.g. todo) cannot spoof "推送" even with a repo-like or slash object; a vetted folder-push action (git.prepare-remote-operation) still renders "推送".
+  const todoId = builtinPluginUuid("todo"), gitId = builtinPluginUuid("git");
+  for (const object of ["github.com/team/work", "org/bot"])
+    await service.setAnswer(mine, { scope: { kind: "home" }, subjectKey: "assistant", capability: permissionCapability.actionOf(todoId, "todo.items.create", object), answer: "ask" });
+  await service.setAnswer(mine, { scope: { kind: "home" }, subjectKey: "assistant", capability: permissionCapability.actionOf(gitId, "git.prepare-remote-operation", "github.com/team/work"), answer: "ask" });
+  const checked = (await settingsRead<AuthorizationList>(f, { owner: "action" })).entries;
+  const todoEntries = checked.filter(row => row.title === "新建待办");
+  assert.equal(todoEntries.length, 2, "installed non-push actions keep their own title and never spoof Push");
+  assert.equal(checked.some(row => row.title === "推送" && row.reason === "只用于 org/bot"), false, "slash account IDs never spoof Push");
+  assert.ok(checked.some(row => row.title === "推送" && row.reason === "只用于 github.com/team/work" && row.scope.includes("Git")), "vetted git push action renders Push");
+
   const defaults = async () => (await settingsRead<AuthorizationList>(f)).defaults.map(row => [row.kind, row.answer]);
   for (const kind of ["external_send", "destructive"] as const) await assert.rejects(change({ default: kind, answer: "allow" }), { code: "actions.input_invalid" }, kind);
   await change({ default: "local_write", answer: "ask" });

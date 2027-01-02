@@ -592,7 +592,7 @@ test("S-task-report-read-only 117-8 what the person deletes or keeps from AI tak
 test("117-8 a suggestion speaks up once what is written ahead for it is there, and the page hears of each step", async () => {
   const b = bench(), work = await b.arrive();
   await b.handIn(SOUTH);
-  const [{ suggestion_id }] = b.gate.suggestions(PROJECT) as [{ suggestion_id: string }], stands = async () => (await b.looks.standing(project))[0]!;
+  const { suggestion_id } = b.gate.suggestions(PROJECT)[0]!, stands = async () => (await b.looks.standing(project))[0]!;
   const said = await stands();
   assert.deepEqual([said.writing, said.draft], [true, undefined]);
   assert.deepEqual([(await b.looks.read(project, b.reads))[0]!.unspoken, await b.looks.toSpeak(project, [suggestion_id], b.reads)], [false, []], "it waits while its look goes on");

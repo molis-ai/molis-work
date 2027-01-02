@@ -344,7 +344,7 @@
 |  | [`114-3` · 安装预演与评测集](reference/batches/114.md#batch-114-item-3) |
 |  | [`114-4` · 改已装插件、恢复与导出](reference/batches/114.md#batch-114-item-4) |
 |  | [`114-5` · 14 个样例与分享](reference/batches/114.md#batch-114-item-5) |
-|  | [`114-6` · 场景组装（写插件与搭场景同一对话）](reference/batches/114.md#batch-114-item-6) |
+|  | [`114-6` · 缺插件时去创作台补一个（原「场景组装」，[决定 166](reference/decisions.md#decision-166) 缩小）](reference/batches/114.md#batch-114-item-6) |
 |  | [`114-7` · Alchemist 与 CGS（两个 PR 并行）](reference/batches/114.md#batch-114-item-7) |
 |  | [`114-8` · 整项验收与评测基线](reference/batches/114.md#batch-114-item-8) |
 |  | [`114-9` · 创作台流程精简对照实验（原 `86-B`）](reference/batches/114.md#batch-114-item-9)（2026-11-30 [决定 73](reference/decisions.md#decision-73) ④） |

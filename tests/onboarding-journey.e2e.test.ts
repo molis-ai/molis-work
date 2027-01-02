@@ -535,9 +535,52 @@ test("117-6 in Settings and in the meeting nothing the person wrote is lost: a s
   assert.equal((await kept()).call, "林禾");
 
   // Gone through again, the day is still the one they first met.
-  await evaluate(`${identity}.then(one => molisWorkRequest("/api/assistant/preferences", { body: { key: one.key, layer: "personal", expected_revision: one.revision, change: { set: { ...one.value, met_on: "2020-03-04" } }, request_id: crypto.randomUUID() } }))`);
+  const elsewhere = (part: Partial<AssistantIdentity>) => evaluate(`${identity}.then(one => molisWorkRequest("/api/assistant/preferences", { body: { key: one.key, layer: "personal", expected_revision: one.revision, change: { set: { ...one.value, ...${JSON.stringify(part)} } }, request_id: crypto.randomUUID() } }))`);
+  await elsewhere({ met_on: "2020-03-04" });
   await through("form", "voice", "you", "about", "end");
   assert.match(await evaluate("document.querySelector('.meet-credits > div:last-child span').textContent") as string, /2020.*3.*4/u);
+  await press("Enter"); await waitFor("!document.querySelector('.meet')");
+
+  // Renamed in a conversation while the keyboard is in the name here: the field shows the new one, and leaving it does not put the old one back.
+  await click("[data-names=name]"); await elsewhere({ name: "小舟" });
+  await evaluate("document.dispatchEvent(new CustomEvent('molis-work:assistant-shown'))");
+  await waitFor("document.activeElement?.dataset.names === 'name' && document.activeElement.value === '小舟'");
+  await press("Enter"); await click('[data-look="color:red"]'); await waitFor("document.querySelector('[data-look=\"color:red\"]').getAttribute('aria-checked') === 'true'");
+  assert.equal((await kept()).name, "小舟");
+});
+
+test("117-6 in motion, a key pressed twice, a name still being typed and a row pressed as it goes do what the person meant", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, command, sessionId } = page;
+  const act = (name: string) => `document.querySelector('.meet')?.dataset.act === '${name}'`, on = (id: string) => `document.activeElement?.id === '${id}'`, manner = `${act("voice")} && !!document.activeElement?.closest('[data-meet^=manner]')`;
+  // Everywhere else it stands still for the tests: here each act takes its time, as for most people.
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }, { name: "prefers-color-scheme", value: "light" }] }, sessionId);
+  /** Enter, and `then` while the act before is still going: both by the page's own clock, however slow the machine is. */
+  const enterAnd = (then: string) => evaluate(`(async () => { const enter = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), soon = () => new Promise(done => setTimeout(done, 20)); enter(); await soon(); ${then}; })()`);
+  await go("/settings/names"); await waitFor("!!document.querySelector('[data-names-meet]')");
+  await click("[data-names-meet]"); await waitFor(`${act("name")} && ${on("meet-name")}`);
+
+  await evaluate("document.querySelector('[data-meet=suggest]').click()"); await enterAnd("enter()");
+  await waitFor(`${act("form")} && !document.querySelector('.meet.is-crossing')`);
+  assert.equal(await evaluate("document.querySelector('.meet-letters').textContent"), "阿笺", "gone on while it was typing the name, it is the whole name");
+  assert.equal(await evaluate("(({ x, y, width, height }) => !!document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[data-meet=suggest]'))(document.querySelector('[data-meet=suggest]').getBoundingClientRect())"), false, "what is out of sight cannot be pressed");
+
+  await press("Enter"); await waitFor(manner);
+  await enterAnd("enter()"); await waitFor(`${act("you")} && ${on("meet-call")}`);
+  await command("Input.insertText", { text: "林禾" }, sessionId); await press("Enter"); await waitFor(`${act("about")} && ${on("meet-about")}`);
+  await press("Escape"); await waitFor(`${act("you")} && ${on("meet-call")}`); await press("Escape"); await waitFor(manner);
+  await enterAnd("enter()"); await waitFor(`${act("you")} && ${on("meet-call")} && document.activeElement.value === '林禾'`);
+  await press("Enter"); await waitFor(`${act("about")} && ${on("meet-about")}`);
+
+  await command("Input.insertText", { text: "我养了一只猫" }, sessionId); await press("Enter"); await waitFor(`${act("keep")} && !!document.querySelector('.meet-noted button')`);
+  const tint = "document.querySelector('.meet').style.getPropertyValue('--meet-tint')", before = await evaluate(tint);
+  await enterAnd("document.querySelector('.meet-noted button').click()"); await waitFor(`${act("end")} && !!document.querySelector('.meet-credits')`);
+  assert.equal(await evaluate(tint), before, "its look is as it was");
+  await press("Enter"); await waitFor("!document.querySelector('.meet') && document.querySelector('.names-you').textContent.includes('我养了一只猫')");
+  const { values } = await (await fetch(page.origin + "/api/assistant/preferences")).json() as { values: { key: string; value: unknown }[] }, { name, call, face } = values.find(one => one.key === ASSISTANT_IDENTITY_SETTING)!.value as AssistantIdentity;
+  assert.deepEqual({ name, call, face }, { name: "阿笺", call: "林禾", face: faceOfName("阿笺") });
 });
 
 test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {

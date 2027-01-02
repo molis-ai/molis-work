@@ -2109,7 +2109,7 @@
     "workbench.memory-page.tidied": "Cleanup history",
     "workbench.memory-page.tidied-nothing": "No suggestions to review.",
     "workbench.memory-page.tidied-done": "Recent changes",
-    "workbench.memory-page.tidied-foot": "Automatic cleanup won’t rewrite your text. Suggested edits are for you to review.",
+    "workbench.memory-page.tidied-foot": "Automatic cleanup won’t rewrite your text. It may split your introduction into separate memories, and keeps the original. Any other edit is suggested for you to review first.",
     "workbench.memory-page.tidied-last": "Last cleaned up on {date}.",
     "workbench.memory-page.tidied-asked": {
       "plural_arg": "count",
@@ -2199,6 +2199,7 @@
       }
     },
     "workbench.memory-page.noted-undone": "Undone. Nothing was saved",
+    "workbench.memory-page.noted-night-undone": "What overnight cleanup saved was undone",
     "workbench.memory-page.ack-undone": "This change isn’t in effect.",
     "workbench.memory-page.ack-everywhere-do": "Use in all spaces",
     "workbench.memory-page.save-again": "Retry save",

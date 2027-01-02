@@ -199,8 +199,7 @@ export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts
   return {
     translate: globalThis.t.text, route, headers: () => molisWorkControlHeaders(), project: null,
     showToast: (message, failed = false) => {
-      const text = typeof message === "string" ? message : molisWorkRequest.text(message);
-      if (text) window.molisToast?.(text, { tone: failed || typeof message !== "string" ? "error" : "default" });
+      if (message) window.molisToast?.(message, { tone: failed ? "error" : "default" });
     },
     interaction: (root, host) => ui.interaction(root, { references, ...host }),
     receipts: ui.receipts(globalThis.t.text),

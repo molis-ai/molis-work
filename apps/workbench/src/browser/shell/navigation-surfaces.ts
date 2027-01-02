@@ -331,7 +331,7 @@ function buildShowToast(toast: HTMLElement): ShowToast {
       (typeof opts.undo === "function"
         ? { label: opts.undoLabel || globalThis.t.text("common.control.undo"), onClick: opts.undo }
         : null);
-    if (typeof message === "string" && typeof window.molisToast === "function") {
+    if (typeof window.molisToast === "function") {
       window.molisToast(message, {
         ...opts,
         ...(resolvedAction && resolvedAction.label && typeof resolvedAction.onClick === "function"
@@ -349,8 +349,8 @@ function buildShowToast(toast: HTMLElement): ShowToast {
           (resolvedAction || error ? tiers.long : opts.tone === "warning" ? tiers.normal : tiers.short);
     molisWorkRequest.toast(
       toast,
-      typeof message === "string" ? undefined : message,
-      typeof message === "string" ? message : undefined,
+      undefined,
+      message,
       { ms },
     );
     toast.dataset.mwState = error ? "failed" : opts.tone === "warning" ? "waiting" : "done";

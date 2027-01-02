@@ -181,20 +181,18 @@ test("the page never scrolls: the names scroll in their own place, beside a line
 });
 
 // P2-14: chooserAssistantHost wires showToast so Assistant notices on the chooser page never silently drop.
-test("P2-14: chooserAssistantHost wires showToast for default, error, and failure-object notices", () => {
+test("P2-14: chooserAssistantHost wires showToast for default and error notices", () => {
   const toasts: Array<{ text: string; options?: Record<string, unknown> }> = [];
   const { chooserAssistantHost } = browserModule("arrival/chooser", {
     t: { text: pageText("en") },
     window: { molisToast: (text: string, options?: Record<string, unknown>) => toasts.push({ text, options }) },
     molisWorkControlHeaders: () => ({}),
-    molisWorkRequest: Object.assign(async () => ({}), {
-      text: (error: unknown) => error instanceof Error ? `formatted:${error.message}` : "fallback",
-    }),
+    molisWorkRequest: async () => ({}),
   }) as {
     chooserAssistantHost(
       ui: { interaction(): unknown; receipts(): unknown },
       route: (path: string) => string,
-    ): { showToast?: (message: unknown, failed?: boolean) => void };
+    ): { showToast?: (message: string, failed?: boolean) => void };
   };
 
   const host = chooserAssistantHost({ interaction: () => ({}), receipts: () => ({}) }, path => path);
@@ -202,10 +200,8 @@ test("P2-14: chooserAssistantHost wires showToast for default, error, and failur
 
   host.showToast!("Draft kept");
   host.showToast!("Could not read draft", true);
-  host.showToast!(new Error("offline"));
   assert.deepEqual(structuredClone(toasts), [
     { text: "Draft kept", options: { tone: "default" } },
     { text: "Could not read draft", options: { tone: "error" } },
-    { text: "formatted:offline", options: { tone: "error" } },
   ]);
 });

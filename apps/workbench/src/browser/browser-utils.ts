@@ -1,5 +1,9 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { UiDraftFlushDetail, UiFailureSteps, UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+
+/** As long as `molisToast` holds a failure. One with an ID or a step stays longer by itself. */
+const FAILURE_MS = 7000;
 
 type BusyRunner = <R>(el: HTMLElement, fn: () => Promise<R>) => Promise<R>;
 
@@ -9,10 +13,25 @@ export function runBusy<T>(btn: HTMLElement | null | undefined, work: () => Prom
   return btn && busy ? busy(btn, work) : work();
 }
 
-/** The workbench and standalone settings pages mount the same toast under different attributes. */
+/**
+ * A failure with no place of its own on the page, as a toast: its words, its diagnostic ID and the next step it names. The one way a
+ * platform page does this; a failure that has a place is shown there (`molisWorkRequest.show`), and `molisToast` is for what went well.
+ * A page with no toast yet gets the one `molisToast` would have made. A cancelled call shows nothing.
+ */
 export function toastFailure(error: unknown, fallback = globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"), steps?: UiFailureSteps): void {
-  const target = document.querySelector<HTMLElement>("[data-toast], [data-settings-toast]");
-  if (target) molisWorkRequest.toast(target, error, fallback, { steps });
+  if (isAbortError(error)) return;
+  let target = document.querySelector<HTMLElement>("[data-toast], [data-molis-host-toast]");
+  if (!target) {
+    target = document.createElement("div");
+    target.className = "mw-toast mw-toast--host";
+    target.dataset.molisHostToast = "";
+    target.setAttribute("role", "status");
+    target.setAttribute("aria-live", "polite");
+    document.body.append(target);
+  }
+  target.hidden = false;
+  target.dataset.mwState = "failed";
+  molisWorkRequest.toast(target, error, fallback, { ms: FAILURE_MS, steps });
 }
 
 /** A file's bytes as base64, the form an upload carries in JSON. */

@@ -6,6 +6,7 @@ import type { createSideKit } from "./side-kit.js";
 import { el, keyed, type el as element } from "./stage.js";
 import type { Api, Host, ReadText, Round, Session, View } from "./types.js";
 import { workUrl } from "./work-stream.js";
+import { toastFailure } from "../browser-utils.js";
 
 const MATERIAL_KIND = {
   image: "workbench.assistant-island.material-kind-image", file: "workbench.assistant-island.material-kind-file", method: "workbench.assistant-island.material-kind-method",
@@ -213,7 +214,7 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
       try {
         const preview = await source.read(signal);
         if (!signal.aborted) source.open(preview, () => trigger?.focus({ preventScroll: true }), trigger ?? undefined);
-      } catch (error) { if (!signal.aborted) host.showToast?.(error, true); }
+      } catch (error) { if (!signal.aborted) toastFailure(error); }
     };
   };
   /** Copy the rendered words for an annotated answer; the original Markdown stays with the turn. */

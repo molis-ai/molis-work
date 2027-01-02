@@ -6,6 +6,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { backAt } from "../../notification-parts.js";
 import { renderLaterGroup } from "../../work-line-parts.js";
 import { loadNotifications } from "./loader.js";
+import { toastFailure } from "../browser-utils.js";
 
 /**
  * Something that waits, how it stands now and its name: what is put off stays so while it stands the same. With it goes what was told about
@@ -36,7 +37,7 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
     const before = off;
     off = [...off.filter(other => other.object_id !== id), ...(put ? [{ partition_id: here(), object_id: id, mark: put.one.mark, until: put.until }] : [])];
     changed();
-    void send(id, put?.until ?? null, put ? { mark: put.one.mark, asks: put.one.asks, also: put.one.also } : undefined).catch(failure => { off = before; changed(); request.toast?.(document.querySelector("[data-toast]") as never, failure); });
+    void send(id, put?.until ?? null, put ? { mark: put.one.mark, asks: put.one.asks, also: put.one.also } : undefined).catch(failure => { off = before; changed(); toastFailure(failure); });
   };
   const set = (one: Waiting, until: string) => keep(one.subject.id, { until, one });
   let releasing = false;
@@ -68,7 +69,7 @@ export function createPutOffs(request: UiRequest, waiting: () => Waiting[], chan
     /** `inPlace`: the choices stand in `within` itself, not in a menu over it. `put`: a time was chosen. */
     later: (one: Waiting, inPlace = false) => (from: HTMLElement, within: HTMLElement, closed: () => void, put?: () => void) => loadNotifications().then(
       program => from.isConnected ? program.openWaitingLater(from, within, until => { put?.(); set(one, until); }, closed, inPlace) : undefined,
-      failure => { request.toast?.(document.querySelector("[data-toast]") as never, failure); return undefined; }),
+      failure => { toastFailure(failure); return undefined; }),
     rows: () => renderLaterGroup(waiting().flatMap(one => { const held = heldBy(one); return held ? [{ id: one.subject.id, title: one.title, when: held.until === NOTIFICATION_LATER_CHANGED ? t.text("workbench.notification.later-changed") : backAt(held.until) }] : []; })),
     back(id: string) { if (off.some(one => one.object_id === id)) keep(id, null); },
   };

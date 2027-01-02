@@ -1,5 +1,5 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ActionSubject, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   MaterialRef,
@@ -129,16 +129,8 @@ function showLongReadError(body: HTMLElement, error: unknown, retry: () => void)
   errBox.className = "side-files-problem";
   errBox.setAttribute("role", "alert");
   const msg = document.createElement("p");
-  molisWorkRequest.show(msg, error, readText("workbench.side-panel-files.file-could-not-be-read"), { retry });
+  molisWorkRequest.show(msg, error, readText("workbench.side-panel-files.file-could-not-be-read"), { read_again: retry });
   errBox.append(msg);
-  if (!stepOf(error)) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
-    btn.textContent = readText("common.control.retry");
-    btn.addEventListener("click", retry);
-    errBox.append(btn);
-  }
   body.replaceChildren(errBox);
 }
 

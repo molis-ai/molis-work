@@ -30,7 +30,7 @@ test("the memory page confirms only the original the person saw, including while
     sent.push(init.body);
     return f.web.post(url, init.body);
   };
-  const realm = { crypto, CustomEvent, document: new EventTarget(), window: {}, t: { text: pageText("zh") }, molisWorkRequest: request };
+  const realm = { crypto, CustomEvent, document: Object.assign(new EventTarget(), { querySelector: () => ({ dataset: {} }) }), window: {}, t: { text: pageText("zh") }, molisWorkRequest: Object.assign(request, { toast() {} }) };
   const { store, settle } = browserModule("memory/store", realm) as typeof import("../apps/workbench/src/browser/memory/store.js");
   const { askHtml } = browserModule("memory/asks", realm) as typeof import("../apps/workbench/src/browser/memory/asks.js");
   await store.load();

@@ -103,7 +103,6 @@ type PluginRequestHost = Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<
 export type PluginRequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface PluginRequestOptions {
-  fallback: string | ((method: PluginRequestMethod, path: string) => string);
   readonly codes?: Readonly<Record<string, () => string>>;
   readonly readRefusal?: boolean;
   readonly scope?: UiRequestScope;
@@ -124,7 +123,7 @@ const PRESSED: typeof PAGE_PRESS_HEADER = "x-molis-work-press";
  * `pressed`: this write is what the person has just pressed for. The workbench checks that they did, so that what a press may approve by itself
  * (`local_press` of `services.reviews`) runs at once; said without a press, it changes nothing.
  */
-export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions) {
+export function pluginRequest(host: PluginRequestHost, { codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions = {}) {
   return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string, pressed?: boolean): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
@@ -132,9 +131,8 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsB
     const wireProject = project?.includeInRequest ? projectId : undefined;
     if (wireProject) url += (url.includes("?") ? "&" : "?") + "project_id=" + encodeURIComponent(wireProject);
     const fields = method !== "GET" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
-    const fallbackText = typeof fallback === "function" ? fallback(method, path) : fallback;
     try {
-      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}), ...(pressed ? { headers: { [PRESSED]: "1" } } : {}) });
+      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, ...(key ? { key } : {}), ...(pressed ? { headers: { [PRESSED]: "1" } } : {}) });
     } catch (error) {
       if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbortError(error)) {
         const code = codeOf(error), status = statusOf(error);

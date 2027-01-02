@@ -68,7 +68,7 @@ const listControls: Command = async (page, button) => {
     try { payload = await page.request<RevertPayload>("POST", "/revert", target); }
     catch (error) {
       if (isAbort(error)) return true;
-      if (stepOf(error) !== "check_result") page.showNote(uiText.text("todo.error.request"), { failure: { error }, undo: target });
+      if (stepOf(error) !== "check_result") page.showNote("", { failure: { error }, undo: target });
       else {
         // The write may have arrived. Only offer a read until the person can inspect the current state.
         await page.load().catch(() => undefined);

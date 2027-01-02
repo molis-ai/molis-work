@@ -4,6 +4,7 @@ import { hostToolWithin, SECOND_LOOK_ROLE_ID, SUBMIT_RESULT_TOOL } from "@molis-
 import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentSessionOwner, type AgentSessionRef, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_LOOK_RESULT_SCHEMA, AGENT_REFUTE_RESULT_SCHEMA, type AgentLooker, type AgentLookPart, type AgentLookResult, type AgentRefuteResult } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { shownBy, withPrinted } from "./checks/second-look.js";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { startedLike, withDefaults, type AgentDeclaration, type AgentRole } from "./rounds/going-on.js";
 import { LOOK_ANGLES, SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_ANGLE, SECOND_LOOK_LANGUAGE, SECOND_LOOK_REFUTE, SECOND_LOOK_REFUTE_TASK, SECOND_LOOK_TASK } from "./run-prompts.js";
@@ -60,7 +61,9 @@ export function secondLooker(host: AgentHost, runtimeId: string, owner: AgentSes
       const view = await over(run, signal);
       if (signal.aborted) return { missing: "stopped" };
       if (view.phase !== "completed") return { missing: "failed", ...(view.stop_category ? { stop_category: view.stop_category } : {}) };
-      return view.submitted_result ? { result: view.submitted_result as unknown as AgentLookResult | AgentRefuteResult, activity: view.activity } : { missing: "no-result" };
+      if (!view.submitted_result) return { missing: "no-result" };
+      const result = view.submitted_result as unknown as AgentLookResult | AgentRefuteResult, { run_id } = run;
+      return { result, activity: "findings" in result ? await withPrinted(view.activity, shownBy(result.findings, view.activity), call_id => adapter.readCommandOutput(at, { run_id, call_id })) : view.activity };
     } catch {
       // Nobody waits for it any more.
       if (run) await adapter.control(run, { kind: "cancel" }).catch(() => undefined);

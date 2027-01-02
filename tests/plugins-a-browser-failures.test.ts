@@ -294,11 +294,11 @@ test("dataset: listFailed uses molisWorkRequest.show with retry and both listFai
   assert.equal(listCalls, 1);
   assert.equal(showCalls.length, 1, "listFailed delegates to molisWorkRequest.show");
   assert.equal(showCalls[0]!.error, listError, "listFailed preserves structured error object");
-  assert.equal(typeof showCalls[0]!.steps?.retry, "function");
+  assert.equal(typeof showCalls[0]!.steps?.read_again, "function");
 
   // Retry succeeds and clears error box.
   phase = "ok";
-  showCalls[0]!.steps!.retry!();
+  showCalls[0]!.steps!.read_again!();
   await flush();
   assert.equal(listCalls, 2);
   assert.equal(root.querySelector(".mw-empty--error"), null);
@@ -620,33 +620,33 @@ for (const [now, pictures, chosen, went] of [["running", 0, {}, true], ["complet
 test("pages: noteFailure ignores AbortError/aborted lifetime and forwards optional UiFailureSteps", () => {
   const { doc, context, showCalls } = createBaseVm("en", "pages");
   const mod = runInContext(bundleModule("plugins/native/pages/src/browser/notes.ts"), context) as {
-    noteFailure: (page: unknown, error: unknown, fallback: string, steps?: UiFailureSteps) => void;
+    noteFailure: (page: unknown, error: unknown, steps?: UiFailureSteps) => void;
   };
   const note = doc.createElement("p"), listNote = doc.createElement("p"), workspace = { hidden: false };
   note.hidden = listNote.hidden = true;
   const controller = new AbortController();
   const page = { note, listNote, workspace, unshowable: false, lifetime: { signal: controller.signal, own() {} } };
 
-  mod.noteFailure(page, Object.assign(new Error("aborted"), { name: "AbortError" }), "Save failed");
+  mod.noteFailure(page, Object.assign(new Error("aborted"), { name: "AbortError" }));
   assert.equal(showCalls.length, 0, "AbortError does not call molisWorkRequest.show");
   assert.equal(note.hidden, true, "AbortError leaves note hidden");
   assert.equal(note.classList.contains("is-error"), false);
 
   const err = Object.assign(new Error("Try again"), { callId: "pg-12345678", recovery: "retry" });
   const retry = () => {};
-  mod.noteFailure(page, err, "Save failed", { retry });
+  mod.noteFailure(page, err, { retry });
   assert.equal(showCalls.length, 1);
   assert.equal(showCalls[0]!.error, err);
   assert.equal(showCalls[0]!.steps?.retry, retry, "optional UiFailureSteps forwarded to molisWorkRequest.show");
   assert.deepEqual([note.hidden, listNote.hidden], [false, true]);
 
   workspace.hidden = true;
-  mod.noteFailure(page, err, "Save failed", { retry });
+  mod.noteFailure(page, err, { retry });
   assert.equal(showCalls.length, 2);
   assert.equal(listNote.hidden, false, "with no document open the list says it");
 
   controller.abort();
-  mod.noteFailure(page, err, "Save failed", { retry });
+  mod.noteFailure(page, err, { retry });
   assert.equal(showCalls.length, 2, "aborted lifetime blocks noteFailure");
 });
 
@@ -654,7 +654,7 @@ test("images: showFailure ignores AbortError and dead scope", () => {
   const { doc, context, showCalls } = createBaseVm("en", "images");
   const mod = runInContext(bundleModule("plugins/native/images/src/browser/page.ts"), context) as {
     createPage: (host: unknown, life: unknown, root: FakeElement) => {
-      showFailure: (err: unknown, fallback?: string, selector?: string, steps?: UiFailureSteps) => void;
+      showFailure: (err: unknown, selector?: string, steps?: UiFailureSteps) => void;
     };
   };
   const root = doc.createElement("div");
@@ -675,7 +675,7 @@ test("images: showFailure ignores AbortError and dead scope", () => {
 
   const err = Object.assign(new Error("Service unavailable"), { callId: "img-call-1", recovery: "retry" });
   const retry = () => {};
-  page.showFailure(err, undefined, undefined, { retry });
+  page.showFailure(err, undefined, { retry });
   assert.equal(showCalls.length, 1);
   assert.equal(showCalls[0]!.error, err);
   assert.equal(showCalls[0]!.steps?.retry, retry);
@@ -765,4 +765,41 @@ test("probe-plugin: client uses t.text for textContent (no double-escaping) and 
     process.off("unhandledRejection", onUnhandled);
     scope.dispose();
   }
+});
+
+test("todo: what only the page knows is said before the failure, which keeps its diagnostic ID and its next step", () => {
+  const { doc, context, showCalls } = createBaseVm("zh", "todo");
+  const mod = runInContext(bundleModule("plugins/native/todo/src/browser/page.ts"), context) as {
+    sayFailure: (target: FakeElement, failure: { error: unknown; steps?: UiFailureSteps }, lead: string) => void;
+  };
+  const line = doc.createElement("p"), steps = { check_result: () => {} };
+  const error = Object.assign(new Error("无法确认操作是否完成。"), { callId: "todo-12345678", recovery: "check_result" });
+  mod.sayFailure(line, { error, steps }, "重发前请先检查已发送。");
+  assert.equal(showCalls[0]!.error, error, "the failure itself is shown, with its ID");
+  assert.equal(showCalls[0]!.steps, steps);
+  assert.equal(line.textContent, "重发前请先检查已发送。 无法确认操作是否完成。");
+  mod.sayFailure(line, { error }, "");
+  assert.equal(line.textContent, "无法确认操作是否完成。", "with nothing to add, only the failure is said");
+});
+
+test("inbox: when nothing in a batch went through, the toast counts them and keeps the first failure's diagnostic ID", async () => {
+  const refused = Object.assign(new Error("这条已被别处处理。"), { callId: "inbox-12345678" });
+  const { context } = createBaseVm("zh", "inbox", { molisWorkRequest: Object.assign(async () => { throw refused; }, { text: (error: Error) => error.message }) });
+  const failed: Error[] = [], toasts: string[] = [];
+  Object.assign(context, { Error, document: { activeElement: null, body: {} } });
+  (context.window as Record<string, unknown>).molisBusy = (_button: unknown, work: () => Promise<void>) => work();
+  const mod = runInContext(bundleModule("plugins/native/inbox/src/browser/handle.ts"), context) as { installHandle: (page: Record<string, unknown>) => void };
+  const row = (key: string) => ({ dataset: { inboxEntryKey: key, inboxStatus: "open", inboxRevision: "1" }, querySelector: () => null });
+  const rows = { a: row("a"), b: row("b") };
+  const page: Record<string, unknown> = {
+    host: { scope: { alive: true }, pluginRoute: String, showToast: (words: string) => toasts.push(words) },
+    state: { picked: new Set(["a", "b"]), view: "open" }, rowOf: (key: "a" | "b") => rows[key], shownRows: () => [], applyView() {}, paintPicks() {},
+    refreshEntries: async () => {}, q: () => null, fail: (error: Error) => failed.push(error),
+  };
+  mod.installHandle(page);
+  await (page.batch as (action: string, button: unknown) => Promise<void>)("done", {});
+  assert.deepEqual(toasts, [], "nothing was done, so there is nothing to undo");
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0], refused, "the failure itself is shown, so its diagnostic ID and next step stay");
+  assert.equal(failed[0]!.message, "有 2 条更新失败：这条已被别处处理。");
 });

@@ -50,15 +50,11 @@ export const kindLabel = (kind: string, pluginTitle?: PluginTitleLookup) =>
   kind === "artifact" ? globalThis.t.text("goals.frame-container-client.result") : pluginTitle?.(kind) || kind;
 
 const liveAssetRow = (block: FrameBlock) => [...document.querySelectorAll<HTMLElement>("[data-frame-asset]")].find((row) => row.dataset.frameAsset === block.kind && row.dataset.frameAssetId === block.itemId);
-const showBlockError = (body: HTMLElement, error: unknown) => {
+const showBlockError = (body: HTMLElement, error: unknown, again: () => void) => {
   const status = document.createElement("p");
   status.className = "frame-block-status";
-  molisWorkRequest.show(status, error, globalThis.t.text("goals.frame-container-client.could-not-open-item"));
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.dataset.frameBlockRetry = "";
-  retry.textContent = globalThis.t.text("common.control.retry");
-  body.replaceChildren(status, retry);
+  molisWorkRequest.show(status, error, undefined, { read_again: again });
+  body.replaceChildren(status);
 };
 const readValue = (block: FrameBlock, row: HTMLElement | undefined, key: keyof FrameReading, attr: string) => block.reading?.[key] || row?.dataset[attr] || "";
 const loadReadingBody = (body: HTMLElement, block: FrameBlock, row: HTMLElement | undefined, pluginTitle?: PluginTitleLookup) => {
@@ -132,7 +128,7 @@ export const fillBody = async (
     body.dataset.loaded = stamp;
   } catch (error) {
     if (!body.isConnected || body.dataset.loadToken !== token) return;
-    showBlockError(body, error);
+    showBlockError(body, error, () => void fillBody(article, block, readBlock, true, pluginTitle));
   }
 };
 

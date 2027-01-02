@@ -76,8 +76,6 @@
     "todo.empty.waiting-text": "{assistant}に「佐藤さんから資料が届くのを待つ」と登録してもらうか、ToDo の状態を「相手待ち」にしてください。待っている相手ごとにグループ化して表示されます。",
     "todo.empty.waiting-title": "相手待ちの ToDo はありません",
     "todo.error.conflict": "この ToDo は別の場所で更新されたばかりです。入力内容は画面に残っていますが未保存です。必要な部分をコピーしてから再読み込みしてください。",
-    "todo.error.not-open": "ToDo を読み込めませんでした。ページを再読み込みしてお試しください。",
-    "todo.error.request": "処理結果を確認できませんでした。自動再試行は行いません。ToDo の状態を確認してから、必要に応じて再度お試しください。",
     "todo.error.title-empty": "タイトルを入力してください",
     "todo.error.not-found": "この ToDo が見つかりません。削除された可能性があります。",
     "todo.error.archived": "この ToDo はアーカイブされています。アーカイブを解除してからもう一度お試しください。",

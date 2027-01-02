@@ -99,7 +99,6 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   assert.equal(listError.hidden, true);
   assert.equal(more.hidden, true);
   assert.equal(shows.at(-1)?.target, list.children[0]);
-  assert.equal(shows.at(-1)?.fallback, "[issues.list.read-failed]");
 
   // Background refresh failure with an unsaved draft and loaded row keeps both clickable rows and shows the retry banner.
   shows.length = 0;
@@ -115,7 +114,6 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   assert.equal(more.hidden, false, "pagination state stays intact on transient refresh failure");
   assert.equal(listError.hidden, false);
   assert.equal(shows.at(-1)?.target, listError);
-  assert.equal(shows.at(-1)?.fallback, "[issues.list.read-failed]");
   assert.equal(typeof shows.at(-1)?.actions?.retry, "function");
 
   // Retry succeeds: banner clears and hides, refreshed rows render.

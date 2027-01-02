@@ -51,6 +51,8 @@ export interface InboxPage {
   toggleRow(key: string): Promise<void>;
   /** The detail's 「标记已处理」「忽略」「重新打开」. */
   handleDetail(button: HTMLButtonElement): Promise<void>;
+  /** A failure with no place of its own on the page. */
+  fail(error: unknown): void;
   /** The picked rows' bar. */
   batch(action: string, button: HTMLButtonElement): Promise<void>;
 }

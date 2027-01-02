@@ -6,7 +6,6 @@
     "diff.board.files": "Changed files in a turn · line counts and long paths",
     "diff.directory.name": "Diff",
     "diff.directory.summary": "Compare file versions, proposed edits from Coding, or a selected Git change line by line.",
-    "diff.error.unreadable": "Couldn’t load the diff",
     "diff.error.choose-change": "Couldn’t load this diff. Select the change again.",
     "diff.error.keep-conversation": "Changes from this turn are temporarily unavailable. Keep the original conversation and try again later.",
     "diff.fold.reveal": "Show {count} unchanged lines",

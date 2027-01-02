@@ -86,7 +86,6 @@
     "lingguang.empty.hint": "思いついた考えを書き留めたり、ファイルやリンクから文字を取り込んだりできます。あとで AI とブレストしたり、ドキュメントや ToDo、目標へ変換したりできます。",
     "lingguang.empty.title": "まだアイデアがありません",
     "lingguang.error.gone": "このアイデアは一覧から外されたか、存在しません。",
-    "lingguang.error.request": "リクエストを完了できませんでした。しばらくしてからもう一度お試しください。",
     "lingguang.error.select-one": "アイデアを 1 件以上選択してください。",
     "lingguang.error.discarded-edit": "このアイデアは一覧から外されているため、編集できません。",
     "lingguang.error.changed-before-discard": "ほかの場所で更新されたアイデアがあるため、一覧から外しませんでした。開き直して変更内容をご確認ください。",

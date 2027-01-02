@@ -168,7 +168,6 @@
     "workflows.error.action-absent": "「{action}」暂时无法自动运行，请手动启动这一步。",
     "workflows.error.not-connected": "当前空间没有可用的 {service} 账号。请先在「设置 › 外部连接」中连接账号；若需使用其他空间的账号，请检查「跨空间使用」设置。",
     "workflows.error.not-found": "找不到这个工作流。",
-    "workflows.error.request": "无法确认操作结果，系统不会自动重试。请先核对工作流和运行记录，再决定下一步。",
     "workflows.error.run-cancelled": "运行已停止。",
     "workflows.error.run-changed": "运行状态已更新，请查看最新进度后再操作。",
     "workflows.error.run-ended": "本次运行已结束。",

@@ -200,7 +200,7 @@ export function focusEditor(page: ShelfPage): void {
 export async function saveCopies(page: ShelfPage, items: readonly Item[]): Promise<boolean> {
   const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
   return page.host.downloadAll(await Promise.all(items.map(async item => {
-    const response = await molisWorkRequest<Response>(fileUrl(page, item.item_id), { as: "response", scope: page.lifetime, fallback });
+    const response = await molisWorkRequest<Response>(fileUrl(page, item.item_id), { as: "response", scope: page.lifetime });
     if (!response.ok) throw new Error(fallback);
     return { blob: await response.blob(), filename: item.name || "" };
   })));
@@ -228,13 +228,12 @@ async function fillDocument(page: ShelfPage, node: HTMLElement, number?: number)
   if (node.ariaBusy === "true") return;
   const deck = !page.compare && itemById(page, id)?.name.toLowerCase().endsWith(".pptx");
   const at = number ?? page.slideNumbers.get(id) ?? 1;
-  const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
   const signal = page.documentReads.signal;
   node.ariaBusy = "true";
   try {
     const saved = page.documents.get(id);
     const view = saved && (deck ? saved.slide?.number === at : !saved.slide) ? saved
-      : await molisWorkRequest<DocumentView>(page.api + "/items/" + encodeURIComponent(id) + "/text" + (deck ? "?slide=" + at : ""), { scope: page.lifetime, signal, fallback });
+      : await molisWorkRequest<DocumentView>(page.api + "/items/" + encodeURIComponent(id) + "/text" + (deck ? "?slide=" + at : ""), { scope: page.lifetime, signal });
     if (!node.isConnected || signal.aborted) return;
     page.documents.set(id, view);
     if (view.slide) {
@@ -245,7 +244,7 @@ async function fillDocument(page: ShelfPage, node: HTMLElement, number?: number)
     page.preview.scrollTop = 0;
     if (!number) revealShelfPreview(page);
   } catch (error) {
-    if (!isAbort(error) && node.isConnected && !signal.aborted) molisWorkRequest.show(body, error, fallback, { retry: () => { void fillDocument(page, node, number); } });
+    if (!isAbort(error) && node.isConnected && !signal.aborted) molisWorkRequest.show(body, error, undefined, { retry: () => { void fillDocument(page, node, number); } });
   } finally { node.ariaBusy = "false"; }
 }
 
@@ -280,7 +279,7 @@ function fillReading(page: ShelfPage): void {
       if (isAbort(error) || !node.isConnected) return;
       const line = document.createElement("p");
       line.className = "shelf-read-error";
-      molisWorkRequest.show(line, error, uiText.text("shelf.preview.could-not-read-this-copy"), { retry: () => { line.remove(); fillReading(page); } });
+      molisWorkRequest.show(line, error, undefined, { retry: () => { line.remove(); fillReading(page); } });
       node.append(line);
     });
   }
@@ -313,7 +312,7 @@ function fillChildDoc(page: ShelfPage): void {
       doc.querySelectorAll("p.muted").forEach((node) => node.remove());
       const line = document.createElement("p");
       line.className = "shelf-read-error";
-      molisWorkRequest.show(line, error, fallback, { retry: () => { line.remove(); fillChildDoc(page); } });
+      molisWorkRequest.show(line, error, undefined, { retry: () => { line.remove(); fillChildDoc(page); } });
       doc.append(line);
     });
 }
@@ -515,7 +514,7 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
       status.hidden = false;
       status.dataset.mwState = "failed";
       const retry = () => { if (page.selected?.item_id === id) void flushEdit(page).catch(() => {}); };
-      molisWorkRequest.show(status, error, uiText.text("shelf.request.shelf-request-failed"), { retry, retry_save: retry });
+      molisWorkRequest.show(status, error, undefined, { retry, retry_save: retry });
       status.prepend(uiText.text("shelf.edit.the-copy-was-not-saved"), " ");
     }
     throw error;

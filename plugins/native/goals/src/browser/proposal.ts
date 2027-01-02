@@ -65,7 +65,7 @@ export function proposalClient(host: ProposalHost) {
       if (kept?.encoded !== encoded) {
         const res = await projectReview.request({ action: GOALS_DECISION_ACTIONS.treeDecide, request_id: key, draft });
         if (!res.ok) {
-          throw responseFailure(res.body, res.status, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision"));
+          throw responseFailure(res.body, res.status);
         }
         const token = res.body && typeof res.body === "object" && "reference_token" in res.body
           ? (res.body as { reference_token: unknown }).reference_token
@@ -77,7 +77,7 @@ export function proposalClient(host: ProposalHost) {
       }
       const decided = await projectReview.decide({ reference_token: kept.reference, choice_id: "apply", request_key: key });
       if (!decided.ok) {
-        throw responseFailure(decided.body, decided.status, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision"));
+        throw responseFailure(decided.body, decided.status);
       }
       const body = decided.body && typeof decided.body === "object" ? decided.body as { result?: { conflict_item_ids?: readonly string[] } } : undefined;
       const result = body?.result;
@@ -91,7 +91,7 @@ export function proposalClient(host: ProposalHost) {
       );
       delete goalTreeDecisionForm.dataset.idempotencyKey;
     } catch (error) {
-      molisWorkRequest.show(errorBox, error, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision-try-again"), {
+      molisWorkRequest.show(errorBox, error, undefined, {
         retry: () => { if (goalTreeDecisionForm.isConnected) void submitDecision(goalTreeDecisionForm, submitter, decision); },
       });
       errorBox.hidden = false;

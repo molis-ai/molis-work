@@ -1,3 +1,4 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PAGE_SIZE } from "../constants.js";
 import type { FeedHost, FeedPage } from "./factory.js";
@@ -186,7 +187,6 @@ export function createFeedRefresh(
   page: FeedPage,
   stage: ReturnType<typeof feedStage>,
   rules: ReturnType<typeof feedRules>,
-  refreshErrors: WeakSet<object>,
   setDrawingSignal: (signal: AbortSignal | undefined) => void,
 ) {
   let refreshInFlight = false;
@@ -204,7 +204,7 @@ export function createFeedRefresh(
     if (batch.more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
     const next = await refreshSurface(host, input, signal).catch(error => {
       check();
-      if (error && typeof error === "object") refreshErrors.add(error);
+      if (error instanceof Error && !isAbortError(error)) error.message = globalThis.t.text("feed.factory.list-refresh-failed-input-kept") + " " + error.message;
       throw error;
     });
     await page.unpressed();

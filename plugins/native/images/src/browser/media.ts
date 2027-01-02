@@ -50,7 +50,7 @@ function shelfButton(page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
       }));
     } catch (error) {
       receipts.delete(key);
-      if (context === page.projectId()) page.showFailure(error, uiText.text("images.error.shelf"));
+      if (context === page.projectId()) page.showFailure(error);
     } finally {
       // The person may have compared other images and returned before the receipt reached us.
       const current = page.root.querySelector<HTMLButtonElement>("[data-images-shelf]");

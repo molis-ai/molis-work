@@ -164,7 +164,7 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     const { removed } = await page.api<{ removed: PagesRemovedFolder }>("POST", "/folders/" + encodeURIComponent(id) + "/delete", {});
     page.host.showToast?.(uiText.text("pages.folder.deleted", { title: removed.title }), { undo: () => {
       void page.host.invokeAction({ capability_id: "pages.folders.restore" }, { folder: removed }).then(() => loadList(page))
-        .catch((error) => noteFailure(page, error, uiText.text("pages.error.request")));
+        .catch((error) => noteFailure(page, error));
     } });
     await loadList(page);
     return true;
@@ -339,7 +339,7 @@ export function bindClick(page: PagesPage) {
       if (await menuClick(page, event, hit)) return;
       await documentClick(page, event, hit);
     } catch (error) {
-      noteFailure(page, error, uiText.text("pages.error.request"));
+      noteFailure(page, error);
     }
   });
 }
@@ -416,7 +416,7 @@ function bindDrag(page: PagesPage) {
     const id = event.dataTransfer.getData("text/plain");
     // A picked document takes the others with it.
     const ids = page.picked.has(id) ? pickedRecords(page).map((record) => record.id) : [id];
-    void moveAll(page, ids, fold.dataset.folderId || "").catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
+    void moveAll(page, ids, fold.dataset.folderId || "").catch((error) => noteFailure(page, error));
   });
   bench.addEventListener("dragend", () => {
     clearDrop(page);
@@ -469,7 +469,7 @@ export function bindEvents(page: PagesPage) {
   bindMenus(page);
   void loadList(page).catch((error) => {
     if (page.lifetime?.signal?.aborted) return;
-    if (!page.workspace.hidden) noteFailure(page, error, uiText.text("pages.error.request"));
+    if (!page.workspace.hidden) noteFailure(page, error);
     listFailed(page, error, () => loadList(page));
   });
   void loadGoals(page, () => reportFocus(page));

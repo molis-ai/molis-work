@@ -75,7 +75,7 @@ async function keep(page: GitPage, record: OperationRecord, button: HTMLButtonEl
     drawHistory(page);
   } catch (error) {
     button.disabled = false;
-    if (page.workspace === workspace && page.lifetime.alive && page.resultSelection.kind === "history") noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.result.save-failed")));
+    if (page.workspace === workspace && page.lifetime.alive && page.resultSelection.kind === "history") noteFailure(page, target => molisWorkRequest.show(target, error));
   }
 }
 
@@ -108,7 +108,7 @@ async function older(page: GitPage): Promise<void> {
     page.operationsCursor = value.next_cursor;
     drawHistory(page);
   } catch (error) {
-    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed"), { retry: () => void older(page) }));
+    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => void older(page) }));
   } finally { more.disabled = false; }
 }
 

@@ -86,7 +86,6 @@
     "lingguang.empty.hint": "先记下零散的想法，或导入文件与链接；之后可与 AI 展开头脑风暴，或转为文档、待办与目标。",
     "lingguang.empty.title": "还没有想法记录",
     "lingguang.error.gone": "这条想法已移出列表或不存在。",
-    "lingguang.error.request": "请求未能完成，请稍后重试。",
     "lingguang.error.select-one": "请至少选择一条想法。",
     "lingguang.error.discarded-edit": "这条想法已移出列表，无法再编辑。",
     "lingguang.error.changed-before-discard": "部分想法已在其他位置更新，本次未移出任何内容。请重新打开核对后再操作。",

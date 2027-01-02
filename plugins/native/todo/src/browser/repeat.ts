@@ -46,7 +46,7 @@ export function installRepeat(page: TodoPage): void {
           done.disabled = !editor.usable();
           if (stop) stop.disabled = false;
           error.hidden = false;
-          molisWorkRequest.show(error, failure, uiText.text("todo.error.request"));
+          molisWorkRequest.show(error, failure);
         }
       };
       done.addEventListener("click", () => { if (editor.usable()) void save(editor.value().rule); }, { signal });

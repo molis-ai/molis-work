@@ -47,9 +47,9 @@ const historyRow = (page: ImagesPage, job: ImageJob): HTMLButtonElement => {
 };
 
 /** A reading of the history or the image models that failed, said where the list is; without one, that line goes. */
-export function listFailure(page: ImagesPage, failure?: { readonly error: unknown; readonly fallback: string; retry(): void }): void {
+export function listFailure(page: ImagesPage, failure?: { readonly error: unknown; retry(): void }): void {
   const note = "[data-images-list-note]", box = page.field("history-failed");
-  if (failure) page.showFailure(failure.error, failure.fallback, note, { retry: failure.retry });
+  if (failure) page.showFailure(failure.error, note, { retry: failure.retry });
   else page.say("", false, note);
   box.hidden = page.field("list-note").hidden;
   // With pictures above it, it is one line; alone, it is what the page says.

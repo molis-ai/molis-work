@@ -8,7 +8,7 @@ import type { EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SURFACE, ExternalSessi
 import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { positionMenuKey } from "./browser-utils.js";
+import { positionMenuKey, toastFailure } from "./browser-utils.js";
 import { keepWhileReading, replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import { bindMyWorkbench } from "./team-workbench.js";
 import { bindJotLine } from "./jot.js";
@@ -545,7 +545,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     objects: (at, piece, changed) => host.positions()?.objects(at, (body, signal) => host.read("/card?piece=" + encodeURIComponent(piece()), body, signal), { source: () => ({}), onChange: changed }),
     read: (body, signal, changes) => host.read("", body, signal, !changes), keepWords: host.keepWords, address: path => (host.routePrefix ?? "") + path,
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
-    reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
+    reason: error => why(error, "workbench.home.refresh-failed"), failed: error => toastFailure(error, homeWord("workbench.home.refresh-failed")),
   });
   cleanups.push(() => cards.dispose());
   function drop() { waiting.length = 0; clearView(); }

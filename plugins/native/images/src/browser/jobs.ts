@@ -6,7 +6,6 @@ import { paintResult } from "./result.js";
 import { clearOutput, listFailure, paintList, setBack, showCompose } from "./history.js";
 import type { ImageJob, ImagesPage } from "./page.js";
 
-const uiText = globalThis.t;
 
 /** A change of project starts the page over: the other project's jobs, selection and unsent submission do not carry across. */
 export function ensureContext(page: ImagesPage): void {
@@ -127,9 +126,9 @@ export function loadJobs(page: ImagesPage, signal = page.life.signal, options: {
       } catch (error) {
         if (!current()) continue;
         const retry = () => { if (current()) void loadJobs(page, signal, options).catch(() => undefined); };
-        listFailure(page, { error, fallback: uiText.text("images.error.history"), retry });
+        listFailure(page, { error, retry });
         // Beside the list, that note says it for both.
-        if (s.jobId && !page.field("history-failed").checkVisibility()) page.showFailure(error, uiText.text("images.error.progress"), undefined, { retry });
+        if (s.jobId && !page.field("history-failed").checkVisibility()) page.showFailure(error, undefined, { retry });
         throw error;
       }
       if (current()) {

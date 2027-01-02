@@ -58,7 +58,6 @@
     "dataset.error.csv-unclosed-quote": "CSV に閉じの二重引用符が欠けているセルがあります。補ってからもう一度お試しください。",
     "dataset.error.too-large": "一度に送信するデータ量が上限を超えています。量を減らして再試行してください。CSV の場合はファイルを分割し、それぞれ別のデータテーブルに取り込んでください。",
     "dataset.error.no-project": "プロジェクトが選択されていません",
-    "dataset.error.request": "データテーブルの処理を完了できませんでした。少し待ってからもう一度お試しください。",
     "dataset.error.no-column": "このデータテーブルに「{name}」という列はありません。",
     "dataset.error.same-name-columns": "「{name}」という列が複数あります。先にそれぞれ異なる列名に変更してください。",
     "dataset.export.csv-format": {
@@ -93,7 +92,6 @@
     },
     "dataset.import.read-error": "ファイルを読み取れませんでした。表に変更はありません。ファイルを開けることを確認し、もう一度選択してください。",
     "dataset.import.encoding": "このファイルの文字コードを判別できないため、テーブルは変更していません。UTF-8 で保存してからインポートし直してください。",
-    "dataset.import.failed": "CSV がインポートされたか確認できませんでした。先にテーブルの内容を確認し、反映されていない場合のみ CSV を見直して再試行してください。",
     "dataset.import.paste": "CSV を貼り付け",
     "dataset.import.pasted": "テーブルを置き換える",
     "dataset.import.placeholder": "氏名,点数",

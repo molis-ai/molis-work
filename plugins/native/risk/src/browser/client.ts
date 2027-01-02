@@ -4,7 +4,7 @@ import { accessLost, afterPress, codeOf, createFailureToast, createImeGuard, isA
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
-import { failureWords, showDialogFailure } from "./failures.js";
+import { showDialogFailure } from "./failures.js";
 import { placeLinks, searchLinks } from "./links.js";
 import { clock, customAt, onCalendar, onCalendarKey, pickPreset, reviewPick, settleShownCalendar } from "./calendar.js";
 import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftForm, renderOverview, renderRecord, renderReview, statusLabel,
@@ -80,6 +80,9 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
         const failure = error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };
         const details = (failure.body as { details?: Record<string, unknown> } | undefined)?.details;
         if (details) Object.assign(failure, { details });
+        // A refusal for who-may-read reasons is said as the platform says it.
+        const refusal = isAbort(error) ? "" : host.readRefusal(statusOf(error) ?? 0, codeOf(error));
+        if (refusal) Object.assign(failure, { message: refusal });
         throw error;
       }
     },
@@ -91,7 +94,7 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
     failure(error: unknown, steps?: UiFailureSteps) {
       if (!scope.alive) return;
       if (page.state.pop) { page.state.popFailure = { error, steps }; return; }
-      failureToast(error, failureWords(page, error, globalThis.t.text("risk.error.failed")), steps);
+      failureToast(error, undefined, steps);
     },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
@@ -117,14 +120,14 @@ function showReadFailure(page: RiskPage): void {
   if (!failure) return;
   const words = document.createElement("p");
   alert.append(words);
-  const fallback = part === "overview" ? globalThis.t.text("risk.overview.failed-body")
-    : part === "record" && statusOf(failure.error) === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
-  molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
+  molisWorkRequest.show(words, failure.error, undefined, { retry: () => page.run(async () => {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
     else if (part === "record") await openRecord(page, state.recordId);
     else { state.reviewError = null; page.renderReview(); await loadReview(page); }
   }) });
+  // An overview that cannot be read is not one with nothing in it.
+  if (part === "overview") words.prepend(globalThis.t.text("risk.overview.failed-body"), " ");
 }
 
 const markupOf = (page: RiskPage): string => page.state.view === "overview" ? renderOverview(page) : page.state.view === "new" ? renderDraftForm(page, "new")

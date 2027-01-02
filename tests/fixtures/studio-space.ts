@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import type { StudioSandboxCall, StudioSpace, StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
@@ -90,10 +88,14 @@ export async function studioSpace(t: Parameters<typeof studioHome>[0], homeDirec
   return { ...h, signIn, draft, trip, real, list, attempt, on, page, rebuilt, sandbox: pluginStudioSandboxFor(h.f.home) };
 }
 
+/** The folders with the data of a Home's sandboxes: one for each run of the Host. */
+export function sandboxRuns(home: string): string[] {
+  const folder = join(home, "cache", "plugin-studio-sandbox");
+  return existsSync(folder) ? readdirSync(folder).map(name => join(folder, name)) : [];
+}
 /** Every file there is of a draft's sandboxes: where their data is, and where the code they run from is. */
 export function filesOf(home: string, build: string): string[] {
-  const temp = realpathSync(tmpdir()), own = `molis-work-studio-sandbox-${createHash("sha256").update(realpathSync(home)).digest("hex").slice(0, 16)}-`;
-  const roots = [...readdirSync(temp).filter(name => name.startsWith(own)).map(name => join(temp, name, build)), join(home, "plugin-packages", ".studio-sandbox", build)];
+  const roots = [...sandboxRuns(home).map(run => join(run, build)), join(home, "plugin-packages", ".studio-sandbox", build)];
   return roots.flatMap(root => existsSync(root) ? readdirSync(root, { recursive: true, withFileTypes: true }).map(entry => join(entry.parentPath, entry.name)) : []);
 }
 /** Which of them have this in them. */

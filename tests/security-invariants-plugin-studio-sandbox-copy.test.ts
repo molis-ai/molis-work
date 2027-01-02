@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
@@ -11,7 +10,10 @@ import test from "node:test";
 import { capability, permissionScopeForProject, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, type StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { pluginCatalogFor } from "../apps/local-host/dist/home-side.js";
 import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-space.js";
+import { ProjectDeletionService } from "../apps/local-host/dist/project-deletion-service.js";
 import { hostTextProblems } from "../apps/local-host/dist/ui-text-provider.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person } from "./fixtures/home-sandbox.js";
@@ -19,6 +21,8 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { until } from "./fixtures/studio-world.js";
 import { found, library, money, rowsIn, SPENT, using } from "./fixtures/studio-money.js";
+import { filesOf, sandboxRuns } from "./fixtures/studio-space.js";
+import { teamHome } from "./fixtures/team-home.js";
 
 // S-studio-sandbox-contained, batch 114-4 (decision 150): before a new version takes the installed one's place it is tried on copies of what the
 // person keeps in it. Whoever makes it is told what is wrong and where, and nothing of what is in there.
@@ -54,7 +58,7 @@ test("S-studio-sandbox-contained: the copy has all the plugin keeps in that spac
   await h.installed(h.draft.plugin_uuid, "money.keep", { text: "quince" }, trip);
   await h.installed(h.draft.plugin_uuid, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
   const mine = [library(h.f.home, h.draft.plugin_uuid), library(h.f.home, h.draft.plugin_uuid, trip.project_id)], before = mine.map(rowsIn);
-  const temp = () => readdirSync(realpathSync(tmpdir())).filter(name => name.startsWith("molis-work-studio-sandbox-")).flatMap(name => { try { return readdirSync(join(realpathSync(tmpdir()), name)); } catch { return []; } });
+  const temp = () => sandboxRuns(h.f.home).flatMap(run => readdirSync(run));
   const there = temp();
   const tried = await h.next({ permissions, actions, declared, more: more("{ ...said, value: said.value + '!', setting: said.setting + '!', file: said.file + '!', due: said.due + '!' }"), shown: "id, upper(title) AS title, amount, note" });
   assert.deepEqual(tried.spaces.map(({ place, findings }) => [place, findings.map(({ code, count }) => [code, count])]), [[1, [["entries-changed", 5], ["figures-changed", 4]]], [2, [["entries-changed", 1], ["figures-changed", 4]]]]);
@@ -234,10 +238,33 @@ test("S-studio-sandbox-contained: a try is made once for all who ask for it, end
   assert.deepEqual(rowsIn(mine), before);
 });
 
+test("S-studio-sandbox-contained: a space that is no more theirs to open, or is put in the recycle bin, while a version is tried is not copied any more, and what was found there is not told", { timeout: 300_000 }, async t => {
+  const member = teamHome(t), account = realpathSync(mkdtempSync(join(tmpdir(), "studio-copy-account-")));
+  ensureStorageSpace(account, personalStorageSpace("https://auth.example.test", "work", "alice"));
+  type H = Awaited<ReturnType<typeof using>>;
+  const ways: readonly (readonly [string, (h: H, project_id: string) => unknown])[] = [[member.home, (_h, project_id) => member.takenOut(project_id)], [account, ({ f }, project_id) =>
+    new ProjectDeletionService(pluginCatalogFor(f.home)!, { isPanelAlive: () => false, isProjectBusy: () => false, releaseProject: async path => { await f.host.closeProject(path); } }).changeRecycled(f.home, { project_id, recycled: true, actor_id: "alice", operation_id: `bin-${project_id}` }, () => {})]];
+  for (const [home, goes] of ways) {
+    const h = await using(t, {}, home), { build_uuid, plugin_uuid } = h.draft, trips = [await h.f.project("River night", [plugin_uuid]), await h.f.project("Night train", [plugin_uuid])], copied: string[] = [], start = SandboxSpace.prototype.start;
+    for (const trip of trips) await h.installed(plugin_uuid, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
+    // Both go as soon as the first of them is tried: the one that is being tried, and the one that is next.
+    const starts = t.mock.method(SandboxSpace.prototype, "start", async function (this: SandboxSpace, ...given: Parameters<typeof start>) {
+      const there = filesOf(home, build_uuid), come = trips.filter(({ project_id }) => !copied.includes(project_id) && there.some(file => file.includes(project_id)));
+      copied.push(...come.map(({ project_id }) => project_id));
+      if (come.length && copied.length === 1) for (const { project_id } of trips) await goes(h, project_id);
+      return start.apply(this, given);
+    });
+    const tried = await h.next({ shown: "id, title, amount * 2 AS amount, note" });
+    starts.mock.restore();
+    assert.deepEqual([copied.length, found(tried).map(({ code, count }) => [code, count])], [1, [["entries-changed", 5]]], "of the personal space alone");
+    assert.deepEqual(sandboxRuns(home).flatMap(run => readdirSync(run)), []);
+  }
+});
+
 test("S-studio-sandbox-contained: a copy that a crash left goes as the Host next starts", { timeout: 60_000 }, async t => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-copy-crash-"))), left = join(realpathSync(tmpdir()), `molis-work-studio-sandbox-${createHash("sha256").update(home).digest("hex").slice(0, 16)}-crash`);
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-copy-crash-"))), left = join(home, "cache", "plugin-studio-sandbox", "run-crash");
+  await (await serveHomeRuntime(t, { homeDirectory: home })).host.close();
   mkdirSync(join(left, "a", "s-1", "projects"), { recursive: true });
-  t.after(() => rmSync(left, { recursive: true, force: true }));
   await serveHomeRuntime(t, { homeDirectory: home });
   assert.equal(existsSync(left), false, "nobody had to open the Studio first");
 });

@@ -2,8 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { SourceMap } from "node:module";
-import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema, PERSONAL_SPACE_PROJECT_ID, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -48,8 +47,6 @@ export const STUDIO_SANDBOX_DIRECTORY = ".studio-sandbox";
 export interface StudioSandboxOptions {
   /** The Home's ExtensionHost; tests may hand another. */
   extensionHost?(): Promise<ExtensionHost>;
-  /** Where the temporary partitions go; the system's temporary folder unless given. */
-  dataRoot?: string;
 }
 
 /** Per-Host process secret for sandbox preview URLs and `client.mjs` module keys (C-01); never written down. */
@@ -191,8 +188,6 @@ function announceChange(running: Running, plugin_uuid: string, { topics, subject
 /** The draft's own sandbox, or that of one member's conversation about it: what one of them tests never clears another's. */
 const sandboxKey = ({ build_uuid, conversation }: StudioSandboxRef): string => conversation === undefined ? build_uuid : `${build_uuid}/${conversation}`;
 
-const homeKey = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 16);
-
 /** What went wrong and where in the draft's own files. The platform's own lines are never given: they say nothing to whoever writes the plugin, and name folders of this computer. */
 function traceOf(error: unknown, staged: string | undefined): string | undefined {
   if (!(error instanceof Error)) return undefined;
@@ -254,14 +249,6 @@ function stagedBuildDigest(root: string): string {
   return hash.digest("hex");
 }
 
-const DATA_PREFIX = "molis-work-studio-sandbox-";
-const DATA_DIR_PATTERN = /^molis-work-studio-sandbox-[0-9a-f]{16}-/u;
-const PID_PREFIX = ".molis-work-studio-pid-";
-const pidFile = (parent: string, name: string) => join(parent, `${PID_PREFIX}${name}`);
-function isPidAlive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
 const removeEmpty = (folder: string) => { try { rmdirSync(folder); } catch { /* not empty, or gone */ } };
 
 /** The id must be a UUID before it is a path segment (C-03). */
@@ -450,8 +437,8 @@ async function readRunningStage(running: Running, locale: string | null, address
 class StudioSandbox implements StudioSandboxPort {
   readonly #home: string;
   readonly #codeRoot: string;
-  readonly #tempParent: string;
-  readonly #prefix: string;
+  /** Where the folder with this run's data goes: in the Home, which no plugin reads, one that may use this computer's files included. */
+  readonly #dataParent: string;
   readonly #room: SandboxRoom;
   #dataRoot: string | undefined;
   readonly #running = new Map<string, Running>();
@@ -475,17 +462,15 @@ class StudioSandbox implements StudioSandboxPort {
   constructor(home: string, private readonly options: StudioSandboxOptions) {
     this.#home = realpathSync(home);
     this.#codeRoot = join(this.#home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY);
-    this.#tempParent = realpathSync(options.dataRoot ?? tmpdir());
-    this.#prefix = `${DATA_PREFIX}${homeKey(this.#home)}-`;
+    this.#dataParent = join(this.#home, "cache", "plugin-studio-sandbox");
     this.#room = new SandboxRoom(pluginHomeFor(this.#home), () => this.#data());
     this.#stopLooking = onSpacesChanged(this.#home, () => { this.#spaceOpen(); });
   }
 
   #data(): string {
     if (this.#dataRoot) return this.#dataRoot;
-    const dir = realpathSync(mkdtempSync(join(this.#tempParent, this.#prefix)));
-    try { writeFileSync(pidFile(this.#tempParent, basename(dir)), `${process.pid}\n`, { mode: 0o600, flag: "wx" }); } catch { /* best-effort owner marker */ }
-    return this.#dataRoot = dir;
+    mkdirSync(this.#dataParent, { recursive: true, mode: 0o700 });
+    return this.#dataRoot = realpathSync(mkdtempSync(join(this.#dataParent, "run-")));
   }
 
   #queued<T>(sandbox: StudioSandboxRef, work: (queue: DraftQueue) => Promise<T>): Promise<T> {
@@ -578,7 +563,7 @@ class StudioSandbox implements StudioSandboxPort {
       }
     }
     going.waiting += 1;
-    try { return rehearsalSaid(await raced(going.tried, signal), draft.locale); }
+    try { return rehearsalSaid({ spaces: this.#stillOpen((await raced(going.tried, signal)).spaces) }, draft.locale); }
     finally { if (--going.waiting === 0) going.control.abort(cancelled()); }
   }
 
@@ -594,6 +579,8 @@ class StudioSandbox implements StudioSandboxPort {
       const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports);
       const spaces: StudioRehearsalView["spaces"][number][] = [], otherwise = new Map<string, ReadonlySet<string>>();
       for (const [index, space] of spacesCopied(this.#home, plugin).entries()) {
+        // Theirs as the try began, it may not be by its turn.
+        if (!mayOpen(this.#home, space.partition_id)) continue;
         const into = folder(), told = { place: index + 1, ...space };
         try {
           const copy = await copyPlugin(this.#home, plugin, space, into, signal);
@@ -615,10 +602,12 @@ class StudioSandbox implements StudioSandboxPort {
     }
   }
 
+  /** Theirs to open when it was tried, a space may not be now: nothing that was found there is told. */
+  #stillOpen<T extends { readonly partition_id: string }>(spaces: readonly T[]): T[] { return spaces.filter(({ partition_id }) => mayOpen(this.#home, partition_id)); }
+
   readRehearsal(buildUuid: string, locale: string | null): StudioRehearsalView | null {
     const view = this.#told.get(buildUuid)?.view;
-    // Theirs to open when it was tried, it may not be now.
-    return view ? { spaces: view.spaces.filter(({ partition_id }) => mayOpen(this.#home, partition_id)).map(space => ({ ...space, name: spaceName({ project_id: space.partition_id, display_name: space.name }), findings: space.findings.map(finding => isNote(finding) ? finding : { ...finding, text: foundWords(finding, locale) }) })) } : null;
+    return view ? { spaces: this.#stillOpen(view.spaces).map(space => ({ ...space, name: spaceName({ project_id: space.partition_id, display_name: space.name }), findings: space.findings.map(finding => isNote(finding) ? finding : { ...finding, text: foundWords(finding, locale) }) })) } : null;
   }
 
   triedFor(pluginUuid: string): string { return spacesCopied(this.#home, { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }).map(({ partition_id }) => partition_id).join(" "); }
@@ -630,21 +619,21 @@ class StudioSandbox implements StudioSandboxPort {
    * and it can be kept either way. What was found by then is the answer, and a plugin that does not stop is waited for behind it.
    */
   async shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]> {
-    const release = installedCopy(this.#home, pluginUuid), plugin = { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }, names: string[] = [];
+    const release = installedCopy(this.#home, pluginUuid), plugin = { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }, found: CopiedSpace[] = [];
     const spaces = !release || this.#closed ? [] : spacesCopied(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && mayOpen(this.#home, partition_id) && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
-    if (!release || !spaces.length) return names;
+    if (!release || !spaces.length) return [];
     const definition = codePackageDefinition(release, this.#onCopies);
-    if (reachesComputer(definition.manifest)) return names;
+    if (reachesComputer(definition.manifest)) return [];
     const control = new AbortController(), over = AbortSignal.any([signal, control.signal, AbortSignal.timeout(SHUT_OUT_MS)]);
-    const work = outsideCalls(() => this.#findShutOut(plugin, definition, spaces, names, over));
+    const work = outsideCalls(() => this.#findShutOut(plugin, definition, spaces, found, over));
     this.#shutOuts.set(control, work);
     void work.catch(error => hostLog.warn("plugin-studio", "sandbox_copies_end_failed", error)).finally(() => this.#shutOuts.delete(control));
     await raced(work, over).catch(() => signal.throwIfAborted());
-    return [...names];
+    return this.#stillOpen(found).map(({ name }) => name);
   }
 
-  /** Puts the names in `names` as it finds them, until `over`. */
-  async #findShutOut(plugin: { readonly plugin_uuid: string; readonly install_id: string }, definition: PluginDefinition, spaces: readonly CopiedSpace[], names: string[], over: AbortSignal): Promise<void> {
+  /** Puts the spaces in `found` as it finds them, until `over`. */
+  async #findShutOut(plugin: { readonly plugin_uuid: string; readonly install_id: string }, definition: PluginDefinition, spaces: readonly CopiedSpace[], found: CopiedSpace[], over: AbortSignal): Promise<void> {
     const letGo = this.#holdCopies();
     const killOnAbort = () => { void this.#killCopiesIfSole(); };
     over.addEventListener("abort", killOnAbort, { once: true });
@@ -659,12 +648,13 @@ class StudioSandbox implements StudioSandboxPort {
     try {
       for (const space of spaces) {
         if (over.aborted) break;
+        if (!mayOpen(this.#home, space.partition_id)) continue;
         try {
           const there = await startIn(space);
           if (there.starts || there.files_left_out) continue;
           // One that does not start on a copy of the space it runs in either wants something that no copy has.
           here ??= await startIn({ partition_id: PERSONAL_SPACE_PROJECT_ID, name: "" });
-          if (here.starts && !wantedMore(there, here)) names.push(space.name);
+          if (here.starts && !wantedMore(there, here)) found.push(space);
         } catch { /* There was no room for it, or no time. */ }
       }
     } finally { over.removeEventListener("abort", killOnAbort); await letGo(); }
@@ -736,7 +726,7 @@ class StudioSandbox implements StudioSandboxPort {
 
   async #makeSpace(draft: SandboxDraftRef, { manifest, version }: ParsedBuild, packages: readonly InstalledPackageRef[], space: OpenSpace): Promise<StudioSpacePreview> {
     const { build_uuid, plugin_uuid, locale } = draft, plugin = { plugin_uuid, install_id: installIdentity(draft) }, person = pluginHomeFor(this.#home);
-    try { SpaceCopy.assertFits(this.#home, space, plugin, packages.map(one => one.manifest), this.#tempParent); }
+    try { SpaceCopy.assertFits(this.#home, space, plugin, packages.map(one => one.manifest)); }
     catch (error) { return this.#spaceFailed(draft, error, "copy"); }
     const own = this.#folders(build_uuid);
     let staged: ReturnType<typeof stageDraftDefinition>;
@@ -994,47 +984,9 @@ class StudioSandbox implements StudioSandboxPort {
     this.clearLeftovers();
   }
 
+  /** What a run leaves, this one or one that a crash ended: the code its drafts ran from and all their data. */
   clearLeftovers(): void {
-    rmSync(this.#codeRoot, { recursive: true, force: true });
-    const uid = typeof process.getuid === "function" ? process.getuid() : null;
-    const owned = (stat: ReturnType<typeof lstatSync>) => stat !== undefined && !stat.isSymbolicLink() && (uid === null || stat.uid === uid);
-    const unlinkBestEffort = (target: string, recursive = false) => {
-      try { rmSync(target, { recursive, force: true }); } catch { /* raced with another process or not owned */ }
-    };
-    const entries = readdirSync(this.#tempParent);
-    const removed = new Set<string>();
-    for (const name of entries) {
-      if (!DATA_DIR_PATTERN.test(name)) continue;
-      const path = join(this.#tempParent, name), stat = lstatSync(path, { throwIfNoEntry: false });
-      if (!owned(stat) || !stat!.isDirectory()) continue;
-      const marker = pidFile(this.#tempParent, name);
-      if (name.startsWith(this.#prefix)) {
-        rmSync(path, { recursive: true, force: true });
-        const mStat = lstatSync(marker, { throwIfNoEntry: false });
-        if (owned(mStat) && mStat!.isFile()) unlinkBestEffort(marker);
-        removed.add(name);
-        continue;
-      }
-      // A crashed sandbox temp dir from another Home that never signed back in: remove once its owner process is dead.
-      const mStat = lstatSync(marker, { throwIfNoEntry: false });
-      if (!owned(mStat) || !mStat!.isFile()) continue;
-      let pidText = "";
-      try { pidText = readFileSync(marker, "utf8").trim(); } catch { continue; }
-      if (!/^\d+$/u.test(pidText)) continue;
-      const pid = Number.parseInt(pidText, 10);
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !isPidAlive(pid)) {
-        unlinkBestEffort(path, true);
-        unlinkBestEffort(marker);
-        removed.add(name);
-      }
-    }
-    for (const name of entries) {
-      if (!name.startsWith(PID_PREFIX)) continue;
-      const dirName = name.slice(PID_PREFIX.length);
-      if (removed.has(dirName) || existsSync(join(this.#tempParent, dirName))) continue;
-      const path = join(this.#tempParent, name), stat = lstatSync(path, { throwIfNoEntry: false });
-      if (owned(stat) && stat!.isFile()) unlinkBestEffort(path);
-    }
+    for (const folder of [this.#codeRoot, this.#dataParent]) rmSync(folder, { recursive: true, force: true });
     this.#dataRoot = undefined;
   }
 

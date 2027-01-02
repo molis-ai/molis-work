@@ -57,7 +57,7 @@ export default {
 let home: string, data: string, host: ExtensionHost;
 before(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-sandbox-home-")));
-  data = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-sandbox-data-")));
+  data = join(home, "cache", "plugin-studio-sandbox");
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const launch = process.platform === "darwin" || process.platform === "linux"
@@ -69,18 +69,19 @@ after(async () => {
   await closePluginStudioSandbox(home).catch(() => undefined);
   await host.stop();
   rmSync(home, { recursive: true, force: true });
-  rmSync(data, { recursive: true, force: true });
 });
 
 /** Every file under `root`, relative to it. */
 const files = (root: string): string[] => !existsSync(root) ? [] : readdirSync(root, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile()).map(entry => relative(root, join(entry.parentPath, entry.name))).sort();
+/** The Home but for what is the sandbox's own there. SQLite's side files come and go with its connections; everything else is compared. */
+const homeFiles = () => files(home).filter(path => ![`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`, "cache/plugin-studio-sandbox/"].some(own => path.startsWith(own)) && !/-(wal|shm|journal)$/u.test(path));
 
 test("SLIM-17 a draft's build runs in the sandbox with its own empty library; its code is never an installed package; reset empties it", async () => {
   // A leftover from a run that ended without closing goes when the Host starts its sandbox.
   mkdirSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "stale"), { recursive: true });
   writeFileSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "stale", "index.mjs"), "export default {};\n");
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY)), []);
 
   const partition = () => join(home, "projects", "personal");
@@ -102,8 +103,6 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
 
   const built = await call<{ ok: boolean; errors: unknown[] }>("plugin_builder.build", { build_uuid: draft.build_uuid });
   assert.deepEqual(built.errors, []);
-  // SQLite's own side files come and go with its connections; everything else in the Home is compared.
-  const homeFiles = () => files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
   const before = homeFiles();
   const report = await call<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
   assert.deepEqual(report.problems, []);
@@ -128,11 +127,11 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.ok(network.error?.text);
   assert.partialDeepStrictEqual(network.error, { code: "plugin.grant_denied", text_key: "workbench.plugin-studio.error.permission-missing" });
 
-  // Its library is in its own temporary partition; the Home gained only the staged code, which no reader of kept packages sees.
-  // In a fresh folder of its own under the temporary root (`mkdtemp`), not at a name anyone can predict.
+  // Its library is in its own temporary partition; the Home gained only that and the staged code, which no reader of kept packages sees.
+  // In a fresh folder of its own (`mkdtemp`), not at a name anyone can predict.
   const library = files(data).find(path => path.includes(`${draft.build_uuid}/s-`) && path.endsWith(`/libraries/${draft.plugin_uuid}.db`));
   assert.ok(library);
-  assert.match(library.split("/")[0]!, /^molis-work-studio-sandbox-[0-9a-f]{16}-.{6}$/u);
+  assert.match(library.split("/")[0]!, /^run-.{6}$/u);
   assert.deepEqual(homeFiles(), before,
     "no real partition, permission record, consent or library of the Home was written");
   assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).some(path => path.endsWith("/index.mjs")));
@@ -155,7 +154,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
 });
 
 test("SLIM-17 a call that never returns holds up neither reset nor deleting the draft; the caller's cancellation ends its wait", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const partition = () => join(home, "projects", "personal");
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
@@ -214,7 +213,7 @@ function sandboxWorkers(t: TestContext, hooks: { start?(): Promise<void>; stop?(
 for (const stop of ["reset", "close"] as const) {
   test(`SLIM-17 sandbox ${stop} cancels queued starts, calls and previews before they stage a build`, async t => {
     const { live, load } = sandboxWorkers(t);
-    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
     const { draft, where } = await builtDraft("Queued build", NOTES_PLUGIN);
     const pending = Promise.all([sandbox.start(where), sandbox.invoke(where, { capability_id: "notes.list", input: {} }), sandbox.preview(where)]);
     if (stop === "reset") await sandbox.reset({ build_uuid: draft.build_uuid });
@@ -235,7 +234,7 @@ for (const stop of ["reset", "close"] as const) {
 test("SLIM-17 sandbox reset invalidates a replacement waiting for the previous worker to stop", async t => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { live } = sandboxWorkers(t, { stop: async () => { entered.resolve(); await release.promise; } });
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const { draft, where } = await builtDraft("Replacing build", NOTES_PLUGIN);
   assert.equal((await sandbox.start(where)).ok, true);
   const replacing = sandbox.start(where);
@@ -254,7 +253,7 @@ test("SLIM-17 sandbox reset invalidates a replacement waiting for the previous w
 test("SLIM-17 sandbox close waits for a replacement to release the previous worker and its folders", async t => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { live, load } = sandboxWorkers(t, { stop: async () => { entered.resolve(); await release.promise; } });
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const { draft, where } = await builtDraft("Closing during replacement", NOTES_PLUGIN);
   assert.equal((await sandbox.start(where)).ok, true);
   const code = join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid);
@@ -279,7 +278,7 @@ test("SLIM-17 sandbox close waits for a replacement to release the previous work
 test("SLIM-17 cancelling the wait leaves an unfinished sandbox start for reset to collect", async t => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { live, load } = sandboxWorkers(t, { start: async () => { entered.resolve(); await release.promise; } });
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const { draft, where } = await builtDraft("Cancelled wait", NOTES_PLUGIN);
   const caller = new AbortController();
   const start = sandbox.start(where, caller.signal);
@@ -301,7 +300,7 @@ test("SLIM-17 cancelling the wait leaves an unfinished sandbox start for reset t
 });
 
 test("SLIM-17 a reset that is still stopping an earlier sandbox never removes a sandbox started after it", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   // Its stop hook takes a while, so the reset is still stopping it when the next start stages its code and opens its library.
   const slowStop = NOTES_PLUGIN.replace("export default {", "export default {\n  stop() { return new Promise(resolve => setTimeout(resolve, 300)); },");
   const { draft, where } = await builtDraft("Slow stop", slowStop);
@@ -319,7 +318,7 @@ test("SLIM-17 a reset that is still stopping an earlier sandbox never removes a 
 });
 
 test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on the calls queued behind it", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const { draft, where } = await builtDraft("Hangs on start", "export default { start() { return new Promise(() => {}); } };\n", { databases: undefined });
   const starting = new AbortController(), calling = new AbortController();
   const start = sandbox.start(where, starting.signal);
@@ -350,7 +349,7 @@ test("SLIM-17 a sandbox refusal uses the draft's own words in the caller's langu
         text_key: input.foreign ? "workbench.plugin-studio.error.draft-missing" : "notes.error.check", text_args: { name: input.name } });
     } }] }; } };`);
   assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const name = "  One & 二  ";
   const check = (locale: string, foreign = false) => sandbox.invoke({ ...draft, build: folders.build, locale },
     { capability_id: "notes.check", input: { name, foreign } });
@@ -367,7 +366,7 @@ test("SLIM-17 a sandbox refusal uses the draft's own words in the caller's langu
 });
 
 test("SLIM-17 a build whose start throws is reported with its stack; closing the Host removes every sandbox", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Broken");
   const folders = drafts.folders(draft.build_uuid);
@@ -390,7 +389,7 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
 });
 
 test("114-3b an error in the draft names the draft's own files and lines, wherever it is thrown, and nothing of this computer", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Weeks"), folders = drafts.folders(draft.build_uuid);
   const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
@@ -424,7 +423,7 @@ export default { start(context: any) { return { views: [], actions: [
   const later = await stackOf("notes.network");
   assert.doesNotMatch(later, /^TypeError/u, later);
   assert.match(later, /src\/index\.ts:5:\d+/u, later);
-  for (const said of [thrown, later, await stackOf("notes.list")]) for (const path of [home, data, process.cwd()]) assert.ok(!said.includes(path), said);
+  for (const said of [thrown, later, await stackOf("notes.list")]) for (const path of [home, process.cwd()]) assert.ok(!said.includes(path), said);
 
   writeFileSync(join(folders.draft, "src/index.ts"), "import { weekOf } from './week.ts';\nexport default { start() {\n  weekOf('2026-12-30');\n} };\n");
   await drafts.build(draft.build_uuid);
@@ -436,7 +435,7 @@ test("SLIM-17 closing the Host after its Home folder was deleted closes cleanly"
   // Not resolved on purpose: the Host closes with the path it was given, which may differ from the real one (/var and /private/var).
   const gone = mkdtempSync(join(tmpdir(), "molis-work-studio-gone-"));
   mkdirSync(join(gone, "plugin-packages"));
-  pluginStudioSandboxFor(gone, { extensionHost: async () => host, dataRoot: data });
+  pluginStudioSandboxFor(gone, { extensionHost: async () => host });
   rmSync(gone, { recursive: true, force: true });
   await closePluginStudioSandbox(gone);
   // A Home that never had a sandbox, and whose folder is gone too.
@@ -527,7 +526,7 @@ function writeStagedNotes(folder: string, pluginUuid: string, surfaces: readonly
 }
 
 test("the preview reads its stage and hears of changes only from its own live sandbox, by the installed page's rules", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Staged notes");
   const folders = drafts.folders(draft.build_uuid);
   writeStagedNotes(folders.draft, draft.plugin_uuid);
@@ -582,7 +581,7 @@ test("the preview reads its stage and hears of changes only from its own live sa
 });
 
 test("a page the Host would not find is named as the draft starts, with what its page has to declare", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   for (const surfaces of [[], [{ ...MAIN_STAGE, surface_id: "main" }], [{ ...MAIN_STAGE, target_slot_id: "workbench.side" }], [MAIN_STAGE, { ...MAIN_STAGE, target_slot_id: "workbench.side" }]]) {
     const draft = await drafts.create("Lost page"), folders = drafts.folders(draft.build_uuid);
@@ -598,7 +597,7 @@ test("a page the Host would not find is named as the draft starts, with what its
 });
 
 test("114-1 what one member tests never clears another's: each conversation has a sandbox of its own, and deleting the draft clears them all", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Shared"), folders = drafts.folders(draft.build_uuid);
   writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
   writeFileSync(join(folders.draft, "src/index.ts"), NOTES_PLUGIN);
@@ -618,7 +617,7 @@ test("114-1 what one member tests never clears another's: each conversation has 
 });
 
 test("56-3 an input the action's schema refuses is refused in the sandbox too, and an undeclared field reaches no handler", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Strict"), folders = drafts.folders(draft.build_uuid);
   const declared = { capability_id: "strict.echo", operation: "query", action: { title: "Echo", description: "Answer what it was given.", kind: "query", scope: "project", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] }, output_schema: { type: "object" } } };
@@ -637,7 +636,7 @@ test("56-3 an input the action's schema refuses is refused in the sandbox too, a
 });
 
 test("a draft keeps private values and ranks its own texts in the sandbox as it does once installed; a reset empties them", async () => {
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   const draft = await drafts.create("Private"), folders = drafts.folders(draft.build_uuid);
   writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid, ["private.set", "private.get", "private.words"].map(id => declaredAction(id)))));
   writeFileSync(join(folders.draft, "src/index.ts"), `export default { start({ services }: any) { return { views: [], actions: [
@@ -648,12 +647,12 @@ test("a draft keeps private values and ranks its own texts in the sandbox as it 
   assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
   const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" };
   const call = async (capability_id: string, input: unknown = {}) => { const answer = await sandbox.invoke(of, { capability_id, input }); assert.equal(answer.ok, true, JSON.stringify(answer.error)); return answer.output; };
-  const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
+  const before = homeFiles();
   assert.equal(await call("private.set", { text: "kept" }), "kept");
   assert.deepEqual(await call("private.get"), { last: "kept", first: 1 });
   const label = async (locale: string) => (await sandbox.invoke({ ...of, locale }, { capability_id: "private.words", input: {} })).output;
   assert.notEqual(await label("en"), await label("zh"), "the platform's own words are in the preview's language");
-  assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before, "nothing of it is written in the Home");
+  assert.deepEqual(homeFiles(), before, "nothing of it is written in the Home but in the sandbox's own folders");
   await sandbox.clear(draft.build_uuid);
   assert.deepEqual(await call("private.get"), { last: null, first: 1 });
   await sandbox.clear(draft.build_uuid);

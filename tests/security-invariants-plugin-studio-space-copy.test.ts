@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { capability, permissionScopeForProject, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
@@ -24,7 +23,7 @@ import { person } from "./fixtures/home-sandbox.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { library, rowsIn } from "./fixtures/studio-money.js";
-import { children, filesOf, studioSpace, TODO, weekly, withText } from "./fixtures/studio-space.js";
+import { children, filesOf, sandboxRuns, studioSpace, TODO, weekly, withText } from "./fixtures/studio-space.js";
 import { until } from "./fixtures/studio-world.js";
 import { teamHome } from "./fixtures/team-home.js";
 
@@ -285,6 +284,21 @@ test("S-studio-sandbox-contained: on a copy the draft and what is beside it have
   assert.ok((await h.real<Said>(beside.plugin_uuid, "peer.try", input, fair)).tried, "those at work go on in theirs");
 });
 
+test("S-studio-sandbox-contained: a copy is in the Home, in a folder that only this user can enter, and a plugin that may use this computer's files reads and writes nothing there", { timeout: 400_000 }, async t => {
+  const h = await studioSpace(t), disk = realpathSync(mkdtempSync(join(tmpdir(), "studio-space-disk-"))), { code, manifest } = reaching("peer", []), reader = await h.built("Peer", code, manifest);
+  t.after(() => rmSync(disk, { recursive: true, force: true }));
+  writeFileSync(join(disk, "theirs.txt"), "theirs");
+  await h.install((await h.drafts.package(reader.build_uuid)).bundle);
+  const fair = await h.f.project("Fair", [reader.plugin_uuid]);
+  const tries = async (read: string, write: string) => { const { tried } = await h.real<{ tried: Record<string, string> }>(reader.plugin_uuid, "peer.try", { url: "http://127.0.0.1:1/", read, write }, fair); return [tried.read, tried.write]; };
+  await h.on();
+  const runs = sandboxRuns(h.f.home), copied = withText(filesOf(h.f.home, h.draft.build_uuid), "Boats at nine");
+  assert.deepEqual(runs.map(run => fs.statSync(run).mode & 0o777), [0o700]);
+  assert.ok(copied.length);
+  assert.deepEqual(await tries(join(disk, "theirs.txt"), join(disk, "out.txt")), ["did", "did"], "elsewhere it does both");
+  for (const file of copied) assert.deepEqual(await tries(file, join(dirname(file), "out.txt")), ["refused", "refused"], file);
+});
+
 test("S-studio-sandbox-contained: what goes wrong or is printed on a copy, by the draft or beside it, is in the person's page and not in the Host's log", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), logged: string[] = [], named = (run: string) => `const [first] = db.all("SELECT name FROM words"); if (first) { ${run} }`;
   // An error's code is a stable word to the Host, and is logged as one: whoever throws it may have put there what they read.
@@ -517,26 +531,26 @@ test("S-studio-sandbox-contained: a team project a member is taken out of takes 
 });
 
 test("S-studio-sandbox-contained: a copy goes as the Host closes, and what a crash left of one goes as the Host next starts", { timeout: 400_000 }, async t => {
-  const h = await studioSpace(t), before = children(), { home } = h.f, temp = realpathSync(tmpdir()), own = `molis-work-studio-sandbox-${createHash("sha256").update(realpathSync(home)).digest("hex").slice(0, 16)}-`;
+  const h = await studioSpace(t), before = children(), { home } = h.f;
   await h.on();
   // The pages that look at it and at the draft's ordinary sandbox stay connected: the Host waits for neither.
   h.page(await h.studio<StudioSpacePreview>("sandbox.preview", { build_uuid: h.draft.build_uuid }));
-  const roots = () => readdirSync(temp).filter(name => name.startsWith(own)), held = roots();
+  const [held] = sandboxRuns(home);
   assert.ok(withText(filesOf(home, h.draft.build_uuid), "Boats at nine").length);
   // What is there while it stands is what a crash would leave.
-  const left = join(temp, `${own}crash`);
-  fs.cpSync(join(temp, held[0]!), left, { recursive: true });
+  const left = join(dirname(held!), "run-crash");
+  fs.cpSync(held!, left, { recursive: true });
   const began = Date.now();
   await h.f.host.close();
   // With a page's connection waited for, it is six seconds at the least, and an error after ten.
   assert.ok(Date.now() - began < 4_000, `${Date.now() - began} ms`);
-  assert.deepEqual(roots(), [], "its own and the one before it");
+  assert.deepEqual(sandboxRuns(home), [], "its own and the one before it");
   assert.equal(existsSync(join(home, "plugin-packages", ".studio-sandbox")), false);
   await until(() => children().every(pid => before.includes(pid)));
   mkdirSync(join(left, h.draft.build_uuid, "s-1", "own", "projects"), { recursive: true });
   mkdirSync(join(home, "plugin-packages", ".studio-sandbox", h.draft.build_uuid), { recursive: true });
   await serveHomeRuntime(t, { homeDirectory: home });
-  assert.deepEqual([roots(), existsSync(join(home, "plugin-packages", ".studio-sandbox", h.draft.build_uuid))], [[], false], "nobody had to open the Studio first");
+  assert.deepEqual([sandboxRuns(home), existsSync(join(home, "plugin-packages", ".studio-sandbox", h.draft.build_uuid))], [[], false], "nobody had to open the Studio first");
 });
 
 test("S-studio-sandbox-contained: with too little room for a copy nothing is begun, and how much is wanting is said", { timeout: 400_000 }, async t => {

@@ -20,17 +20,17 @@ import { act, handTo, openStep, studioWorld } from "./fixtures/studio-world.js";
 // S-studio-qa-browser: QA's browser reaches one sandbox preview. What the browser process itself refuses is in tests/studio-qa-browser.e2e.test.ts.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
-let home: string, data: string, host: ExtensionHost, sandbox: StudioSandboxPort;
+let home: string, host: ExtensionHost, sandbox: StudioSandboxPort;
 before(async () => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-home-"))); data = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-data-")));
+  home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-home-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   host = new ExtensionHost({ launch: process.platform === "win32" ? { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY } : await extensionHostLaunch(roots), silenceMs: 5_000 });
-  sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
 });
 after(async () => {
   await closePluginStudioSandbox(home).catch(() => undefined); await host.stop();
-  for (const folder of [home, data]) rmSync(folder, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 });
 
 const get = (url: string, headers: Record<string, string> = {}, method = "GET", body?: string) => new Promise<{ status: number; text: string }>((resolve, reject) => {

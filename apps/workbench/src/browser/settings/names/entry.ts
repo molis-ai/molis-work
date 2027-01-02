@@ -10,6 +10,7 @@ import type * as Meet from "../../meet/entry.js";
 import { meetingContext } from "../../onboarding/meeting.js";
 import { settingsPath } from "../assets.js";
 import { ABOUT_YOU_CARD, keepAbout } from "../../about-you.js";
+import { toastFailure } from "../../browser-utils.js";
 
 /** 设置 › 名字和称呼: what is typed is kept on Enter or on leaving the field, what is pressed at once, and each with the way back. */
 export function mount(root: HTMLElement): void {
@@ -39,9 +40,9 @@ export function mount(root: HTMLElement): void {
   const tell = (now: AssistantIdentity) => { telling = true; showAssistant(now); telling = false; };
   const read = async () => { [identity] = await Promise.all([client.read(), readAbout()]); draw(); };
   const failed = (failure: unknown) => {
-    if (identity) { draw(); window.molisToast?.(molisWorkRequest.text(failure), true); return; }
+    if (identity) { draw(); toastFailure(failure); return; }
     const said = document.createElement("p"); said.className = "settings-form-error"; said.setAttribute("role", "alert");
-    body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { retry: () => void read().catch(failed) });
+    body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { read_again: () => void read().catch(failed) });
   };
   /** `said`: what it is told as, with the way back to what stood before. */
   const save = (part: Partial<AssistantIdentity>, said?: string, typed?: "name" | "call") => {

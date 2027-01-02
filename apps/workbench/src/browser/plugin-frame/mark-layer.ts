@@ -18,6 +18,7 @@ const partAt = (parts: readonly SketchPart[], x: number, y: number): number => {
  */
 export async function markLayer(over: HTMLElement, frame: HTMLIFrameElement, way: UiEmbedMarkWay, receiver: string, signal: AbortSignal): Promise<UiEmbedMark | null> {
   const life = new AbortController(), until = AbortSignal.any([signal, life.signal]), layer = document.createElement("div");
+  const prior = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   layer.className = "mw-pointing"; layer.dataset.way = way; layer.tabIndex = 0;
   const words = uiText.text(way === "part" ? "workbench.plugin-frame.mark.part" : "workbench.plugin-frame.mark.drawing", { plugin: receiver });
   layer.setAttribute("role", "group"); layer.setAttribute("aria-label", words);
@@ -39,16 +40,26 @@ export async function markLayer(over: HTMLElement, frame: HTMLIFrameElement, way
         button("undo").addEventListener("click", () => ink.undo(), { signal: until });
         button("done").addEventListener("click", () => {
           layer.inert = true;
-          void askSketch(frame, until).then(async sketch => resolve({ kind: "drawing", picture: await drawSketch(sketch ?? unseen(), getComputedStyle(over).backgroundColor, paper => {
-            const { width, height } = sheet.viewBox.baseVal;
-            paper.scale(sketch!.width / width, sketch!.height / height);
-            Object.assign(paper, { strokeStyle: INK, lineWidth: 4, lineCap: "round", lineJoin: "round" });
-            for (const stroke of ink.strokes) paper.stroke(new Path2D(inkPath(stroke)));
-          }) })).catch(reject);
+          void askSketch(frame, until).then(async sketch => {
+            try {
+              resolve({ kind: "drawing", picture: await drawSketch(sketch ?? unseen(), getComputedStyle(over).backgroundColor, paper => {
+                const { width, height } = sheet.viewBox.baseVal;
+                paper.scale(sketch!.width / width, sketch!.height / height);
+                Object.assign(paper, { strokeStyle: INK, lineWidth: 4, lineCap: "round", lineJoin: "round" });
+                for (const stroke of ink.strokes) paper.stroke(new Path2D(inkPath(stroke)));
+              }) });
+            } catch { unseen(); }
+          }).catch(reject);
         }, { signal: until });
       }
     });
-  } finally { life.abort(); layer.remove(); }
+  } finally {
+    life.abort();
+    const on = document.activeElement;
+    const hadFocus = layer.contains(on) || (layer.inert && (!on || on === document.body));
+    layer.remove();
+    if (hadFocus && prior?.isConnected) prior.focus({ preventScroll: true });
+  }
 }
 
 /** The part under the pointer is outlined and named; the arrow keys go from part to part, Enter takes the one that is outlined. */

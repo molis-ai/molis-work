@@ -1,7 +1,7 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { historyShortcut } from "../browser-utils.js";
+import { historyShortcut, toastFailure } from "../browser-utils.js";
 import { habitOf, namedByHabit } from "../memory/named.js";
 import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/reviews.js";
@@ -335,7 +335,7 @@ export function conversationDirectory(opts: DirectoryOptions) {
       else if (action === "restore") { undo.hidden = true; undo.onclick = null; }
       await refresh();
       if (action === "restore" && active() && nav.isConnected && session.curId === before && session.works.some(item => item.work_id === id)) choose(id);
-    } catch (reason) { if (active()) host.showToast?.(reason, true); }
+    } catch (reason) { if (active()) toastFailure(reason); }
   };
   const showMenu = (from: HTMLButtonElement, work: AssistantWork) => {
     const id = work.work_id, on = store.get(scoped("pin:" + id)) === "1"; menu.replaceChildren();

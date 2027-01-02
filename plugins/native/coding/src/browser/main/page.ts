@@ -1,3 +1,4 @@
+import type { AgentLookAngle } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import type { StepWorkRead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
@@ -32,6 +33,8 @@ export interface State {
   allRuns: RunView[];
   /** Whether each piece of work is looked over by another AI, as the person has it; absent until that is read. */
   looksWanted?: boolean;
+  /** From which angles a round's work is to be looked at more closely, while the person picks them. */
+  picking?: { readonly run_id: string; readonly picked: Set<AgentLookAngle> } | undefined;
   answeredQuestions: Set<string>;
   /** The saved results, once read for the fold on the front page. */
   artifactRows: ArtifactRow[] | null;
@@ -113,6 +116,8 @@ export interface State {
   lastRun: RunView | null;
   /** The running round the page follows, or none. */
   live: import("./read.js").LiveRound | null;
+  /** The look at an earlier round's work that is followed, beside the newest round. */
+  lookFollowed?: { readonly run_id: string; stop: () => void } | null;
   /** How many times in a row the stream was cut before it gave anything. */
   liveCuts: number;
   loading: boolean;

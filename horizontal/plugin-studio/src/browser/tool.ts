@@ -2,10 +2,10 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { UiEmbedMarkWay } from "@molis-ai/molis-work-contracts/platform/ui";
 import { type PluginIconName, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioSandboxPreview, StudioSpace, StudioSpacePreview } from "../actions.js";
-import { doesSomething, type StudioFacts, type StudioStage } from "./facts.js";
+import { doesSomething, type StudioFacts, type StudioStage, working } from "./facts.js";
 import type { KeptData } from "./picked.js";
 import { esc, glyph, press, type StudioCalls, type StudioHost, t } from "./page.js";
-import { besideWords, cardView, dataView, nowView, type OnData, spaceTrouble } from "./views.js";
+import { besideWords, cardView, dataView, nowView, type OnData, quoted, spaceTrouble } from "./views.js";
 
 /** What stands beside the conversation: nothing yet, the draft in its sandbox, on a copy of one of the person's spaces, what QA looks at, or the plugin the person uses. */
 type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly version: string } | { readonly kind: "copy"; readonly space: string; readonly version: string } | { readonly kind: "qa"; readonly address: string }
@@ -13,7 +13,7 @@ type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly
 const same = (a: Shown | null, b: Shown): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** The elements a part may be said to be: any other name might be what the person keeps. */
 const ELEMENTS: ReadonlySet<string> = new Set("a button input select textarea label img video canvas svg table tr td th ul ol li p h1 h2 h3 h4 h5 h6 span div section article header footer nav form fieldset details summary".split(" "));
-type Look = readonly [facts: StudioFacts, at: StudioStage, qa: string | null];
+type Look = readonly [facts: StudioFacts, at: StudioStage, qa: string | null, busy?: boolean];
 /** One of the person's spaces that they try the draft on. */
 export interface TriedSpace { readonly space: string; readonly name: string }
 
@@ -43,7 +43,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     part(tools, "[data-act=open-plugin]").hidden = shown?.kind !== "plugin";
   };
   /** Whether the tool stands there and can be pointed at or drawn on, and whether a copy for it is being made. */
-  let can = false, making = false;
+  let can = false, making = false, startFailed = false, wasBusy = false;
   const settled = (is: boolean) => { can = is; bar(); };
   const fresh = (): HTMLElement => { const next = document.createElement("div"); next.className = "as-slot"; next.dataset.place = ""; delete stage.dataset.card; held?.dispose(); held = null; slot().replaceWith(next); settled(false); return next; };
   /** `theirs`: it stands on a copy of the person's own. `went`: what was being tried came to something. */
@@ -66,13 +66,13 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     gone = new MutationObserver(() => {
       gone?.disconnect();
       if (closed || slot() !== place) return;
-      const trial = onTrial(), was = shown, copied = was?.kind === "copy" && on.kind === "space" ? on : null;
-      tell(facts, t(copied && !making ? "plugin-builder.page.tool.opening" : "plugin-builder.page.tool.changing"));
+      const was = shown, copied = was?.kind === "copy" && on.kind === "space" ? on : null, plugin = was?.kind === "plugin";
+      tell(facts, t(plugin && was.trial || copied && making ? "plugin-builder.page.tool.changing" : "plugin-builder.page.tool.opening"));
       // The build before goes as the next one comes, whose answer is on its way.
       if (copied && making) return;
       shown = null;
       const mine = turn += 1;
-      if (trial) trialChanged();
+      if (plugin) trialChanged();
       if (copied) void standing().then(found => mine !== turn || closed ? undefined : found?.space === copied.space ? show(...last!) : lost(copied.name), () => {
         // Nobody could say whether it is still there: it is opened again as they press, or with the next build.
         if (mine === turn && !closed) { shown = was; say(""); tell(facts, t("plugin-builder.page.tool.cannot-show"), again()); }
@@ -99,6 +99,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     say(t("plugin-builder.page.tool.no-page"));
     tell(facts, t("plugin-builder.page.tool.no-page-note"), `<ul class="as-lines">${actions.map(action => `<li><span class="as-mark"></span><span class="as-line">${esc(action.title)}</span></li>`).join("")}</ul>`);
   }
+  const startFailedWords = (busy: boolean) => t(busy ? "plugin-builder.page.tool.cannot-start" : "plugin-builder.page.tool.cannot-start-idle");
   async function preview(facts: StudioFacts, version: string, mine: number) {
     tell(facts, t("plugin-builder.page.tool.opening"));
     const found = await call<StudioSandboxPreview>("sandbox.preview", { build_uuid }).catch((error: unknown) => {
@@ -107,7 +108,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       throw error;
     });
     if (mine !== turn || closed) return;
-    if (!found.ok) { say(""); tell(facts, t("plugin-builder.page.tool.cannot-start")); return; }
+    if (!found.ok) { startFailed = true; say(""); tell(facts, startFailedWords(wasBusy), again()); return; }
     if (!found.has_client || !found.preview_url) { noPage(facts, found); return; }
     pageless = false;
     say(t("plugin-builder.page.data.start-cap"));
@@ -193,7 +194,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
   // The installation may already have changed while its replacement frame is still opening.
   const onTrial = () => shown?.kind === "plugin" && shown.trial && !tools.hidden ? shown.content : null;
   async function show(...look: Look): Promise<void> {
-    const [facts, at, qa] = last = look, inUse = at === "trial" || at === "kept", builds = facts.builds[0], version = builds?.version ?? "";
+    const [facts, at, qa, busy = working(facts)] = last = look, inUse = at === "trial" || at === "kept", builds = facts.builds[0], version = builds?.version ?? "";
     if (closed) return;
     // There is something else to choose from where the plugin is in use.
     if (used !== null && used !== inUse && cover?.choosing) uncover();
@@ -207,8 +208,16 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     const next: Shown = on.kind === "space" && builds ? { kind: "copy", space: on.space, version: builds.version }
       : inUse && on.kind === "own" ? { kind: "plugin", surface: facts.draft.plugin_uuid, content: facts.installed!.content, trial: at === "trial" }
         : qa ? { kind: "qa", address: qa } : builds ? { kind: "preview", version: builds.version } : { kind: "growing" };
-    if (same(shown, next) && !anew) { bar(); return; }
+    if (same(shown, next) && !anew) {
+      const flipped = startFailed && wasBusy !== busy;
+      wasBusy = busy;
+      if (flipped) tell(facts, startFailedWords(busy), again());
+      bar();
+      return;
+    }
     const mine = ++turn, stood = shown?.kind === "copy" && next.kind === "copy" && shown.space === next.space && held !== null;
+    startFailed = false;
+    wasBusy = busy;
     shown = next;
     stage.dataset.shown = next.kind;
     switch (next.kind) {
@@ -216,11 +225,22 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       case "qa": say(t("plugin-builder.page.tool.trying"), { trying: true }); await embed(facts, { sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return;
       case "preview": return preview(facts, next.version, mine);
       case "copy": return copy(facts, next, (on as TriedSpace).name, stood, mine);
-      case "plugin":
+      case "plugin": {
         say(t(next.trial ? "plugin-builder.page.tool.on-trial" : "plugin-builder.page.data.real-cap"));
-        if (await embed(facts, { surface: next.surface, title: facts.draft.title }, mine) || mine !== turn) return;
+        if (await embed(facts, { surface: next.surface, title: facts.draft.title }, mine) || mine !== turn || closed) return;
+        shown = next;
         say("");
-        tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
+        const spaces = await call<{ spaces: readonly StudioSpace[] }>("spaces.list", { build_uuid }).then(found => found.spaces, () => null);
+        if (mine !== turn || closed) return;
+        if (!spaces) { tell(facts, t("plugin-builder.page.tool.cannot-show"), again()); return; }
+        if (spaces.some(one => one.space === PERSONAL_SPACE_PROJECT_ID && one.has)) {
+          tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
+          return;
+        }
+        const projects = spaces.filter(one => one.space !== PERSONAL_SPACE_PROJECT_ID && one.has);
+        if (projects.length) tell(facts, t("plugin-builder.page.tool.in-projects", { names: quoted(projects.map(one => one.name)) }));
+        else tell(facts, t("plugin-builder.page.tool.disabled"), again());
+      }
     }
   }
   return {
@@ -273,6 +293,8 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     async renew(): Promise<void> { agreed = false; anew = true; part(data, "[data-act=data]").focus(); await show(...last!); },
     back(): void { uncover(); part(data, "[data-act=data]").focus(); },
     again() { shown = null; },
+    /** If the installed plugin failed to embed earlier (e.g. while disabled), try again when returning to Studio. */
+    retryIfDown() { if (shown?.kind === "plugin" && !held) shown = null; },
     /** What the person shows on the tool: the part they press, or the tool with what they draw on it, as a file for the box. Null when they leave it. */
     async mark(way: UiEmbedMarkWay, signal: AbortSignal): Promise<File | null> {
       const copied = shown?.kind === "copy";

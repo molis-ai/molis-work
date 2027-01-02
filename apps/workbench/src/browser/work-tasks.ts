@@ -10,7 +10,7 @@ import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderButton, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPlaceMenu, renderTaskCard, renderTaskDecision, renderTaskRow, type TaskRowView } from "../work-line-parts.js";
-import { acceptedAnswers, type AcceptedAnswers } from "./browser-utils.js";
+import { acceptedAnswers, toastFailure, type AcceptedAnswers } from "./browser-utils.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
 import { installTaskFloatShell, installWorkLineLayout } from "./work-line-layout.js";
 
@@ -232,7 +232,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     back() { if (st[1]) paintCard(); else shell.hide(); },
   });
   const accepted = acceptedAnswers();
-  const failed = (error: unknown) => request.toast?.(document.querySelector("[data-toast]") as never, error);
+  const failed = (error: unknown) => toastFailure(error);
   const repaint = () => { paintCard(); line.repaint(); };
   const go = (task: BackgroundTaskRow) => {
     if (!task.open) return;

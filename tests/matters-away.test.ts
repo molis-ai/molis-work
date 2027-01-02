@@ -32,7 +32,7 @@ function page() {
   const call = (_path: string, body: unknown) => new Promise<never>((resolve, reject) => { calls.push({ body: body as { fresh: boolean },
     answer: projects => { resolve({ everything: false, projects } satisfies ElsewhereReadResult as never); return settle(); }, fail: () => { reject(new Error("no")); return settle(); } }); });
   let hear: (project: string | null) => void = () => {};
-  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); }, heardElsewhere: (run: typeof hear) => { hear = run; } } as never, () => true, () => false, () => { drawn += 1; });
+  const away = createAway({ call, projectId: "personal", heardElsewhere: (run: typeof hear) => { hear = run; } } as never, () => true, () => false, () => { drawn += 1; });
   return { away, calls, said, settle, hear: (project: string | null) => hear(project), drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
 }
 
@@ -79,8 +79,12 @@ test("the other projects are read again once one of them changed: not in between
   assert.equal(looks(), 4, "what was missed is not known, so it is read");
 });
 
-test("choosing waits for every project, also when the page's own reading comes between, and a second press is no second one", async () => {
+test("choosing waits for every project, also when the page's own reading comes between, and a second press is no second one", async t => {
   const { away, calls, said } = page(), opened = away.open();
+  // What fails is said on the page's one toast.
+  const before = { document: globalThis.document, t: globalThis.t, molisWorkRequest: globalThis.molisWorkRequest };
+  Object.assign(globalThis, { document: { querySelector: () => ({ dataset: {} }) }, t: { text: (key: string) => key }, molisWorkRequest: { toast: (_target: unknown, error: unknown) => { said.push(error); } } });
+  t.after(() => { Object.assign(globalThis, before); });
   assert.deepEqual([await away.open(), calls.length], [false, 1]);
   void away.now();
   assert.deepEqual(calls.map(one => one.body.all), [true, true], "the one that comes between asks for them all too");

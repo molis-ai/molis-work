@@ -1,7 +1,6 @@
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountProjectStrip } from "./project-strip.js";
 import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
@@ -11,6 +10,7 @@ import {
   t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
 } from "./mainline-ui.js";
 import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
+import { toastFailure } from "./browser-utils.js";
 
 const EMPTY_VIEW: MainlineViewResponse = {
   mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null, orders: [] },
@@ -35,7 +35,7 @@ interface SwitcherRenderState {
 export interface MainlineSwitcherHost {
   readonly projectId: string;
   route(path: string): string;
-  showToast(message: string | unknown, isError?: boolean): void;
+  showToast(message: string, isError?: boolean): void;
   openHome(): void;
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
@@ -201,13 +201,7 @@ function paintSwitcherLoadState(
   }
   if (loadState === "error") {
     el.hidden = false; el.setAttribute("role", "alert");
-    request.show(el, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { retry });
-    if (!stepOf(loadError)) {
-      const btn = el.ownerDocument.createElement("button");
-      btn.type = "button"; btn.className = "mw-btn mw-btn--secondary mw-btn--sm"; btn.dataset.mlRetry = "";
-      btn.textContent = uiText.text("common.control.retry"); btn.addEventListener("click", retry);
-      el.append(" ", btn);
-    }
+    request.show(el, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { read_again: retry });
     return;
   }
   el.hidden = true; el.replaceChildren();
@@ -427,7 +421,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       };
       if (originEl && craft?.carry) craft.carry(originEl, applyVisual);
       else { applyVisual(); const stage = document.querySelector("[data-tab-panes]"); if (craft?.turn && stage) craft.turn(stage, !itemId); }
-    } catch (error) { host.showToast(error, true); }
+    } catch (error) { toastFailure(error); }
   };
 
   const viewListeners = new Set<() => void>();
@@ -473,7 +467,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   });
   const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => {
     try { await api(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
-    catch (error) { host.showToast(error, true); }
+    catch (error) { toastFailure(error); }
   };
   const complete = (itemId: string, completed: boolean) => {
     const item = view.mainline.items.find((entry) => entry.item_id === itemId);

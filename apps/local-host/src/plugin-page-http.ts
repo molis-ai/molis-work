@@ -220,7 +220,7 @@ export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAda
       if (next) await write(next);
       // A restored ledger can prove the ending even when its separate display timestamp was lost.
       // A look the person asked for at its work goes on after that, and the page follows it here as well.
-      if (isTerminalAgentPhase(current.phase) && current.second_look?.state !== "looking") {
+      if (isTerminalAgentPhase(current.phase) && current.second_look?.state !== "looking" && current.second_look?.deeper?.state !== "looking") {
         await page.beforeEffect();
         signal.throwIfAborted();
         if (latest !== sent) return false;

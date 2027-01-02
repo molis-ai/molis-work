@@ -1,11 +1,11 @@
 {
-  "revision": "c9029cc63bfc39030ee3ca3cf050f3315aefad71",
-  "generatedAt": "2027-01-02T15:38:52Z",
+  "revision": "6f87558c969b26aeac0cb902928a4d8bd430acfc",
+  "generatedAt": "2027-01-02T15:49:15Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 3,
+    "active": 2,
     "next": 2,
-    "ready": 5,
+    "ready": 6,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,8 +13,7 @@
   "groups": {
     "active": [
       "117-8",
-      "118-6",
-      "120-4"
+      "118-6"
     ],
     "next": [
       "117-9",
@@ -25,7 +24,8 @@
       "73-B",
       "114-5",
       "114-6",
-      "115-8"
+      "115-8",
+      "120-4"
     ],
     "design": [],
     "check": [],
@@ -7255,12 +7255,10 @@
         "5130",
         "5177"
       ],
-      "openPrs": [
-        "5177"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "项目开着时有变化就看、点过的建议跟到底、明天再说、安静原因、周报读得到结果（决定 161）；剩本人试用、桌面版与读屏 另有对应的开放 PR。",
+      "note": "项目开着时有变化就看、点过的建议跟到底、明天再说、安静原因、周报读得到结果（决定 161）；剩本人试用、桌面版与读屏；#5177 复审修正：跨项目按同一时刻比、排除的项目不看、发出前再核权限，以及读不到、日报、归档与页面的修正",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7625,10 +7623,10 @@
       "batch": "120",
       "title": "材料触发后续任务，回查会话历史",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4864",
         "4988",
@@ -7645,12 +7643,10 @@
         "5175",
         "5180"
       ],
-      "openPrs": [
-        "5180"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#5180 lane/120-4-feishu-messages。此前完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 2 个 PR「变化登记」；剩目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 3 个 PR「目标能等」；剩登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 4 个 PR「登记和判断」；剩接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 5 个 PR「接着办的规矩」；剩重启后接着等、本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 6 个 PR「重启后接着等」；剩本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「本机来源都报进来」；剩外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「外部消息的入口」；剩 GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 GitHub」；剩画面、同步来的改动、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「同步来的改动也算」；剩画面、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 Gmail 与 Outlook」；剩画面、Git 插件改订阅，以及 Google 日历、Slack、飞书；完成「助理能等 Google 日历」；剩画面、Git 插件改订阅，以及 Slack、飞书；完成「助理能等 Slack」；剩画面、Git 插件改订阅，以及飞书",
+      "who": "",
+      "note": "完成第 1 个 PR「说话不撤等待」；剩变化登记、目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 2 个 PR「变化登记」；剩目标能等、登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 3 个 PR「目标能等」；剩登记和判断、接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 4 个 PR「登记和判断」；剩接着办的规矩、本机来源和重启后接着等、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 5 个 PR「接着办的规矩」；剩重启后接着等、本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成第 6 个 PR「重启后接着等」；剩本机来源、外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「本机来源都报进来」；剩外部消息入口、GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「外部消息的入口」；剩 GitHub、画面、同步来的改动，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 GitHub」；剩画面、同步来的改动、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「同步来的改动也算」；剩画面、Git 插件改订阅，以及 Gmail 与 Outlook、Google 日历、Slack、飞书；完成「助理能等 Gmail 与 Outlook」；剩画面、Git 插件改订阅，以及 Google 日历、Slack、飞书；完成「助理能等 Google 日历」；剩画面、Git 插件改订阅，以及 Slack、飞书；完成「助理能等 Slack」；剩画面、Git 插件改订阅，以及飞书；完成「助理能等飞书与 Lark」，五组外部消息都有了；剩画面、Git 插件改订阅",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9213,7 +9209,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c9029cc63bfc39030ee3ca3cf050f3315aefad71/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6f87558c969b26aeac0cb902928a4d8bd430acfc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

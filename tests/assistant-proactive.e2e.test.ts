@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import test from "node:test";
@@ -193,4 +196,58 @@ test("117-5 the settings page turns it on, keeps each choice and stops it for th
   await evaluate(`document.querySelector('${body} [data-proactive=resume]').click()`);
   await waitFor(`!!document.querySelector('${body} [data-proactive=pause]')`);
   assert.notEqual(await evaluate(said), stopped, "stopped for the day, it does not say that opening a project begins it");
+});
+
+test("117-7 one back from yesterday and one that reminds of what was started say so, lead where they belong, and fit in every language and width", { timeout: 240_000 }, async t => {
+  let home = "";
+  const f = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["pages"], prepareHome: directory => { home = directory; } });
+  if (!f) return;
+  const { databasePath, localHost, command, sessionId, evaluate, waitFor, click } = f, projectId = f.projectId!;
+  const ref = molisWorkHostProjectReference({ databasePath, projectId }), client = typedActionClient(localHost!.actionClient(ref)), me = await localHost!.localPersonContext(ref), actor = me.actor_id;
+  const { document } = await client.invoke(me, pagesActions.create, { title: "志愿者提醒", markdown: "17:30 在南门集合。" });
+  const { skills } = await client.invoke(me, skillCatalogActions.list, { applies_to: "assistant" }), of = (id: string) => { const { ref: skill, name } = skills.find(s => s.ref.skill_id === id)!; return { skill, name }; };
+  const store = localHost!.assistantStore!(), gate = store.proactiveGate(actor, () => Intl.DateTimeFormat().resolvedOptions().timeZone), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false };
+  store.preferences.set(actor, "proactive", JSON.stringify(on));
+  const answer = await gate.begin({ project_id: projectId, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
+  assert.ok("look" in answer);
+  const quote = "在南门集合", source = { subject: { kind: "pages_document", id: document.id }, title: "志愿者提醒", passage: passageOf("17:30 在南门集合。", { quote, mark: quote })! };
+  const [begun, put_off] = gate.keep(answer.look.look_id, [{ kind: of("follow-up-waiting"), words: "场地还没确认桌椅数量", first_step: "写信去问", occasions: [], sources: [source] },
+    { kind: of("reconcile-facts"), words: "提醒里还写着南门，场地已改到东门", first_step: "把提醒改成东门", occasions: [], sources: [source] }], on);
+  const { work_id } = store.create({ actor_id: actor, title: "确认桌椅数量", origin: null, scope: projectId, project_ref: ref });
+  store.requests.claimRequest(actor, "suggestion-" + begun!.suggestion_id); store.requests.bindWork(actor, "suggestion-" + begun!.suggestion_id, work_id); gate.answer(begun!.suggestion_id, "started");
+  const [reminder] = gate.keep(answer.look.look_id, [{ kind: of("follow-up-waiting"), words: "桌椅数量问了场地两天还没回，印刷厂明天定稿", first_step: "-", occasions: [], sources: [], unfinished: { suggestion_id: begun!.suggestion_id, work_id, state: "open" } }], on);
+  gate.end(answer.look.look_id, "done"); gate.putOff(put_off!.suggestion_id);
+  const db = new DatabaseSync(join(home, "home", "home.db")); db.exec("PRAGMA busy_timeout=5000");
+  // Its day came yesterday, by any clock the Host may go by.
+  db.prepare("UPDATE assistant_suggestions SET back_on=? WHERE suggestion_id=?").run(new Date(Date.now() - 36 * 3_600_000).toISOString().slice(0, 10), put_off!.suggestion_id); db.close();
+  const shot = async (name: string) => { if (!process.env.MATTERS_SHOTS) return; await mkdir(process.env.MATTERS_SHOTS, { recursive: true }); await writeFile(join(process.env.MATTERS_SHOTS, name + ".png"), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64")); };
+  const circle = "[data-work-state]";
+  for (const [language, width, theme] of [["en", 390, "dark"], ["ja", 390, "light"], ["en", 1280, "light"], ["ja", 1280, "dark"], ["zh", 390, "light"], ["zh", 1280, "light"]] as const) {
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+    await f.setViewport(width, 860);
+    await f.navigate(() => command("Page.navigate", { url: `${f.origin}/locale?lang=${language}&next=%2Fprojects%2F${projectId}%2F` }, sessionId));
+    await waitFor(`!!document.querySelector('${circle}')`);
+    await waitFor("document.querySelector('style[data-suggestion-styles]') !== null || performance.getEntriesByType('resource').some(e => new URL(e.name).pathname.endsWith('/api/assistant/proactive') && e.responseStatus === 200)");
+    await click(circle);
+    await waitFor(`document.querySelectorAll('${GROUP} .work-stack-head').length === 2`);
+    for (const at of [0, 1]) {
+      await evaluate(`(() => { const heads = document.querySelectorAll('${GROUP} .work-stack-head'), one = heads[${at}]; if (!one.closest('.work-stack-card')?.hasAttribute('data-open')) one.click(); })()`);
+      await waitFor(`document.querySelectorAll('${GROUP} .work-stack-card')[${at}]?.hasAttribute('data-open') && !!document.querySelectorAll('${GROUP} .work-stack-card')[${at}].querySelector('footer button')`);
+      assert.equal(await evaluate(`(() => { const pop = document.querySelector('[data-work-pop]').getBoundingClientRect(); return [...document.querySelectorAll('${GROUP} footer button, ${GROUP} .suggestion-note')].every(one => { const box = one.getBoundingClientRect(); return !box.width || box.left >= pop.left && box.right <= pop.right + 1; }); })()`), true, `${language} ${width}`);
+      await shot(`117-7-${at ? "reminder" : "back"}-${language}-${width}-${theme}`);
+    }
+  }
+  const notes = await evaluate<string[]>(`[...document.querySelectorAll('${GROUP} .suggestion-note')].map(one => one.innerText.trim())`);
+  assert.ok(notes.some(words => words.startsWith("你之前选择了明天再说")) || notes.some(words => words.includes("还没有完成")), notes.join(" / "));
+  await evaluate(`[...document.querySelectorAll('${GROUP} footer button')].find(one => one.innerText.trim() === '回到原对话').click()`);
+  await waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+  assert.deepEqual([gate.suggestion(projectId, reminder!.suggestion_id)!.answer, store.list(actor).map(one => one.work_id)], ["started", [work_id]], "no second conversation is opened");
+  // The settings say what came of the look, project by project.
+  for (const [language, width] of [["en", 390], ["zh", 1280]] as const) {
+    await f.setViewport(width, 860);
+    await f.navigate(() => command("Page.navigate", { url: `${f.origin}/locale?lang=${language}&next=%2Fsettings%2Fproactive` }, sessionId));
+    await waitFor("document.querySelectorAll('.proactive-places>span').length === 1");
+    assert.equal(await evaluate("(() => { const row = document.querySelector('.proactive-places'), box = row.getBoundingClientRect(); return row.scrollWidth <= row.clientWidth + 1 && box.right <= innerWidth; })()"), true, language);
+    await shot(`117-7-settings-${language}-${width}`);
+  }
 });

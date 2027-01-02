@@ -273,7 +273,7 @@ test("JPRV-08 JPRV-09 work events retitle and reopen a moved occurrence in the m
   const ops = tabs.withLayout(tabs.withSidePane(tabs.withPluginGroups(tabs.createTabWorkspaceOps({}), tabs.settlePluginTabs, tabs.isLoosePluginTab)));
   let saved: string;
   const workspace = {
-    ops, state: ops.create(), openInSide: () => false, openItemInSide: () => false, recordRowOf: () => null,
+    ops, state: ops.create(), askedAt: new Map(), openInSide: () => false, openItemInSide: () => false, recordRowOf: () => null,
     panesEl: { querySelector: () => ({ children: [root] }) }, lastSelection: new WeakMap(), host: { async prepareSurface() {} }, setMobileView() {},
     goneRecord: () => false, removedPlugin: () => false, showGone() {}, showRemoved() {},
     sidePane: {

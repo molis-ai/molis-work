@@ -203,7 +203,7 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
 /** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
 function fixLeft(page: Page, target: HTMLButtonElement) {
   const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(checksOf(page, run)) : undefined;
-  if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
+  if (said) void sendBeside(page, page.s.current, said, () => undefined, true).catch(error => status(page, { error }));
 }
 
 export const ROUND_CLICKS: readonly ClickRule[] = [

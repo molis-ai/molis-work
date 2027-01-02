@@ -3761,6 +3761,8 @@
     "common.board.work.helper-wrote": "サブタスクが作成",
     "common.board.work.helper-ran": "サブタスクが実行",
     "common.board.work.done-but": "完了と報告していますが、{commands} は失敗しています。",
+    "common.board.work.ended-failed": "このステップは完了しませんでした。",
+    "common.board.work.ended-cancelled": "このステップは取り消されました。",
     "common.board.work.none": "ファイルの変更もコマンドの実行もありません。",
     "common.board.work.elsewhere": "このステップは{plugin}で実行されました。詳細は{plugin}で確認してください。",
     "common.board.work.elsewhere-unseen": "このステップの一部は別のプラグインで実行されたため、ここには表示できません。",

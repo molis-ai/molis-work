@@ -144,9 +144,9 @@ export interface CarriedRounds { readonly runs: readonly AgentRunRef[]; read(run
 
 /** As a saved copy has it: the words, the steps and how it ended, with nothing that could be acted on. */
 const asCopy = (run: ReturnType<typeof withRound>): AgentSavedHistoryRun => {
-  const { ref, phase, started_at, ended_at, turns, activity, error_code, stop_reason, stop_category, model_failure, turn_changes, checks } = visibleRun(run);
+  const { ref, phase, started_at, ended_at, turns, activity, before, error_code, stop_reason, stop_category, model_failure, turn_changes, checks } = visibleRun(run);
   return { ref, phase, started_at, ended_at, turns, activity, requested: run.original_input?.written_by === "person", materials: run.frozen.text_materials.filter(({ cite, material_ref }) => cite || material_ref).map(({ material_id, title }) => ({ material_id, ...(title ? { title } : {}) })),
-    ...(error_code ? { error_code } : {}), ...(stop_reason ? { stop_reason } : {}), ...(stop_category ? { stop_category } : {}), ...(model_failure ? { model_failure } : {}), ...(turn_changes ? { turn_changes } : {}), ...(checks ? { checks } : {}) };
+    ...(before ? { before } : {}), ...(error_code ? { error_code } : {}), ...(stop_reason ? { stop_reason } : {}), ...(stop_category ? { stop_category } : {}), ...(model_failure ? { model_failure } : {}), ...(turn_changes ? { turn_changes } : {}), ...(checks ? { checks } : {}) };
 };
 
 /** Which conversation of the project a branch is of, and the round it branched after. One this project has no record of any more is left unnamed. */

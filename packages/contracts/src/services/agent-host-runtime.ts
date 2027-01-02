@@ -118,8 +118,11 @@ export interface AgentBoardStepWork {
   readonly run_id?: string;
   /** What whoever did it last reported of it, in their own words: what they say, not what the receipts show. */
   readonly said?: string;
-  /** The files written, each once, with the lines the step as a whole added and removed. `helper`: a sub-task wrote it last. */
-  readonly files: readonly { readonly path: string; readonly added_lines: number; readonly removed_lines: number; readonly helper?: true }[];
+  /**
+   * The files written, each once, with the lines the step as a whole added and removed. `helper`: a sub-task wrote it last; else `run_id`: the round of
+   * this conversation that did, which a step taken up more than once has several of.
+   */
+  readonly files: readonly { readonly path: string; readonly added_lines: number; readonly removed_lines: number; readonly run_id?: string; readonly helper?: true }[];
   /**
    * The commands run, each line once by its newest run, in the order those ran. `end`: the exit code, or how it ended without one; absent while it runs,
    * and where it was left in the background and has gone since (`cut_off`). `output`: the end of what it printed, bounded. `helper`: a sub-task ran it.

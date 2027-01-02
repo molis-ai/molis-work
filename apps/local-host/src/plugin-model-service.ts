@@ -1,3 +1,4 @@
+import { askedOfPlugin } from "./memory/plugin-asked.js";
 import { goingByHabits, nameInAnswer } from "./memory/memory-habits.js";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -278,9 +279,12 @@ export function createPluginModelPort(
         return completePluginModelCall(home, prompt, prepared, dispatch);
       };
       // A draft in the sandbox has what the person gave it and nothing they once said: their habits are read for a plugin of theirs only.
-      return register === home.directory ? goingByHabits(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, call: dispatch.origin }, call, dispatch.signal,
+      // So it is with what they write in it: what is tried out in the sandbox is learned from by nobody.
+      const answered = register === home.directory ? goingByHabits(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, call: dispatch.origin }, call, dispatch.signal,
         (result, field) => "truncated" in result && result.truncated || result.json_invalid || "stop_reason" in result && result.stop_reason === "cancelled" ? undefined : nameInAnswer("value" in result ? result.value : undefined, result.text, field))
         : call(async sent => sent.withHabits([]));
+      const words = dispatch.person_words;
+      return !words || register !== home.directory ? answered : answered.then(result => { askedOfPlugin(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, words, origin: dispatch.origin }); return result; });
     },
   };
 }

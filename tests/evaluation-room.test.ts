@@ -16,7 +16,7 @@ import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/a
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
-import { conversationLeftOpen } from "../apps/local-host/dist/evaluation/room.js";
+import { cardOf, conversationLeftOpen } from "../apps/local-host/dist/evaluation/room.js";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AssistantService } from "@molis-ai/molis-work-service-assistant";
@@ -540,4 +540,12 @@ test("122-4 the naming decision alone cannot establish what the conversation bec
   }
   assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: false }], issues: [] }, "w", undefined), undefined, "a default false does not prove a decision");
   assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: true }], issues: [] }, "w", undefined), true);
+});
+
+test("an answer that asks the person something is judged by the whole card: what it opens with, and each question with what it offers, once", () => {
+  const choice = (index: number, prompt: string, ...labels: string[]) => ({ index, type: "choice" as const, prompt, required: true, multiple: false, allow_other: true, options: labels.map((label, at) => ({ index: at, label })) });
+  assert.equal(cardOf({ prompt: "换工位前先问一件事。", options: [], questions: [choice(0, "换的是位置还是家具？", "位置", "家具")] }), "换工位前先问一件事。\n换的是位置还是家具？\n- 位置\n- 家具");
+  assert.equal(cardOf({ prompt: "几号搬？", options: [], questions: [choice(0, "几号搬？", "周五"), choice(1, "搬去哪？", "三楼")] }), "几号搬？\n- 周五\n搬去哪？\n- 三楼");
+  assert.equal(cardOf({ prompt: "两件事。", options: [], questions: [choice(0, "换位置？", "要", "不要"), choice(1, "换家具？", "要", "不要")] }), "两件事。\n换位置？\n- 要\n- 不要\n换家具？\n- 要\n- 不要");
+  assert.equal(cardOf({ prompt: "要继续吗？", options: [{ value: "y", label: "继续" }] }), "要继续吗？\n- 继续");
 });

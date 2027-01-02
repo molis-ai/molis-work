@@ -368,7 +368,7 @@
 |  | [`116-2` · 记忆核心按职责拆解与旧债死码清扫](reference/batches/116.md#batch-116-item-2)（原 `63A-0`） |
 |  | [`116-3` · 三层卡片模型、唯一真值多选范围、重做「设置 › 记忆」与最省心自动记](reference/batches/116.md#batch-116-item-3)（原 `105 ③`、`63A-1`） |
 |  | [`116-4` · Dreaming 空闲整理、统一历史对话检索与 Zone 1 常驻层](reference/batches/116.md#batch-116-item-4)（原 `63A-2`） |
-|  | [`116-5` · 整项验收（LongMemEval／LoCoMo 精选子集＋5 条黄金场景）](reference/batches/116.md#batch-116-item-5) |
+|  | [`116-5` · 整项验收（LongMemEval 精选子集＋5 条黄金场景）](reference/batches/116.md#batch-116-item-5) |
 | [117](reference/batches/117.md) | [`117-1` · 体检与定样](reference/batches/117.md#batch-117-item-1)（2026-11-30 新增个人助理专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；3 个大白话入口＋轻量 Goal） |
 |  | [`117-2` · 项目助理团执行与交付（主助理自动派发＋`@角色`＋轻量 Goal）](reference/batches/117.md#batch-117-item-2)（原 `43-1`） |
 |  | [`117-3` · 日报与工作接续技能包](reference/batches/117.md#batch-117-item-3)（原 `52-2`） |

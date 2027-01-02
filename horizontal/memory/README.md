@@ -71,7 +71,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
 
 ## Development requirements
 
-- Owns: the identity of a memory's source input and what a run gives as sources (`memoryInputSource`, `memoryInputSnapshots`), memory switch and caller policy, deterministic write gate, recall by card or situation and its budget, where a memory was last used, candidate lifecycle (same-text dedup, max 3 per work, 14-day expiry), recent changes and undo, `memory.erase`, forgetting barrier, session-link cleanup and project cleanup.
+- Owns: the identity of a memory's source input and what a run gives as sources (`memoryInputSource`, `memoryInputSnapshots`), what the person said in a single call until it was learned from (`createMemoryCalls`), what they make of an AI's names and layout (`habits.ts`), memory switch and caller policy, deterministic write gate, recall by card or situation and its budget, where a memory was last used, candidate lifecycle (same-text dedup, max 3 per work, 14-day expiry), recent changes and undo, `memory.erase`, forgetting barrier, session-link cleanup and project cleanup.
 - Does not own: low-level memory body storage/isolation (Prologue Memory), extraction runs (Agent Host), assistant rules, project guidance (`modules/projects`) or settings UI (Workbench).
 - Public entry: `@molis-ai/molis-work-service-memory` (`src/index.ts`, exported through `dist`; no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/services/memory`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.

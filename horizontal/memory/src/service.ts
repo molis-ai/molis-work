@@ -27,6 +27,8 @@ import { withoutPattern } from "./policy.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
+import { createHabitLearning, type HandledThing } from "./habits.js";
+import { createMemoryLayouts, type MemoryLayoutsApi, type TextChange } from "./layouts.js";
 import { createMemoryRenames, type MemoryRenamesApi, type NamedThing } from "./renames.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, skippedHere, viewedSpaces, type Located, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -57,6 +59,7 @@ export class MemoryService {
   private readonly nightly: MemoryNightlyApi;
   private readonly introductions: MemoryIntroductionsApi;
   private readonly renames: MemoryRenamesApi;
+  private readonly layouts: MemoryLayoutsApi;
   private readonly promotions: MemoryPromotionApi;
   private readonly forgetting: MemoryForgettingApi;
   private readonly maintenance: ReturnType<typeof createMemoryUpkeep>;
@@ -147,7 +150,11 @@ export class MemoryService {
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
-    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit), stands: actorId => this.patternBasis.stands(actorId), clearedAt: (actorId, space) => this.conversations.spaceClearedAt(actorId, space), givenAtNight: actorId => this.givenAtNight(actorId), now });
+    const clearedAt = (actorId: string, space: string) => this.conversations.spaceClearedAt(actorId, space), habits = createHabitLearning({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands,
+      keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit),
+      stands: actorId => this.patternBasis.stands(actorId), clearedAt, givenAtNight: actorId => this.givenAtNight(actorId) });
+    this.renames = createMemoryRenames({ ledger: ports.ledger, cards, habits, clearedAt, now });
+    this.layouts = createMemoryLayouts({ ledger: ports.ledger, habits, clearedAt, now });
     this.introductions = createIntroductions({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId, preferences: this.preferences, scopes: this.scopeCommands,
       givenAtNight: actorId => this.givenAtNight(actorId), undo: (caller, changeId) => this.writes.undo(this.operations.child(caller, `introduction:${changeId}`), changeId) });
     this.maintenance = createMemoryUpkeep({
@@ -156,7 +163,7 @@ export class MemoryService {
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
       timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange, projectExists: ports.projectExists,
-      nightly: this.nightly, renames: this.renames, introductions: this.introductions, patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
+      nightly: this.nightly, renames: this.renames, layouts: this.layouts, introductions: this.introductions, patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({
@@ -317,6 +324,13 @@ export class MemoryService {
   nameGiven(actorId: string, thing: NamedThing, title?: string): boolean { return title === undefined ? this.renames.given(actorId, thing) !== undefined : this.renames.goesBy(actorId, thing, title); }
   /** What the person calls it now. */
   renamed(actorId: string, thing: NamedThing, now: string): void { this.renames.renamed(actorId, thing, now); }
+  /** Whether a text of an AI's is held to compare the person's with (从改排版里学, `layouts.ts`). */
+  textWritten(actorId: string, thing: HandledThing): boolean { return this.layouts.written(actorId, thing); }
+  /** An AI wrote in it, and it reads like this now; `theirs`: which lines are the AI's. */
+  wroteText(actorId: string, thing: HandledThing, text: string | undefined, did: "all" | readonly TextChange[], given?: readonly string[]): void { this.layouts.wrote(actorId, thing, text, did, given); }
+  /** The person changed it since. */
+  laidOut(actorId: string, thing: HandledThing, now: { title: string; text: string }): void { this.layouts.changed(actorId, thing, now); }
+  dropText(thing: HandledThing): void { this.layouts.forget(LOCAL_PERSON_ACTOR_ID, thing); }
   dropName(thing: NamedThing): void { this.ports.ledger.dropName(thing); this.renames.forget(LOCAL_PERSON_ACTOR_ID, thing); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What was kept or changed without the person in one conversation from `since` on, the latest first, each with where it is used by now. */
@@ -326,14 +340,14 @@ export class MemoryService {
     return this.whereNow(caller, changes);
   }
   /**
-   * What the night added, told once: under the first answer the person gets after it where it is used (`tellOfNight`), by whom that conversation is with
+   * What the night added, and what was drawn from a call of a plugin's, told once: under the first answer the person gets after it where it is used (`tellOfNight`), by whom that conversation is with
    * (`reader`), and where that page can take it back (`viewedSpaces`). Whoever asks draws it: what is asked for here is told nowhere else.
    */
-  async addedAtNight(caller: MemoryCaller, reader: MemoryCaller, since: string): Promise<MemoryKept[]> {
+  async addedAway(caller: MemoryCaller, reader: MemoryCaller, since: string): Promise<MemoryKept[]> {
     const here = viewedSpaces(reader, this.bindableSpaces(reader))!, told = tellOfNight(this.ports.ledger, caller.actor_id, spaces => usedIn(spaces, here), { conversation: reader.session_id!, since }, this.ports.now?.() ?? new Date());
-    if (!told.change_ids.size) return [];
-    const night = (await this.whereNow(caller, await this.changes(caller, { since: told.since, ids: told.change_ids, limit: 200 }))).map(one => ({ ...one, night: true as const })), elsewhere = told.done();
-    return night.filter(one => !elsewhere.has(one.change_id));
+    if (!told.changes.size) return [];
+    const added = (await this.whereNow(caller, await this.changes(caller, { since: told.since, ids: new Set(told.changes.keys()), limit: 200 }))).map(one => ({ ...one, away: told.changes.get(one.change_id)! })), elsewhere = told.done();
+    return added.filter(one => !elsewhere.has(one.change_id));
   }
   private async whereNow(caller: MemoryCaller, changes: readonly MemoryChange[]): Promise<MemoryKept[]> {
     const now = new Map((await this.list(caller)).items.map(item => [item.memory_id, item.spaces]));
@@ -540,7 +554,10 @@ export class MemoryService {
     caller.signal?.throwIfAborted();
     return this.operations.list(caller, query);
   }
-  clear(caller: MemoryCaller, spaces: MemorySpaces) { return this.scopeCommands.clear(caller, spaces); }
+  async clear(caller: MemoryCaller, spaces: MemorySpaces) {
+    try { return await this.scopeCommands.clear(caller, spaces); }
+    finally { this.layouts.clean(caller.actor_id, () => false); }
+  }
   exportPackage(caller: MemoryCaller, spaces?: MemorySpaces) { return this.scopeCommands.exportPackage(caller, spaces); }
   importPackage(caller: MemoryCaller, spaces: MemorySpaces, pack: unknown) { return this.scopeCommands.importPackage(caller, spaces, pack); }
 }

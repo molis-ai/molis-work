@@ -415,7 +415,7 @@ test("Coding protected HTTP keeps the exact original separately from the assembl
 });
 
 test("reusing an input identity retains its first time; changed words are refused before another request", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "检查本仓库的安装约定", inputId = randomUUID();
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), id = await session(f), task = "检查本仓库的安装约定", inputId = randomUUID();
   // This case counts only dispatch caused by original-input reuse/refusal. Background automatic formation has its own C2 production tests.
   for (const scope of ["project", "personal"] as const) await changeMemoryPrefsByPage(asked(f, f.project.project_id), scope, { learn_from_work: false });
   const envelope = { original_input: { input_id: inputId, text: task } };
@@ -478,7 +478,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
 });
 
 test("same-session continuation carries the original reference; another Session's run cannot be used", { timeout: 120_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "只读检查项目";
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), id = await session(f), task = "只读检查项目";
   const first = await completed(f, await start(f, id, task, { original_input: { input_id: randomUUID(), text: task } }));
   const next = await completed(f, await start(f, id, "宿主根据已完成的回执继续检查", { continued_from: first.ref }));
   assert.deepEqual(next.original_input, first.original_input);
@@ -504,7 +504,7 @@ test("same-session continuation carries the original reference; another Session'
 });
 
 test("absent, mismatched, and derived HTTP originals never become personal source records", { timeout: 120_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "检查项目约定";
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), id = await session(f), task = "检查项目约定";
   for (const extra of [{}, { original_input: { input_id: randomUUID(), text: "与任务不同的原话" } },
     { origin_task: "宿主恢复的任务", original_input: { input_id: randomUUID(), text: task } }]) {
     const view = await completed(f, await start(f, id, task, extra));

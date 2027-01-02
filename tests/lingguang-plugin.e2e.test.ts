@@ -198,7 +198,7 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
       if (window.failSaves && init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith(${JSON.stringify("/sparks/" + lamp.id)})) throw Object.assign(new Error('fixture save failed'), { code: 'actions.unavailable', status: 503, recovery: 'retry' });
       return original(url, init);
     }, original, { stream: (url, init) => new Promise((resolve, reject) => {
-      window.sent = init.body.body;
+      window.sent = init.body.body; window.sentPressed = init.headers?.["x-molis-work-press"];
       init.onProgress({ text_delta: '水' });
       init.onProgress({ text_delta: '流 <b> & **words**' });
       init.signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')));
@@ -274,6 +274,7 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   const send = "[data-lingguang-chat] [type=submit]", stop = "[data-lingguang-chat-stop]", mine = "[data-lingguang-messages] [data-role=user]";
   await click(send);
   await waitFor("window.sent === 'Which moment to keep?'");
+  assert.equal(await evaluate("window.sentPressed"), "1", "the page says that the person pressed for it");
   assert.deepEqual(await evaluate(`(() => {
     const draft = document.querySelector('[data-lingguang-draft] p');
     return [draft.hasAttribute('data-streamed'), draft.textContent, !!draft.querySelector('b, strong'), !!document.querySelector('${mine} .mw-fresh')];

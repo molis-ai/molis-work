@@ -184,9 +184,6 @@ export interface PluginPlatform {
   readonly installRecords: PluginRuntimeRepository;
   /** Whether this platform instance holds in-memory lifecycle state for `pluginId` (including hand-started test fixtures outside Supervisor). */
   hasInstanceRecord(pluginId: string): boolean;
-  invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
-    reference: import("@molis-ai/molis-work-contracts/platform/actions").ExactActionReference, input: Input,
-    control: import("@molis-ai/molis-work-contracts/platform/plugin").PluginExecutionControl): Promise<Output>;
   /**
    * Hands one due entry to the running plugin's `onDue` (batch 108), outside every action: what it does there is its own background work.
    * Answers its outcome, or undefined when it gives no handler or no longer holds the permission this entry `needs`; refused when the plugin is not
@@ -429,7 +426,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   return {
     runtime, installRecords: records,
     hasInstanceRecord: pluginId => instanceRecords?.hasLocal(pluginId) ?? false,
-    invokeOwnedAction: (expected, reference, input, control) => executor.invokeOwnedAction(expected, reference, input, control),
     supervisor, events, hostEvents, wiring,
     stopProjectJobs: async projectId => {
       abortDue();

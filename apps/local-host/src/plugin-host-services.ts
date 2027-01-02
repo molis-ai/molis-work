@@ -480,7 +480,7 @@ function guardPluginControl(
   try {
     const {
       signal, beforeEffect, locale, assert_authority_current,
-      retainBackgroundAuthority, query_only, assert_memory_sources_current,
+      retainBackgroundAuthority, query_only,
       project_id, project_title, work,
     } = control;
     const guardedSignal = signal !== undefined ? bridgeSignal(signal) : undefined;
@@ -495,9 +495,6 @@ function guardPluginControl(
       ...(typeof assert_authority_current === "function"
         ? { assert_authority_current: wrap(() => assert_authority_current.call(control)) }
         : assert_authority_current !== undefined ? { assert_authority_current } : {}),
-      ...(typeof assert_memory_sources_current === "function"
-        ? { assert_memory_sources_current: wrap(sources => assert_memory_sources_current.call(control, sources)) }
-        : assert_memory_sources_current !== undefined ? { assert_memory_sources_current } : {}),
       ...(typeof retainBackgroundAuthority === "function"
         ? {
           retainBackgroundAuthority: wrap(() => guardRetained(retainBackgroundAuthority.call(control))),

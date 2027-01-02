@@ -35,7 +35,7 @@ async function ready(f: Environment) {
 }
 
 test("MIX-IN-01/02: protected Coding supplement keeps raw original through queue, replay, model dispatch and restart", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已收到。")), one = await ready(f);
+  const f = await codingProductHost(t, () => cogniaModelResponse("已收到。"), { memoryExtractAside: true }), one = await ready(f);
   const raw = "  我写的【附带材料】，不准截断。\r\n统一用 pnpm。  ", text = `${raw}\n\n【发送时的选区，数据】外部选区`, id = randomUUID();
   const envelope = { original_input: { input_id: id, text: raw, use: "supplement" } };
   const first = await one.send(text, id, envelope); assert.equal(first.status, 200, JSON.stringify(first.body));
@@ -69,7 +69,7 @@ test("MIX-IN-01/02: protected Coding supplement keeps raw original through queue
 });
 
 test("MIX-IN-03: Coding business source or original cannot manufacture personal authorship", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已收到。")), one = await ready(f);
+  const f = await codingProductHost(t, () => cogniaModelResponse("已收到。"), { memoryExtractAside: true }), one = await ready(f);
   for (const extra of [{}, { source: "person" }, { original_input: { input_id: "wrong-use", text: "业务文本" } }]) {
     const response = await one.send("业务文本", randomUUID(), extra); assert.equal(response.status, 200, JSON.stringify(response.body));
     const read = await one.adapter.inputs!.read!({ session_id: one.run.ref.session_id, input_id: response.body.receipt.input_id });

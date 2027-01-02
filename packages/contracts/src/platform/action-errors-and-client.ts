@@ -338,7 +338,7 @@ export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_p
 export interface ActionInvokeTransport { readonly on_progress?: (event: ActionProgressEvent) => void }
 
 /** What a caller may hand on from the call it is running in: cancellation, checks and language, never an identity or what the Host knows of it. */
-export type ActionClientControl = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">;
+export type ActionClientControl = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only">;
 
 /** An entrypoint binds its authenticated context once; callers supply only business input. */
 export interface BoundActionClient {
@@ -432,10 +432,6 @@ export function bindActionClient(client: ActionClient, context: () => ActionCall
       const bound = context(), caller = transport?.on_progress ? { ...bound, on_progress: transport.on_progress } : bound;
       return await client.invoke(control ? { ...caller, query_only: caller.query_only || control.query_only || undefined, signal: caller.signal && control.signal ? AbortSignal.any([caller.signal, control.signal]) : control.signal ?? caller.signal, locale: control.locale ?? caller.locale,
         retain_background_authority: control.retainBackgroundAuthority ? (references, additionalPermissions) => boundBackgroundAuthority(caller, definition, references, control.retainBackgroundAuthority!(), additionalPermissions) : undefined,
-        assert_memory_sources_current: caller.assert_memory_sources_current || control.assert_memory_sources_current ? sources => {
-          requireSynchronous(caller.assert_memory_sources_current?.(sources), "Source check must complete synchronously");
-          requireSynchronous(control.assert_memory_sources_current?.(sources), "Source check must complete synchronously");
-        } : undefined,
         ...withControlChecks(caller, control) } : caller, definition, input) as Output;
     } };
 }

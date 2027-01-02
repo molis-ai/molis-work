@@ -49,7 +49,7 @@ interface Owner {
   from(sent: unknown, text: string): unknown;
 }
 
-const prompt = (id: string): PromptDefinition => ({ prompt_id: id, kind: "instruction", class: "editable", reply_language: "follow",
+const prompt = (id: string): PromptDefinition => ({ prompt_id: id, kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
   title: { key: `x.${id}.title` }, purpose: { key: `x.${id}.purpose` }, body: `Do ${id}.` });
 const PLUGIN = "11111111-1111-4111-8111-111111111111", PROMPT_KEY = `${PLUGIN}/write`;
 

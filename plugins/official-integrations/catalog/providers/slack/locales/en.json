@@ -24,6 +24,12 @@
     "slack.channel.list.description": "List visible public and private Slack channels.",
     "slack.channel.messages": "Read Slack channel messages",
     "slack.channel.messages.description": "Read the message history of a Slack channel.",
+    "slack.channel.context": "Slack · Read a channel as text",
+    "slack.channel.context.help": "Read the latest messages in a Slack channel or private group: who wrote each, when, and what.",
+    "slack.thread.context": "Slack · Read a thread as text",
+    "slack.thread.context.help": "Read a Slack thread: the message it began with and its latest replies.",
+    "slack.message.context": "Slack · Read a message as text",
+    "slack.message.context.help": "Read a Slack message written to you, either a direct message or one that mentions you: who wrote it, when, and what.",
     "slack.does.things": "channels and messages",
     "slack.does.writes": "sending messages",
     "slack.does.watches": "the channel list"

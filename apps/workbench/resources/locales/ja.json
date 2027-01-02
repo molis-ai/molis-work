@@ -6140,7 +6140,7 @@
     "workbench.assistant-notice.task-report-failed": "バックグラウンドタスク「{title}」に失敗しました（{from}）",
     "workbench.assistant-notice.folder-unused": "回答を受け取りました。今回は「{name}」を使いませんでした。必要なときにもう一度選んでください。",
     "workbench.assistant-notice.waited-blocked": "「{title}」が待っていた件に結果が出ましたが、自動で再開できませんでした：",
-    "workbench.assistant-notice.waited-cut-off": "「{title}」は{service}からの知らせを待っていますが、受け取れないものがあります：アカウントの接続が切れたか、権限が足りません。もう一度接続するか権限を追加すれば、そのまま待機を続けます。",
+    "workbench.assistant-notice.waited-cut-off": "「{title}」は{service}からの知らせを待っていますが、受け取れないものがあります：アカウントの接続が切れたか、権限が足りないか、待っているものが見えなくなっています。もう一度接続するか、権限を追加するか、また見えるようにすれば、そのまま待機を続けます。",
     "workbench.assistant-notice.waited-out-of-reach": "「{title}」の待機を一つ終了しました：待っていたものが{assistant}から見えなくなったためです。フォローの終了、プロジェクトからの除外、AI の読み取り停止、この会話で使うアカウントの変更などが考えられます。必要なときは、もう一度待つよう{assistant}に頼んでください。",
     "workbench.assistant-notice.waited-revoked": "「{title}」の待機を一つ終了しました：読み取りに必要な権限が取り消されたためです。権限を戻しても自動では再開しません。必要なときは、もう一度待つよう{assistant}に頼んでください。",
     "workbench.assistant-notice.waited-unread": "「{title}」が待っていた件に結果が出ました。まだ読まれていないあなたの言葉があるため、{assistant}は待っています。メッセージを送ると、それも踏まえて続けます。",

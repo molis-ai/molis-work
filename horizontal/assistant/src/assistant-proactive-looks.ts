@@ -104,7 +104,7 @@ const refused = (message: string) => new ActionError("actions.input_invalid", me
 /** What passes by itself: the same may be read a while later. */
 const passes = (error: unknown): boolean => ["unavailable", "timeout", "internal", "upstream", "rate_limited"].includes(actionErrorKind(error));
 /** As `lookAtThing`; "failed": it may be read, but not just now. */
-async function readNow(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal, owner?: string): Promise<ActionSubjectContext | "gone" | "no-text" | "failed" | undefined> {
+async function readNow(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal, owner?: string, why?: true): Promise<ActionSubjectContext | "gone" | "no-text" | "failed" | undefined> {
   const all = findSubjectReaders(views, subject.kind, owner === undefined ? undefined : { plugin_id: owner }), readers = all.filter(view => view.availability.available);
   if (readers.length !== 1) return !readers.length && all.some(({ availability }) => !availability.available && passes(actionErrorFromAvailability(availability))) ? "failed" : undefined;
   try {
@@ -112,10 +112,11 @@ async function readNow(reads: LookReads, views: readonly ActionView[], project: 
     return belongsElsewhere(project, context) ? undefined : context;
   } catch (error) {
     signal?.throwIfAborted();
+    if (why && error instanceof ActionError && error.kind !== "not_found" && error.code.startsWith("service.")) throw error;
     return error instanceof ActionError && error.kind === "not_found" ? "gone" : error instanceof ActionError && error.code === "actions.subject_incompatible" ? "no-text" : passes(error) ? "failed" : undefined;
   }
 }
-/** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. `owner`: whose kind it is, where that is known: another plugin may have one of that name. */
+/** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. `owner`: whose kind it is, where that is known: another plugin may have one of that name. `why`: what an outside service refuses it with is thrown. */
 export async function lookAtThing(...of: Parameters<typeof readNow>): Promise<ActionSubjectContext | "gone" | "no-text" | undefined> { const found = await readNow(...of); return found === "failed" ? undefined : found; }
 /** As `lookAtThing`, where only what it says is of use. */
 export const readThing = async (...of: Parameters<typeof lookAtThing>): Promise<ActionSubjectContext | "gone" | undefined> => { const found = await lookAtThing(...of); return found === "no-text" ? undefined : found; };

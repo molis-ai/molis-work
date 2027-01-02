@@ -53,8 +53,8 @@ test("S-97 120-4 one that was away, or begins later, is asked for from where it 
   s.events.push("e1", "e2", "e3");
   assert.deepEqual(await take("feed", { told: 2 }), { told: ["e3"], cursor: { told: 3 } });
   s.events.push("e4");
-  // From before anything that is held here; it goes on from where the others were a moment ago.
-  assert.deepEqual([await take("wait", { told: 1 }), asked], [{ told: ["e2", "e3", "e4"], cursor: { told: 3 } }, [2, 1]]);
+  // From before anything that is held here: it reads for itself up to now.
+  assert.deepEqual([await take("wait", { told: 1 }), asked], [{ told: ["e2", "e3", "e4"], cursor: { told: 4 } }, [2, 1]]);
   // How far the other had got is known, and nothing is asked twice for it.
   assert.deepEqual([await take("feed", { told: 3 }), asked.length], [{ told: ["e4"], cursor: { told: 4 } }, 3]);
   later(2);
@@ -151,6 +151,9 @@ test("S-97 120-4 a place the service does not keep any more is given up for all 
   // Found out by one that begins meanwhile.
   later(600); s.kept = 5; s.events.push("e5", "e6");
   assert.deepEqual(await take("wait", { told: 5 }), { told: ["e6"], cursor: { told: 6 } });
+  later(2);
+  // Where the others were is asked for once more, and then by nobody.
+  assert.deepEqual([await take("wait", { told: 6 }), asked.slice(-2)], [{ told: [], cursor: { told: 6 } }, [4, 6]]);
   const before = asked.length;
   later(2);
   assert.deepEqual([await take("wait", { told: 6 }), asked.length], [{ told: [], cursor: { told: 6 } }, before + 1]);
@@ -177,6 +180,30 @@ test("S-97 120-4 a thing that is back where it was is told once more and not aga
   state = "closed"; t.mock.timers.tick(120_000);
   await ticket("wait", { state: "open" }); state = "open";
   assert.deepEqual(await ticket("other", { state: "open" }, "second"), []);
+});
+
+test("S-97 120-4 one that is in the middle of what it reads from the latest back is told what the others got meanwhile, also where nobody knows any more that it is", async t => {
+  await service(t);
+  for (const restarted of [false, true]) {
+    const stream = { home: await mkdtemp(join(tmpdir(), "service-messages-")), connection_id: randomUUID(), integration_id: "channel", marker: "as signed in" }, said = [1, 2, 3, 4, 5];
+    t.after(() => rm(stream.home, { recursive: true, force: true }));
+    const take = async (by: string, cursor: unknown) => {
+      const { result } = await takeMessages(stream, { cursor, by }, async from => {
+        const { at, left, latest = at } = from as { at: number; left?: number; latest?: number }, rows = said.filter(one => one > at && (left === undefined || one < left)).reverse(), page = rows.slice(0, 2), top = Math.max(latest, ...page);
+        return { receipt_id: randomUUID(), driver_id: "channel", started_at: "", completed_at: "", result: { ok: true, mode: "live", ...(rows.length > 2 ? { more: true, cursor_after: { at, left: page.at(-1), latest: top } } : { cursor_after: { at: top } }),
+          events: page.map(one => ({ raw_event_id: String(one), provider_dedupe_id: String(one), occurred_at: null, observed_at: "", payload: {} })) } };
+      });
+      assert.ok(result.ok);
+      return { told: result.events.map(one => one.raw_event_id), cursor: result.cursor_after };
+    };
+    await take("feed", { at: 5 });
+    let wait = await take(restarted ? "before" : "wait", { at: 0 });
+    said.push(6); t.mock.timers.tick(120_000);
+    await take("feed", { at: 5 });
+    const told = [...wait.told];
+    for (let n = 0; n < 4; n += 1) { wait = await take("wait", wait.cursor); told.push(...wait.told); }
+    assert.deepEqual([told, wait.cursor], [["5", "4", "3", "2", "1", "6"], { at: 6 }]);
+  }
 });
 
 test("S-97 120-4 no more is held than so many, and whose place is not held any more is asked for from there", async t => {

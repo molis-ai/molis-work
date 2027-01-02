@@ -164,6 +164,8 @@ export class CatalogLiveError extends Error {
     message: string = kind,
     readonly retryAfterAt?: string,
     readonly text_key: string = retryAfterAt ? "catalog.error.retry-at" : steps[kind],
+    /** What the service itself called it. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "CatalogLiveError";
@@ -293,10 +295,10 @@ function throwIfProviderPayloadFailed(json: unknown, status: number): void {
   const record = asRecord(json);
   if (!record) return;
   const refused = (auth: boolean) => new CatalogLiveError(auth ? "needs_auth" : "provider", status,
-    auth ? "Catalog credentials refused" : "Provider reported a failure");
+    auth ? "Catalog credentials refused" : "Provider reported a failure", undefined, undefined, text(record.error, record.code) || undefined);
   if (record.ok === false) {
     if (record.error === "ratelimited") throw new CatalogLiveError("rate_limited", status, "Provider reported a rate limit");
-    throw refused(["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive", "missing_scope"].includes(text(record.error)));
+    throw refused(["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive", "missing_scope", "not_allowed_token_type"].includes(text(record.error)));
   }
   if (typeof record.errcode === "number" && record.errcode !== 0) {
     throw refused([40014, 40001, 42001, 41001].includes(record.errcode));

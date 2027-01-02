@@ -357,16 +357,22 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
 export interface StepWorkRead<Work extends AgentBoardStepWork = AgentBoardStepWork> {
   readonly step: string;
   revision?: string;
+  /** How far the board and the conversation had got when it was read. */
+  readonly as_of?: string;
   work?: Work;
   failed?: true;
 }
 
-/** Keep earlier receipts visible only while refreshing the same step. Task IDs are local to a board. */
-export function stepWorkRead<Work extends AgentBoardStepWork>(previous: StepWorkRead<Work> | null, owner: string, board: AgentConversationBoardView, task: AgentBoardTask): StepWorkRead<Work> {
-  const step = JSON.stringify([owner, board.session_id, task.id]);
+/**
+ * Keep earlier receipts visible only while refreshing the same step. Task IDs are local to a board. While a command of it is still left or still runs, what
+ * is done after the step changes what its record says: then it is read again as the board moves on, or the conversation (`now`: its newest round and how that stands).
+ */
+export function stepWorkRead<Work extends AgentBoardStepWork>(previous: StepWorkRead<Work> | null, owner: string, board: AgentConversationBoardView, task: AgentBoardTask, now = ""): StepWorkRead<Work> {
+  const step = JSON.stringify([owner, board.session_id, task.id]), as_of = JSON.stringify([board.version, now]);
   const revision = JSON.stringify([task.generation, task.state, task.state === "running" ? board.version : 0]);
-  if (previous?.step !== step) return { step, revision };
-  return previous.revision === revision ? previous : { step, revision, work: previous.work };
+  if (previous?.step !== step) return { step, revision, as_of };
+  const open = previous.as_of !== as_of && previous.work?.commands.some(one => one.unpassed || one.end === undefined && !one.cut_off);
+  return previous.revision === revision && !open ? previous : { step, revision, as_of, work: previous.work };
 }
 
 /**
@@ -380,14 +386,14 @@ export function stepWorkRead<Work extends AgentBoardStepWork>(previous: StepWork
 export function renderStepWork(options: { readonly title: string; readonly who: string; readonly acceptance?: string; readonly work?: AgentBoardStepWork; readonly failure?: string; readonly file?: (path: string) => Record<string, AttrValue>; readonly verdict?: string;
   readonly there?: { readonly plugin: string; readonly open?: { readonly label: string; readonly attrs: Record<string, AttrValue> } } }): string {
   const { title, who, acceptance, work, failure, verdict } = options;
-  const end = (value: AgentBoardStepWork["commands"][number]["end"]) => value === undefined ? t.text("common.board.work.running") : value === 0 ? t.text("common.board.work.ok")
+  const end = ({ end: value, cut_off }: AgentBoardStepWork["commands"][number]) => cut_off ? t.text("common.board.work.broken-off") : value === undefined ? t.text("common.board.work.running") : value === 0 ? t.text("common.board.work.ok")
     : value === "cancelled" ? t.text("common.board.work.stopped") : value === "timed-out" ? t.text("common.board.work.timed-out") : value === "signal" ? t.text("common.board.work.broken-off") : t.text("common.board.work.exit", { code: value });
   const { files = [], commands = [] } = work ?? {}, left = commands.filter(one => one.unpassed);
   // Whose each is, is said only where it was not all one's.
   const mixed = new Set([...files, ...commands].map(one => Boolean(one.helper))).size > 1, by = (one: { readonly helper?: true }, words: string) => mixed && one.helper ? { note: words } : {};
   const row = (label: string, html: string) => html ? `<div><dt>${escapeHtml(label)}</dt><dd>${html}</dd></div>` : "";
   const changed = files.length ? renderEndList(files.map(one => ({ name: one.path, counts: { added: one.added_lines, removed: one.removed_lines }, ...by(one, t.text("common.board.work.helper-wrote")), ...(options.file ? { open: { title: one.path, ...options.file(one.path) } } : {}) }))) : "";
-  const ran = commands.length ? renderEndList(commands.map((one, at) => ({ name: one.command, code: true, value: end(one.end), ...(one.unpassed ? { failed: true } : {}), ...by(one, t.text("common.board.work.helper-ran")),
+  const ran = commands.length ? renderEndList(commands.map((one, at) => ({ name: one.command, code: true, value: end(one), ...(one.unpassed ? { failed: true } : {}), ...by(one, t.text("common.board.work.helper-ran")),
     ...(one.output ? { behind: { id: `step-output:${work!.run_id ?? ""}:${work!.generation}:${at}`, html: `<pre class="mw-process__tail" translate="no" tabindex="0">${escapeHtml(one.output)}</pre>`, ...(one.unpassed && left.length === 1 ? { along: true as const } : {}) } } : {}) }))) : "";
   const { plugin, open } = work?.elsewhere && options.there || {};
   const there = !work?.elsewhere ? "" : `<p class="mw-step-work__there"><span>${escapeHtml(plugin === undefined ? t.text("common.board.work.elsewhere-unseen") : t.text("common.board.work.elsewhere", { plugin }))}</span>${open ? renderButton({ label: open.label, variant: "secondary", size: "sm", attrs: open.attrs }) : ""}</p>`;

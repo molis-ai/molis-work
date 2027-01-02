@@ -1,6 +1,8 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentRunView, agentRoundOver, stoppedByPerson } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
-import { dateArg, format, listArg, renderCollapsible, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, format, listArg, renderBadge, renderCollapsible, renderObjectRow, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { StudioSpace, StudioSpacePreview } from "../actions.js";
 import type { StudioDraft } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
@@ -257,7 +259,7 @@ export const turnsView = (at: number, all: number): string => {
   return `${step(at - 1, "chevron-left", t("plugin-builder.page.turns.before"))}<span>${esc(t("plugin-builder.page.turns.of", { at: at + 1, all }))}</span>${step(at + 1, "chevron-right", t("plugin-builder.page.turns.after"))}`;
 };
 
-export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null }
+export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null; /** The project the person tried it on a copy of last, which does not have it yet, or has by now. */ readonly join?: { readonly name: string; readonly joined: boolean } | null }
 
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));
@@ -315,7 +317,7 @@ function standing(facts: StudioFacts, state: PanelState): string {
         + change + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
     }
     case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
-    case "kept": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
+    case "kept": return now + change + joinView(state, busy) + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
   }
 }
 
@@ -334,6 +336,44 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
     case "trial": return details;
     case "kept": return offersView(facts.uses) + details;
   }
+}
+
+/** What the draft is tried with: what is really theirs (`own`), once it is installed; the start data; or a copy of one of the person's spaces. */
+export type OnData = { readonly kind: "own" } | { readonly kind: "start" } | { readonly kind: "space"; readonly space: string; readonly name: string };
+/** The names of plugins and spaces as they stand in a sentence. */
+const quoted = (names: readonly string[]) => listArg(names.map(name => t("common.punctuation.quoted", { value: name })));
+/** Whether the plugins the draft works with are used in a space, and so would have something in them. */
+function usesWords({ uses }: StudioSpace): string {
+  const [there, not] = [uses.filter(({ used }) => used), uses.filter(({ used }) => !used)].map(all => quoted(all.map(({ name }) => name))) as [ReturnType<typeof quoted>, ReturnType<typeof quoted>];
+  return !uses.length ? "" : uses.every(({ used }) => used) ? t("plugin-builder.page.data.uses", { names: there }) : uses.some(({ used }) => used) ? t("plugin-builder.page.data.uses-some", { names: there, lacks: not }) : t("plugin-builder.page.data.uses-none", { lacks: not });
+}
+/** What the person can try it with, in the tool's place: the start data, their own space, then their projects, the one they were in last first. */
+export function dataView({ spaces, on, installed }: { readonly spaces: readonly StudioSpace[] | null; readonly on: OnData; readonly installed: boolean }): string {
+  const at = on.kind === "space" ? on.space : on.kind;
+  const row = (value: string, name: string, hint: string, act = t("plugin-builder.page.data.use")) => renderObjectRow({ name, ...(hint ? { hint } : {}), attrs: { "data-reading-key": `data:${value}` },
+    action: value === at ? renderBadge({ label: t("plugin-builder.page.data.using") }) : press("use", act, { variant: "secondary", value, attrs: { "data-name": name } }) });
+  return `<div class="as-data"><h2 class="as-lead">${esc(t("plugin-builder.page.data.title"))}</h2><p class="as-note">${esc(t(installed ? "plugin-builder.page.data.note-installed" : "plugin-builder.page.data.note"))}</p><div>${row("start", t("plugin-builder.page.data.start"), t("plugin-builder.page.data.start-hint"))}${spaces === null ? "" : spaces.map(one =>
+    installed && one.space === PERSONAL_SPACE_PROJECT_ID ? row("own", one.name, t("plugin-builder.page.data.real-hint"), t("plugin-builder.page.data.to-real")) : row(one.space, one.name, usesWords(one))).join("")}</div>${spaces === null ? nowView(t("plugin-builder.page.data.reading")) : ""}</div>`;
+}
+/** What is missing beside the draft on a copy: a plugin that did not start before one that the space does not use, and one thing at a time. */
+export function besideWords({ beside }: StudioSpacePreview, name: string): string {
+  const of = (state: string) => beside.filter(one => one.state === state).map(one => one.name), [stopped, empty] = [of("stopped"), of("empty")];
+  return stopped.length ? t("plugin-builder.page.data.stopped", { names: quoted(stopped) }) : empty.length ? t("plugin-builder.page.data.empty", { name, names: quoted(empty) }) : "";
+}
+/** Why there is no copy, or why the next build did not go in on the one that `stays`, and what there is to do. What the plugin itself said of it is for the person alone; the team is told the step. */
+export function spaceTrouble({ problems: [problem], short }: StudioSpacePreview, name: string, stays: boolean): readonly [words: string, ways: string] {
+  // The disk, or the copying: neither lies with the draft, and the platform has the words for it.
+  if (!problem || short !== undefined || problem.code === "copy-failed") return [problem?.text ?? t("plugin-builder.page.tool.cannot-show"), ""];
+  const own = problem.text_key !== undefined && !/^(?:workbench|common)\./u.test(problem.text_key) ? problem.text : "", step = problem.code === "start-failed" ? "start" : "prepare";
+  const said = stays ? t(step === "start" ? "plugin-builder.page.data.stays-start" : "plugin-builder.page.data.stays-prepare") : t(step === "start" ? "plugin-builder.page.data.failed-start" : "plugin-builder.page.data.failed-prepare", { name });
+  // However much it says, it takes a few lines and is read on by scrolling.
+  const reason = own && `<p class="as-reason"${own.length > 90 ? ' tabindex="0"' : ""}>${esc(own)}</p>`;
+  return [said, reason + press("data-mend", t("plugin-builder.page.update.mend"), { variant: "secondary", value: `${step} ${problem.code}` })];
+}
+/** Kept for good, it can go into the project whose copy they tried it on: there it works with what is really there. */
+function joinView({ join }: PanelState, busy: string | null): string {
+  return !join || busy === "sheet" ? "" : `<div class="as-look" ${key("join")}>${join.joined ? "" : renderStateRing({ state: "answer", label: "" })}<span>${esc(t(join.joined ? "plugin-builder.page.join.done" : "plugin-builder.page.join.note", { name: join.name }))}</span>${join.joined ? ""
+    : `<span class="as-buttons">${press("join", t("plugin-builder.page.join", { name: join.name }), { variant: "primary", size: "md", loading: busy === "join" })}</span>`}</div>`;
 }
 
 /** Where the tool will stand, or cannot stand now: its name, alone on the page's own ground, and one line of how it is with it. */

@@ -201,6 +201,32 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   }
 });
 
+test("115-7: a test left in the background that failed is left under the answer, and still is after a round that was to put it right and did not", { timeout: 240_000 }, async t => {
+  const argv = ["-e", "process.exit(3)"], tests = (name: string) => cogniaScriptedResponse({ name, input: { executable: "node", argv } }), write = (text: string) => cogniaScriptedResponse({ name: "write", input: { path: "leap.ts", text } });
+  const steps: ((request: string) => Response)[] = [() => write("export const leap = 1;\n"), () => tests("start-command"), request => cogniaScriptedResponse({ name: "await-commands", input: { handles: [/started (\S+) in the background/u.exec(request)![1]!] } }), () => cogniaModelResponse("写好了。"), () => cogniaModelResponse("测试还没过。"),
+    // It looks first: what the round before broke is no failure from before.
+    () => tests("run-command"), () => cogniaScriptedResponse({ name: "read", input: { path: "leap.ts" } }), () => write("export const leap = 2;\n"), () => tests("run-command"), () => cogniaModelResponse("改了一处。"), () => cogniaModelResponse("还是没过。")];
+  const conversation = await openConversation(t, async request => (steps.shift() ?? (() => cogniaModelResponse("没有了。")))(JSON.stringify(request.messages))), { home, frame, start } = conversation;
+  decide(t, conversation, "git push");
+  const ref = await start("补上闰年。", "execute"), first = await home.ended(ref);
+  assert.deepEqual([first.phase, first.activity.find(item => item.name === "start-command")?.command_end], ["completed", 3]);
+  await back(conversation);
+  const left = (run: string) => frame.evaluate<string[][]>(`[".mw-turn-end__item", ".mw-turn-end__act"].map(part => [...document.querySelectorAll('[data-run="${run}"] [data-coding-after] ' + part)].map(node => node.innerText.replace(/\\s+/g, ' ').trim()))`);
+  const expected = [["node -e 'process.exit(3)' 未通过 退出码 3"], ["让它接着修"]], press = `[data-run="${ref.run_id}"] [data-coding-fix-run]`;
+  await frame.waitFor(`document.querySelector('${press}')?.checkVisibility()`, 60_000);
+  assert.deepEqual(await left(ref.run_id), expected);
+  await frame.click(press, 1, "center", 30_000);
+  const newest = "[...document.querySelectorAll('[data-run]')].at(-1)?.dataset.run";
+  await frame.waitFor(`${newest} !== "${ref.run_id}"`, 60_000);
+  const next = await frame.evaluate<string>(newest);
+  assert.equal((await home.ended({ ...ref, run_id: next })).phase, "completed");
+  await back(conversation);
+  await frame.waitFor(`document.querySelector('[data-run="${next}"] [data-coding-fix-run]')?.checkVisibility()`, 60_000);
+  assert.deepEqual(await left(next), expected);
+  assert.deepEqual(await left(ref.run_id), [[], []], "the round before asks for nothing any more");
+  await shot(conversation, "round-still-left");
+});
+
 test("CUI-10: a long answer keeps saying at its end what is going on, and that a command already did not pass; at the round's end that line is gone", { timeout: 240_000 }, async t => {
   const long = Array.from({ length: 60 }, (_, at) => `第 ${at + 1} 段：先看清楚切换会话时哪一步把字清掉了。`).join("\n\n");
   const steps = [

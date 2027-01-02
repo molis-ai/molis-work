@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AgentBoardChange, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, stepWorkRead, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 installTextForTest({ locale: "zh", packs: [JSON.parse(readFileSync("apps/workbench/resources/locales/zh.json", "utf8"))] });
 
@@ -302,6 +302,14 @@ test("words for a step that had begun meanwhile are kept, ready to be added as a
   assert.deepEqual([hand.at, hand.words, hand.said?.problem, hand.over], ["+", undefined, undefined, undefined], "the line is there for the next one, and the round was told");
 });
 
+test("the record of a step that is over is read once; while something of it is left or still runs, again as the board or the conversation moves on", () => {
+  const over = task("fix", "done"), board = (version: number) => ({ session_id: "s", version, tasks: [over] }), read = (commands: readonly object[]) => ({ ...stepWorkRead(null, "s", board(1), over, "r1:completed"), work: { generation: 1, ended: "succeeded", files: [], commands } }) as Parameters<typeof stepWorkRead>[0];
+  const again = (commands: readonly object[], version: number, now = "r1:completed") => { const held = read(commands), next = stepWorkRead(held, "s", board(version), over, now); return next !== held && next.work === held!.work; };
+  const left = [{ command: "npm test", end: 1, unpassed: true }], runs = [{ command: "npm test" }], good = [{ command: "npm test", end: 0 }, { command: "npm run dev", cut_off: true }];
+  assert.deepEqual([again(left, 2), again(left, 1, "r2:running"), again(runs, 2), again(left, 1)], [true, true, true, false]);
+  assert.deepEqual([again(good, 2), again(good, 1, "r2:running")], [false, false]);
+});
+
 test("a step's record says what it is, who did it, what changed, how each command ended and what they say of it, each in its place", () => {
   const work = { generation: 2, ended: "succeeded", run_id: "run-1", said: "都<好>了。", files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1, unpassed: true, output: "1 <failed>" }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 } as const;
   const html = renderStepWork({ title: "修<好>", who: "评审者", acceptance: "测试都过", verdict: "<i>你来定</i>", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
@@ -310,6 +318,7 @@ test("a step's record says what it is, who did it, what changed, how each comman
   const bare = (more: object = {}) => renderStepWork({ title: "a", who: "AI", work: { generation: 1, files: [], commands: [], ...more } });
   assert.doesNotMatch(bare({ files: work.files }), /<button/, "no way in where the page has no comparison");
   assert.match(bare(), /未修改文件，也未运行命令。/);
+  assert.match(bare({ commands: [{ command: "npm start", cut_off: true }] }), />已中断</);
   assert.doesNotMatch(bare({ commands: [{ command: "grep x", end: 1 }], ended: "succeeded" }), /它说做完了|data-failed/, "a look around that found nothing is no failure");
   const long = `node ${"x".repeat(200)}`, left = bare({ ended: "succeeded", commands: [{ command: long, end: 1, unpassed: true }] });
   assert.match(left, /它说做完了，但 node x+… 未通过。/); assert.ok(left.includes("x".repeat(200)), "the row has it whole");

@@ -14,7 +14,7 @@ import { projectWorkspaceContext } from "./mcp-authority.js";
 import { SHELF_SURFACE } from "./platform-sync-catalog.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-data-export.js";
+import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./home-plugin-artifacts.js";
 import { pluginTextFor } from "./plugin-host-services.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginInteraction } from "./plugin-agent-service.js";

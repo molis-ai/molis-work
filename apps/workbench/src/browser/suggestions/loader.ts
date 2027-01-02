@@ -27,6 +27,8 @@ export interface SuggestionsHost {
   openObject(subject: ActionSubject): Promise<boolean>;
   openWork(work_id: string): void;
   toast(message: string, error?: boolean): void;
+  /** Something changed in another project, for a page that shows theirs too. */
+  heardElsewhere?(run: () => void): void;
 }
 /** Where a new one speaks up: the circle it comes out of and goes back into, and what the person may be in the middle of. */
 export interface SuggestionStage {
@@ -129,7 +131,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     })().finally(() => { reading = undefined; told(); speakUp(); });
   };
   const readSoon = () => { if (!late) late = setTimeout(() => void read(false), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
-  let covered = false, arriving = false, returned = false, again: ReturnType<typeof setTimeout> | undefined, toldAt = 0, restsUntil = 0;
+  let covered = false, arriving = false, returned = false, meanwhile = false, again: ReturnType<typeof setTimeout> | undefined, toldAt = 0, restsUntil = 0;
   const askAgain = (at: number) => { clearTimeout(again); again = setTimeout(() => { again = undefined; void arrive(false); }, Math.max(1000, at - Date.now())); };
   /** `opened`: the person is here now. Otherwise something changed while the project stood open: the Host says whether that has settled, or when to ask once more. */
   const arrive = async (opened = true) => {
@@ -139,7 +141,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     arriving = arrived = true;
     try {
       do {
-        opened ||= returned; returned = false;
+        opened ||= returned; returned = meanwhile = false;
         if (opened) void read();
         clearTimeout(again); again = undefined; toldAt = Date.now();
         const answer = await post<ProactiveArrival>("/arrive", opened ? {} : { opened: false }).catch(() => undefined /* It looks the next time the person comes back, or something changes. */);
@@ -147,12 +149,15 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
         if (answer?.again_at) askAgain(Date.parse(answer.again_at));
       } while (returned && !document.hidden && !covered);
     } finally { arriving = false; }
+    // The Host had read what changed by then, and this came after.
+    if (meanwhile) changedHere();
   };
   /** Something changed here: asked about once for all that changes within a while, and not at all where no change lets it look. */
-  const changedHere = () => { if (!again && !arriving && Date.now() >= restsUntil) askAgain(toldAt + CHANGED_GAP_MS); };
+  const changedHere = () => { if (arriving) meanwhile = true; else if (!again && Date.now() >= restsUntil) askAgain(toldAt + CHANGED_GAP_MS); };
   const initial = setTimeout(() => void arrive(), AFTER_OPEN_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void arrive(); });
   document.addEventListener("molis-work:attention", () => { if (arrived) { readSoon(); changedHere(); } });
+  host.heardElsewhere?.(() => { if (arrived) changedHere(); });
   // Settings and the like cover the project in the same page: closing them is coming back to it, as from another window.
   document.addEventListener("molis-work:place-changed", event => {
     const was = covered;
@@ -170,7 +175,9 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     // Kept focusable while it is on its way: what comes in its place takes the focus over.
     if (later) {
       pressed.ariaDisabled = "true";
-      void act(later, { do: "later", suggestion_id: later.suggestion_id }, { words: t.text("workbench.suggestions.put-off"), undo: { do: "reopen", suggestion_id: later.suggestion_id } });
+      void act(later, { do: "later", suggestion_id: later.suggestion_id }, { words: t.text("workbench.suggestions.put-off"), undo: { do: "reopen", suggestion_id: later.suggestion_id } })
+        // Still there, it did not go through and may be pressed again.
+        .then(() => { if (pressed.isConnected) pressed.ariaDisabled = null; });
       return;
     }
     const id = pressed.dataset.suggestionUndo!, undo = settled.get(id)?.undo;

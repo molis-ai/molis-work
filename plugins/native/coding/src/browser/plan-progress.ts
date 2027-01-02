@@ -192,7 +192,7 @@ function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly ti
   const lead = el("span", "", "coding-board-lead"), main = el(opens ? "button" : "span", "", "coding-board-node coding-plan-title");
   if (main instanceof HTMLButtonElement) main.type = "button";
   const note = node.reports.at(-1)?.note;
-  main.title = (step.acceptance ? uiText.text("coding.board.acceptance", { acceptance: step.acceptance }) : "") + (note ? "\n" + uiText.text("coding.board.last-report", { report: note }) : "") || uiText.text("coding.plan.open-step");
+  main.title = (step.acceptance ? uiText.text("coding.board.acceptance", { acceptance: step.acceptance }) : "") + (note ? "\n" + uiText.text("coding.board.last-report", { report: note }) : "") || (opens ? uiText.text("coding.plan.open-step") : "");
   const name = el("strong", step.title);
   name.dataset.insertedLabel = uiText.text("coding.plan.you-inserted");
   main.append(el("span", node.inserted ? uiText.text("coding.board.inserted") : "S" + (index + 1), "coding-board-key"), name);

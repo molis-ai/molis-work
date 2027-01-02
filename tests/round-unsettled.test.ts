@@ -136,7 +136,7 @@ test("of two long commands that only begin alike, the one that failed before the
 async function bothWays(round: Awaited<ReturnType<typeof afterWriteRound>>, { adapter }: Pick<Awaited<ReturnType<typeof afterWriteRound>>, "adapter">, ref: AgentRunView["ref"]) {
   const view = await adapter.read(ref), before = await adapter.workBefore!(view), { project_id, plugin_id, actor_id } = OWNER;
   const copy = savedAgentHistoryView(await adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {})).runs.at(-1)!;
-  return [{ ...view, ...(before ? { before } : {}) }, copy].map(run => { const { failed, pending } = roundChecks(run); return { failed: failed.map(one => [one.command, one.end, one.failed_before]), pending }; });
+  return [{ ...view, ...(before ? { before } : {}) }, copy].map(run => { const { failed, pending } = roundChecks(run); return { failed: failed.map(one => [one.command, one.end, one.failed_before, one.told]), pending, notes: run.turns.flatMap(turn => turn.reminder ?? []) }; });
 }
 
 test("the copy another device reads says whose a failure is, and that a command was cut off, as this device does", LIMIT, async t => {
@@ -144,12 +144,25 @@ test("the copy another device reads says whose a failure is, and that a command 
   await done(round, (await round.start(TOOLS, 20)).ref);
   const second = (await round.start(TOOLS, 20, undefined, "carry")).ref;
   await done(round, second);
-  const own = { failed: [["bash -c false", 1, false]], pending: undefined };
+  const own = { failed: [["bash -c false", 1, false, true]], pending: undefined, notes: [{ kind: "unsettled", items: [{ what: "command", command: "bash -c false", end: 1 }] }] };
   assert.deepEqual(await bothWays(round, round, second), [own, own]);
   const left = await open(t, [write("a.txt", "one"), { tool: "start-command", input: { executable: "bash", argv: ["-c", "sleep 60"] } }, say("Running.")]), { ref } = await left.start([...TOOLS, "start-command"], 20);
   await done(left, ref);
-  const cut = { failed: [], pending: { command: "bash -c 'sleep 60'", cut_off: true } };
+  const cut = { failed: [], pending: { command: "bash -c 'sleep 60'", cut_off: true }, notes: [] };
   assert.deepEqual(await bothWays(left, await left.again(), ref), [cut, cut]);
+});
+
+test("a command whose line names a file of this computer, or has a key where it was cut, is known as told in the copy, and the key stays here", LIMIT, async t => {
+  const key = "hunter2".repeat(3), { length } = "bash -c 'false # https://me:", long = `false # ${"x".repeat(190 - length)} https://me:${key}@example.test/`;
+  const elsewhere = { tool: "run-command", input: { executable: "false", argv: ["/Users/me/app/test.js"] } } as const;
+  for (const failing of [run(long), elsewhere]) {
+    const round = await open(t, [write("a.txt", "one"), failing, say("Done."), say("It fails.")]), { ref } = await round.start(TOOLS, 20);
+    await done(round, ref);
+    const [here, copy] = await bothWays(round, round, ref), { project_id, plugin_id, actor_id } = OWNER;
+    assert.deepEqual([here!.failed.map(one => one.slice(1)), copy!.failed.map(one => one.slice(1)), copy!.notes.length], [[[1, false, true]], [[1, false, true]], 1]);
+    const json = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
+    assert.ok(!json.includes("hunter2") && !json.includes("/Users/me") && !json.includes("You are about to end your turn"), json);
+  }
 });
 
 test("a later round of the person's starts afresh: what an earlier one left is not brought up again", LIMIT, async t => {

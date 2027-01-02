@@ -4,7 +4,7 @@ import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sd
 import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { isCheckReceipt, capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView } from "./rounds.js";
-import { checkWords, ownCheckLines, pendingWords, quoted as literal, uncheckedLines } from "./round-checks.js";
+import { checkWords, helperFiles, ownCheckLines, pendingWords, quoted as literal, uncheckedLines } from "./round-checks.js";
 import { coveredWords, findingMeta, leftBy, lookWords, unended } from "./round-look.js";
 import { setAside } from "./round-reminded.js";
 import { activeLeafSteps, doneAgain, stepOfTask, verdictStands, type StepVerdict } from "./active-steps.js";
@@ -130,7 +130,7 @@ export function createCodingExecutionReport(input: {
     const output = outputs.get(item.call_id), end = !output ? undefined : output.timed_out ? "timed-out" as const : output.cancelled ? "cancelled" as const : output.exit_code;
     return end === undefined || end === null ? item : { ...item, command_end: end };
   }) }, input.helpers === "unreadable" ? [] : input.helpers, input.earlier);
-  const changedFiles = checks.edited;
+  const changedFiles = [...checks.edited, ...helperFiles(checks.edited, input.helpers === "unreadable" ? [] : input.helpers).map(([file]) => codingText("coding.report.doc.delivered-helper", { file }))];
   const writeLines = [...ownCheckLines(checks), ...uncheckedLines(run.checks), ...(checks.pending ? [{ name: checks.pending.command, meta: pendingWords(checks.pending) }] : [])].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`)
     .concat(checks.helped.map(one => `${one.command || codingText("coding.round.command")} · ${[checkWords(one), codingText("coding.outcome.helper-ran")].join(" · ")}`), writeLines, input.helpers === "unreadable" ? [codingText("coding.server.subtasks-unreadable")] : []);
@@ -155,7 +155,7 @@ export function createCodingExecutionReport(input: {
         unknownCmdCount > 0 ? codingText("coding.report.doc.verified-unknown") : "",
         checks.none ? codingText("coding.report.doc.verified-none-after") : "",
       ].filter(Boolean).join(" ");
-  const verifiedAfter = checkLines.length ? `${codingText("coding.report.doc.verified-after")}\n${literal(checkLines.join("\n"))}` : "";
+  const verifiedAfter = checkLines.length ? `${codingText(changedFiles.length ? "coding.report.doc.verified-after" : "coding.report.doc.verified-summary")}\n${literal(checkLines.join("\n"))}` : "";
   const verifiedSummary = [verifiedBase, verifiedAfter, lookLines.length ? `${codingText("coding.report.doc.reviewed")}\n${literal(lookLines.join("\n"))}` : ""].filter(Boolean).join("\n");
   const remainingSummary = [
     openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",

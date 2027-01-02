@@ -215,6 +215,12 @@ test("a command that failed and was run again only to be stopped still says what
   const own = { note: "改好了。", madeIn: { run: "r" } }, hosts = { note: "This turn ended: completed", session: { id: "c" } };
   const said = async (...all: object[]) => { reports = all; return (await read()).said; };
   assert.deepEqual([await said(own, hosts), await said(hosts), await said()], ["改好了。", undefined, undefined]);
+  // Taken up again in a later round, each file is read in the round that wrote it.
+  const patches: Record<string, string> = { one: "first.ts", two: "second.ts", again: "first.ts" }, bytes = ({ id }: { id: string }) => new TextEncoder().encode(JSON.stringify({ kind: "workspace-patch", path: patches[id], baseExists: false, nextText: id }));
+  const twice = async (...later: string[]) => (await stepWorkReader({ runtime: { effects: { get: (id: string) => ({ proposal: { reviewRef: { id } } }) }, resources: { inspect: (ref: { id: string }) => ({ ref, byteLength: bytes(ref).byteLength }), readChunk: async (ref: { id: string }) => ({ offset: 0, bytes: bytes(ref), done: true }) }, subagents: { list: () => [] }, background: { list: () => [] } },
+    index: { read: async () => ({ owner, attempts: [] }) }, rounds: {}, standings: { left: async () => [] },
+    boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports: [], attempts: [["one"], later].map((files, n) => ({ session: { id: "s" }, run: { id: `r${n}` }, startedAtMs: n, receipts: files.map(effectRef => ({ kind: "file", effectRef })) })) }] }) } } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix")).files.map(one => [one.path, one.run_id]);
+  assert.deepEqual([await twice("two"), await twice("two", "again")], [[["first.ts", "r0"], ["second.ts", "r1"]], [["first.ts", "r1"], ["second.ts", "r1"]]]);
 });
 
 test("a step that only ran the tests answers for what the steps before it changed, and is clear once a later one has put it right", { timeout: 60_000 }, async t => {
@@ -265,7 +271,7 @@ test("opening a step shows the files it changed with their lines and the command
     return ENDED.includes((await place.adapter.read(ref)).phase) || undefined;
   });
   const { said, generation, ...fixed } = await place.adapter.conversationBoard!.step(place.session, "fix");
-  assert.deepEqual(fixed, { ended: "succeeded", run_id: ref.run_id, files: [{ path: "note.txt", added_lines: 2, removed_lines: 1 }],
+  assert.deepEqual(fixed, { ended: "succeeded", run_id: ref.run_id, files: [{ path: "note.txt", added_lines: 2, removed_lines: 1, run_id: ref.run_id }],
     commands: [{ command: "node -e 'process.exit(3)'", end: 3, unpassed: true }, { command: "node -e 0", end: 0 }] }, "two writes of one file are one change; a command says how it ended, and which one is left");
   assert.ok(said, "what it reported stands beside that");
   assert.ok(Number.isSafeInteger(generation) && generation > 0, "which handling of the step this is, which a verdict is kept by");

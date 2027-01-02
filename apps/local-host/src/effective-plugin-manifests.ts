@@ -13,7 +13,6 @@ import { hasPackage, isAvailableInstallState, isPersonalScopePackage } from "./i
 import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginChanged, readPartitionReachSync } from "./partition-plugin-scope.js";
 import { heldPermissions } from "./plugin-callers.js";
-import type { PluginDataExportPorts } from "./plugin-data-export.js";
 import { pluginInstallRecords, pluginsHeldBack } from "./plugin-install-records.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { assertTrialMayJoin } from "./plugin-trial.js";
@@ -120,15 +119,6 @@ function readPluginDeclarations(home: string | undefined, selection: Selection):
     }
   });
   return entries;
-}
-
-/**
- * The plugins whose data can be exported: a platform part's (`source: "platform"`), and every installation by the one rule (129-6 ⑤a),
- * preinstalled or installed by the person: its row runs the Manifest it declares, is not quarantined, and kept its data if uninstalled.
- */
-export function exportablePluginDeclarations(home: string) {
-  return new Map([...homeInstallationDirectory(home)].filter(([, entry]) => entry.manifest && (entry.source === "platform" || (entry.record && installedManifestMatches(entry.record, entry.manifest)
-      && entry.record.state !== "quarantined" && (entry.record.state !== "uninstalled" || entry.record.retain_private_data)))));
 }
 
 export function installedPluginDeclarations(home?: string): PluginDeclaration[] {
@@ -325,7 +315,7 @@ export function effectiveManifestText(manifest: PluginManifest, home?: string): 
 }
 
 /** State-machine diagnostics include stopped or damaged installations. The query starts nothing. */
-export function stateMachineRegistryProvider(ports?: PluginDataExportPorts): ActionProviderRegistration {
+export function stateMachineRegistryProvider(ports?: { readonly homeDirectory: string; resolveProject(projectId: string): Promise<unknown> }): ActionProviderRegistration {
   return stateMachineActionProvider(ports && (async (projectId, assertCurrent, filter) => {
     if (projectId) await ports.resolveProject(projectId);
     assertCurrent();

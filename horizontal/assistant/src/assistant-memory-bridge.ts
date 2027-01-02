@@ -363,7 +363,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         // A suggestion means 允许记住 is on for this scope (the memory service refuses outright when it is off), so the model is told that too, rather than guessing a reason (D32-b).
         // BL-323: the card from this controlled write is the outcome; no second list read or unrelated card can replace it.
         if (result.outcome === "candidate") return { memory_id: "",
-          candidate_id: result.candidate!.candidate_id, note: "memoryCandidate" as const, used_in: memoryUsedIn(result.candidate!.spaces, projectId) };
+          candidate_id: result.candidate!.candidate_id, note: "memoryCandidate" as const, used_in: result.candidate!.everywhere ? "everywhere" as const : memoryUsedIn(result.candidate!.spaces, projectId) };
         const memory = result.memory!;
         const kept = { memory_id: memory.memory_id, used_in: memoryUsedIn(memory.spaces, projectId) };
         if (result.outcome !== "duplicate") return kept;
@@ -410,7 +410,7 @@ const workNamed = ({ work_id, title, title_is_words }: Pick<StoredWork, "work_id
 
 /** A platform memory candidate as the Assistant's work view has always shown it. */
 export function assistantCandidate(candidate: MemoryCandidate): AssistantMemoryCandidate {
-  return { candidate_id: candidate.candidate_id, work_id: candidate.work?.work_id ?? "", spaces: candidate.spaces,
+  return { candidate_id: candidate.candidate_id, work_id: candidate.work?.work_id ?? "", spaces: candidate.everywhere ? [MEMORY_EVERYWHERE] : candidate.spaces,
     text: candidate.text, why: candidate.why, applies: candidate.applies.task ?? "",
     ...(candidate.supersedes ? { supersedes: candidate.supersedes } : {}),
     ...(candidate.fixed_target_version ? { fixed_target_version: candidate.fixed_target_version } : {}),

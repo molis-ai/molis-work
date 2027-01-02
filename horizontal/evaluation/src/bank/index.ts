@@ -276,8 +276,7 @@ const PROOF_QUESTIONS = bankSet("proof", [
 const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MATTER_QUESTIONS, PATTERN_QUESTIONS, MAINLINE_QUESTIONS, SCENE_QUESTIONS, LONGMEMEVAL_QUESTIONS, LOCOMO_QUESTIONS, STUDIO_QUESTIONS];
 
 /**
- * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤). The named sets run
- * today; the stubs wait for what they test.
+ * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤).
  */
 export const EVALUATION_BANK: readonly EvaluationSampleInput[] = SETS.flatMap(set => set.samples);
 

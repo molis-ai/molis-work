@@ -124,14 +124,13 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   if (!row) return store.reading ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>` : `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.gone"))}</p>`;
   if (at.erasing) return eraseHtml(row.text, at.erasing);
   // Past its day it takes no change but a new day.
-  const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), quotes = (item?.evidence ?? []).filter(one => one.kind === "said" && one.text), said = item?.evidence.find(one => one.kind === "said"), ref = said?.ref && typeof said.ref === "object" ? said.ref : item?.evidence.find(one => typeof one.ref === "object" && one.ref?.kind === "work")?.ref;
+  const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), quotes = (item?.evidence ?? []).filter(one => one.kind === "said" && one.text), work = item?.evidence.flatMap(({ ref }) => typeof ref === "object" && ref?.kind === "work" ? [ref] : [])[0];
   const from = row.pattern ? say("workbench.memory-page.from-pattern") : guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
   const mode = placeMode(row.spaces);
   const scope = mode === "everywhere" ? say("workbench.memory-page.where-everywhere") : mode === "personal" ? say("workbench.memory-page.where-personal")
     : globalThis.format.list(row.spaces.map(id => board.projects.find(p => p.project_id === id)?.display_name ?? say("common.text.unavailable")));
   const role = row.character ? say("workbench.memory-page.only-for", { name: row.character.title }) : say("workbench.memory-page.anyone");
   const who = whoHtml(board, row.character);
-  const work = typeof ref === "object" && ref?.kind === "work" ? ref : undefined;
   const byCard = !row.always && byItsCard(board)(row), alwaysTotal = row.always || byCard ? activeAlwaysCount(store.rows(), rowId => store.leaving(rowId), board) : 0;
   return `<div data-memory-one="${e(id)}">${over ? `<p class="memory-words">${e(row.text)}</p>` : editable(say("workbench.memory-page.words"), "text", row.text, "memory-words", kept("text"))}<p class="memory-hint" data-memory-from>${e(from)}</p>${row.check_first ? `<p class="memory-said" data-memory-check>${e(say("workbench.memory-page.check-first-hint"))}</p>` : ""}
     ${row.pattern ? patternHtml(row.pattern) : quotes.length ? (guessed(row) ? heading(say("workbench.memory-page.guessed-from")) : "") + quotes.map((quote, nth) => `<blockquote class="memory-said">${e(quote.text!)}<footer><span>${e(quote.at ? say("workbench.memory-page.said-on", { date: shortDay(quote.at) }) : "")}</span>${work && nth === quotes.length - 1 ? act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</footer></blockquote>`).join("")

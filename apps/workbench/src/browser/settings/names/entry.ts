@@ -80,14 +80,16 @@ export function mount(root: HTMLElement): void {
     const file = event.target instanceof HTMLInputElement && event.target.hasAttribute("data-look-file") ? event.target.files?.[0] : undefined;
     if (file) void squarePicture(file).then(async picture => { await client.keepPicture(picture); save({ picture: picture.sha256, face: face() }); }).catch(failed);
   });
+  /** The 「记忆」 page and the block beside a conversation read again what is so now. */
+  const aboutChanged = () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "settings" } })); return readAbout(); };
   root.addEventListener("submit", event => {
     const form = event.target as HTMLFormElement;
     if (!form.matches("[data-names-add]")) return;
     event.preventDefault();
     const said = String(new FormData(form).get("said") ?? "").trim();
     if (said) void keepAbout(said).then(async undo => {
-      form.reset(); document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "settings" } })); await readAbout(); draw();
-      window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(readAbout).then(draw, failed) });
+      form.reset(); await aboutChanged(); draw();
+      window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(aboutChanged).then(draw, failed) });
     }).catch(failed);
   });
   // Changed in a conversation while this page is open.

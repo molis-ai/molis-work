@@ -218,7 +218,10 @@ export interface MemoryRevisionView extends MemoryRevision {
 export interface MemoryCandidate {
   candidate_id: string;
   version: number;
+  /** Where it came up. */
   spaces: MemorySpaces;
+  /** Once accepted it is used everywhere: the person has its card set so. */
+  everywhere?: true;
   character_id: string | null;
   kind: MemoryKind;
   text: string;
@@ -601,7 +604,7 @@ const itemSchema = { type: "object", properties: {
   };
 const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text }, required: ["work_id"] }] };
 const candidateSchema = { type: "object", properties: {
-  candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
+  candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, everywhere: { const: true }, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
   why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, fixed_target_version: { type: "integer", minimum: 1 }, card_id: nullableText,
   new_card: { anyOf: [{ type: "null" }, { type: "object", properties: { category_id: text, name: text, keeps: text, open_when: text }, required: ["category_id", "name", "keeps", "open_when"] }] },
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },

@@ -217,7 +217,7 @@ export const GATEWAY_GUIDES = {
     description: internalPrompt("system:agent-host", "tool.propose",
       "Suggest keeping something worth having in later work that came out of the work itself: a source, a result or a lesson. Not what the person said about themselves or how they like things, which is noted by itself after the round. Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved."),
     text: internalPrompt("system:agent-host", "tool.propose.text",
-      "What would be kept, one short self-contained sentence in the person's language."),
+      "What would be kept: one short sentence in the person's language that makes sense alone and says when it holds."),
     why: internalPrompt("system:agent-host", "tool.propose.why",
       "What in this work it rests on (e.g. the export failed until the cache was warmed)."),
     applies: internalPrompt("system:agent-host", "tool.propose.applies",

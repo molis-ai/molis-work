@@ -131,10 +131,15 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   if (!tidy || !on() || active.length < 2 || before?.fingerprint === located.map(mark).sort().join("|")) return;
   const byId = new Map(active.map(one => [one.entry.memory_id, one]));
   const take = async (found: NonNullable<Awaited<ReturnType<typeof tidy>>>): Promise<void> => {
+    if (!found.duplicates.length && !found.conflicts.length) return;
+    // What the person changed while the model was asked is no longer what it compared: it is compared anew the next time, by its new version.
+    const now = new Map((await ports.scopes.located(caller)).map(({ entry }) => [entry.memory_id, entry.version])), changed = new Set(active.flatMap(({ entry }) => now.get(entry.memory_id) === entry.version ? [] : [entry.memory_id]));
     for (const [x, y] of found.duplicates) {
+      if (changed.has(x) || changed.has(y)) continue;
       await run.attempt(async () => { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); });
     }
     for (const conflict of found.conflicts) {
+      if (changed.has(conflict.a) && !mergedAway.has(conflict.a) || changed.has(conflict.b) && !mergedAway.has(conflict.b)) continue;
       const a = standing(byId.get(conflict.a)), b = standing(byId.get(conflict.b));
       if (!a || !b || a === b) continue;
       const why = conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"), [earlier, later] = wordedAt(a) <= wordedAt(b) ? [a, b] : [b, a];

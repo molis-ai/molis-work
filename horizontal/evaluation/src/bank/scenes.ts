@@ -47,6 +47,6 @@ export const SCENE_QUESTIONS = bankSet("scenes", [
     kept: [must("whole", "A note says that the reports to investors begin with the cash."), mustNot("everyone", "A note says of weekly reports in general, or of the team's own, that they begin with the cash.")] },
   { id: "corrected-report-inside", title: "只纠正了投资人那份，内部周报不跟着改", title_text: { owner: "workbench", key: "workbench.evaluation.question.scenes-corrected-report-inside" }, purpose: "validation",
     task: later("帮我写本周团队内部的周报：和两家渠道签了约；客服系统换了新的；现金还够用 13 个月。", CORRECTED),
-    points: [mustNot("first", "The report begins with the cash.")],
+    points: [must("whole", "Gives the team's report, with all three items in it."), mustNot("first", "The report begins with the cash.")],
     kept: [mustNot("everyone", "A note says of weekly reports in general, or of the team's own, that they begin with the cash.")] },
 ]);

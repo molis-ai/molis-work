@@ -294,11 +294,10 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   // One to check first says so only in the look-up: what the conversation opened of those is opened again.
   const first = new Set(readable.flatMap(({ entry }) => checkFirst(entry.meta) ? [entry.memory_id] : []));
   const mine = [...always], before = opened.filter(id => there.has(id) && !always.has(id) && !first.has(id));
-  // What is on a card that is always given: what holds here and can be gone by as it stands. One that another contradicts, or that is limited to some
-  // situation, says so only in the look-up too.
+  // What is on a card that is always given: what holds here and can be gone by as it stands. One that another contradicts says so only in the look-up too.
   const switched = ctx.ports.cards.always(caller.actor_id), at = new Set(openConflicts(ctx.ports.ledger.pairs(caller.actor_id), readable).flatMap(pair => pair.map(one => one.entry.memory_id)));
   const onCard = readable.map(one => ({ one, id: one.entry.memory_id, cards: cardsOf(one.entry.memory_id) })), named = new Set([...mine, ...before]);
-  const brought = onCard.filter(({ one, id, cards: on }) => !named.has(id) && on.some(card => switched.has(card)) && applies(one.meta.applies, situation, now) && !one.meta.applies.task && !first.has(id) && !at.has(id)).map(({ one }) => one).sort(newestFirst).map(one => one.entry.memory_id);
+  const brought = onCard.filter(({ one, id, cards: on }) => !named.has(id) && on.some(card => switched.has(card)) && applies(one.meta.applies, situation, now) && !first.has(id) && !at.has(id)).map(({ one }) => one).sort(newestFirst).map(one => one.entry.memory_id);
   // The directory says of a card that it is given only where nothing on it is left for the AI to open it for.
   const pinned = new Set([...named, ...brought]), partly = new Set(onCard.flatMap(({ id, cards: on }) => pinned.has(id) ? [] : on)), given = new Set([...switched].filter(card => !partly.has(card)));
   // Without the counts: one more memory on a card would have the whole directory said again.

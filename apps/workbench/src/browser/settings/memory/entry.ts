@@ -65,7 +65,7 @@ export function mount(root: HTMLElement): void {
     paint();
   }
   /** What was asked for is done one after the other, each from what the page says by then; afterwards it says what is so now, whichever way it went. */
-  let last: Promise<unknown> = Promise.resolve();
+  let last: Promise<unknown> = Promise.resolve(), exporting: Promise<unknown> | undefined;
   const run = (work: () => Promise<string | void>): Promise<boolean> => { const mine = last.then(() => doing(work)); last = mine; return mine; };
   async function doing(work: () => Promise<string | void>): Promise<boolean> {
     busy = true;
@@ -107,14 +107,15 @@ export function mount(root: HTMLElement): void {
     if (button.matches("[data-memory-forget]")) sure(at("forget-sure").hidden);
     if (button.matches("[data-memory-forget-no]")) sure(false);
     if (button.matches("[data-memory-forget-yes]")) { sure(false); void run(async () => { await post("/clear", { ...spaces, operation_id: crypto.randomUUID() }); changedElsewhere(); return say("workbench.settings-memory.forgotten"); }); }
-    if (button.matches("[data-memory-export]")) void run(async () => {
+    // Pressed again before the file is there: it is the same one they are waiting for.
+    if (button.matches("[data-memory-export]")) exporting ??= run(async () => {
       const { package: pack } = await post<{ package: MemoryExportPackage }>("/export", spaces), link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" }));
       link.download = `molis-memory-${scope}-${localDate()}.json`;
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       return say("workbench.settings-memory.exported");
-    });
+    }).finally(() => { exporting = undefined; });
   });
   /** The 「记忆」 page and the block beside a conversation read again what is so now. */
   const changedElsewhere = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "settings" } }));

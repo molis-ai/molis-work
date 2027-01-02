@@ -663,6 +663,22 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   assert.deepEqual((await f.stored()).filter(one => one.memory_id === over.memory_id).map(one => [one.state, one.expires_at]), [["active", null]]);
 });
 
+test("116-5: what the Assistant noted by itself leads back to the conversation it was said in", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("外卖选少盐的"), at = new Date().toISOString();
+  // As learning keeps it: the person's words by the message they are in, and beside them the work that was in.
+  const evidence = [{ kind: "said", text: "以后外卖选少盐的", ref: { kind: "memory-source", id: "message" }, at }, { kind: "work", text: null, ref: { kind: "work", id: "work-1", project_id: f.project.project_id }, at }];
+  await f.page.command("Page.enable");
+  await f.page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const real = window.fetch; window.fetch = async (...asked) => { const answer = await real(...asked);
+    if (!String(asked[0]?.url ?? asked[0]).endsWith("/items/${kept.memory_id}")) return answer;
+    const body = await answer.json(); return Response.json({ ...body, item: { ...body.item, evidence: ${JSON.stringify(evidence)} } }); };
+    document.addEventListener("molis:assistant-open", event => { window.ledTo = event.detail.work_id; }, { capture: true }); }` });
+  await f.open(); await f.show(kept.memory_id);
+  await f.until(`${f.at(f.beside("see", "work-1"))}?.checkVisibility()`);
+  assert.ok(await f.page.evaluate<boolean>(`${f.at("[data-side-memory] blockquote")}.innerText.includes("以后外卖选少盐的")`));
+  await f.page.click(f.beside("see", "work-1"));
+  await f.until('window.ledTo === "work-1"');
+});
+
 test("the settings hold the switches, who may use them, and taking them out or forgetting them all, asked where it is pressed", { timeout: 120_000 }, async t => {
   const f = await opened(t), downloads = await mkdtemp(join(tmpdir(), "memory-export-"));
   t.after(() => rm(downloads, { recursive: true, force: true }));
@@ -681,12 +697,15 @@ test("the settings hold the switches, who may use them, and taking them out or f
   await f.until(`${f.at('[data-memory-reader="assistant"]')}?.checked === false && document.activeElement?.matches('[data-memory-reader="assistant"]')`);
 
   await f.page.command("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-  await f.page.click("[data-memory-export]");
+  // Pressed twice while the file is on its way, it is still one file.
+  await f.page.evaluate(`{ const made = URL.createObjectURL; window.exported = 0; URL.createObjectURL = blob => { window.exported += 1; return made.call(URL, blob); }; const button = ${f.at("[data-memory-export]")}; button.click(); button.click(); }`);
   const file = async () => { const { readdir } = await import("node:fs/promises"); return (await readdir(downloads)).find(name => name.endsWith(".json")); };
   for (let tries = 0; tries < 100 && !await file(); tries++) await new Promise(resolve => setTimeout(resolve, 100));
   const pack = JSON.parse(await readFile(join(downloads, (await file())!), "utf8")) as { entries: { text: string }[] };
   assert.deepEqual(pack.entries.map(one => one.text).sort(), ["个人的", "到处都用", "只在河岸"].sort());
 
+  await f.until(`${f.at('[data-memory-reader="assistant"]')}?.disabled === false`);
+  assert.equal(await f.page.evaluate("window.exported"), 1);
   await f.page.click("[data-memory-forget]"); await f.until(`${f.at("[data-memory-forget-sure]")}.hidden === false`);
   assert.ok(await f.page.evaluate("document.activeElement.matches('[data-memory-forget-no]')"), "the way out has the keyboard, not the deletion");
   assert.equal(await f.page.evaluate("document.querySelector('dialog[open]') === null"), true);

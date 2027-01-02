@@ -147,7 +147,7 @@ export class MemoryService {
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
-    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit), stands: actorId => this.patternBasis.stands(actorId), givenAtNight: actorId => this.givenAtNight(actorId), now });
+    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit), stands: actorId => this.patternBasis.stands(actorId), clearedAt: (actorId, space) => this.conversations.spaceClearedAt(actorId, space), givenAtNight: actorId => this.givenAtNight(actorId), now });
     this.introductions = createIntroductions({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId, preferences: this.preferences, scopes: this.scopeCommands,
       givenAtNight: actorId => this.givenAtNight(actorId), undo: (caller, changeId) => this.writes.undo(this.operations.child(caller, `introduction:${changeId}`), changeId) });
     this.maintenance = createMemoryUpkeep({

@@ -105,6 +105,18 @@ export function createMemoryCandidates(ports: {
     return out;
   };
 
+  const cardOf = (caller: MemoryCaller, record: MemoryCandidateRecord) => record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, record.candidate_id) : ports.cards.chosen(caller, record.card_id);
+  /** Where it is used once the person accepts it: its card says. */
+  const acceptedIn = (caller: MemoryCaller, record: MemoryCandidateRecord, meta: AgentMemoryMeta | undefined, card: { everywhere: boolean } | undefined): MemorySpaces => {
+    const pluginOrigin = Boolean(record.from_plugin || meta?.namespace || meta?.classification?.scenes?.some(isPluginSceneName));
+    return record.spaces.length === 1 ? cardMemorySpaces(pluginOrigin ? { plugin_id: meta?.namespace ?? "plugin" } : caller, record.kind, record.spaces[0]!, card?.everywhere === true)
+      : card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces;
+  };
+  const waitingView = (actor_id: string, record: MemoryCandidateRecord, meta: AgentMemoryMeta): MemoryCandidate => {
+    const person: MemoryCaller = { actor_id, project_id: null, consumer: "ui", person: true };
+    return { ...candidateView(record), ...(!record.supersedes && !record.spaces.includes(MEMORY_EVERYWHERE) && acceptedIn(person, record, meta, cardOf(person, record)).includes(MEMORY_EVERYWHERE) ? { everywhere: true as const } : {}) };
+  };
+
   const settle = async (caller: MemoryCaller, record: MemoryCandidateRecord, state: "discarded" | "expired"): Promise<MemoryCandidateRecord> => {
     caller = ports.operations.caller(caller);
     const where = { candidate_id: record.candidate_id, ...ports.operations.candidate(caller, record, state) };
@@ -197,7 +209,7 @@ export function createMemoryCandidates(ports: {
       ports.ledger.saveCandidate(record);
       ports.operations.committed(caller, mark, { candidate_id: held.candidate_id, version: held.version });
     });
-    return candidateView(record);
+    return waitingView(caller.actor_id, record, classified);
   };
 
   return {
@@ -233,7 +245,7 @@ export function createMemoryCandidates(ports: {
         const live = canonical.get(record.candidate_id), facts = live && fromEntryMeta({ ...live, memory_id: live.candidate_id, updated_at_ms: live.created_at_ms });
         if (!live || !facts || candidateExpired(live, ports.now().getTime())) continue;
         if (!caller.person && (!sameSpaces(facts.spaces, [spaceOf(caller)]) || !readableBy(caller, facts))) continue;
-        const view = candidateView(record);
+        const view = waitingView(caller.actor_id, record, live.meta);
         if (caller.person && live.replacement) view.fixed_target_version = live.replacement.expected_version;
         out.push(view);
       }
@@ -317,10 +329,7 @@ export function createMemoryCandidates(ports: {
         ? target?.meta.expires_at ?? null : record.formal_expires_at;
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
       const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
-      const pluginOrigin = Boolean(record.from_plugin || held?.namespace || held?.classification?.scenes?.some(isPluginSceneName));
-      const spaces = target?.meta.spaces ?? (record.spaces.length === 1
-        ? cardMemorySpaces(pluginOrigin ? { plugin_id: held?.namespace ?? "plugin" } : caller, record.kind, record.spaces[0]!, card?.everywhere === true)
-        : (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces));
+      const spaces = target?.meta.spaces ?? acceptedIn(caller, record, held, card);
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
         evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
         applies: limits?.applies ?? record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,

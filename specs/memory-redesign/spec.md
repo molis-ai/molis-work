@@ -416,13 +416,13 @@
 | LongMemEval 12 道，各 1 遍 | 10/12 |
 | 照习惯做事的 6 道，各 3 遍 | 10/18；该给的记忆 17/17 都给到了，错在没照做或先反问（[#4850](https://github.com/molis-ai/molis-work/pull/4850)） |
 | LoCoMo 12 道 | 10/12（各 1 遍）；加了「先搜以前的对话」以后 20/24（各 2 遍），正确率没变，去搜的从 7/12 到 22/24，用量少约两成（[#5125](https://github.com/molis-ai/molis-work/pull/5125)）。只许非商用（[BL-locomo-non-commercial](../backlog/BL-locomo-non-commercial.md)） |
-| 同 5 条真实场景，整体复审改完以后再跑 | 15/15 |
+| 同 5 条真实场景，整体复审改完以后再跑 | 15/15（2027-01-01 在 [#5098](https://github.com/molis-ai/molis-work/pull/5098) 的分支上跑，明细只在本机，没进仓库） |
 
 [116-4 方案定的标准](step-116-4.md)是「纠正一次，换个说法，20 道题里至少照做 18 道，强弱两个模型分开记」。这条没有照原样测过，强的模型也没有跑，所以不能说达到了。没打开卡的回答第一个字慢不慢，也没有单独测。
 
 合入后用最新的审查 Skill 整体审了两遍（核心与安全、进出模型、界面与文档三块），查出的问题都改了：第一遍 [#5098](https://github.com/molis-ai/molis-work/pull/5098)，第二遍 [#5154](https://github.com/molis-ai/molis-work/pull/5154)。共用周报样本的「纠正一次，下次照做，别的读者不受影响」（MEM-75）在第二遍才接成两道能跑的场景题（`scenes` 里的 `corrected-report` 两道），还没用真实模型跑过；同一样本里「换一个项目」「来源撤权」两种，由安全测试管，没有出成题。
 
-**2027-01-02 一骏定：不再单独试用，最终审阅完就视作通过。** 所以下面几样没有验过，照实记着：本人没有在正式安装的 App 里用过（[BL-memory-own-app-walkthrough](../backlog/BL-memory-own-app-walkthrough.md)）；桌面版、触屏和读屏没看；强的模型没跑；上面那条「20 道里照做 18 道」没有照原样测。
+**2027-01-02 一骏定：不再单独试用，最终审阅完就视作通过。** 所以下面几样没有验过，照实记着：本人没有在正式安装的 App 里用过（[BL-memory-own-app-walkthrough](../backlog/BL-memory-own-app-walkthrough.md)）；桌面版、触屏和读屏没看；强的模型没跑；上面那条「20 道里照做 18 道」没有照原样测；记忆的题都是和助理的对话，Coding 没有出题；夜里整理是按「整理」和调时钟验的，没有在真实环境里等过一夜；换成卡片目录以后，[BL-1072](../backlog/BL-1072.md) 那项 30 毫秒没有重测。
 
 <a id="decide"></a>
 

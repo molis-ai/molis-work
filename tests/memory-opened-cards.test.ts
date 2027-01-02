@@ -18,6 +18,7 @@ import { createRunMemoryBinding } from "../horizontal/agent-host/dist/adapters/p
 import { memoryExecutors } from "../horizontal/agent-host/dist/adapters/prologue-action-delegations.js";
 import { MEMORY_TOOLS } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", CARDS = ["notices", "getting-around", "naming"].map(id => `system.assistant/conversation/${id}`);
@@ -154,21 +155,42 @@ test("116-5: one kept in another plugin's work is opened as any other on its car
   assert.ok((await manager().invoke(memoryActions.list, {})).items.every(one => one.last_used));
 });
 
-test("116-5: what one is limited to is told where it is opened, and it does not come by itself with a card that is always given; kept on a card used everywhere, it is said to be used everywhere", { timeout: 180_000 }, async t => {
+test("116-5: what one is limited to is told where it is opened, and it comes along with a card that is always given; kept or suggested on a card used everywhere, it is said to be used everywhere", { timeout: 180_000 }, async t => {
   const { f, sent, manager, round } = await scripted(t), WORKING = "system.assistant/conversation/working", CARD = CARDS[0]!, talk = assistantTalk(f);
   const entry = (text: string, applies: object, card: string) => ({ text, kind: "preference" as const, source: "auto" as const, basis: "explicit" as const, applies, origin: "2026-11-20", expires_at: null, classification: { scenes: ["common"], lifecycle: "long-term" as const }, cards: [card] });
   await manager().invoke(memoryActions.import, { spaces: ["*"], package: { format: "molis.memory", version: 1, exported_at: "2026-12-01T00:00:00.000Z", redactions: [], categories: [],
     entries: [entry("把风险放在最前面", { task: "写项目周报时" }, CARD), entry("数字都带上单位", { task: "写报价单时" }, WORKING), entry("先给结论", {}, WORKING)] } });
   await round(talk, [open(CARD)], "给住户写个通知");
-  assert.deepEqual(words(sent[0]!), ["先给结论"], "one for quotations alone is not given to every round");
+  assert.deepEqual(words(sent[0]!).sort(), ["先给结论", "数字都带上单位"].sort(), "all that is on the card");
   assert.match(answers(sent.at(-1)!), /\\?"when\\?":\\?"写项目周报时\\?"/);
   await f.web.post("/api/memory/cards", { action: "edit", id: CARD, everywhere: true });
   const SAID = "记住：给住户的通知最后都写前台电话 8080", remember = (card_id: string, text: string) => ({ name: "remember", input: { text, said: text, kind: "preference", card_id } });
   await round(talk, [remember(CARD, SAID)], SAID);
   assert.match(answers(sent.at(-1)!), /Everywhere: in every project and the personal space/);
+  // Said in other words, it waits for the person; accepted, it is used everywhere all the same.
+  await round(talk, [{ name: "remember", input: { text: "给住户的通知写上值班人", said: "通知上也写值班的人", kind: "preference", card_id: CARD } }], "通知上也写值班的人");
+  assert.match(answers(sent.at(-1)!), /Everywhere: in every project and the personal space/);
+  const { candidates: [waiting] } = await manager().invoke(memoryActions.candidates, {});
+  assert.equal(waiting!.everywhere, true);
+  assert.deepEqual((await manager().invoke(memoryActions.accept, { candidate_id: waiting!.candidate_id })).memory!.spaces, ["*"]);
   const HERE = "记住：周五的例会改到三点";
   await round(talk, [remember(CARDS[1]!, HERE)], HERE);
   assert.match(answers(sent.at(-1)!), /Only in this space/);
+});
+
+test("116-5: kept out while a round is at work, one that a pattern sums up leaves that round all it began with; from the next on the pattern is out too", { timeout: 180_000 }, async t => {
+  const { f, sent, during, keep, round } = await scripted(t), talk = assistantTalk(f), SUM = "对外的文字都不写客户名字";
+  const report = await keep("周报不写客户名字"); await keep("纪要不写客户名字"); await keep("通知先写时间地点");
+  const ways = (rows: readonly { id: string; text: string }[]) => rows.filter(one => one.text.includes("客户名字")).map(one => one.id);
+  await memoryHostFor(f.host)!.service.upkeep({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true, operation_id: "night" },
+    { asked: true, patterns: async asked => ({ patterns: [{ kind: "convention", text: SUM, rests_on: ways(asked.memories) }], file: [], new_cards: [] }) });
+  await round(talk, [open(CARDS[0]!)]);
+  during.at = async request => { if (request === 2) assert.equal((await f.call(f.project.project_id, talk.memories + "/skip", { memory_id: report, skip: true })).status, 200); };
+  await round(talk, [open(CARDS[0]!), open(CARDS[0]!)]);
+  assert.deepEqual(sent.map(request => words(request).length), [4, 4, 4]);
+  during.at = undefined;
+  await round(talk, []);
+  assert.deepEqual(words(sent[0]!).sort(), ["纪要不写客户名字", "通知先写时间地点"].sort());
 });
 
 test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {

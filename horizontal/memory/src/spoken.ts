@@ -34,7 +34,7 @@ export const uncheckedReason = (): string => tryUiText("workbench.memory.uncheck
 export const DO_NOT_REMEMBER = new RegExp(
   [
     // Simplified & Traditional Chinese (exclude 记得/記得 and 记录/記錄; and asking for it to be right, which is no ban: 别记错了, 别记混了, 别记错日期)
-    String.raw`(?:不要|[别別]|不用|[无無][需須]|不必)(?:[帮幫]我)?(?:[记記]住|[记記]下|[记記](?!(?:[错錯混串漏反]|岔)(?:了|啦|$|[，。、！？,.!?\s])|[错錯](?![误誤的别別字题題过過乱亂])))(?![得录錄])`,
+    String.raw`(?:不要|[别別]|不用|[无無][需須]|不必)(?:[帮幫]我)?(?:[记記]住|[记記]下|[记記](?!(?:[错錯混串漏反]|岔)(?:了|啦|$|[，。、！？,.!?\s])|(?<=(?:不要|[别別])(?:[帮幫]我)?[记記])[错錯](?:日期|时间|時間|[号號][码碼]|[电電][话話]|地址|名字|姓名|金[额額]|[数數]字)))(?![得录錄])`,
     // English (not what someone tells of themselves: “I don't remember where…”)
     String.raw`(?<!\bi\s+(?:(?:really|honestly|still|just)\s+)?)(?:don['’]?t|do not|never)\s+remember|(?:don['’]?t|do not|never)\s+keep\s+(?:this|that|it)?\s*in\s+(?:your\s+)?memory`,
     // Japanese: 覚える / おぼえる (plain, polite, colloquial, 覚えておく / 覚えとく)

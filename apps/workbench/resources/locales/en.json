@@ -10401,6 +10401,7 @@
     },
     "workbench.plugin-data.place-recycled": "In the recycle bin",
     "workbench.plugin-data.place-unread": "Some of it can’t be read",
+    "workbench.plugin-data.place-refused": "Its data file is linked from elsewhere or belongs to another copy of your data, so it can’t be exported",
     "workbench.plugin-data.unopened": {
       "plural_arg": "count",
       "forms": {

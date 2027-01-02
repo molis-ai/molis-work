@@ -43,6 +43,8 @@ export interface PluginDataPlace {
   readonly earlier?: number;
   /** Not all of it could be counted, so not all of it can be read either. */
   readonly unread?: true;
+  /** What is there is not known to be the plugin's own in this Home (a link, a second name, another Home's file): none of it was read, and it cannot be exported. */
+  readonly refused?: true;
 }
 export interface PluginDataPlaces {
   readonly plugin_id: string;
@@ -91,7 +93,7 @@ export const pluginDataActions = {
         properties: {
           plugin_id: text, unopened: count,
           places: { type: "array", items: { type: "object", required: ["project_id", "name", "rows", "files", "bytes"],
-            properties: { project_id: text, name: text, recycled: { const: true }, rows: count, files: count, bytes: count, earlier: count, unread: { const: true } } } },
+            properties: { project_id: text, name: text, recycled: { const: true }, rows: count, files: count, bytes: count, earlier: count, unread: { const: true }, refused: { const: true } } } },
         },
       },
     },

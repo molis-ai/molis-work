@@ -12,7 +12,7 @@ const REPLACE_LINE_STYLES = `.replace-lines { display: grid; margin: 0; padding:
 const DATA_OUT_STYLES = `.data-out { display: grid; gap: 8px; text-align: start; font-size: 13px; line-height: 20px; color: var(--ink); }
 .data-out p { margin: 0; overflow-wrap: anywhere; }.data-out p:focus { outline: none; }.data-out p[data-warn] { color: var(--amber); }
 .data-out__ask { display: grid; gap: 8px; }
-.data-out__place { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }.data-out__place > .mw-check { flex: none; margin: 2px 0 0; }
+.data-out__place { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }.data-out__place > .mw-check { flex: none; margin: 2px 0 0; }.data-out__place:has(:disabled) { cursor: default; color: var(--muted); }
 .data-out__place small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .data-out__busy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .data-out__actions { display: flex; flex-wrap: wrap; gap: 8px; }

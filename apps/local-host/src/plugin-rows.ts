@@ -1,4 +1,5 @@
 import { existsSync, lstatSync } from "node:fs";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { movedOperation } from "@molis-ai/molis-work-plugin-sdk";
 import { describeSqliteSchema, ownerFilesBase, pluginLibraryFile, readSqliteStore } from "@molis-ai/molis-work-storage";
@@ -62,7 +63,8 @@ export function rowsOf({ file }: Pick<Library, "file">): { readonly tables: Read
 /** A plugin installed on this computer is the same in all of a Home's spaces, by its UUID. */
 export interface InstalledPlugin { readonly plugin_uuid: string; readonly install_id: string }
 export interface SpaceKept { readonly partition_id: string; readonly name: string; readonly recycled: boolean }
-const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+/** One that leads out of its place is there as well: whoever goes on to read it refuses it, and the other spaces are as they were. */
+const present = (path: () => string) => { try { return lstatSync(path(), { throwIfNoEntry: false }) !== undefined; } catch (error) { if (error instanceof ActionError && error.code === "actions.forbidden") return true; throw error; } };
 
 /** The person's spaces in which this plugin keeps a library or files, one in the recycle bin among them. */
 export function spacesKept(home: string, { plugin_uuid, install_id }: InstalledPlugin): SpaceKept[] {
@@ -71,7 +73,7 @@ export function spacesKept(home: string, { plugin_uuid, install_id }: InstalledP
     const space = listed ? listed.get(partition_id) : { name: "", recycled: false };
     if (!space) return [];
     const { root } = partitionPluginScope(home, partition_id, plugin_uuid, install_id);
-    return present(pluginLibraryFile(root, plugin_uuid)) || present(ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, ...space }] : [];
+    return present(() => pluginLibraryFile(root, plugin_uuid)) || present(() => ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, ...space }] : [];
   });
 }
 

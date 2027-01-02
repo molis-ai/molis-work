@@ -717,7 +717,8 @@ export function bindPluginDataOut(route: Route) {
       const { dataOut }: typeof import("../plugin-frame/version-entry.js") = await import(settingsPath("version"));
       const box = dataOut({ route, plugin_id: place.dataset.takeOut!, first: true });
       place.replaceChildren(box);
-      box.querySelector("button")!.click();
+      // One that was under way goes on as it was.
+      box.querySelector<HTMLButtonElement>("button[data-begin]")?.click();
     } catch (reason) {
       button.disabled = false;
       molisWorkRequest.show(note, reason);

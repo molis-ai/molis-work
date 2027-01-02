@@ -9481,6 +9481,7 @@
     "workbench.plugin-data.place-files": "{count} 个附件",
     "workbench.plugin-data.place-recycled": "在回收站",
     "workbench.plugin-data.place-unread": "有内容读不出来",
+    "workbench.plugin-data.place-refused": "数据文件另有链接，或来自另一份资料，不能导出",
     "workbench.plugin-data.unopened": "还有 {count} 个地方当前账号打不开，不会导出。",
     "workbench.plugin-data.earlier": "也带上换版前留下的旧记录（{count} 条，可能有你后来删掉的）",
     "workbench.plugin-data.start": "导出",

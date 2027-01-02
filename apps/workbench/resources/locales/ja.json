@@ -9416,6 +9416,7 @@
     "workbench.plugin-data.place-files": "ファイル {count} 個",
     "workbench.plugin-data.place-recycled": "ゴミ箱内",
     "workbench.plugin-data.place-unread": "一部読み取れません",
+    "workbench.plugin-data.place-refused": "データファイルが別の場所からリンクされているか、別のデータのものなので、書き出せません",
     "workbench.plugin-data.unopened": "ほかに、今のアカウントでは開けない場所が {count} か所あり、書き出しません。",
     "workbench.plugin-data.earlier": "更新前の古い記録も含める（{count} 件。あとで削除したものが残っている場合があります）",
     "workbench.plugin-data.start": "書き出す",

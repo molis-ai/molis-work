@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { constants, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { constants, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as breathe } from "node:timers/promises";
 import { type ActionCallContext, ActionError, type ActionExecutionContext, type ActionProviderRegistration, assertCallerCurrent, bindActionHandler, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDataExported, type PluginDataPlace, type PluginDataPlaces, type PluginDataUnread, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDataExported, type PluginDataPlace, type PluginDataPlaces, type PluginDataUnread, type PluginInstanceRecord, type PluginManifest, type RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { privateValuesIn } from "@molis-ai/molis-work-plugin-runtime";
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { checkedOwnerFilesBase, openHomeSqliteFile, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { isPendingUninstall } from "./installed-release.js";
@@ -28,6 +26,7 @@ import { ZipWriter } from "./zip-writer.js";
 
 const exportErrors = defineErrorCodes("host", { plugin_data_not_found: "not_found", plugin_data_place_invalid: "invalid", plugin_data_no_room: "unavailable" });
 const unsafe = (what: string) => new ActionError("actions.forbidden", what, { kind: "forbidden", text_key: "common.error.forbidden" });
+const isRefusal = (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden";
 
 type Database = ReturnType<typeof openHomeSqliteFile>;
 /** So many rows are read before anything else has its turn, and before it is asked again whether to go on. */
@@ -55,16 +54,29 @@ function keptBy(home: string, plugin_id: string): Kept {
   return { record, plugin_uuid: record.plugin_id, install_id: record.install_id, ...(entry.manifest ? { manifest: entry.manifest } : {}) };
 }
 
+/**
+ * One of the spaces they named, as it is now. Asked for each before anything is written, as it is read and once it was: one that is gone, that they may no
+ * longer open or in which the plugin keeps nothing (any more) is refused, and the whole with it, so that none is missing without a word.
+ */
+function spaceNow(home: string, kept: Kept, id: string): SpaceKept {
+  const space = keptBy(home, kept.plugin_uuid).install_id === kept.install_id ? spacesKept(home, kept).find(({ partition_id }) => partition_id === id) : undefined;
+  if (!space || !mayKnow(home, id)) throw exportErrors.plugin_data_place_invalid("The plugin keeps nothing in this space that the person can export", { key: "workbench.plugin-data.error.place" });
+  return space;
+}
+
 /** The plugin's own library in one space, opened to read; undefined where it has none. One that is not this Home's own plain file is refused (C-03, C-11). */
 function openLibrary(home: string, { file }: Library): Database | undefined {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return undefined;
   if (!stat.isFile() || stat.nlink > 1) throw unsafe("Plugin library is no plain file");
-  const db = openHomeSqliteFile(file, { readOnly: true });
+  const db = openHomeSqliteFile(file, { readOnly: true, waitForLock: true }), own = JSON.stringify(readStorageSpace(home));
   try {
     // One moment for all that is read from here on, while the plugin goes on writing.
     db.exec("BEGIN");
-    if (JSON.stringify(readDatabaseSpace(db)) !== JSON.stringify(readStorageSpace(home))) throw unsafe("Plugin library belongs to another Home");
+    let of: string | undefined;
+    // What does not say whose it is, is not known to be this Home's.
+    try { of = JSON.stringify(readDatabaseSpace(db)); } catch (error) { if (isDamage(error)) throw error; }
+    if (of !== own) throw unsafe("Plugin library belongs to another Home");
     return db;
   } catch (error) { db.close(); throw error; }
 }
@@ -76,55 +88,63 @@ const ownTables = (db: Database): string[] => (db.prepare("PRAGMA table_list").a
   .filter(({ schema, name, type }) => schema === "main" && (type === "table" || type === "virtual") && !/^sqlite_/iu.test(name) && !isPlatformTable(name)).map(({ name }) => name).sort();
 const countOf = (db: Database, table: string): number => (db.prepare(`SELECT count(*) AS count FROM ${quoted(table)}`).get() as { count: number }).count;
 
-/** The tables an earlier version left in one library, all rows of which came along: what is used has them all. One of which a row is missing is no such table. */
+/**
+ * The tables an earlier version left in one library, all rows of which came along: what is used has them all. One of which a row is missing is no such
+ * table, and neither is one of which that cannot be read: it is taken out like any other, as far as it goes.
+ */
 function movedOut(db: Database, library: Library, manifest: PluginManifest | undefined): ReadonlySet<string> {
-  return new Set(!manifest ? [] : stepsOf(manifest).filter(step => !rowsLeft(db as never, library, step).places.length).map(({ from }) => fold(from)));
+  const came = (step: RowMove) => { try { return !rowsLeft(db as never, library, step).places.length; } catch (error) { if (!isDamage(error)) throw error; return false; } };
+  return new Set(!manifest ? [] : stepsOf(manifest).filter(came).map(({ from }) => fold(from)));
 }
 
 interface OwnFile { readonly path: string; readonly size: number }
-/** Every file in the plugin's own folder. A link leads out of it: it is named, and not followed. */
-function ownFiles(home: string, partition_id: string, { plugin_uuid, install_id }: InstalledPlugin): { base: string; files: OwnFile[]; links: string[] } {
-  const { root } = partitionPluginScope(home, partition_id, plugin_uuid, install_id), base = checkedOwnerFilesBase(root, plugin_uuid), files: OwnFile[] = [], links: string[] = [];
+/** What the system says of a file or folder it does not read. */
+const UNREADABLE: ReadonlySet<unknown> = new Set(["EACCES", "EPERM", "EIO"]);
+/** Every file in the plugin's own folder. A link leads out of it: it is named, and not followed, as is a folder that does not open. */
+function ownFiles(home: string, partition_id: string, { plugin_uuid, install_id }: InstalledPlugin): { base: string; files: OwnFile[]; closed: string[] } {
+  const { root } = partitionPluginScope(home, partition_id, plugin_uuid, install_id), base = checkedOwnerFilesBase(root, plugin_uuid), files: OwnFile[] = [], closed: string[] = [];
+  // What the plugin takes away meanwhile is no longer there to be named.
+  const listed = (below: string) => { try { return readdirSync(join(base, below), { withFileTypes: true }); } catch (error) { if (errorCode(error) === "ENOENT") return []; if (!UNREADABLE.has(errorCode(error))) throw error; closed.push(below || "/"); return []; } };
   const walk = (below: string) => {
-    for (const entry of readdirSync(join(base, below), { withFileTypes: true }).sort((one, other) => one.name < other.name ? -1 : 1)) {
+    for (const entry of listed(below).sort((one, other) => one.name < other.name ? -1 : 1)) {
       const path = below ? `${below}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(path);
-      else if (entry.isFile() && lstatSync(join(base, path)).nlink === 1) files.push({ path, size: statSync(join(base, path)).size });
-      else links.push(path);
+      if (entry.isDirectory()) { walk(path); continue; }
+      const stat = lstatSync(join(base, path), { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.nlink === 1) files.push({ path, size: stat.size }); else if (stat) closed.push(path);
     }
   };
-  if (existsSync(base)) walk("");
-  return { base, files, links };
+  walk("");
+  return { base, files, closed };
 }
 
 const named = ({ partition_id, name }: SpaceKept) => spaceName({ project_id: partition_id, display_name: name });
 
-/** Where the plugin keeps something of the person's, and how much. */
-export function pluginDataPlaces(home: string, plugin_id: string): PluginDataPlaces {
-  const kept = keptBy(home, plugin_id), places: PluginDataPlace[] = [];
-  let unopened = 0;
-  for (const space of spacesKept(home, kept)) {
-    const { partition_id, recycled } = space;
-    if (!mayKnow(home, partition_id)) { unopened += 1; continue; }
-    const library = libraryOf(home, partition_id, kept), { files } = ownFiles(home, partition_id, kept);
-    let rows = 0, earlier = 0, unread = false, db: Database | undefined;
-    try {
-      db = openLibrary(home, library);
-      if (db) {
-        const moved = movedOut(db, library, kept.manifest);
-        for (const table of ownTables(db)) try { if (moved.has(fold(table))) earlier += countOf(db, table); else rows += countOf(db, table); } catch (error) { if (!isDamage(error)) throw error; unread = true; }
-        rows += privateValuesIn(db, kept.install_id).count;
-      }
-    } catch (error) { if (!isDamage(error)) throw error; unread = true; } finally { db?.close(); }
+/** What the plugin keeps in one space, counted; undefined where there is nothing. A library or folder that is not its own is refused there, and told. */
+function placeOf(home: string, kept: Kept, space: SpaceKept): PluginDataPlace | undefined {
+  const { partition_id, recycled } = space, about = { project_id: partition_id, name: named(space), ...(recycled ? { recycled: true as const } : {}) };
+  let rows = 0, earlier = 0, unread = false, db: Database | undefined;
+  const part = <T>(read: () => T, none: T): T => { try { return read(); } catch (error) { if (!isDamage(error)) throw error; unread = true; return none; } };
+  try {
+    const library = libraryOf(home, partition_id, kept), { files, closed } = ownFiles(home, partition_id, kept), open = db = part(() => openLibrary(home, library), undefined);
+    if (open) {
+      const moved = movedOut(open, library, kept.manifest);
+      for (const table of part(() => ownTables(open), [])) { const count = part(() => countOf(open, table), 0); if (moved.has(fold(table))) earlier += count; else rows += count; }
+      rows += part(() => privateValuesIn(open, kept.install_id).count, 0);
+    }
     const bytes = files.reduce((sum, { size }) => sum + size, statSync(library.file, { throwIfNoEntry: false })?.size ?? 0);
-    if (rows || earlier || files.length || unread) places.push({ project_id: partition_id, name: named(space), ...(recycled ? { recycled: true as const } : {}), rows, files: files.length, bytes, ...(earlier ? { earlier } : {}), ...(unread ? { unread: true as const } : {}) });
-  }
-  return { plugin_id, places, ...(unopened ? { unopened } : {}) };
+    return rows || earlier || files.length || closed.length || unread ? { ...about, rows, files: files.length, bytes, ...(earlier ? { earlier } : {}), ...(unread || closed.length ? { unread: true } : {}) } : undefined;
+  } catch (error) { if (!isRefusal(error)) throw error; return { ...about, rows: 0, files: 0, bytes: 0, refused: true }; } finally { db?.close(); }
 }
 
-/** As a file's name on any computer, and no name twice in one folder, whatever it is called by. */
-function fileNames(): (name: string) => string {
-  const taken = new Set<string>();
+/** Where the plugin keeps something of the person's, and how much. */
+export function pluginDataPlaces(home: string, plugin_id: string): PluginDataPlaces {
+  const kept = keptBy(home, plugin_id), spaces = spacesKept(home, kept), open = spaces.filter(({ partition_id }) => mayKnow(home, partition_id)), unopened = spaces.length - open.length;
+  return { plugin_id, places: open.flatMap(space => placeOf(home, kept, space) ?? []), ...(unopened ? { unopened } : {}) };
+}
+
+/** As a file's name on any computer, and no name twice in one folder, whatever it is called by; `own` are ours there. */
+function fileNames(...own: string[]): (name: string) => string {
+  const taken = new Set(own);
   return name => {
     const plain = [...name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/gu, "_").trim()].slice(0, 80).join("").replace(/^\.+|[. ]+$/gu, "") || "_";
     let given = plain;
@@ -137,7 +157,8 @@ function fileNames(): (name: string) => string {
 type Value = string | number | bigint | Uint8Array | null;
 /** Every value as it is: what JSON has no number or text for is marked, and no text of the plugin's is ever taken for such a mark. */
 const exact = (value: Value): unknown => value instanceof Uint8Array ? { base64: Buffer.from(value).toString("base64") }
-  : typeof value === "bigint" ? Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() } : value;
+  : typeof value === "bigint" ? Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() }
+  : typeof value === "number" && !Number.isFinite(value) ? { real: String(value) } : value;
 /** For a spreadsheet: a text it would take for a formula begins with an apostrophe there, and nothing in it runs. */
 function cell(value: Value): string {
   if (value === null) return "";
@@ -184,6 +205,8 @@ function inOrder(db: Database, table: string): string {
   }
 }
 
+/** Every row counts for two, as it is written once for a spreadsheet and once exactly; what is kept by key is only written exactly. */
+const TWICE = 2;
 interface Written { rows: number; files: number; left_out: number; readonly unread: PluginDataUnread[] }
 
 /** One space into its own folder: a table for a spreadsheet and the same rows exactly, what it keeps by key, and its files. */
@@ -213,20 +236,21 @@ async function writePlace(home: string, kept: Kept, space: SpaceKept, folder: st
         written.rows += count;
         tables.push({ table, rows: count, columns, exact: `data/${name}.jsonl`, sheet: `${name}.csv`, ...(short === undefined ? {} : { broke_off: true }) });
       }
-      const own = privateValuesIn(open, kept.install_id);
-      if (own.count) {
+      let own: ReturnType<typeof privateValuesIn> | undefined;
+      try { own = privateValuesIn(open, kept.install_id); } catch (error) { if (!isDamage(error)) throw error; unread("values", { read: 0 }); }
+      if (own?.count) {
         const name = `data/${file("values")}.jsonl`;
         let count = 0;
         await zip.add(`${folder}/${name}`, gathered((async function* () {
-          for await (const [key, value] of rowsOf(open, own.sql, own.parameters, going, read => unread("values", { read }))) { count += 1; yield JSON.stringify({ key, value }) + "\n"; }
+          for await (const [key, value] of rowsOf(open, own.sql, own.parameters, { ...going, did: parts => going.did(TWICE * parts) }, read => unread("values", { read }))) { count += 1; yield JSON.stringify({ key, value }) + "\n"; }
         })()));
         written.rows += count;
         values = { count, exact: name };
       }
     }
   } catch (error) { if (!isDamage(error)) throw error; unread("library"); } finally { db?.close(); }
-  const { base, files, links } = ownFiles(home, partition_id, kept), taken: object[] = [];
-  for (const path of links) unread("file", { name: path });
+  const { base, files, closed } = ownFiles(home, partition_id, kept), taken: object[] = [];
+  for (const path of closed) unread("file", { name: path });
   for (const { path } of files) {
     going.signal?.throwIfAborted();
     going.assertCurrent();
@@ -240,7 +264,7 @@ async function writePlace(home: string, kept: Kept, space: SpaceKept, folder: st
     } catch (error) {
       going.signal?.throwIfAborted();
       // The plugin took it away meanwhile, or the disk cannot read it: the rest is still worth having.
-      if (!["ENOENT", "ELOOP", "EIO", "EACCES"].includes(String(errorCode(error)))) throw error;
+      if (!UNREADABLE.has(errorCode(error)) && !["ENOENT", "ELOOP"].includes(String(errorCode(error)))) throw error;
       unread("file", { name: path });
     } finally { await source?.close(); }
     going.did(1);
@@ -250,16 +274,19 @@ async function writePlace(home: string, kept: Kept, space: SpaceKept, folder: st
 }
 
 /** Writes what the plugin keeps in these spaces to `to`, a file that is not there yet. */
-export async function writePluginData(home: string, kept: Kept, name: string, spaces: readonly SpaceKept[], earlier: boolean, to: string, going: Omit<Going, "did"> & { progress?(done: number): void }): Promise<Pick<PluginDataExported, "size_bytes" | "places" | "rows" | "files" | "unread" | "left_out">> {
-  const counted = new Map(pluginDataPlaces(home, kept.plugin_uuid).places.map(place => [place.project_id, place])), chosen = spaces.map(({ partition_id }) => counted.get(partition_id));
-  // Every row is written twice, once for a spreadsheet and once exactly.
-  const all = Math.max(1, chosen.reduce((sum, place) => sum + 2 * ((place?.rows ?? 0) + (earlier ? place?.earlier ?? 0 : 0)) + (place?.files ?? 0), 0)), written: Written = { rows: 0, files: 0, left_out: 0, unread: [] };
+async function writePluginData(home: string, kept: Kept, name: string, spaces: readonly string[], earlier: boolean, to: string, going: Omit<Going, "did"> & { progress?(done: number): void }): Promise<Pick<PluginDataExported, "size_bytes" | "places" | "rows" | "files" | "unread" | "left_out">> {
+  const parts = spaces.map(id => placeOf(home, kept, spaceNow(home, kept, id))).map(place => !place ? 0 : TWICE * (place.rows + (earlier ? place.earlier ?? 0 : 0)) + place.files);
+  const all = Math.max(1, parts.reduce((sum, part) => sum + part, 0)), written: Written = { rows: 0, files: 0, left_out: 0, unread: [] };
   let done = 0;
   const at: Going = { ...(going.signal ? { signal: going.signal } : {}), assertCurrent: going.assertCurrent, did: parts => { done += parts; if (parts) going.progress?.(Math.min(1, done / all)); } };
   const file = await open(to, "wx", 0o600);
   try {
-    const zip = new ZipWriter(file), folder = fileNames(), places = [];
-    for (const space of spaces) places.push(await writePlace(home, kept, space, folder(named(space)), zip, earlier, written, at));
+    const zip = new ZipWriter(file), folder = fileNames("about.json", "settings.json"), places = [];
+    for (const id of spaces) {
+      const space = spaceNow(home, kept, id);
+      places.push(await writePlace(home, kept, space, folder(named(space)), zip, earlier, written, at));
+      spaceNow(home, kept, id);
+    }
     const { settings, kept_back } = personSettingsToTake(home, kept.install_id), count = Object.keys(settings).length;
     if (count) await zip.add("settings.json", [JSON.stringify(settings, null, 2) + "\n"]);
     const { unread } = written;
@@ -271,7 +298,10 @@ export async function writePluginData(home: string, kept: Kept, name: string, sp
   } finally { await file.close(); }
 }
 
-/** A file too large for the Shelf waits here for the page that asked for it: fetched once, for half an hour, and no longer than the Host runs. */
+/**
+ * Where an export is written, in the Home, which no plugin reads (one that may read the person's files reads the system's temporary folder). One too large
+ * for the Shelf waits here for the page that asked for it: fetched once, for half an hour, and no longer than the Host runs.
+ */
 const WAITS = 30 * 60_000;
 interface WaitingFile { readonly file: string; readonly filename: string; readonly size: number }
 
@@ -279,7 +309,7 @@ export class PluginDataFiles {
   readonly #folder: string;
   readonly #waiting = new Map<string, WaitingFile & { readonly timer: NodeJS.Timeout }>();
   constructor(home: string) {
-    this.#folder = join(realpathSync(tmpdir()), `molis-work-data-export-${sha256Hex(realpathSync(home)).slice(0, 16)}`);
+    this.#folder = join(realpathSync(home), "cache", "plugin-data-export");
     // What a crash left: nobody is writing one as the Host starts.
     rmSync(this.#folder, { recursive: true, force: true });
   }
@@ -336,13 +366,8 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts, files: Pl
         assertPersonCaller(caller);
         const assertCurrent = () => assertCallerCurrent(caller);
         assertCurrent();
-        const kept = keptBy(home, plugin_id), there = new Map(spacesKept(home, kept).map(space => [space.partition_id, space]));
-        const chosen = [...new Set(spaces)].map(id => {
-          const space = there.get(id);
-          // One that is not theirs here, one they may not open now and one the plugin has nothing in are refused alike, before anything is written.
-          if (!space || !mayKnow(home, id)) throw exportErrors.plugin_data_place_invalid("The plugin keeps nothing in this space that the person can export", { key: "workbench.plugin-data.error.place" });
-          return space;
-        });
+        const kept = keptBy(home, plugin_id), chosen = [...new Set(spaces)];
+        for (const id of chosen) spaceNow(home, kept, id);
         const name = kept.manifest ? ports.nameOf(kept.manifest) : ports.unnamed(), filename = `${fileNames()(name)} ${localDay(new Date())}.zip`, file = files.next();
         await caller.beforeEffect();
         try {
@@ -350,6 +375,8 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts, files: Pl
           caller.signal?.throwIfAborted();
           assertCurrent();
           if (made.size_bytes > MATERIAL_FILE_MAX_BYTES) return { ...made, filename, file_id: files.wait(file, filename, made.size_bytes) };
+          // From here on it is put away, and nothing stops it half way.
+          caller.on_progress?.({ stage: "shelf", progress: 1 });
           const handle = await open(file, "r");
           const bytes = await handle.readFile().finally(() => handle.close());
           const shelf_item_id = await ports.shelve(caller, { filename, mime: "application/zip", bytes_base64: bytes.toString("base64") });

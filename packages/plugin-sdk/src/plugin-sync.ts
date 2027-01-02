@@ -153,7 +153,7 @@ export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
 /** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
 export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
 
-export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, requires: true, tracking: true,
+export const SYNC_COLLECTION_FIELDS = { id: true, title: true, history_preview: true, schema_version: true, requires: true, tracking: true,
   sections: true, aggregates: true, approval_outcomes: true, adapter: true, owner_document: true, private_document: true } satisfies Record<keyof PluginSyncCollection, true>;
 
 /** The author's declaration with unknown keys removed at the top level and in each collection; known values are kept as written. */
@@ -186,6 +186,8 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
       || row.requires.some(id => typeof id !== "string") || new Set(row.requires).size !== row.requires.length) {
       fail("sync.collection_declaration_invalid");
     }
+    if (row.history_preview !== undefined && row.history_preview !== "document" && row.history_preview !== "slides")
+      fail("sync.collection_declaration_invalid");
     ids.add(row.id);
     const sections = row.sections !== undefined ? parseSyncSections(row.sections) : undefined;
     const adapter = row.adapter === undefined ? undefined : parseAdapter(row.adapter);
@@ -202,6 +204,7 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
     }
     return Object.freeze({
       id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[],
+      ...(row.history_preview ? { history_preview: row.history_preview } : {}),
       ...(adapter ? {adapter} : {}),
       ...(document ? {private_document: Object.freeze({storage_key: String(document.storage_key), records: String(document.records)})} : {}),
       ...(typeof row.owner_document === "string" ? {owner_document: row.owner_document} : {}),

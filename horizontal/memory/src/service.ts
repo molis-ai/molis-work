@@ -178,7 +178,7 @@ export class MemoryService {
     });
     this.soon = createMemoryForgetSoon({ basis: this.patternBasis, ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
       bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
-      remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }), takenBack: (caller, id) => this.introductions.takenBack(caller, id) });
+      remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }), takenBack: (caller, id) => this.introductions.takenBack(caller, id, true) });
     this.resumeUnfinished = createMemoryResume({
       soon: this.soon,
       ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, eraseMessages: this.writes.eraseMessages,

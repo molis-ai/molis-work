@@ -269,6 +269,7 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   await attempt(() => recordMissedRevisions(stepCtx, caller));
   const run: UpkeepRunContext = { step: stepCtx, caller, options, now, at, report, failures, aside, forGood, attempt, waiting };
   const { renames, introduction } = options;
+  await attempt(() => ports.introductions.settle({ caller, attempt }));
   // Before the rest is tidied, so that what it becomes is among it.
   if (introduction) await attempt(() => ports.introductions.sort({ caller, attempt, card_id: introduction.card_id,
     // Without an answer it is asked again the next night.

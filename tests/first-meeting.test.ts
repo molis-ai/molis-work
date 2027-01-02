@@ -10,8 +10,8 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
-import { defaultPrefs, savePreferenceLayer, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { AssistantStore, ASSISTANT_NAME_ACTIONS, assistantNamesRegistration, introductionNotes } from "@molis-ai/molis-work-app-local-host/testing";
+import { defaultPrefs, MemoryService, savePreferenceLayer, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { AssistantStore, ASSISTANT_NAME_ACTIONS, assistantNamesRegistration, introductionNotes, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
@@ -30,6 +30,7 @@ test("117-6 an introduction is taken apart by the model, and only what rests on 
   assert.deepEqual(await introductionNotes(home, INTRO, signal, answering({ notes: [...NOTES, { text: "喜欢爵士乐", said: "我喜欢爵士乐" }, { text: " ", said: INTRO }] })), NOTES);
   assert.ok(sent.includes(INTRO), "the model is given their words as they are");
   assert.deepEqual(await introductionNotes(home, INTRO, signal, answering({ notes: [{ text: "喜欢爵士乐", said: "我喜欢爵士乐" }] })), [], "it answered, and nothing of it may be kept");
+  assert.deepEqual(await introductionNotes(home, INTRO, signal, answering({ notes: [...NOTES, { text: "周六放映", said: "这周六，有一场" }] }), { all: true }), [], "at night, with nobody there to see that one is missing, none is");
   assert.equal(await introductionNotes(home, INTRO, signal, answering(undefined)), null);
   assert.equal(await introductionNotes(home, INTRO, signal, () => undefined), null, "with no model it stands as it was written");
 });
@@ -38,15 +39,18 @@ const ABOUT_YOU = "system.assistant/conversation/about-you", DAY = 24 * 3_600_00
 /** A Home where the person's introduction was kept whole, and the nights after it: `night` answers what the model is told to make of it. */
 async function introduced(t: test.TestContext) {
   let at = Date.parse("2026-12-20T10:00:00.000Z"), nights = 0, kept = 0;
-  const env = await memoryServiceHome(t, { projects: ["p"], now: () => new Date(at), cards: { opens: () => "usual", closed: () => false, brought: () => [{ provider_id: "system.assistant", name: "Assistant", categories: [{ category_id: "conversation",
-    shown: { name: "对话", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false, cards: [{ card_id: "about-you", always: true, shown: { name: "关于你", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false }] }] }] } } as never);
+  const cards = { opens: () => "usual", closed: () => false, brought: () => [{ provider_id: "system.assistant", name: "Assistant", categories: [{ category_id: "conversation",
+    shown: { name: "对话", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false, cards: [{ card_id: "about-you", always: true, shown: { name: "关于你", keeps: "", open_when: "" }, model: { keeps: "", open_when: "" }, suggests_everywhere: false }] }] }] } as never;
+  const env = await memoryServiceHome(t, { projects: ["p"], now: () => new Date(at), cards });
+  /** What the person presses for has a service of its own, over the same memories. */
+  const another = () => new MemoryService({ backend: prologueMemoryBackend(async () => env.memory()), ledger: env.ledger(), access: { mayUse: () => true, crosses: () => false, projects: () => ["p"] }, cards, timeZone: "Asia/Shanghai", projectExists: async id => id === "p", now: () => new Date(at) });
   const service = await env.open(), person: MemoryCaller = { actor_id: ACTOR, project_id: null, consumer: "ui", person: true };
   const introduce = async (text: string) => {
     const id = (await service.write({ ...person, operation_id: `intro-${++kept}` }, { text, said: text, spaces: [MEMORY_EVERYWHERE], card_id: ABOUT_YOU, kind: "fact" }, { originals: [text] })).memory!.memory_id;
     await service.introductionWaits(person, id);
     return id;
   };
-  const night = (sort: (whole: string) => Promise<typeof NOTES | null>) => { at += DAY; return service.upkeep({ ...person, operation_id: `night-${++nights}` }, { introduction: { card_id: ABOUT_YOU, sort } }); };
+  const night = (sort?: (whole: string) => Promise<typeof NOTES | null>, on = service) => { at += DAY; return on.upkeep({ ...person, operation_id: `night-${++nights}` }, sort ? { introduction: { card_id: ABOUT_YOU, sort } } : {}); };
   const rows = async () => (await service.list(person)).items, active = async () => (await rows()).filter(one => one.state === "active").map(one => one.text).sort();
   const undo = async (text: string) => { const { change_id } = (await service.changes(person, { limit: 50 })).find(one => one.kind === "auto_kept" && one.text === text)!; return service.undo({ ...person, operation_id: `undo-${text}` }, change_id); };
   /** The 撤销 under an answer in the conversation: forgotten with a minute to think better of it. */
@@ -57,7 +61,7 @@ async function introduced(t: test.TestContext) {
     await service.resumeUnfinished(person);
   };
   const switches = (change: Partial<MemoryPrefs>) => { for (const profile of ["personal", "everywhere"]) savePreferenceLayer(env.ledger(), ACTOR, profile, { ...defaultPrefs(), ...change }, true); };
-  return { home: env.home, service, person, introduce, night, rows, active, undo, takeBack, switches };
+  return { home: env.home, service, person, introduce, night, rows, active, undo, takeBack, switches, another, ledger: env.ledger() };
 }
 const SORTED = NOTES.map(note => note.text).sort();
 
@@ -118,8 +122,26 @@ test("117-6 taken back in the conversation it is the same: the whole comes back 
   await takeBack("早上跑步");
   assert.deepEqual(await active(), [INTRO], "nothing comes into use while memory is off");
   switches({});
-  await night(async () => assert.fail("they did not want it sorted"));
-  assert.deepEqual(await active(), [INTRO, third].sort(), "on again, it does");
+  await night();
+  assert.deepEqual(await active(), [INTRO, third].sort(), "on again, it does, also with no model there");
+});
+
+test("117-6 only that a note was kept is taken back with it: another change of it undone brings nothing back", { timeout: 60_000 }, async t => {
+  const { service, person, introduce, night, rows, active, takeBack } = await introduced(t), [first, second] = NOTES as [typeof NOTES[0], typeof NOTES[0]];
+  await introduce(INTRO); await night(async () => NOTES);
+  const { memory_id } = (await rows()).find(one => one.text === first.text)!, { change } = await service.change({ ...person, operation_id: "pause" }, { memory_id, action: "disable" });
+  await service.undo({ ...person, operation_id: "resume" }, change!.change_id);
+  await takeBack(second.text);
+  assert.deepEqual(await active(), [first.text], "the first is in use, so the whole is not");
+  await service.change({ ...person, operation_id: "forget" }, { memory_id, action: "remove" });
+  await introduce(INTRO);
+  assert.deepEqual(await active(), [INTRO], "said again with nothing of it left, it is in use as they said it");
+});
+
+test("117-6 two things said in one sentence are two notes", { timeout: 60_000 }, async t => {
+  const { introduce, night, active } = await introduced(t), said = "我叫林禾，在做社区放映会";
+  await introduce(said + "。"); await night(async () => [{ text: "叫林禾", said }, { text: "在做社区放映会", said }]);
+  assert.deepEqual(await active(), ["叫林禾", "在做社区放映会"].sort());
 });
 
 test("117-6 an introduction with nothing to sort in it is asked about once", { timeout: 60_000 }, async t => {
@@ -131,11 +153,16 @@ test("117-6 an introduction with nothing to sort in it is asked about once", { t
 });
 
 test("117-6 a night cut short goes on where it stopped: no note twice, none the person took back, and the whole put away last", { timeout: 60_000 }, async t => {
-  const { introduce, night, rows, active, takeBack, switches } = await introduced(t);
+  const { introduce, night, rows, active, takeBack, switches, ledger } = await introduced(t);
   const first = NOTES[0]!, second = NOTES[1]!, third = { text: "周六放映", said: "这周六有一场" };
   await introduce(INTRO);
   // Switched off once the first note is written.
-  await night(async () => Object.assign([first, second], { *[Symbol.iterator]() { yield first; switches({ auto: false }); yield second; } }));
+  const keep = ledger.savePrefsNote.bind(ledger), stop = t.mock.method(ledger, "savePrefsNote", (...row: Parameters<typeof keep>) => {
+    keep(...row);
+    if ((row[3] as { notes?: unknown[] }).notes?.length === 1) switches({ auto: false });
+  });
+  await night(async () => [first, second]);
+  stop.mock.restore();
   assert.deepEqual(await active(), [first.text, INTRO].sort(), "the whole is not put away before all of it is there");
   switches({});
   await takeBack(first.text);
@@ -145,11 +172,11 @@ test("117-6 a night cut short goes on where it stopped: no note twice, none the 
 });
 
 test("117-6 two nights at once sort an introduction once", { timeout: 60_000 }, async t => {
-  const { introduce, night, active } = await introduced(t);
+  const { introduce, night, active, another } = await introduced(t);
   await introduce(INTRO);
   let asked = 0;
   const sort = async () => { asked++; await new Promise(done => setTimeout(done, 50)); return NOTES; };
-  await Promise.all([night(sort), night(sort)]);
+  await Promise.all([night(sort), night(sort, another())]);
   assert.equal(asked, 1);
   assert.deepEqual(await active(), SORTED);
 });

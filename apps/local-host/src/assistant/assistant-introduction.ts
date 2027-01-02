@@ -13,10 +13,11 @@ const NOTES_SCHEMA = { type: "object", additionalProperties: false, required: ["
 
 /**
  * The person's introduction taken apart by the text model (117-6). Null without a model or an answer. A note whose passage they did not say is left
- * out, so what is kept of them is always something they said; none may be left.
+ * out, so what is kept of them is always something they said; none may be left. `all`: with one left out there is none, for when nobody is there to
+ * see what is missing.
  */
 export async function introductionNotes(home: string, introduction: string, signal: AbortSignal, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home }),
-  beforeDispatch?: () => void | Promise<void>): Promise<readonly IntroductionNote[] | null> {
+  { beforeDispatch, all }: { beforeDispatch?: (() => void | Promise<void>) | undefined; all?: true } = {}): Promise<readonly IntroductionNote[] | null> {
   const generate = generation();
   if (!generate) return null;
   const prompt = materialPrompt(home, ASSISTANT_INTRODUCTION, fencedMaterials({ introduction }, `INTRODUCTION_${randomUUID().replaceAll("-", "")}`));
@@ -25,6 +26,8 @@ export async function introductionNotes(home: string, introduction: string, sign
   result.validateResult();
   signal.throwIfAborted();
   const { notes } = (result.structured ?? {}) as { notes?: readonly Partial<IntroductionNote>[] };
-  return !Array.isArray(notes) ? null : (notes as readonly Partial<IntroductionNote>[]).flatMap(({ text, said }) => typeof text === "string" && text.trim() && typeof said === "string" && said.trim() && introduction.includes(said.trim())
+  if (!Array.isArray(notes)) return null;
+  const kept = (notes as readonly Partial<IntroductionNote>[]).flatMap(({ text, said }) => typeof text === "string" && text.trim() && typeof said === "string" && said.trim() && introduction.includes(said.trim())
     ? [{ text: text.trim(), said: said.trim() }] : []);
+  return all && kept.length < notes.length ? [] : kept;
 }

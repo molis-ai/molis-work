@@ -43,6 +43,40 @@ test("command receipt fields survive restored reads and printed exit text cannot
   } finally { await adapter.close(); }
 });
 
+test("a round read back after a restart takes each receipt once, and tries one it could not read again", async () => {
+  const ids = ["passed", "failed", "late"];
+  const events: PrologueEvent[] = [...ids.flatMap((id): PrologueEvent[] => [
+    { type: "tool-call", call: { id, name: "run-command" } },
+    { type: "command-receipt", callId: id },
+    { type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0\nprinted by the process" },
+  ]), { type: "completed" }];
+  const saved = { ref: { session_id: ref.session_id, run_id: "read-back" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  let readable = false, asked: string[] = [];
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Read back", owner, runs: [saved] }) },
+    readCommandOutput: async (_session, command) => {
+      asked.push(command.call_id);
+      if (command.call_id === "late" && !readable) throw new Error("unreadable original receipt");
+      return { ref: command, command: "test", exit_code: command.call_id === "passed" ? 0 : 7, timed_out: false, stdout: "", stderr: "", truncated: false };
+    }, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  const read = async () => { asked = []; const view = await adapter.read(saved.ref); return { view, ends: view.activity.map(item => item.command_end), asked }; };
+  try {
+    const first = await read();
+    assert.deepEqual([first.ends, first.asked], [[0, 7, undefined], ids]);
+    const heard: unknown[][] = [];
+    adapter.observe(saved.ref, view => heard.push(view.activity.map(item => item.command_end)));
+    const second = await read();
+    assert.deepEqual(second.asked, ["late"], "only the one that could not be read is read again");
+    assert.deepEqual(second.view, first.view, "a later read says what the first one did");
+    readable = true;
+    assert.deepEqual((await read()).ends, [0, 7, 7]);
+    const last = await read();
+    assert.deepEqual([last.ends, last.asked], [[0, 7, 7], []]);
+    assert.deepEqual(heard, [[0, 7, undefined], [0, 7, 7]], "who follows the round hears what a read learned, once");
+  } finally { await adapter.close(); }
+});
+
 test("what a check came to while its round was being read back is on what the reader gets, and stands over nothing written later", async () => {
   type Listener = Parameters<NonNullable<PrologueRuntimePort["listenChecks"]>>[0];
   const saved = { ref: { session_id: ref.session_id, run_id: "checked-run" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events: [{ type: "completed" }] as PrologueEvent[] };

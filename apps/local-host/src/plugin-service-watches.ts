@@ -6,9 +6,9 @@ import { pullMessages } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginDeclaration } from "./effective-plugin-manifests.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { platformDueEntries, runningPartitionPlatformServices } from "./partition-platform-services.js";
-import { existingPartitionPluginHost, withDeclaringPlugins } from "./partition-plugin-hosts.js";
+import { withDeclaringPlugins } from "./partition-plugin-hosts.js";
 import { servicePermission } from "./permission-host.js";
-import { askedIn, SERVICE_WATCH, serviceKinds, watchedByService } from "./service-kinds.js";
+import { askedIn, mayBeAsked, SERVICE_WATCH, serviceKinds, watchedByService } from "./service-kinds.js";
 
 /**
  * What a plugin waits for in an outside service (`services.due.watch` with `thing`, S-97, 120-4): the platform asks the service about that one thing, with the account the
@@ -25,9 +25,9 @@ export async function hearForPlugins(home: string, permissions: Parameters<typeo
   for (const key of cursors.keys()) if (!waiting.has(key)) cursors.delete(key);
   await Promise.all([...waiting].map(async ([key, { install_id, plugin_id, partition_id, subject }]) => {
     const of = serviceKinds(home).find(one => one.plugin_uuid === subject.plugin_uuid && one.kind === subject.kind), { slot_id, name } = watchedByService(subject.id);
-    if (!of || services!.due.heldUntil(partition_id) !== null || existingPartitionPluginHost(home)?.isOn(of.plugin_uuid, partition_id) === false) return;
+    if (!of || services!.due.heldUntil(partition_id) !== null || !mayBeAsked(home, permissions, of.plugin_uuid, partition_id)) return;
     const permits = servicePermission(permissions, partition_id), record = { plugin_id, grants: installedPluginDeclaration(home, plugin_id)?.manifest?.permissions.map(one => one.permission) ?? [] }, partitionId = askedIn(home, of.plugin_uuid, partition_id), first = !cursors.has(key);
-    const may = () => { for (const permission of [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION]) if (!permits(record, permission)) throw new ActionError("actions.forbidden", "The plugin may not use the account now", { kind: "forbidden", text_key: "common.error.forbidden" }); };
+    const may = () => { if (!mayBeAsked(home, permissions, of.plugin_uuid, partition_id)) throw new ActionError("actions.forbidden", "The service's plugin is not on in this project", { kind: "forbidden", text_key: "common.error.forbidden" }); for (const permission of [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION]) if (!permits(record, permission)) throw new ActionError("actions.forbidden", "The plugin may not use the account now", { kind: "forbidden", text_key: "common.error.forbidden" }); };
     try {
       may();
       const { result } = await withDeclaringPlugins(home, partitionId, one => one.integration_id === of.integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },

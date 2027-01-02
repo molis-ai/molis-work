@@ -719,7 +719,19 @@ test("S-97 120-4 one thing of a service is waited for by where it stands, told w
   await hear(3);
   assert.equal(answerOf(r, wait), undefined);
   r.happens("ticket", "T-1", "修好了", { state: "closed" });
+  await hear(3); await r.pass(1);
+  assert.equal(answerOf(r, wait), undefined, "said once, it may be over the next moment");
+  r.happens("ticket", "T-1", "又开了", { state: "open" });
   await hear(3);
+  r.happens("ticket", "T-1", "修好了", { state: "closed" });
+  await hear(3);
+  assert.equal(answerOf(r, wait), undefined);
+  // Of another version it is said for the first time, and that counts from then once: what goes on changing would never come.
+  r.happens("ticket", "T-1", "另一版", { state: "closed", revision: "2" });
+  await hear(1);
+  assert.equal(answerOf(r, wait), undefined);
+  r.happens("ticket", "T-1", "修好了，谢谢", { state: "closed", revision: "3" });
+  await hear(1);
   assert.deepEqual([answerOf(r, wait), r.asked.length, r.material()], ["arrived", 0, [{ waited_for: "修好", outcome: "here", at: r.records.get(wait)!.answer!.object.at, kind: "ticket", id: `${ACCOUNT}:T-1`, title: "T-1", state: "closed" }]]);
 });
 
@@ -789,11 +801,22 @@ test("S-97 120-4 what the service told of and does not show to the account is no
   r.s.tracker.granted = true;
   await hear(1);
   assert.deepEqual([answerOf(r, wait), r.s.cut_off], ["arrived", [true, false]]);
+  // Nor is one that the service says is not there: that is all it says of what it does not show.
+  r.happens("ticket", "T-1", "要修的", { state: "open" });
+  await r.pass(1); r.begin();
+  const one = await r.watch({ waits_for: "修好", kind: "ticket", id: "T-1", states: ["closed"] });
+  r.s.tracker.granted = false;
+  r.s.tracker.told.push({ kind: "ticket", id: "T-1", at: r.now().getTime(), what: "gone" });
+  await hear(3); await hear(3);
+  assert.deepEqual([answerOf(r, one), r.records.get(one)!.pending.length, r.records.get(one)!.problem, r.s.cut_off], [undefined, 0, "cut_off", [true, false, true]]);
+  r.s.tracker.granted = true;
+  await hear(3); await hear(3);
+  assert.deepEqual([answerOf(r, one), r.s.cut_off], ["gone", [true, false, true, false]]);
   // It is really gone by the time it is looked at: nothing came.
   const another = await r.watch({ waits_for: "合同签好了", kind: "mention" });
   r.s.tracker.told.push({ kind: "mention", id: "M-2", at: r.now().getTime(), what: "made" });
   await hear(3);
-  assert.deepEqual([r.records.get(another)!.pending, r.records.get(another)!.problem, r.s.cut_off.length], [[], undefined, 2]);
+  assert.deepEqual([r.records.get(another)!.pending, r.records.get(another)!.problem, r.s.cut_off.length], [[], undefined, 4]);
 });
 
 test("S-97 120-4 a thing that changed several times is told as it stands by now, once however many wait for it, and made when it was made", async t => {

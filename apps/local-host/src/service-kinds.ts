@@ -1,10 +1,15 @@
 import { ActionError, isSubjectReader, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { PluginDueServiceWatch, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { ServiceKind } from "@molis-ai/molis-work-service-assistant";
 import { installedPluginDeclaration } from "./effective-plugin-manifests.js";
 import { syncIntegrationRegistry } from "./integration-registry.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { serviceSwitchedOff } from "./permission-host.js";
+
+/** What a service's plugin asks its service with. */
+const ASKS_WITH = /^(?:network|secret):/u;
 
 /** What of outside services can be waited for (S-97), from what is installed: a plugin that sleeps says the same as one that runs, and is started as it is asked. */
 export function serviceKinds(home: string): readonly ServiceKind[] {
@@ -16,6 +21,15 @@ export function serviceKinds(home: string): readonly ServiceKind[] {
       return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
     }));
   });
+}
+
+/**
+ * Whether the service is asked at all for who waits in that project. Turned off or taken out of it, or kept from its accounts or its service there, its plugin says nothing there,
+ * wherever it is asked: that is for the person to change, and what waits stands.
+ */
+export function mayBeAsked(home: string, permissions: Parameters<typeof serviceSwitchedOff>[0], plugin_uuid: string, project: string): boolean {
+  const asks_with = (installedPluginDeclaration(home, plugin_uuid)?.manifest?.permissions ?? []).map(({ permission }) => permission).filter(permission => permission === PLUGIN_CONNECTIONS_PERMISSION || ASKS_WITH.test(permission));
+  return existingPartitionPluginHost(home)?.isOn(plugin_uuid, project) !== false && !asks_with.some(permission => serviceSwitchedOff(permissions, plugin_uuid, project, permission));
 }
 
 /** Where a service is asked for who waits in that project. An account is the person's and no project's: where its plugin runs in their own space too, it is asked there, and no project is opened for it. */

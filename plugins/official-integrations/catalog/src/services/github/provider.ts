@@ -208,9 +208,9 @@ export function createGithubProvider(opts?: {
         ) {
           throw new GithubLiveError("needs_auth", 403, githubSays("github.error.notifications"));
         }
-        const synced = await liveSyncNotifications(fetchImpl, token,
-          // Another account's position says nothing of this one.
-          previous?.account_login && previous.account_login !== identity.login ? null : previous, syncAt);
+        // Another account's position says nothing of this one; what came before whoever waits was last told is no news of it either.
+        const another = !!previous?.account_login && previous.account_login !== identity.login;
+        const synced = await liveSyncNotifications(fetchImpl, token, another ? null : previous, syncAt, another ? { told_until: previous.told_until } : previous);
         await control.beforeEffect(); control.current();
         const authorizationKind = identity.scopes.includes("repo")
           ? "classic_pat_or_oauth_repo"
@@ -302,7 +302,7 @@ function githubHeaders(token: string): Record<string, string> {
   };
 }
 
-function retryAfterAt(response: Response, at: Date): string {
+export function retryAfterAt(response: Response, at: Date): string {
   const resetSeconds = Number(response.headers.get("x-ratelimit-reset"));
   const candidates = [
     parseRetryAfter(response.headers.get("retry-after"), at.getTime()) ?? 0,
@@ -450,7 +450,7 @@ function githubSubjectUrl(
   }
 }
 
-function safeProviderTime(value: unknown, fallback: string): string {
+export function safeProviderTime(value: unknown, fallback: string): string {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return fallback;
   return new Date(value).toISOString();
 }
@@ -466,6 +466,7 @@ async function liveSyncNotifications(
   token: string,
   previous: GithubNotificationCursor | null,
   at: Date,
+  before: Told | null,
 ): Promise<{ items: IntegrationProviderItem[]; cursor: GithubNotificationCursor }> {
   const resuming = typeof previous?.next_page === "number" && previous.next_page >= 2;
   const headers = githubHeaders(token);
@@ -506,9 +507,10 @@ async function liveSyncNotifications(
   const lastModified = nextPage === undefined ? (walkLastModified ?? previous?.last_modified) : previous?.last_modified;
   const pendingLastModified = nextPage !== undefined ? walkLastModified : undefined;
   const providerTime = latestProviderTime(items, previous?.last_provider_updated_at);
-  const told = tellsNew(items, previous);
+  // As long as there are more pages it is known from where those on them are new: from where it was, or from the latest of the first ones.
+  const told = tellsNew(items, before), told_until = nextPage !== undefined && before?.told_until ? before.told_until : providerTime;
   return { items: told.items, cursor: {
-    ...(nextPage === undefined ? providerTime ? { told_until: providerTime } : {} : previous?.told_until ? { told_until: previous.told_until } : {}), told: told.told,
+    ...(told_until ? { told_until } : {}), told: told.told,
     v: 1, provider: "github", mode: "live", granted_scopes: previous?.granted_scopes ?? [],
     authorization_kind: previous?.authorization_kind ?? "unknown",
     poll_interval_seconds: pollSeconds,
@@ -545,8 +547,9 @@ function nextNotificationPage(link: string | null, current: number): number | nu
 
 /** One that GitHub dates a little back may come later than another: for so long back it is known by itself whether it was told. */
 const TOLD_MS = 60 * 60_000, TOLD_MOST = 500;
+type Told = { readonly told_until?: string | undefined; readonly told?: readonly string[] | undefined };
 /** Says of each that is new, or changed, since the cursor that it is so. */
-function tellsNew(items: readonly IntegrationProviderItem[], previous: GithubNotificationCursor | null): { items: IntegrationProviderItem[]; told: string[] } {
+function tellsNew(items: readonly IntegrationProviderItem[], previous: Told | null): { items: IntegrationProviderItem[]; told: string[] } {
   const known = new Set(previous?.told), from = previous?.told_until === undefined ? Number.NEGATIVE_INFINITY : Date.parse(previous.told_until) - TOLD_MS, fresh: string[] = [];
   const said = items.map(item => {
     const id = item.externalId.slice(NOTIFICATION.length), revision = item.occurredAt!, mark = `${id}@${revision}`;

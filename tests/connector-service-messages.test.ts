@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import type { ConnectorPollResult } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { takeMessages } from "../horizontal/connectors/dist/service-messages.js";
 
-/** A service that tells `e1`, `e2`… in order; a cursor says how many were told. */
+/** A service that tells `e1`, `e2`… in order, `e1@open` of an item that stands so; a cursor says how many were told. */
 async function service(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-01-04T01:00:00.000Z") });
   const home = await mkdtemp(join(tmpdir(), "service-messages-")), stream = { home, connection_id: randomUUID(), integration_id: "tracker", marker: "as signed in" }, asked: unknown[] = [];
@@ -20,9 +20,9 @@ async function service(t: TestContext) {
       asked.push(at);
       await new Promise(resolve => setImmediate(resolve));
       return { receipt_id: randomUUID(), driver_id: "tracker", started_at: "", completed_at: "", result: s.fails ?? (at < s.kept ? { ok: false, mode: "live", failure: "stale_history", message: "not kept" } : undefined) ?? { ok: true, mode: "live", cursor_after: { told: upto }, ...(upto < s.events.length ? { more: true } : {}),
-        events: s.events.slice(at, upto).map(id => ({ raw_event_id: id, provider_dedupe_id: id, occurred_at: null, observed_at: "", payload: {} })) } };
+        events: s.events.slice(at, upto).map(one => ({ raw_event_id: one.split("@")[0]!, provider_dedupe_id: one, occurred_at: null, observed_at: "", payload: {}, ...(one.includes("@") ? { message: { kind: "item", id: one.split("@")[0]!, state: one.split("@")[1]! } } : {}) })) } };
     });
-    return result.ok ? { told: result.events.map(one => one.raw_event_id), cursor: result.cursor_after } : { failed: result.failure };
+    return result.ok ? { told: result.events.map(one => one.raw_event_id + (one.message ? `@${one.message.state}` : "")), cursor: result.cursor_after } : { failed: result.failure };
   };
   return { s, asked, take, later: (minutes: number) => t.mock.timers.tick(minutes * 60_000) };
 }
@@ -41,6 +41,11 @@ test("S-97 120-4 two that take the same are told the same by one request, also w
   assert.deepEqual([await take("wait", { told: 2 }), asked], [{ told: ["e3"], cursor: { told: 3 } }, [0, 1, 2]]);
   later(2);
   assert.deepEqual([await take("feed", { told: 2 }), asked], [{ told: ["e3"], cursor: { told: 3 } }, [0, 1, 2, 3]]);
+  // The same item, told of twice, is told twice where it stands otherwise by then.
+  s.events.push("e4@open"); await take("feed", { told: 3 });
+  later(2);
+  s.events.push("e4@open", "e4@done"); await take("feed", { told: 4 });
+  assert.deepEqual(await take("wait", { told: 3 }), { told: ["e4@open", "e4@done"], cursor: { told: 6 } });
 });
 
 test("S-97 120-4 one that was away, or begins later, is asked for from where it is once, misses nothing and holds nobody back", async t => {

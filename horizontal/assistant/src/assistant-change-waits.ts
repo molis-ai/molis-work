@@ -31,6 +31,8 @@ const QUIET = { quiet_ms: 2 * 60_000, most_ms: 30 * 60_000 } as const;
 const NOT_AGAIN_MS = 30 * 60_000;
 /** What could not be judged or read is tried again after this long, later each time it fails again and at least once an hour; nothing is let go of. */
 const TRY_AGAIN_MS = 10 * 60_000, TRY_AGAIN_MOST_MS = 60 * 60_000;
+/** What a service told of and refuses to show is asked for this long; then it is left to the person, who was told. */
+const UNSHOWN_MOST_MS = 24 * 3_600_000;
 /** Watches whose changes are handed over at about the same time are looked at together. */
 const GATHER_MS = 1_000;
 /** What one judgment is given; the rest goes into the next one. */
@@ -43,9 +45,9 @@ type Subject = ObjectChange["subject"];
 /**
  * `refused`: a model would not be asked about it alone in an earlier look, `itself` where something else was judged for the same watch then. It is asked about after
  * all the others, once more: one bad answer is no reason to leave it to the person. `unshown`: the service told of it and does not show it to the account, so that it is not
- * looked at until that was granted what it lacks.
+ * looked at until that was granted what it lacks; or from when on it is asked for again, where only the service knows whether it would show it.
  */
-type Came = ObjectChange & { readonly refused?: "once" | "itself"; readonly unshown?: true };
+type Came = ObjectChange & { readonly refused?: "once" | "itself"; readonly unshown?: true | string };
 export interface ChangeWaitObject { readonly subject: Subject; readonly title?: string; readonly what: ObjectChange["what"]; readonly state?: string; readonly at: string }
 /** Why what changed has not been looked at yet: no text model is set up, the call did not succeed, or it cannot be read now. `cut_off`: nothing is heard of it until the person sees to the account. */
 export type ChangeWaitProblem = "no_model" | "failed" | "unreadable" | "cut_off";
@@ -359,6 +361,15 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     return await shown(work, of, account).then(() => false, (error: unknown) => (error as { code?: unknown }).code === "service.scope_required");
   };
 
+  /** What an object says now, as `lookAtThing`; `refused`: the service refuses it to this account. That may be so of one message (a group that the account's app is not in) where all else is shown. */
+  const thingNow = (reads: LookReads, views: readonly ActionView[], partition: string, subject: Subject): Promise<Awaited<ReturnType<typeof lookAtThing>> | "refused"> =>
+    lookAtThing(reads, views, partition, subject, stopped.signal, subject.plugin_uuid, serviceKind(subject) ? true : undefined).catch((error: unknown) => {
+      const { code } = error as { code?: unknown };
+      if (code === "service.forbidden" || code === "service.scope_required") return "refused";
+      if (typeof code === "string" && code.startsWith("service.")) return undefined;
+      throw error;
+    });
+
   async function look(workId: string): Promise<void> {
     const kept = records.of(workId);
     if (!kept.length || stopped.signal.aborted) return;
@@ -405,7 +416,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const ids = new Set(due_now.map(({ change_id }) => change_id)), left = () => records.of(workId).filter(wait => ids.has(wait.change_id) && !wait.answer);
     const changes = [...new Map(due_now.flatMap(({ pending }) => pending).filter(one => !one.unshown).map(one => [`${keyOf(one.subject)} ${one.at}`, one])).values()].sort((a, b) => Number(!!a.refused) - Number(!!b.refused) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)), so_far: SoFar = { worked: new Set(), told: new Set(), alone: new Map() };
     /** What the service does not show to the account. */
-    const hidden: ObjectChange[] = [];
+    const hidden: (ObjectChange & { readonly unshown: true | string })[] = [];
     /** Nothing at all could be asked about for it: that is how the model is set up, or its own words, and not the things. */
     const failed = ({ change_id }: ChangeWait) => so_far.alone.has(change_id) && !so_far.worked.has(change_id);
     /** What is left of these is looked at later. After a "no" nothing is asked for a while, whatever else there is still to look at. */
@@ -427,19 +438,21 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           : reads && await inTurn(change.subject, async queued => {
             // Given up meanwhile: no more is asked of the service for it (C-09).
             const still = queued ? (await ports.standing(work)).waiting : undefined;
-            return left().some(wait => (!still || still.has(wait.change_id)) && wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await lookAtThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid);
+            return left().some(wait => (!still || still.has(wait.change_id)) && wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await thingNow(reads, views, partition, change.subject);
           }) })))).entries()) {
-          if (context === "gone" && change.what !== "gone" && await hides(work, change.subject)) hidden.push(change);
+          if (context === "refused" || context === "gone" && change.what !== "gone" && await hides(work, change.subject)) hidden.push({ ...change, unshown: context === "gone" ? true : later(TRY_AGAIN_MOST_MS) });
           else if (context === "gone") gone.push(change);
           else if (context === "no-text") things.push({ key: `t${from + index + 1}`, change, context: { title: left().find(wait => wait.pending.some(same(change)))?.title ?? "", content: "", no_text: true } });
           else if (context) things.push({ key: `t${from + index + 1}`, change, context });
           else if (unreadable(change.subject)) nobodys.push(change);
         }
         for (const wait of left()) {
-          const one = wait.from && wait.pending.find(one => hidden.some(same(one)));
-          if (!one) continue;
-          records.change(wait.change_id, row => ({ ...row, pending: row.pending.map(one => hidden.some(same(one)) ? { ...one, unshown: true } : one) }));
-          cutOff(work, wait, serviceKind(one.subject)!, "thing");
+          const kept_back = wait.from ? hidden.filter(one => wait.pending.some(same(one))) : [], over = isOne(wait.to) ? [] : kept_back.filter(({ at, unshown }) => unshown !== true && Date.parse(at) + UNSHOWN_MOST_MS <= now().getTime());
+          if (!kept_back.length) continue;
+          looked(wait, over, over.map(one => ({ ...objectOf(one, ""), unsure: true as const })));
+          if (over.length === kept_back.length) continue;
+          records.change(wait.change_id, row => ({ ...row, pending: row.pending.map(one => { const found = hidden.find(same(one)); return found ? { ...one, unshown: found.unshown } : one; }) }));
+          cutOff(work, wait, serviceKind(kept_back[0]!.subject)!, "thing");
         }
         // What was deleted since, or is kept from AI, is nothing that came; nor, where anything in the project may be it, what nobody here can read.
         // Nor what the wait does not read, though somebody does.
@@ -605,8 +618,9 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       else if (!heard.failed && !now_from!.cut_off) records.change(change_id, ({ problem, ...row }) => ({ ...row, ...(problem && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
       if (unsettled(from) && !unsettled(now_from) && pending.length) soon(work.work_id);
       // What was not shown to the account may be now: it is looked at again at once.
-      if (unshown.length && !(await Promise.all(unshown.map(({ subject }) => hides(work, subject)))).some(Boolean)) {
-        records.change(change_id, ({ again_at: _again, ...row }) => ({ ...row, pending: row.pending.map(({ unshown: _unshown, ...one }) => one) }));
+      const still = await Promise.all(unshown.map(async one => typeof one.unshown === "string" && one.unshown > now().toISOString() || await hides(work, one.subject))), shown_now = unshown.filter((_one, n) => !still[n]);
+      if (shown_now.length) {
+        records.change(change_id, ({ again_at: _again, ...row }) => ({ ...row, pending: row.pending.map(one => { const { unshown: _unshown, ...came } = one; return shown_now.some(same(one)) ? came : one; }) }));
         soon(work.work_id);
       } else if (unshown.length && !records.get(change_id)!.from!.cut_off) cutOff(work, wait, of, "thing");
       failures.worked(change_id);

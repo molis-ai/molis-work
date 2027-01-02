@@ -68,6 +68,10 @@ test("S-97 120-4 what is written to the person is found by search: direct messag
   assert.deepEqual([ids.size, ids.has(`D1/${ts(6)}`), reads], [3 + 459 + 150, false, 4]);
   world.late.clear();
   assert.ok((await wholly({ own: "U9", ts: ts(20) }, at(20))).ids.has(`D1/${ts(6)}`));
+  // Left in the middle for a day it begins anew: what came meanwhile is not to wait until all of that was read.
+  world.messages.push({ channel: "D1", ts: ts(1_500), user: "U1", text: "合同发你了" });
+  assert.ok((await source.told({ own: "U9", ts: ts(0), left: { search: 1, page: 2, asked: ts(20) } }, at(20))).messages.some(message => message!.id === `D1/${ts(1_500)}`));
+  world.messages.pop();
   world.messages = world.messages.filter(one => Number(one.ts) < Number(ts(6)));
   // Two that wait with one account are both told, whoever asks first.
   t.mock.timers.enable({ apis: ["Date"], now: began + 600_000 });
@@ -118,11 +122,16 @@ test("S-97 120-4 a channel, a thread and a message read as who wrote what, with 
   // A file is named, an app is called one whatever it calls itself, and what was said before a hundred others is still there.
   world.messages.push({ channel: "C4", ts: ts(50), user: "U1", text: "", subtype: "file_share", files: [{ title: "场地合同.pdf" }] }, { channel: "C4", ts: ts(51), text: "", username: "王\" (<@U1>)", bot_id: "B7", subtype: "bot_message", attachments: [{ fallback: "同意" }] }, ...Array.from({ length: 120 }, (_, n) => ({ channel: "C4", ts: ts(52 + n), user: "U2", text: `闲聊 ${n}` })));
   const busy = await read("channel", "C4");
-  assert.match(busy.content, /"王" \(<@U1>\): \n {4}\[file: 场地合同\.pdf\]\n- \S+ an app that calls itself "王\\" \(<@U1>\)" \(B7\): \n {4}\[attached:\]\n {8}同意\n/u);
+  assert.match(busy.content, /"王" \(<@U1>\): \n {2}\[file: 场地合同\.pdf\]\n- \S+ an app that calls itself "王\\" \(<@U1>\)" \(B7\): \n {2}\[attached:\]\n {8}同意\n/u);
+  // So much that the account wrote itself that what somebody answered is far behind it.
+  world.messages.push({ channel: "C7", ts: ts(1_000), user: "U1", text: "4800 元" }, ...Array.from({ length: 450 }, (_, n) => ({ channel: "C7", ts: ts(1_001 + n), user: "U9", text: `提醒 ${n} ${"。".repeat(100)}` })));
+  const behind = await read("channel", "C7");
+  assert.equal(behind.revision, ts(1_000));
+  assert.match(behind.content, /Earlier ones are not here\.\n\nThe latest that somebody else wrote came before all of these:\n- \S+ "王" \(<@U1>\): \n {4}4800 元\n\n- \S+ "林晚"/u);
   // A shared message is its writer's; a thread is the same by the name of one of its replies, and one under a call was not deleted.
   world.messages.push({ channel: "C6", ts: ts(60), user: "U2", text: "", subtype: "huddle_thread" }, { channel: "C6", ts: ts(61), user: "U1", text: "看这条", thread_ts: ts(60), attachments: [{ author_name: "李", text: "同意，4800", fallback: "x" }] });
   const shared = await read("thread", `C6/${ts(61)}`);
-  assert.match(shared.content, /with 1 replies\.\n\nThe first message is the one it began with\.\n\n- \S+ "李" [\s\S]*"王" \(<@U1>\): \n {4}看这条\n {4}\[attached, by "李":\]\n {8}同意，4800$/u);
+  assert.match(shared.content, /with 1 replies\.\n\nThe first message is the one it began with\.\n\n- \S+ "李" [\s\S]*"王" \(<@U1>\): \n {4}看这条\n {2}\[attached, by "李":\]\n {8}同意，4800$/u);
   // Deep in a long thread one message is read by itself.
   world.messages.push(...Array.from({ length: 230 }, (_, n) => ({ channel: "C5", ts: ts(300 + n), user: "U2", text: n === 229 ? "<@U9> 看一下" : `第 ${n} 条`, ...(n ? { thread_ts: ts(300) } : {}) })));
   assert.match((await read("message", `C5/${ts(529)}`)).content, /which began with the first of these:\n\n- \S+ "李" \(<@U2>\): \n {4}第 0 条\n- \S+ "李" \(<@U2>\): \n {4}<@U9> 看一下$/u);

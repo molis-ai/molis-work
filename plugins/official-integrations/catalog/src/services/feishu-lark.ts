@@ -1,11 +1,11 @@
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ActionError, actionErrorKind, arraySchema, type InferActionInput, objectSchema, serviceAction, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionErrorKind, arraySchema, errorCode, type InferActionInput, objectSchema, serviceAction, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { externalDocumentErrors, isHost, record, string, type DocumentLocation, type DocumentRequests, type DocumentSourceReading } from "../document-import.js";
 import { catalogFallback } from "../fallback-text.js";
 import type { ServiceActions } from "../service-actions.js";
 import { accessFailures, cursor, jsonContentTypeHeader as headers, segment, str, stringSchema as text } from "./action-helpers.js";
-import { isChatId, isFromOthers, isMessageId, kindsOf, wordsOf } from "./feishu-lark-things.js";
-import { called, inLine, latestThatFit, parts, quoted } from "./thing-text.js";
+import { isChatId, isFromOthers, isMessageId, kindsOf, saidIn } from "./feishu-lark-things.js";
+import { BEFORE_THESE, called, inLine, latestThatFit, parts, quoted } from "./thing-text.js";
 
 const code = { type: "integer" } as const;
 const chat = objectSchema({ chat_id: str, name: text });
@@ -46,13 +46,14 @@ async function deliver(path: string, input: unknown, { request, refuse }: Servic
 
 /** What a person lets an app read for them: groups, direct messages, and the search for either. */
 const groupScopes = ["im:message:readonly", "im:message.group_msg:get_as_user"], personScopes = ["im:message.p2p_msg:get_as_user", "search:message", "contact:contact.base:readonly"];
-const PAGES = 4, MEMBER_PAGES = 10;
+/** So many pages are read in any case; more only until one is found that somebody else wrote. */
+const PAGES = 4, PAGES_MOST = 20, MEMBER_PAGES = 10, PEOPLE = 30;
 const line = objectSchema({ message_id: str, create_time: str, msg_type: str, deleted: { type: "boolean" }, chat_id: text, sender: objectSchema({ id: text, sender_type: text }, []), mentions: arraySchema(objectSchema({ key: text, name: text }, [])), body: objectSchema({ content: text }, []) }, ["message_id", "create_time", "msg_type"]);
 type Line = { message_id: string; create_time: string; msg_type: string; deleted?: boolean; chat_id?: string; sender?: { id?: string; sender_type?: string }; mentions?: { key?: string; name?: string }[]; body?: { content?: string } };
 /** One answer of the service. Whatever it refuses for, the message may be there and only not shown to this account, such as in a group that the app is not in: only what it says is not there is not there. */
 async function asked(path: string, { request, refuse }: Pick<ServiceCall, "request" | "refuse">): Promise<{ rows: Line[]; next: string }> {
   const { data } = await request(path, { response: objectSchema({ code, data: objectSchema({ items: arraySchema(line), has_more: { type: "boolean" }, page_token: text }, []) }, ["code"]) }).catch((error: unknown) => {
-    if (!refusedHere(error)) throw error;
+    if (!refusedHere(error) || errorCode(error) === "service.reauth_required") throw error;
     const number = error instanceof ActionError ? error.details?.provider_code : undefined;
     return refuse(NOT_THERE.includes(number) ? "not_found" : refusals[Number(number)] ?? "forbidden");
   });
@@ -65,26 +66,30 @@ async function known<S extends ActionSchema>(path: string, data: S, { request }:
   try { const { data: answer } = await request(path, { response: objectSchema({ code, data }, ["code"]) }); return answer.code === 0 ? answer.data as InferActionInput<S> : undefined; }
   catch (error) { if (refusedHere(error)) return undefined; throw error; }
 }
-/** What those are called who wrote in a group: its members say so to whoever is in it. */
-async function namesIn(chat: string, writers: ReadonlySet<string>, call: Pick<ServiceCall, "request">): Promise<ReadonlyMap<string, string>> {
+/** What those are called who wrote in a group, the latest first: its members say so to whoever is in it; of who is not among so many of them, or left, the directory may. */
+async function namesIn(chat: string, writers: readonly string[], call: Pick<ServiceCall, "request">): Promise<ReadonlyMap<string, string>> {
   const names = new Map<string, string>();
   let position = "";
-  for (let page = 0; page < MEMBER_PAGES && [...writers].some(id => !names.has(id)); page += 1) {
+  for (let page = 0; page < MEMBER_PAGES && writers.some(id => !names.has(id)); page += 1) {
     const data = await known(`/open-apis/im/v1/chats/${chat}/members?${new URLSearchParams({ member_id_type: "open_id", page_size: "100", ...(position ? { page_token: position } : {}) })}`,
       objectSchema({ items: arraySchema(objectSchema({ member_id: text, name: text }, [])), has_more: { type: "boolean" }, page_token: text }, []), call);
     for (const { member_id, name } of data?.items ?? []) if (member_id && name) names.set(member_id, name);
     if (!(position = data?.has_more ? data.page_token ?? "" : "")) break;
   }
+  for (const id of writers.filter(one => !names.has(one)).slice(0, PEOPLE)) names.set(id, await nameOf(id, call));
   return names;
 }
-/** What somebody is called who wrote to the person directly, where there is no group to ask. */
+/** What somebody is called, as far as the account may see them in the directory. */
 const nameOf = async (id: string, call: Pick<ServiceCall, "request">): Promise<string> => (await known(`/open-apis/contact/v3/users/${encodeURIComponent(id)}?user_id_type=open_id`, objectSchema({ user: objectSchema({ name: text }, []) }, []), call))?.user?.name ?? "";
+/** Who signed in; nobody, where that is an app. */
+const ownId = async (call: Pick<ServiceCall, "request">): Promise<string> => (await known("/open-apis/authen/v1/user_info", objectSchema({ open_id: text }, []), call))?.open_id ?? "";
 /** The messages as a model reads them, oldest first, as many of the latest as fit, and the latest of all that somebody else wrote. */
-async function told(all: readonly Line[], namesOf: (writers: ReadonlySet<string>) => Promise<ReadonlyMap<string, string>>, call: Pick<ServiceCall, "request">) {
-  const me = (await known("/open-apis/authen/v1/user_info", objectSchema({ open_id: text }, []), call))?.open_id ?? "";
-  const names = await namesOf(new Set(all.flatMap(({ sender }) => sender?.sender_type === "user" && sender.id ? [sender.id] : [])));
+async function told(all: readonly Line[], me: string, namesOf: (writers: readonly string[]) => Promise<ReadonlyMap<string, string>>) {
+  const names = await namesOf([...new Set([...all].reverse().flatMap(({ sender }) => sender?.sender_type === "user" && sender.id ? [sender.id] : []))]);
   const who = ({ sender }: Line) => sender?.sender_type === "user" ? `${called(names.get(sender.id ?? ""))} (${sender.id}${me && sender.id === me ? ", the person" : ""})` : `an app (${sender?.id ?? "unknown"})`;
-  return { ...latestThatFit(all.map(one => { const words = wordsOf(one).trim(); return `- ${new Date(Number(one.create_time)).toISOString()} ${who(one)}: ${words ? `\n${quoted(words)}` : "(no words)"}`; })), latest: all.filter(one => isFromOthers(one, me)).at(-1)?.message_id ?? "none" };
+  const lines = all.map(one => { const { words, no_words } = saidIn(one); return `- ${new Date(Number(one.create_time)).toISOString()} ${who(one)}: ${no_words ? `\n  ${words}` : words.trim() ? `\n${quoted(words.trim())}` : "(no words)"}`; });
+  const { shown, earlier } = latestThatFit(lines), somebody = all.filter(one => isFromOthers(one, me)).at(-1), at = somebody ? all.indexOf(somebody) : earlier;
+  return { shown, earlier, latest: somebody?.message_id ?? "none", before: at < earlier ? `${BEFORE_THESE}\n${lines[at]!}` : null };
 }
 
 type Words = Pick<Parameters<typeof serviceAction>[1], "title" | "description" | "title_text" | "description_text">;
@@ -108,21 +113,22 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
   const kinds = kindsOf(service_id);
   const inChat = serviceSubject(service_id + ".chat.context", kinds.chat, { ...words.inChat, account: { service_id, methods: ["token", "oauth"], scopes: groupScopes } }, async (name, call) => {
     if (!isChatId(name)) return call.refuse("not_found");
-    const rows: Line[] = [];
+    const me = await ownId(call), rows: Line[] = [];
     let position = "";
-    for (let page = 0; page < PAGES; page += 1) {
+    // What somebody else said last may be behind a lot that apps posted, or that the person wrote.
+    for (let page = 0; page < PAGES || page < PAGES_MOST && !rows.some(one => isFromOthers(one, me)); page += 1) {
       const one = await asked(`/open-apis/im/v1/messages?${new URLSearchParams({ container_id_type: "chat", container_id: name, sort_type: "ByCreateTimeDesc", page_size: "50", ...(position ? { page_token: position } : {}) })}`, call);
       rows.push(...one.rows);
       if (!(position = one.next)) break;
     }
-    const { shown, earlier, latest } = await told(rows.filter(({ deleted, msg_type }) => !deleted && msg_type !== "system").reverse(), writers => namesIn(name, writers, call), call);
-    return { title: name, revision: latest, content: parts(`The latest messages in the group ${name}:`, position || earlier ? "Earlier ones are not here." : null, shown || "Nobody has written anything yet.") };
+    const { shown, earlier, latest, before } = await told(rows.filter(({ deleted, msg_type }) => !deleted && msg_type !== "system").reverse(), me, writers => namesIn(name, writers, call));
+    return { title: name, revision: latest, content: parts(`The latest messages in the group ${name}:`, position || earlier ? "Earlier ones are not here." : null, before, shown || "Nobody has written anything yet.") };
   });
   const toThePerson = serviceSubject(service_id + ".message.context", kinds.message, { ...words.toThePerson, account: { service_id, methods: ["oauth"], scopes: [...groupScopes, ...personScopes] } }, async (name, call) => {
     if (!isMessageId(name)) return call.refuse("not_found");
     const { rows: [one] } = await asked(`/open-apis/im/v1/messages/${name}?user_id_type=open_id`, call);
     if (!one || one.deleted) return call.refuse("not_found");
-    return { title: inLine(wordsOf(one)).slice(0, 80) || name, revision: name, content: parts(`A message that was written to the person, directly or by mentioning them or everybody, in the conversation ${one.chat_id ?? "?"}:`, (await told([one], async writers => new Map(await Promise.all([...writers].map(async id => [id, await nameOf(id, call)] as const))), call)).shown) };
+    return { title: inLine(saidIn(one).words).slice(0, 80) || name, revision: name, content: parts(`A message that was written to the person, directly or by mentioning them or everybody, in the conversation ${one.chat_id ?? "?"}:`, (await told([one], await ownId(call), async writers => new Map(await Promise.all(writers.map(async id => [id, await nameOf(id, call)] as const))))).shown) };
   });
 
   const read = serviceAction(service_id + ".document.read", {

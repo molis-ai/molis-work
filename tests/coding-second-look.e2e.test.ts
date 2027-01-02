@@ -48,7 +48,7 @@ test("115-8: what is left of a review stands under the answer, opens to what sho
 
   // What shows it opens under it.
   await frame.click(`${at} .mw-turn-end__name`);
-  await until(".coding-look__proof", /他不知道自己补上了[^]*读代码看出来的：先占名额[^]*sendText\(next\)/);
+  await until(".mw-look__proof", /他不知道自己补上了[^]*读代码看出来的：先占名额[^]*sendText\(next\)/);
   await shot(conversation, "look-proof");
 
   // Behind the word: what was put right, what was not established, and the switch, which is the person's own setting.
@@ -56,7 +56,7 @@ test("115-8: what is left of a review stands under the answer, opens to what sho
   await until(".coding-look", /两个人同时退订[^]*改好了[^]*没验证：真的发一条短信/);
   await frame.waitFor(`document.querySelector('${at} [data-coding-look-setting]')?.checked === true`, 30_000);
   await frame.click(`${at} .coding-look .mw-did__row`);
-  await until(".coding-look__proof", /他会收到两条短信[^]*list\.shift\(\)/);
+  await until(".mw-look__proof", /他会收到两条短信[^]*list\.shift\(\)/);
   await shot(conversation, "look-opened");
   const setting = async () => (await home.call<{ on: boolean }>(home.project.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/look-setting`)).body.on;
   await frame.click(`${at} [data-coding-look-setting]`);

@@ -47,15 +47,15 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
     lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", where: "Its page", keeps: "plugin", statement: "It counts", expected: "One more each time" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
       () => record(version()), keep("lead records", () => act("plugin_builder.build", { build_uuid: other })), keep("other draft", () => act("plugin_builder.drafts.delete", { build_uuid: draft })), keep("delete", () => openStep("check")),
       () => handTo("qa", "Verify"), () => "Handed out.", save, keep("goes on by itself", () => "Finished.")],
-    qa: [save, keep("member", () => record(version())), keep("not run", () => act("plugin_builder.sandbox.test", { build_uuid: draft })), () => record("0123456789abcdef"), keep("old build", () => record(version(), { carried_from: "0123456789abcdef" })),
-      keep("carried from nowhere", () => record(version(), { requirement_id: "r9" })), keep("unknown", () => "Not verified.")],
+    qa: [save, keep("member", () => record(version())), keep("not run", () => act("plugin_builder.sandbox.test", { build_uuid: draft })), () => record("0123456789abcdef"), keep("old build", () => record(version(), { requirement_id: "r9" })),
+      keep("unknown", () => "Not verified.")],
   });
   draft = (await world.draft("Counter")).build_uuid; other = (await world.draft("Another")).build_uuid;
   await world.send(draft, "Make a counter");
   await world.until(() => told["goes on by itself"] !== undefined && told.unknown !== undefined, 60_000);
   for (const [what, code] of [["lead records", "actions.missing"], ["other draft", "draft_missing"], ["delete", "actions.missing"], ["goes on by itself", "requirements_locked"], ["member", "actions.missing"],
     ["old build", "qa_unfounded"]] as const) assert.ok(told[what]!.includes(code), `${what}: ${told[what]}`);
-  for (const what of ["not run", "carried from nowhere", "unknown"]) assert.match(told[what]!, /recorded[\\":\s]+false/u, `${what}: ${told[what]}`);
+  for (const what of ["not run", "unknown"]) assert.match(told[what]!, /recorded[\\":\s]+false/u, `${what}: ${told[what]}`);
   const { requirements } = await world.qa(draft);
   assert.deepEqual(requirements.map(({ statement, result }) => [statement, result]), [["It counts", null]]);
   assert.equal(world.drafts.version(other), null, "the other draft was not built");

@@ -355,6 +355,4 @@ test("what QA ran is told by the names of its actions and the day of the build, 
     assert.ok(turned.html.includes("[plugin-builder.page.proof.refused]") && !turned.html.includes("[plugin-builder.page.proof.action]") && !turned.html.includes("[plugin-builder.page.proof.compared]"));
     assert.ok(turned.words.includes(`"status":"[plugin-builder.page.checks.${ok ? "passed" : "failed"}]"`) && !(turned.html + turned.words).includes("costs."));
   }
-  const { html, words } = head({ result: "passed", carried_from: "1f00c0de1f00c0de" });
-  assert.ok(html.includes("[plugin-builder.page.proof.earlier]") && words.includes("2026-12-28T08:00:00Z") && !(html.replace(/data-value="[^"]*"/gu, "") + words).includes("1f00c0de"));
 });

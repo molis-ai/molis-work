@@ -11,6 +11,7 @@ import {
   LOCAL_PERSON_ACTOR_ID,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
 import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
@@ -245,7 +246,7 @@ export function buildHostPlatformProviders(parts: {
       syncStatusActionsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home),
         catalog: () => studioCatalog, attachments: () => studioAttachments, questions: () => pluginInteraction, trials: () => studioTrials,
-        installed: () => studioInstalled }),
+        installed: () => studioInstalled, warn: (event, error, fields) => hostLog.warn("plugin-studio", event, error, fields) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),

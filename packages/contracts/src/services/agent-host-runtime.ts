@@ -525,8 +525,10 @@ export interface AgentRuntimeAdapter {
   read(run: AgentRunRef): Promise<AgentRunView>;
   /** What the conversation's work had come to before a round (`AgentRunView.before`), for whoever shows what its commands came to. `read` leaves it out. */
   workBefore?(run: AgentRunView): Promise<AgentRunView["before"]>;
-  /** What another AI found as it looked over the work that ended with a round (`AgentRunView.second_look`), as it stands now. `read` leaves it out. */
-  secondLook?(run: AgentRunRef): Promise<AgentRunView["second_look"]>;
+  /** What another AI found as it looked over the work that ended with a round (`AgentRunView.second_look`), as it stands now. `read` leaves it out. `piece`: also where it is kept with an earlier round that this one went on from. */
+  secondLook?(run: AgentRunRef, piece?: true): Promise<AgentRunView["second_look"]>;
+  /** Holds what a round that was asked to review hands in (`AgentRoleDeclaration.reviews`) to what is there: why it does not stand, in words for the model, or how it is kept with the round. */
+  reviewed?(run: AgentRunRef, result: import("./agent-second-look.js").AgentReviewResult): Promise<string | { keep(): Promise<void> }>;
   /** Has another AI look over the work of a round that is over, as the person asks. Answers once it has begun; what it comes to is on the round's record. */
   lookOver?(run: AgentRunRef, looker: import("./agent-second-look.js").AgentLooker, wish: import("./agent-second-look.js").AgentLookWish, revoked?: AbortSignal): Promise<void>;
   /** Ends a look the person asked for. */

@@ -2,7 +2,7 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { WORK_EXECUTOR_TELLINGS, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentReviewWords, AgentRunRef, AgentSend, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedReview, AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentReviewWords, AgentRunRef, AgentSend, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { OutsideParts } from "./outside.js";
 import type { DispatchRole } from "./roles.js";
@@ -153,10 +153,15 @@ export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "ac
 
 type StartInput = Parameters<AgentDelegation["start"]>[0];
 
-/** What a part brought, as the scene knows it. `for_result` goes with its result to the round that takes it up. */
+/**
+ * What a part brought, as the scene knows it. `for_result` goes with its result to the round that takes it up. So does `review`, once its answer can be read:
+ * `review_prompt_id` names the instruction of the scene's own plugin that says there how to tell it.
+ */
 export interface DispatchFacts {
   readonly shown?: Pick<AgentDelegatedWork, "results" | "requirements">;
   readonly for_result?: Record<string, unknown>;
+  readonly review?: AgentDelegatedReview;
+  readonly review_prompt_id?: string;
 }
 
 /** A question of a sub-task the runtime itself runs under a round, held to the same rules as one of a part. */

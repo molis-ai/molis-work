@@ -4,6 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -749,4 +751,62 @@ test("a conversation the person wanted without automatic Skills stays without th
   const { work, rounds } = await b.ended(id, 3);
   const picks = await Promise.all(rounds.map(async round => (await b.adapter.read({ session_id: work.session_id!, run_id: round.run_id! })).frozen.auto_skills));
   assert.deepEqual(picks.map(auto => auto !== false), [false, false, true]);
+});
+
+test("what a part found as it reviewed stands under the answer it came back to, says which version that was, and is settled by the person there", { timeout: 90_000 }, async t => {
+  const finding = (line: number, problem: string) => ({ file: "button.css", line, problem, effect: "看不清。", evidence: "这一行写的是灰色。" }), opened: string[] = [], handed: string[] = [];
+  const b = await bench(t, { assistant: [said => { opened.push(said); return HAND; }, () => "请它看了。", said => { handed.push(said); return "先改两处。"; }, () => "好的。"],
+    maker: [() => ({ name: "submit-result", input: { files: ["button.css"], findings: [finding(1, "按钮是灰的。"), finding(2, "字太小。")], covered: "看了样式。", unverified: ["夜间模式"] } }), () => "有两处要改。"] }, { reviews: true });
+  await writeFile(join(b.home, "button.css"), "a { color: gray }\nb { font: 9px }\n");
+  const id = await b.say("按钮能交了吗？");
+  await b.allow(id);
+  const view = await b.ended(id, 2), part = view.delegated![0]!, [shown, ...more] = view.looks ?? [];
+  assert.deepEqual([shown!.run_id, shown!.work_id, shown!.by, more.length], [view.rounds.at(-1)!.run_id, part.work_id, { id: `plugin:${TAKER}`, title: "Workshop" }, 0]);
+  assert.deepEqual([shown!.look.review, shown!.look.files.map(one => one.path), shown!.look.findings.map(one => [one.problem, one.stands])], [{}, ["button.css"], [["按钮是灰的。", "left"], ["字太小。", "left"]]]);
+  // The AI that answers knows how much of it the person is shown, so as not to go through it again.
+  assert.match(handed[0]!.replaceAll("\\", ""), /"review":\{"left":2,"files":1,"unverified":\["夜间模式"\]\}/u);
+  // How to tell it comes with such a result alone: what every round opens with has no room for it.
+  const told = /looked over by another AI[^]*Each finding still left is listed for the person/u;
+  assert.deepEqual([told.test(opened[0]!), told.test(handed[0]!)], [false, true]);
+  // One is left as it is; changed by hand since, the record says so of the other.
+  await b.service.settleLook(id, { part_id: part.work_id, finding: shown!.look.findings[1]!.id, waived: true });
+  await writeFile(join(b.home, "button.css"), "a { color: blue }\n");
+  const now = (await b.read(id)).looks![0]!.look;
+  assert.deepEqual([now.findings.map(one => one.stands), now.changed_since], [["left", "waived"], ["button.css"]]);
+  await assert.rejects(b.service.settleLook(id, { part_id: "another", finding: shown!.look.findings[0]!.id, waived: true }), { code: "assistant.not_found" });
+  // It stays under the answer it came back to, whatever is said after it.
+  await b.say("谢谢", id);
+  const after = await b.ended(id, 3);
+  assert.equal(after.looks![0]!.run_id, view.rounds.at(-1)!.run_id);
+  // Of a round that is not shown nothing is said under another, and the page that has it brings it along.
+  const work = b.store.get("web-user", id), { delegations } = b.service;
+  assert.deepEqual(await delegations.looks(work, after.rounds.slice(-1)), []);
+  assert.deepEqual((await delegations.looks(work, after.rounds.slice(0, 2))).map(one => one.run_id), [view.rounds.at(-1)!.run_id]);
+});
+
+test("a round that reads what a part found by itself is told how much the person is shown of it, and it stands under that round's answer", { timeout: 90_000 }, async t => {
+  const finding = { file: "button.css", line: 1, problem: "按钮是灰的。", effect: "看不清。", evidence: "这一行写的是灰色。" }, read: string[] = [];
+  const b = await bench(t, { assistant: [() => HAND, () => ({ name: "check-delegated-work", input: { wait_seconds: 30 } }), said => { read.push(said); return "先改一处。"; }],
+    maker: [() => ({ name: "submit-result", input: { files: ["button.css"], findings: [finding], covered: "看了样式。", unverified: [] } }), () => "有一处要改。"] }, { reviews: true });
+  await writeFile(join(b.home, "button.css"), "a { color: gray }\n");
+  const id = await b.say("按钮能交了吗？");
+  await b.allow(id);
+  const view = await b.ended(id, 1);
+  assert.match(read[0]!.replaceAll("\\", ""), /"reply":"有一处要改。"[^]*"review":\{"left":1,"files":1,"unverified":\[\]\},"note":"Another AI looked over the code of this result/u);
+  assert.deepEqual(view.looks?.map(one => [one.run_id, one.look.findings.length]), [[view.rounds.at(-1)!.run_id, 1]]);
+});
+
+test("what a part found while the person went on about something else stands under the answer that was told of it", { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const b = await bench(t, { assistant: [() => HAND, () => "请它看了。", () => "今天晴。", () => "可以交了。"],
+    maker: [async () => { await held.promise; return { name: "submit-result", input: { files: ["button.css"], findings: [], covered: "看了样式。", unverified: [] } }; }, () => "没发现问题。"] }, { reviews: true });
+  await writeFile(join(b.home, "button.css"), "a { color: blue }\n");
+  const id = await b.say("按钮能交了吗？");
+  await b.allow(id);
+  await b.ended(id, 1).catch(() => undefined);
+  await b.say("今天天气怎么样？", id);
+  await until(async () => (await b.read(id)).rounds.length === 2 && (await b.read(id)).rounds[1]!.ended_at, "the talk about something else");
+  held.resolve();
+  const view = await b.ended(id, 3);
+  assert.deepEqual(view.looks?.map(one => one.run_id), [view.rounds.at(-1)!.run_id]);
 });

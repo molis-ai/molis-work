@@ -137,12 +137,8 @@ const issueNames: Readonly<Record<string, string>> = {
 };
 /** What an action goes by to the person; nobody is shown its id. */
 const actionName = ({ action }: { readonly action?: string }): string => action === undefined ? t("plugin-builder.page.proof.an-action") : t("common.punctuation.quoted", { value: action });
-function checks(one: StudioRequirementState, builds: StudioFacts["builds"]): string {
+function checks(one: StudioRequirementState): string {
   const note = (text: string) => `<span class="as-why">${esc(text)}</span>`;
-  if (one.carried_from) {
-    const from = builds.find(({ version }) => version === one.carried_from);
-    return from ? note(t("plugin-builder.page.proof.earlier", { at: dateArg(from.created_at, "month-day-time") })) : "";
-  }
   if (!one.verification) return "";
   const steps = one.verification.steps.map(step => {
     const status = t(step.ok ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
@@ -171,9 +167,9 @@ function checks(one: StudioRequirementState, builds: StudioFacts["builds"]): str
   return steps.join("");
 }
 
-function requirementLine(given: StudioRequirementState, { qa: { version }, builds }: Pick<StudioFacts, "qa" | "builds">): string {
+function requirementLine(given: StudioRequirementState, { qa: { version } }: Pick<StudioFacts, "qa">): string {
   const said = given.person?.version === version ? given.person : undefined, stuck = given.result === null || given.result === "failed" ? given.stuck : undefined, one = stuck ? { ...given, result: "failed" as const } : given;
-  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one, builds)}`,
+  return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one)}`,
     esc(one.result === null || said ? "" : stuck ? t("plugin-builder.page.checks.stuck", { count: stuck }) : t(RESULT[one.result])));
 }
 
@@ -196,8 +192,8 @@ function madeView(facts: StudioFacts): string {
     + (facts.qa.look === null && facts.qa.drawn.length ? line("made:drawn", glyph("circle-alert"), esc(t("plugin-builder.page.look.left", { count: facts.qa.drawn.length })), "", false) : "") + names("later", "circle", "plugin-builder.page.made.later", later) + "</ul>");
 }
 /** What was agreed, against what QA saw of this build: how many hold in one line, and which when it is opened. */
-const agreedView = ({ qa, builds }: StudioFacts): string => !qa.requirements.length ? "" : renderCollapsible({ className: "as-fold", attrs: { "data-reading-key": "agreed" },
-  summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, { qa, builds })).join("")}</ul>` });
+const agreedView = ({ qa }: StudioFacts): string => !qa.requirements.length ? "" : renderCollapsible({ className: "as-fold", attrs: { "data-reading-key": "agreed" },
+  summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, { qa })).join("")}</ul>` });
 
 /** What only the person can see: said once, with the two answers beside it. */
 function lookAtView({ installed, qa }: StudioFacts, { onTrial, answering }: PanelState): string {
@@ -212,9 +208,9 @@ function lookAtView({ installed, qa }: StudioFacts, { onTrial, answering }: Pane
 }
 
 /** What they found wrong in what they are trying, until another version is there: its answer is to have it changed. */
-function fixView({ qa, builds }: StudioFacts, { working, busy }: PanelState): string {
+function fixView({ qa }: StudioFacts, { working, busy }: PanelState): string {
   const wrong = foundWrong(qa);
-  return !wrong.length || working || busy === "sheet" ? "" : `<div ${key("fix")}><ul class="as-lines">${wrong.map(one => requirementLine(one, { qa, builds })).join("")}</ul>${buttons(press("fix", t("plugin-builder.page.update.mend"), { variant: "primary", size: "md", loading: busy === "fix" }))}</div>`;
+  return !wrong.length || working || busy === "sheet" ? "" : `<div ${key("fix")}><ul class="as-lines">${wrong.map(one => requirementLine(one, { qa })).join("")}</ul>${buttons(press("fix", t("plugin-builder.page.update.mend"), { variant: "primary", size: "md", loading: busy === "fix" }))}</div>`;
 }
 
 /** The last one that worked is not in use: what was found as it was tried in its place, or else how far it is, each thing said once on the screen. */
@@ -305,7 +301,7 @@ export function headView(facts: StudioFacts, state: PanelState): string {
   const previous = facts.qa.previous && !state.working ? `<p class="as-note" ${key("previous")}>${esc(t("plugin-builder.page.ready.previous"))}</p>` : "";
   return previous + standing(facts, state) + (stage === "make" || stage === "halted" && !facts.builds.length ? willView(facts) : stage === "halted" || stage === "ready" || stage === "trial" || stage === "kept" ? wrongView(facts) + (stage === "trial" ? lookAtView(facts, state) : "") + (stage === "trial" || stage === "kept" ? fixView(facts, state) : "") + madeView(facts) + agreedView(facts) : "");
 }
-const wrongView = ({ qa, builds }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, { qa, builds })).join("")}</ul>`; };
+const wrongView = ({ qa }: StudioFacts): string => { const bad = notDone(qa); return !bad.length ? "" : `<ul class="as-lines" ${key("bad")}>${bad.map(one => requirementLine(one, { qa })).join("")}</ul>`; };
 function standing(facts: StudioFacts, state: PanelState): string {
   const { stage, busy } = state, { plan } = facts.plan, now = state.working ? nowView(state.now) : "", place = `<div data-sheet ${key("sheet")}></div>`;
   const halted = state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>`;

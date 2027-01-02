@@ -116,11 +116,10 @@ export class PluginStudioRounds implements StudioAgentPort {
     await this.ports.ready();
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
-    bound.said = round.task;
     // Said while a round of theirs is on, it goes to that round, which takes it up after the step it is at. A round the team went on with by
     // itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
     const { on: running, latest } = round.session_id ? await this.#roundsOf(round.session_id) : {}, on = round.person ? running : undefined;
-    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) { bound.finished = round.finished; return on; } }
+    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) { bound.said = round.task; bound.finished = round.finished; return on; } }
     else if (on) {
       round.signal?.throwIfAborted();
       await round.beforeEffect?.();
@@ -130,6 +129,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...filesOf(round.files), ...(said ? { original_input: said } : {}) }, authority);
+    bound.said = round.task;
     bound.theirs = ref.run_id;
     // What is to happen at the end goes by who asked for the work last, from here on: a message that starts nothing leaves it as it was.
     bound.earlier = latest === undefined ? undefined : { key: roundDoneKey(latest), finished: bound.finished };

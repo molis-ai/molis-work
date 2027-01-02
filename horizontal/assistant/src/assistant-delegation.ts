@@ -1,16 +1,17 @@
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, lookLeft, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { Dispatches, eachRound, followUps, namesRole, openPart, replyIn, stopThere, theirOwn, workHanded, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers, type OutsideParts } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegatedReview, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, asksNobody, piecesOnce, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantPartInLine, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantPartInLine, type AssistantPartLook, type AssistantPartLookWord, type AssistantRound, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "@molis-ai/molis-work-service-notifications";
-import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
+import { ASSISTANT_DELEGATED_ROLE_ID, REVIEWED_RESULT_PROMPT_ID } from "./assistant-agent.js";
 import { assistantErrors, delegationError, handoffBlocked, savedFailure, whenThere } from "./assistant-errors.js";
 import type { DelegationEvent, HandBackEvent } from "./assistant-inputs.js";
 import { acceptanceSubjectOf, eventBehind } from "./assistant-line-actions.js";
@@ -243,10 +244,10 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     state: async (part, inspect) => ports.stateOf(await ports.host(), work(part), inspect),
     reply: async (part, attempt) => part.taken ? replyIn((await host()).adapter(RUNTIME), { session_id: part.session_id!, run_id: attempt }) : ports.replyOf(work(part), attempt),
     async facts(part) {
-      const child = work(part), platform_record = await readStanding(ports, child);
+      const child = work(part), platform_record = await readStanding(ports, child), review = await looked(part);
       const objects = store.relations.forWork(identity(child)).filter(row => row.relation === "result").map(row => ({ kind: row.object.kind, id: row.object.id, revision: row.object.revision }));
       return { shown: { ...(objects.length ? { results: objects } : {}), ...(platform_record ? { requirements: platform_record } : {}) },
-        for_result: { objects: objects.map(({ kind, id }) => ({ kind, id })), platform_record } };
+        for_result: { objects: objects.map(({ kind, id }) => ({ kind, id })), platform_record }, ...(review ? { review, review_prompt_id: REVIEWED_RESULT_PROMPT_ID } : {}) };
     },
     watch: (ids, changed) => store.onChange(id => { if (ids.includes(id)) changed(id); }),
     // Data already entrusted to this part, and the original instruction. A model may choose a passage, but cannot introduce a new source,
@@ -257,13 +258,19 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       ...store.rounds(handout.part_id).flatMap(round => round.written_by !== "assistant" ? [] : [{ key: "brief/" + round.run_id, text: round.text },
         ...round.materials.flatMap(item => item.kind === "text" && item.text ? [{ key: "material/" + round.run_id + "/" + item.material_id, text: item.text }] : [])])],
     answer: async (part, run, answer, assertBeforeStart, from) => { await ports.answer(part.id, { run_id: run.run_id, ...answer }, { assertBeforeStart }, undefined, from); },
-    latestRun: of => of.taken ? boards?.handouts.session(of.session_id!)?.rounds.at(-1)?.run_id : store.rounds(of.id, 1).at(-1)?.run_id,
+    latestRun,
     authority: async part => part.taken ? { assertBeforeDispatch: (await takers!.standing(part.space, part.taken.plugin_id)).assertCurrent } : ports.authority(work(part)),
     ...(ports.subtaskReports ? { readReport: (parent, ...range) => ports.subtaskReports!.read(work(parent), ...range) } : {}),
     callBack: (parent, run, id, input, assertCurrent) => ports.sdkSubtasks.command(parent.id, run.run_id, id, input, { beforeEffect: async () => assertCurrent(), assertCurrent }),
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
+  function latestRun(of: DispatchConversation): string | undefined { return of.taken ? boards?.handouts.session(of.session_id!)?.rounds.at(-1)?.run_id : store.rounds(of.id, 1).at(-1)?.run_id; }
+  /** That the person is shown what another AI found in it, and how much; and what nobody could establish, which is for the answer to say. The findings themselves are in no AI's hands but the one that is to put them right. */
+  async function looked(part: DispatchConversation): Promise<AgentDelegatedReview | undefined> {
+    const run_id = latestRun(part), look = part.session_id && run_id ? await (await host()).adapter(RUNTIME).secondLook?.({ session_id: part.session_id, run_id }, true).catch(() => undefined) : undefined;
+    return shownLook(look) ? { left: lookLeft(look).length, files: look!.files.length, unverified: look!.unverified } : undefined;
+  }
   function givenText(from: string, at: string) { return givenAt(ports, from, at); }
   /** What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent. */
   async function givenTo(part: DispatchConversation, original: AgentHandoutOriginal | undefined): Promise<AssistantMaterial[]> {
@@ -280,6 +287,9 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     return carriedIn(store, actorId, child, standing, { session_id, runtime_session_id });
   }
 }
+
+/** What is shown where a part came back: a review the person had asked for, whatever it came to, and of another look what is still left. */
+const shownLook = (look: AgentSecondLook | undefined) => look !== undefined && (look.review !== undefined || lookLeft(look).length > 0);
 
 /** The Assistant's works as they hand parts out, and what only the Assistant adds to it: how a page shows them, requirements, and taking back. */
 export class AssistantDelegations {
@@ -410,6 +420,33 @@ export class AssistantDelegations {
         ...(steps.length ? { steps: steps.map(step => ({ task_id: step.node_id, session_id: step.session_id! })) } : {}), ...(part.taken_back ? { taken_back: true } : {}),
         ...(child.serves?.length ? { serves: child.serves.map(one => ({ ...one })) } : {}), ...(child.line_event ? { line_event: true as const } : {}) }];
     });
+  }
+
+  /**
+   * What another AI found in the parts of `work`, each with the one of `rounds` its result came back to, as the record of what each round was told says. Of a result
+   * that came back to another round, or to none yet, nothing is said here, and its record is not read.
+   */
+  async looks(work: StoredWork, rounds: readonly Pick<AssistantRound, "run_id">[]): Promise<AssistantPartLook[]> {
+    const adapter = (await this.ports.host()).adapter(RUNTIME), { secondLook } = adapter;
+    if (!secondLook || !work.session_id || !rounds.length) return [];
+    const of = conversationOf(work), parts = await this.dispatches.parts(of), told = parts.length ? adapter.collaboration?.boards?.handouts.told(work.session_id) ?? [] : [], shown = new Set(rounds.map(one => one.run_id));
+    // What the latest round read by itself is on the record only as the next begins.
+    const latest = parts.length ? await this.dispatches.returns.latest(of) : null, itself = latest?.activity.flatMap(step => step.read_delegated_runs ?? []) ?? [];
+    const cameTo = (ended: string) => told.flatMap(one => one.read?.delivered.includes(ended) ? [one.read.run_id] : one.delivered.includes(ended) && one.run_id ? [one.run_id] : [])[0] ?? (itself.includes(ended) ? latest!.ref.run_id : undefined);
+    const found = await Promise.all(parts.flatMap(({ part, steps }) => part.taken_back || !part.session_id ? [] : steps.flatMap(({ attempt_run }) => {
+      const run_id = attempt_run && cameTo(attempt_run);
+      return !run_id || !shown.has(run_id) ? [] : [(async (): Promise<AssistantPartLook[]> => {
+        const look = await secondLook({ session_id: part.session_id!, run_id: attempt_run! }, true).catch(() => undefined), by = part.taken && this.ports.pluginTitle?.(part.taken.plugin_id);
+        return shownLook(look) ? [{ run_id, work_id: part.id, ...(by ? { by: { id: `plugin:${part.taken!.plugin_id}`, title: by } } : {}), look: look! }] : [];
+      })()];
+    })));
+    return found.flat();
+  }
+  /** The person leaves one of these findings as it is, or takes it up again. */
+  async settleLook(work: StoredWork, { part_id, finding, waived }: AssistantPartLookWord): Promise<void> {
+    const part = (await this.dispatches.parts(conversationOf(work))).find(one => one.part.id === part_id && !one.part.taken_back)?.part, run_id = part && this.dispatches.scene.latestRun(part);
+    if (!part?.session_id || !run_id || typeof finding !== "string" || typeof waived !== "boolean") throw assistantErrors.not_found("No such finding", { key: "common.error.invalid" });
+    await (await this.ports.host()).adapter(RUNTIME).settleFinding?.({ session_id: part.session_id, run_id }, finding, waived);
   }
 
   /** What `work` handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */

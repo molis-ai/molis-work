@@ -32,6 +32,41 @@
     "common.outcomes.failed": "Failed. Some changes may have taken effect.",
     "common.outcomes.not-dispatched": "Action not sent",
     "common.outcomes.none": "No actions that modify content were recorded. The task may still be incomplete.",
+    "common.look.at": "{file} line {line}",
+    "common.look.by-running": "Shown by a run",
+    "common.look.by-reading": "Found by reading",
+    "common.look.read-so": "Found by reading: {evidence}",
+    "common.look.leave": "Leave it",
+    "common.look.unleave": "Fix it after all",
+    "common.look.angle.logic": "Logic",
+    "common.look.angle.rules": "Project rules",
+    "common.look.angle.past": "History",
+    "common.look.angle.quiet": "Silent failures",
+    "common.look.angle.tests": "Do the tests test",
+    "common.look.angle.types": "Types and comments",
+    "common.look.angle.plain": "Could it be simpler",
+    "common.look.angle.safe": "Security",
+    "common.look.angle.structure": "Structure",
+    "common.look.files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file",
+        "other": "{count} files"
+      }
+    },
+    "common.look.changed-since": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file changed since",
+        "other": "{count} files changed since"
+      }
+    },
+    "common.look.version": "Read the code as of {time}: {files}",
+    "common.look.version-uncommitted": "Read the changes as of {time}: {files}, not committed",
+    "common.look.version-committed": "Read the code as of {time}: {files}, all committed",
+    "common.look.fix-findings": "This is what another AI wrote when it reviewed the changes, not something I wrote:",
+    "common.look.says": "the review says “{problem}”",
+    "common.look.unverified": "Not verified: {items}.",
     "common.reading.join": "{a}, {b}",
     "common.reading.how": "View details",
     "common.reading.waiting": "Waiting for your decision",
@@ -304,6 +339,15 @@
     "workbench.assistant-reading.look-named": "Quick preview: {title}",
     "workbench.assistant-reading.no-look": "Can’t open this right now. It may have been deleted, or you may lack access.",
     "workbench.assistant-reading.no-more": "No other actions right now",
+    "workbench.assistant-look.fix": "Have {plugin} fix it",
+    "workbench.assistant-look.fix-said": "Have {plugin} put this right: {what}.",
+    "workbench.assistant-look.found": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} thing the review found",
+        "other": "{count} things the review found"
+      }
+    },
     "workbench.assistant-reading.undo-created": "Undo creation",
     "workbench.assistant-reading.undo-updated": "Undo this edit",
     "workbench.assistant-reading.library": "Conversation materials",
@@ -14806,7 +14850,7 @@
     "workbench.package-install-card.into-your-own-space": "Into My Workbench",
     "workbench.package-install-card.agree-and-try": "Agree and start trying",
     "workbench.package-install-card.not-trying-now": "Not now",
-    "workbench.package-install-card.trial-renews": "During the trial, updates you request apply automatically when ready. Any new permission will ask for your approval first.",
+    "workbench.package-install-card.trial-renews": "During the trial, updates you request apply automatically when ready. Updates that need new permissions or show differences with your existing data will ask for your approval first.",
     "workbench.package-install-card.trial-ends": "This replaces the plugin you’re trying and ends the trial. You’ll confirm every new version after that.",
     "workbench.package-install-card.trial-started": "Trial started",
     "workbench.package-install-card.trial-started-note": "It’s ready in My Workbench, and your data will be kept.",
@@ -15654,6 +15698,7 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title": "Save a message draft",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title": "Continue in a new chat",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title": "Check the handoff result",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-look_settle.title": "Leave a review finding as it is, or take it up again",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-question_draft.title": "Save a draft answer",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-recovery.title": "Close an interrupted turn",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-rename.title": "Rename work",

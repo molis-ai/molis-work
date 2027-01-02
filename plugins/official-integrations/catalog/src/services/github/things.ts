@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderItem, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMessageDeclaration, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorMessage } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { isRecord, objectSchema, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, nullableSchema, objectSchema, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { accountFetch } from "../../account-fetch.js";
 import { closed, readPost } from "../../catalog-entry.js";
 import { str, stringSchema as text } from "../action-helpers.js";
@@ -154,7 +154,7 @@ const releaseReader = reader("github_release", "github.release.context", "GitHub
     return { title: release ? now.title : name, revision: now.revision, content: release ? parts(`The latest release of ${name}: ${said(release, "tagName")}${yes(release, "isPrerelease") ? " (a pre-release)" : ""}, published ${now.at}`, said(release, "description")) : `${name} has released nothing yet.` };
   });
 
-const THREAD = objectSchema({ id: str, reason: text, updated_at: str, subject: objectSchema({ title: str, type: text, latest_comment_url: { type: ["string", "null"] } }, ["title", "type"]), repository: objectSchema({ full_name: str }) });
+const THREAD = objectSchema({ id: str, reason: text, updated_at: str, subject: objectSchema({ title: str, type: text, latest_comment_url: nullableSchema(text) }, ["title", "type"]), repository: objectSchema({ full_name: str }) });
 const GITHUB_API = "https://api.github.com";
 const notificationReader = serviceSubject("github.notification.context", "github_notification", {
   title: "GitHub · Read a notification as text", description: "Read one notification of the account: what it is about, why the person gets it (such as review_requested, mention or assign) and the latest comment there. Its subject id is <account>:<id of the notification>, with the connection id of the GitHub account.",
@@ -163,7 +163,7 @@ const notificationReader = serviceSubject("github.notification.context", "github
   if (!/^\d{1,20}$/u.test(name)) return refuse("not_found");
   const headers = { accept: "application/vnd.github+json" }, { data: { reason, updated_at, subject, repository } } = await request(`/notifications/threads/${name}`, { headers, response: THREAD });
   const from = subject.latest_comment_url, path = typeof from === "string" && from.startsWith(`${GITHUB_API}/repos/`) ? from.slice(GITHUB_API.length) : undefined;
-  const latest = path === undefined ? undefined : await request(path, { headers, response: objectSchema({ body: { type: ["string", "null"] }, user: { anyOf: [objectSchema({ login: text }), { type: "null" }] } }, []) })
+  const latest = path === undefined ? undefined : await request(path, { headers, response: objectSchema({ body: nullableSchema(text), user: nullableSchema(objectSchema({ login: text })) }, []) })
     // What is private is not shown to an account that may only read notifications.
     .catch((error: unknown) => { if (error instanceof ActionError && (error.kind === "not_found" || error.kind === "forbidden")) return null; throw error; });
   return { title: `${repository.full_name} · ${subject.title}`, revision: updated_at, content: parts(`${subject.type} in ${repository.full_name}: ${subject.title}`, `Why it was sent: ${reason}`,

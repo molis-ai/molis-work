@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assistantServiceFor, existingPartitionPluginHost, PREINSTALLED_LIST, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
@@ -34,14 +35,19 @@ test("S-97 120-4 the conversation goes on once the checks of a pull request all 
   await c.say("CI 过了就帮我写发布说明。");
   await c.stands(1, "waiting");
   // The person keeps the plugin from its accounts, or from GitHub, in this project: nothing is asked, though it may in their own space. The wait stands.
-  const { service: permissions } = c.f.host.permissions!, sent = c.github.asked.length, person = { principal: { kind: "human", entry: "workbench" }, project_id: c.project.project_id } as never;
+  const { service: permissions } = c.f.host.permissions!, sent = c.github.asked.length;
+  const says = async (partitionId: string, name: string, answer: "deny" | null) => { await permissions.setAnswer({ principal: { kind: "human", entry: "workbench" }, project_id: partitionId } as never, { scope: { kind: "partition", partitionId }, subjectKey: `plugin:${GITHUB}`, capability: `service:${name}`, answer }); };
   for (const name of ["connections:use", "network:github.com"]) {
-    const says = async (answer: "deny" | null) => { await permissions.setAnswer(person, { scope: { kind: "partition", partitionId: c.project.project_id }, subjectKey: `plugin:${GITHUB}`, capability: `service:${name}`, answer }); };
-    await says("deny");
+    await says(c.project.project_id, name, "deny");
     await c.hear();
     assert.equal(c.github.asked.length, sent, name);
-    await says(null);
+    await says(c.project.project_id, name, null);
   }
+  // Kept from them in their own space alone, it is asked in the project.
+  await says(PERSONAL_SPACE_PROJECT_ID, "connections:use", "deny");
+  await c.hear();
+  assert.equal(c.github.asked.length, sent + 1);
+  await says(PERSONAL_SPACE_PROJECT_ID, "connections:use", null);
   assert.equal((await c.waits()).length, 1);
   // All passed, and a new commit is pushed before anybody took that up: it counts anew.
   c.github.checks = { oid: "a1", counts: [{ state: "SUCCESS", count: 4 }] };

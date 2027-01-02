@@ -383,7 +383,7 @@ export function goalVerifier(deps: {
   /** The person's own words opened this round. */
   asked(run: string): boolean;
   /** Tells the round what the records still show of its changes (`unsettledNow`), each thing once. Whether there was anything to tell. */
-  tellUnsettled(session: string, run: string): Promise<boolean>;
+  tellUnsettled(session: string, run: string, signal: AbortSignal): Promise<boolean>;
   runtimeId: string;
 }): Verifier {
   const standing = standingOf(deps);
@@ -391,7 +391,7 @@ export function goalVerifier(deps: {
     const { status, waits } = await standing(input), { session, run, board } = input;
     const ends = status === "met" || status === "park" && !waits;
     // Parked, the round takes up what it was told if it has a turn left for it, and otherwise ends as it would have.
-    return ends && !(board && workGoesOn(board, session.id, run.id)) && await deps.tellUnsettled(session.id, run.id) ? { status: "park" } : { status };
+    return ends && !(board && workGoesOn(board, session.id, run.id)) && await deps.tellUnsettled(session.id, run.id, input.signal) ? { status: "park" } : { status };
   };
 }
 

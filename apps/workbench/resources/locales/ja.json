@@ -3720,6 +3720,7 @@
     "common.agent.note.reminder-document": "「{path}」の末尾への追記が {count} 回続いたため、整理が必要か確認するよう AI に伝えました",
     "common.agent.note.reminder-structure": "プロジェクトの構成が変更されました（{path}）。確認するよう AI に伝えました",
     "common.agent.note.reminder-place": "新しい場所「{path}」に変更が及びました。この手順の範囲内か確認するよう AI に伝えました",
+    "common.agent.note.second-look": "別の AI が変更を確認し、{count} 件見つけて AI に対応を任せました",
     "common.agent.note.unsettled": "完了する前に未対応の点が残っていたため、対応するよう AI に伝えました：",
     "common.agent.note.unsettled-unchecked": "変更後、コマンドの実行もチェックも行われていません",
     "common.agent.note.unsettled-command": "「{command}」は成功しませんでした",

@@ -831,15 +831,21 @@ test("without a task beside it, a low window gives the card its room too, and ke
     ? reply([undefined, write(LONG_NOTE)], NOTE_REPLY) : reply(undefined, "写好了。"));
   if (!page) return;
   const { evaluate, waitFor, click, command, sessionId, height } = page;
-  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 740, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await waitFor(WHOLE, 30_000);
-  // Following the short reply below the card must not scroll the card's top out of view.
-  await waitFor(AT_REPLY, 15_000);
-  assert.equal(await evaluate(WHOLE), true, "the entire card stays visible at the latest reply");
-  assert.ok(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= document.querySelector('.immersive-titlebar').getBoundingClientRect().bottom"));
+  const seeCard = async (width: number, viewHeight: number) => {
+    await command("Emulation.setDeviceMetricsOverride", { width, height: viewHeight, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
+    await waitFor(WHOLE, 30_000);
+    // Following the short reply below the card must not scroll the card's top out of view.
+    await waitFor(AT_REPLY, 15_000);
+    assert.equal(await evaluate(WHOLE), true, "the entire card stays visible at the latest reply");
+    assert.ok(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= document.querySelector('.immersive-titlebar').getBoundingClientRect().bottom"));
+  };
+  await seeCard(1440, 740);
   assert.equal(await evaluate("document.querySelector('[data-with-board]')"), null);
   const tall = await height(), above = await evaluate<number>("innerHeight * .62");
   assert.ok(tall > above, `${tall} > ${above}`);
+  // In a narrow window the tools have their own row above the input.
+  await seeCard(390, 844);
+  await seeCard(1440, 740);
   await talkWheel(page, -40);
   assert.equal(await height(), tall, "the room stays while the card does");
   await click(STEP);

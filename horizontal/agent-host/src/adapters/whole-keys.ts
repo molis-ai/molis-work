@@ -23,8 +23,10 @@ export function keptStart(text: string, characters: number): string {
 
 /** The opening line of a private key that is never closed. Nothing says where such a one ends, so the copy takes all that follows for the key. */
 const OPENED = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*-----END [A-Z0-9 ]*PRIVATE KEY-----)/gu;
-/** The key itself where one follows that line: every line with a long run of its letters, a few others at most before each (its headers, a log's own), and as many after the last, for the short one it ends with is among them. A long name or path is no such run. */
-const KEY_LINES = /^(?:(?:[^\n]*\n){0,4}?[^\n]*(?:[A-Za-z0-9+/]{60}|(?=[A-Za-z+]{0,23}[0-9])[A-Za-z0-9+]{24})[^\n]*(?:\n|$))+(?:[^\n]*\n){0,3}[^\n]*/u;
+/** A run of a key's letters, a capital and a digit among them, which a hash, a path or a name of that length seldom has. */
+const RUN = String.raw`(?:(?=[A-Za-z+/]{0,59}[0-9])(?=[a-z0-9+/]{0,59}[A-Z])[A-Za-z0-9+/]{60}|(?=[A-Za-z+]{0,23}[0-9])(?=[a-z0-9+]{0,23}[A-Z])[A-Za-z0-9+]{24})`;
+/** The key itself where one follows that line: every line with such a run, a few others at most before each (its headers, a log's own), and as many after the last, for the short one it ends with is among them. */
+const KEY_LINES = new RegExp(String.raw`^(?:(?:[^\n]*\n){0,4}?[^\n]*${RUN}[^\n]*(?:\n|$))+(?:[^\n]*\n){0,3}[^\n]*`, "u");
 
 /** The end of `text`, marked as cut. Of a private key that is never closed only its own lines are left out: an output that merely names the first of them is still read to its end. */
 export function keptEnd(text: string, limit: number): string {

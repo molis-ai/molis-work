@@ -60,6 +60,7 @@ import { handlePlacementHttp } from "./placement-actions.js";
 import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { handlePluginContextSettingsHttp } from "./plugin-context-settings-http.js";
 import { handlePluginConsentSettingsHttp, handleDirectoryGrantHttp, handlePluginPermissionSettingsHttp, handlePluginTrustHttp } from "./plugin-page-install-http.js";
+import { handlePluginDataHttp } from "./plugin-data-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import { isPluginEventManagementPath } from "./plugin-stage-data-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
@@ -513,8 +514,8 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "materials", handle: ({ request, response, url, localHost, hostReference }) =>
     handleMaterialsHttp(request, response, url, { localHost, projectRef: hostReference }) },
   // A project's plugins: what is installed with what it asked for, installing a package, taking an agreement back (ac-trust T7), as the person.
-  { id: "plugin-trust", handle: ({ request, response, url, localHost, hostReference }) =>
-    handleSkillSettingsHttp(request, response, url, localHost, hostReference).then(handled => handled || handlePluginTrustHttp(request, response, url, { localHost, projectRef: hostReference })) },
+  { id: "plugin-trust", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
+    handleSkillSettingsHttp(request, response, url, localHost, hostReference).then(async handled => handled || await handlePluginDataHttp(request, response, url, { localHost, home: serverOptions.homeDirectory }) || handlePluginTrustHttp(request, response, url, { localHost, projectRef: hostReference })) },
   // The 「能力包」 page (specs/archive/capability-pack §4.7, §4.9): the kit, its exports and prompt edits brought back, as the person in this project.
   { id: "kit", handle: ({ request, response, url, localHost, hostReference }) => handleKitSettingsHttp(request, response, url, localHost, hostReference) },
   // The project's guidance in its settings (specs/plugin-equal-standing/contract-design.md §9), as the person.

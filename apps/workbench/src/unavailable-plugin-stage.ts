@@ -77,7 +77,7 @@ export function renderUnavailablePluginStatus(stage: UnavailablePluginStage,
   if (stage.packageRepair) return renderPackageRepair(stage, stage.packageRepair, announce);
   if (stage.upgrade) return renderOwnerUnavailableCard(stage.upgrade, announce);
   if (stage.status === "starting") return `<div class="mw-empty" role="status" aria-busy="true"><h2>${escapeHtml(uiText.text("workbench.unavailable-plugin-stage.plugin-starting", { plugin: stage.label }))}</h2><p>${escapeHtml(stage.reason)}</p></div>`;
-  return `<div class="mw-empty"${announce ? ' role="alert"' : ""}><h2>${escapeHtml(uiText.text("workbench.unavailable-plugin-stage.plugin-unavailable", { plugin: stage.label }))}</h2><p>${escapeHtml(stage.reason)}</p>${stage.scope === "home" ? homeHint(stage, readText) : stage.goes_back && !stage.restart ? "" : projectHint(stage, readText)}${wayBack(stage)}</div>`;
+  return `<div class="mw-empty"${announce ? ' role="alert"' : ""}><h2>${escapeHtml(uiText.text("workbench.unavailable-plugin-stage.plugin-unavailable", { plugin: stage.label }))}</h2><p>${escapeHtml(stage.reason)}</p>${stage.scope === "home" ? homeHint(stage, readText) : stage.goes_back && !stage.restart ? "" : projectHint(stage, readText)}${wayBack(stage)}${takeOut(stage)}</div>`;
 }
 
 export function renderUnavailablePluginStage(stage: UnavailablePluginStage,
@@ -98,6 +98,9 @@ function projectHint(stage: UnavailablePluginStage, _L: (text: string, values?: 
   return `<p>${escapeHtml(uiText.text("workbench.unavailable-plugin-stage.check-plugin-status-then-reopen"))}</p>${status}${restart}`;
 }
 
+/** Nothing of the plugin has to run for the person to have what they keep in it. */
+const takeOut = ({ scope, packageRepair, plugin_id = packageRepair?.plugin_id }: UnavailablePluginStage): string => scope !== "project" || !plugin_id ? "" : `<div data-take-out="${escapeHtml(plugin_id)}"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button">${escapeHtml(uiText.text("workbench.plugin-data.export-first"))}</button><p role="alert" hidden></p></div>`;
+
 /** The installed version does not start. Nothing goes back by itself (decision 70): the way is here, and what it does is asked where it is pressed. */
 const wayBack = ({ goes_back }: UnavailablePluginStage): string => !goes_back ? "" : `<div data-go-back="${escapeHtml(JSON.stringify(goes_back))}"><p>${escapeHtml(uiText.text("workbench.plugin-update.down-note"))}</p>`
   + `<button class="mw-btn mw-btn--primary" type="button">${escapeHtml(uiText.text("workbench.plugin-update.restore"))}</button><p role="alert" hidden></p></div>`;
@@ -112,5 +115,5 @@ function renderPackageRepair(stage: UnavailablePluginStage, repair: NonNullable<
       ${label}<button class="mw-btn mw-btn--primary" type="submit">${escapeHtml(uiText.text("workbench.unavailable-plugin-stage.restore-version"))}</button>
       <a class="mw-btn mw-btn--secondary" href="${escapeHtml(uninstallHref)}">${escapeHtml(uiText.text("workbench.unavailable-plugin-stage.uninstall"))}</a>
       <p role="status" hidden></p>
-    </form></div>`;
+    </form>${takeOut(stage)}</div>`;
 }

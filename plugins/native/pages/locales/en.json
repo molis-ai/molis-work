@@ -376,6 +376,7 @@
     "pages.folder.unfiled": "Unfiled",
     "pages.goal.attach": "Link to goal",
     "pages.goal.none": "Not linked",
+    "pages.goal.unread": "Goals can’t be read right now",
     "pages.generate.appendix.heading": "Sources and scope of excerpts",
     "pages.generate.appendix.lead": "Below are the original materials used for this draft. Summarizing them doesn’t change their source status.",
     "pages.generate.appendix.material": "Material {index}: {title}",

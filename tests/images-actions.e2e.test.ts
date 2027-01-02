@@ -15,11 +15,17 @@ import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js
 const chrome = sharedGoalChrome();
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { removeImageService, saveImageService } from "./fixtures/image-services.js";
+import { IMAGE_PNG } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 /** The picker's value for a model. */
 const optionOf = (model: { provider_id: string; model_id: string }) => JSON.stringify([model.provider_id, model.model_id]);
 // SYS-15-B1 / SYS-15-V2: accepted background generation, visible pixels and a real browser download.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+const refreshImages = async (click: (selector: string) => Promise<unknown>, view: "page" | "workspace") => {
+  await click(`#images-${view}-more-button`);
+  await click(`#images-${view}-more [data-images-refresh]`);
+};
 
 test("Images returns focus to New after leaving the composer with Enter", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
@@ -44,7 +50,7 @@ test("Images returns focus to New after leaving the composer with Enter", { time
   await waitFor("document.querySelector('[data-images-new]').checkVisibility() && !document.querySelector('[data-images-prompt]').checkVisibility()");
   assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images-new]:focus-visible')"), true);
   await key("Tab", true);
-  assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images=directory] [data-images-refresh]')"), true);
+  assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images=directory] [data-mw-open-directory]')"), true);
   await key("Tab");
   await key("Enter");
   await waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
@@ -54,8 +60,10 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
+  const compare = width === 390 && locale === "zh";
+  const pictures = compare ? [PNG, IMAGE_PNG] : [PNG];
   let calls = 0;
-  const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
+  const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: pictures.map(b64_json => ({ b64_json })) })); });
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
   // The destination shows the person's project name verbatim, including the demo project's Chinese name.
@@ -99,19 +107,19 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const pick = (model: { provider_id: string; model_id: string }) => evaluate(`(() => { const select = document.querySelector('[data-images-model]'); select.value = ${JSON.stringify(optionOf(model))}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   // What the person sees: the picker's own label.
   const picked = () => evaluate<string>("document.querySelector('[data-images-model-field] [data-mw-select-label]').textContent");
-  await click("[data-images-refresh]"); await click("[data-images-new]");
+  await refreshImages(click, "page"); await click("[data-images-new]");
   await waitFor("document.querySelectorAll('[data-images-model] option').length === 2");
   await input("[data-images-prompt]", "雨后树叶上的水珠");
   await pick(chosen.model);
   await waitFor("!document.querySelector('[data-images-generate]').disabled");
   // The key is signed out while the page is open: the pick stays, says so, and nothing can be sent.
   withConnectorConnections(homeDirectory, store => store.disconnect(chosen.account));
-  await click("[data-images-workspace] [data-images-refresh]");
+  await refreshImages(click, "workspace");
   await waitFor("document.querySelector('[data-images-generate]').disabled && document.querySelector('[data-images-model-unavailable]').checkVisibility()");
   assert.match(await picked(), /当前生图服务/);
   await screenshot("revoked");
   // The service is taken away: its place in the picker says so, and no other service is picked instead.
-  await removeImageService(homeDirectory, chosen.model.provider_id); await click("[data-images-workspace] [data-images-refresh]");
+  await removeImageService(homeDirectory, chosen.model.provider_id); await refreshImages(click, "workspace");
   await waitFor("document.querySelector('[data-images-model-gone]') && document.querySelector('[data-images-generate]').disabled");
   assert.equal(await evaluate("document.querySelector('[data-images-model-unavailable]').checkVisibility()"), false, "a service that is gone has no key to look at");
   assert.match(await picked(), locale === "en" ? /The selected image model is no longer available/ : /所选的生图模型已移除或不可用/);
@@ -128,37 +136,100 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-images=workbench]').textContent"), /images\.(?:compose|service|history|account|result|status|error)\./);
   const downloads = join(homeDirectory, "image-downloads"); await mkdir(downloads);
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-  await click("[data-images-result] a[download]");
+  if (compare) {
+    await click(".images-frames button:nth-child(2)");
+    await waitFor("document.querySelector('[data-images-enlarge] img')?.naturalWidth > 0 && document.querySelectorAll('[data-images-enlarge]').length === 1");
+    const record = (await api("GET", "/jobs")).items[0];
+    assert.equal(await evaluate("document.querySelector('[data-images-enlarge]').dataset.imagesEnlarge"), record.images[1].id);
+    assert.equal(await evaluate("document.querySelector('[data-images-shelf]').dataset.imagesShelf"), record.images[1].id);
+    await refreshImages(click, "workspace");
+    await waitFor("document.querySelector('.images-frames button:nth-child(2)').getAttribute('aria-pressed') === 'true'");
+  }
+  await click("[data-images-workspace] .plugin-stage-detail-bar a[download]");
   const deadline = Date.now() + 4000;
   let bytes: Buffer | undefined;
   while (!bytes?.length) {
-    try { bytes = await readFile(join(downloads, "雨后树叶上的水珠.png")); }
+    try { bytes = await readFile(join(downloads, compare ? "雨后树叶上的水珠 2.png" : "雨后树叶上的水珠.png")); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     if (!bytes?.length) { if (Date.now() > deadline) throw new Error("Image download missing"); await new Promise(resolve => setTimeout(resolve, 50)); }
   }
-  assert.deepEqual(bytes, Buffer.from(PNG, "base64"));
+  assert.deepEqual(bytes, Buffer.from(compare ? IMAGE_PNG : PNG, "base64"));
+  if (compare) {
+    await click(".images-frames button:nth-child(2)");
+    for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 }, sessionId);
+    await waitFor("document.activeElement.matches('.images-frames button:first-child[aria-pressed=true]')");
+    await click(".images-frames button:nth-child(2)");
+    await click("[data-images-reuse]");
+    await waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === '雨后树叶上的水珠'");
+    await click("[data-images-back]");
+    await waitFor("document.querySelector('[data-images-enlarge] img')?.naturalWidth > 0");
+    assert.equal(await evaluate("document.querySelector('.images-frames button:nth-child(2)').getAttribute('aria-pressed')"), "true");
+    await browser.setViewport(320, 844, true);
+    await command("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
+    await waitFor("innerWidth <= 320 && matchMedia('(pointer:coarse)').matches");
+    assert.equal(await evaluate(`(() => {
+      const controls = ['[data-images-back]', '[data-images-reuse]', 'a[download]', '[data-images-shelf]', '#images-workspace-more-button'];
+      const rects = controls.map(selector => document.querySelector(selector).getBoundingClientRect());
+      return rects.every(r => r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth
+        && Math.abs(r.top - rects[0].top) < 1);
+    })()`), true, "all five controls stay on one line with full touch targets");
+    await click("[data-images-shelf]");
+    await waitFor("document.querySelector('[data-images-shelf]').disabled && document.querySelector('[data-images-shelf]').classList.contains('mw-btn--ghost')");
+    await click(".images-frames button:first-child");
+    assert.equal(await evaluate("document.querySelector('[data-images-shelf]').disabled"), false, "saving one image leaves the other available");
+    await browser.setViewport(width, 844, true);
+    await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+    assert.equal(calls, 1, "switching and reusing a description do not generate another image");
+  }
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await screenshot("result");
   // The last model disappears with the result open. Nothing is submitted or reused to get back to settings.
   const visibleSettings = () => evaluate<number>(`[...document.querySelectorAll('a[href="/settings/models"]')].filter(link => link.checkVisibility()).length`);
   await removeImageService(homeDirectory, backup.model.provider_id);
-  await click("[data-images-workspace] [data-images-refresh]");
+  await refreshImages(click, "workspace");
   await waitFor("!document.querySelector('[data-images-model-empty]').hidden && document.querySelector('[data-images-result] img')?.checkVisibility()");
+  await click("#images-workspace-more-button");
   assert.equal(await visibleSettings(), 1, "settings stay reachable from the result after refreshing the model list");
+  await click("#images-workspace-more-button");
   await click("[data-images-back]");
   await click("[data-images-new]");
   await waitFor("document.querySelector('[data-images-model-empty] a')?.checkVisibility()");
   assert.equal(await visibleSettings(), 1, "the empty composer has a single settings link");
   await input("[data-images-prompt]", "New draft");
   await click("[data-images-back]");
+  if (compare) {
+    await browser.setViewport(320, 844, true);
+    await waitFor("innerWidth <= 320 && document.querySelector('[data-images-job] img')?.naturalWidth > 0");
+    // Break only the preview. The count and the original pictures must remain available.
+    await evaluate("document.querySelector('[data-images-job] img').src = 'data:image/png;base64,AAAA'");
+    await waitFor("document.querySelector('.images-thumb-error')?.checkVisibility()");
+    assert.equal(await evaluate(`(() => {
+      const error = document.querySelector('.images-thumb-error'), count = document.querySelector('.images-batch');
+      const preview = error.parentElement.getBoundingClientRect(), badge = count.getBoundingClientRect();
+      return count.checkVisibility() && count.innerText.trim() === '2'
+        && error.getBoundingClientRect().bottom <= badge.top && badge.bottom <= preview.bottom
+        && preview.right <= error.closest('[data-images-job]').getBoundingClientRect().right;
+    })()`), true, "the preview error and picture count fit on separate lines");
+    await browser.setViewport(width, 844, true);
+  }
   await click("[data-images-job]");
-  await waitFor("document.querySelector('[data-images-result] img')?.checkVisibility()");
+  await waitFor("document.querySelector('[data-images-result] img')?.checkVisibility() && document.querySelector('[data-images-enlarge] img')?.naturalWidth > 0");
+  await click("#images-workspace-more-button");
   assert.equal(await visibleSettings(), 1, "the history result has its own settings link");
+  await click("#images-workspace-more-button");
   await click("[data-images-back]");
   await click("[data-images-new]");
   await waitFor("document.querySelector('[data-images-prompt]')?.checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "New draft");
   assert.equal(await visibleSettings(), 1);
+  if (compare) {
+    await click("[data-images-back]");
+    await click("[data-images-job]");
+    await click("#images-workspace-more-button");
+    await click("[data-images-delete-job]");
+    await click("dialog[data-page-dialog=confirm] button[type=submit]");
+    await waitFor("!document.querySelector('[data-images-job]') && document.hasFocus() && document.activeElement.matches('[data-images-new]')");
+  }
   assert.equal(calls, 1);
 });
 
@@ -185,7 +256,7 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
   await clientReady();
   await waitFor("document.querySelector('[data-images-history-empty] strong') && typeof molisWorkControlHeaders === 'function'");
   await saveImageService(homeDirectory, { name: "当前生图服务", base_url: `${provider.origin}/v1`, key: "fixture-only-image-key" });
-  await click("[data-images-refresh]"); await click("[data-images-new]");
+  await refreshImages(click, "page"); await click("[data-images-new]");
   await input("[data-images-prompt]", "雨后树叶上的水珠");
   await waitFor("!document.querySelector('[data-images-generate]').disabled");
   await click("[data-images-generate]");
@@ -210,7 +281,7 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
     const { open } = await actions.invoke(caller, { capability_id: declaration.continue_action }, {
       artifact: { version_uuid, artifact_type_id: type.artifact_type_id, availability: "available", content_kind: "reference", content_ref: version_uuid },
     }) as ArtifactContinueResult;
-    await click("[data-images-workspace] [data-images-refresh]");
+    await refreshImages(click, "workspace");
     const row = '[data-images-job="' + open.id + '"]';
     await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
     await click(row);
@@ -263,7 +334,7 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
       })()`);
       await click("[data-images-save-copy]");
       await waitFor("!!window.imageSave.finish");
-      await click("[data-images-workspace] [data-images-refresh]");
+      await refreshImages(click, "workspace");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(title));
       if (!lateDraft && kind === "generated_image") await input("[data-images-copy-text]", next);
       if (lateDraft) await waitFor("!!window.imageSave.read");
@@ -287,7 +358,7 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
       await saveAfterRefresh(continued, false);
     }
     await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
-    await click("[data-images-workspace] [data-images-refresh]");
+    await refreshImages(click, "workspace");
     await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");
     await click("[data-images-back]");
     assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
@@ -350,7 +421,7 @@ test("91B-3 Images: setting a service up in the model settings comes first when 
       }
       return answer;
     }, original); })()`);
-  await click("[data-images=directory] [data-images-refresh]");
+  await refreshImages(click, "page");
   await waitFor(seen("[data-images-history-failed]"));
   assert.equal(await evaluate(seen("[data-images-history-empty]")), false);
   await evaluate("window.failHistory = false");

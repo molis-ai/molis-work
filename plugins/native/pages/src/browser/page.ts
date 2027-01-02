@@ -99,6 +99,8 @@ export interface PagesPage {
   /** The person set a default, and it was not among those read. */
   defaultTemplateMissing: boolean;
   goals: Goal[];
+  /** The goals could not be read: what the document is linked to is not known, and is never said to be nothing. */
+  goalsUnread: boolean;
   /** Unset leaves the server's association untouched. An empty string explicitly unlinks it. */
   pendingGoalId?: string;
   /** The documents the open folder menu is for: one row's, or all the picked ones. */
@@ -150,7 +152,7 @@ export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage {
     listNote: el("[data-pages-list-note]"), selectionBar: el("[data-pages-selection]"),
     confirmDialog: el<HTMLDialogElement>("[data-pages-confirm]"), nameDialog: el<HTMLDialogElement>("[data-pages-name]"), templateDialog: el<HTMLDialogElement>("[data-pages-template-dialog]"),
     moreMenu: el("[data-pages-more-menu]"), moreButton: el("[data-pages-more]"), createMenu: el("[data-pages-create-menu]"), createMore: el("[data-pages-create-more]"), moveMenu: el("[data-pages-move-menu]"),
-    records: [], folders: [], sel: null, editorEpoch: 0, editor: null, saveTimer: 0, filling: false, query: "", templateFolderId: "", templates: [], templatesUnreadable: 0, defaultTemplateMissing: false, goals: [], movingIds: [],
+    records: [], folders: [], sel: null, editorEpoch: 0, editor: null, saveTimer: 0, filling: false, query: "", templateFolderId: "", templates: [], templatesUnreadable: 0, defaultTemplateMissing: false, goals: [], goalsUnread: false, movingIds: [],
     closedFolders: new Set(), suppressFoldToggleUntil: 0, listQueue: Promise.resolve(), selectionSeq: 0, openingId: null, editRev: 0, dirty: false, unshowable: false, saveQueue: Promise.resolve(), autosave: null, writing: null,
     publishing: new Set(), sending: new Set(), picked: new Set(), pickAnchor: "", focusNow: null, focusShown: null, toolsKey: "", landing: { report() {} }, commentOpen: async () => {}, lifetime: undefined,
     importing: { files: [], busy: false, blocked: false, finished: [], submission: null, project: "", base: "" },

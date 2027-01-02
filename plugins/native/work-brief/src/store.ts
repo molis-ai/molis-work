@@ -583,7 +583,8 @@ export const workBriefSync: PluginSyncDeclaration = { protocol_version: 1, colle
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   { id: "briefs",
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: WORK_BRIEF_PLUGIN_ID, project: true, record: 2 } },
-    title: "简报", schema_version: 1, requires: [], tracking: SYNC_TRACKING },
+    title: "简报", schema_version: 1, requires: [], tracking: SYNC_TRACKING,
+    subjects: [{ kind: "brief", table: "briefs", id: "id", record: ["sync_id"], revision: "version", parts: [{ table: "brief_versions", of: "brief_id" }, { table: "brief_edits", of: "brief_id" }] }] },
 ] };
 
 type BriefKey = { projectId: string; briefId: string };

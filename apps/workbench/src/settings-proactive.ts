@@ -14,7 +14,7 @@ export const renderProactiveSettings = (notificationsHref: string): string => `<
 /** Before it is on, the whole of it on one screen: how it speaks, what it looks at and what it never does. */
 function renderOff(): string {
   return `<figure class="proactive-example" aria-label="${t("workbench.proactive.example-label")}"><figcaption>${t("workbench.suggestions.title")}</figcaption><p>${icon("sparkles")}<strong>${t("workbench.proactive.example")}</strong><small>${t("workbench.proactive.example-kind")}</small></p></figure>
-    <ul class="proactive-promises"><li>${t("workbench.proactive.promise-reads")}</li><li>${t("workbench.proactive.promise-only-reads")}</li><li>${t("workbench.proactive.promise-quiet")}</li></ul>
+    <ul class="proactive-promises"><li>${t("workbench.proactive.promise-reads")}</li><li>${t("workbench.proactive.promise-only-reads")}</li><li>${t("workbench.proactive.promise-model")}</li><li>${t("workbench.proactive.promise-quiet")}</li></ul>
     ${renderButton({ variant: "primary", label: t.text("workbench.proactive.turn-on"), attrs: { "data-proactive": "on" } })}`;
 }
 
@@ -46,11 +46,17 @@ export function renderProactiveBody(preference: AssistantProactive, status: Proa
   const { today, kinds, places } = status, out = places.filter(place => place.out), rest = places.filter(place => !place.out);
   // Held back, opening a project begins nothing: only that it has not looked is said then.
   const waits = !status.model || status.paused_until || status.stopped || !kinds.some(({ on }) => on);
-  const looked = !today.projects ? waits ? t.text("workbench.proactive.not-yet-today") : t.text("workbench.proactive.not-yet") : today.said ? t.text("workbench.proactive.today-said", { projects: today.projects, said: today.said }) : t.text("workbench.proactive.today-nothing", { projects: today.projects });
+  const progress = today.progress === "running" ? t.text("workbench.proactive.today-running")
+    : today.progress === "failed" ? t.text("workbench.proactive.today-failed")
+    : today.progress === "stopped" ? t.text("workbench.proactive.today-stopped")
+    : today.progress === "unknown" ? t.text("workbench.proactive.today-unknown") : "";
+  const looked = !today.projects ? waits ? t.text("workbench.proactive.not-yet-today") : t.text("workbench.proactive.not-yet")
+    : today.said ? t.text("workbench.proactive.today-said", { projects: today.projects, said: today.said })
+    : progress || t.text("workbench.proactive.today-nothing", { projects: today.projects });
   const switchOf = (what: string, name: string, checked: boolean) => renderSwitch({ checked, attrs: { "data-proactive": what, "aria-label": name } });
   const days = [...new Set([...A_DAY, preference.daily_suggestions])].sort((a, b) => a - b);
   return `${renderStopped(status, preference)}
-    ${renderSettingsSection({ body: renderSettingRow({ name: looked, control: switchOf("off", t.text("workbench.proactive.title"), true) }) })}
+    ${renderSettingsSection({ body: renderSettingRow({ name: looked, ...(today.said && progress ? { hint: progress } : {}), control: switchOf("off", t.text("workbench.proactive.title"), true) }) })}
     ${renderSettingsSection({ title: t.text("workbench.proactive.kinds"), id: "proactive-kinds-title", lead: `<p class="mw-settings-section__note">${t("workbench.proactive.kinds-about")}</p>`,
       body: kinds.map(({ name, description, on }, at) => renderSettingRow({ name, hint: description, control: switchOf(`kind:${at}`, name, on) })).join("") || `<p class="mw-settings-section__note">${t("workbench.proactive.no-kinds")}</p>` })}
     ${renderSettingsSection({ title: t.text("workbench.proactive.how-much"), id: "proactive-much-title", body:

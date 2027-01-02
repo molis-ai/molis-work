@@ -73,7 +73,7 @@ function ownLine(item: ScheduleItem, state: ScheduleState): Line {
     when: item.next_at ? whenLabel(item.next_at) : asks ? inactive : "", note: item.repeat ? timingLabel(item) : uiText.text("schedule.form.once"),
     status, symbol: asks ? mark(last) : off ? icon("pause") : stuck ? icon("circle-alert") : last ? mark(last) : "", warn: asks || stuck || item.needs_review };
 }
-export const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed" } as const;
+export const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed", stopped: "schedule.run.stopped", unknown: "schedule.run.unknown" } as const;
 function otherLine(row: AutomaticRow): Line {
   const { last, when } = row, awaits = "awaits" in when, always = "watches" in when || "every_minutes" in when || "on_open" in when, asks = row.state === "waiting", off = row.state === "off";
   return { key: rowKey(row), title: row.title, other: true, paused: off, sort: row.next_at ?? last?.at ?? row.since ?? "", group: awaits ? "awaits" : asks ? "ask" : off ? "off" : always ? "always" : "scheduled",

@@ -194,7 +194,9 @@ export const goalsManifest: PluginManifest = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: 'project_goals',
       adapter: { projection: "owner", conflict: "keep-both" },
-      title: "Goals, relationships, and work records", schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes }, ATTENTION_SYNC_COLLECTION] },
+      title: "Goals, relationships, and work records", schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes,
+      // One record is the whole board.
+      subjects: [{ kind: "goal", table: "goals", id: "goal_id", record: "all", state: { table: "goal_event_work_status", of: "goal_id", column: "work_status" }, gone: { column: "trashed_at" }, parts: [...["acceptance_criteria", "goal_work_events", "input_bindings"].map(table => ({ table, of: "goal_id" })), ...["from_goal_id", "to_goal_id"].map(of => ({ table: "goal_relations", of }))] }] }, ATTENTION_SYNC_COLLECTION] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_STAGE_CONTRIBUTION_ID],

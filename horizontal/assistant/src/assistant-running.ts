@@ -59,7 +59,7 @@ export interface LookOver { readonly gate: Pick<ProactiveGate, "latest" | "leave
 function lookRow({ gate, enabled }: LookOver, project: string): SelfRunning[] {
   if (!enabled()) return [];
   const last = gate.latest().find(one => one.project_id === project), off = gate.leftOut(project), title = readWorkbenchText("workbench.assistant-proactive.runs");
-  return [{ id: "proactive", title, when: { on_open: true }, next_at: null, state: off || gate.pausedUntil() ? "off" : "on", ...(last ? { last: { at: last.started_at, state: last.ended_at ? "done" as const : "running" as const } } : {}),
+  return [{ id: "proactive", title, when: { on_open: true }, next_at: null, state: off || gate.pausedUntil() ? "off" : "on", ...(last ? { last: { at: last.started_at, state: last.outcome ?? "running" as const } } : {}),
     open: last?.work_id ? { kind: "item", surface: "assistant", id: last.work_id, title, label: readWorkbenchText("workbench.common.assistant") } : { kind: "surface", surface: "assistant", id: null, title, label: readWorkbenchText("workbench.common.assistant") },
     ...(off ? {} : { stop: { action: { capability_id: assistantRunningActions.leaveOut.capability_id, provider_id: PROVIDER }, input: {} } }) }];
 }

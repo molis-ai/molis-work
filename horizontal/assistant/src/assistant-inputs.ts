@@ -72,7 +72,8 @@ export interface HandBackEvent { source: "handback"; results: string[]; pending:
 export type PageEvent = { source: "refresh-offer"; title: string; outcome: import("@molis-ai/molis-work-contracts/platform/ui").OwnedTextRef } | SuggestionEvent;
 /** The person pressed Start on something the Assistant had said by itself (decision 141). All of it is what the Assistant wrote and where it stood, none of it the person's words. */
 export interface SuggestionEvent { source: "suggestion"; readonly words: string; readonly inferred?: string; readonly first_step: string;
-  readonly sources: readonly { readonly kind: string; readonly id: string; readonly title: string }[] }
+  readonly sources: readonly { readonly kind: string; readonly id: string; readonly title: string }[];
+  readonly occasions: readonly { readonly record_id: string; readonly at: string }[] }
 
 export function pageEventOf(intent?: SendIntent): PageEvent | undefined {
   const event = intent?.event;

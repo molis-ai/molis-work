@@ -24,6 +24,8 @@
     "schedule.run.waiting": "等你回复",
     "schedule.run.succeeded": "运行成功",
     "schedule.run.failed": "执行失败",
+    "schedule.run.stopped": "已停止",
+    "schedule.run.unknown": "结果待确认",
     "schedule.run.missed": "已错过，不自动补执行",
     "schedule.run.gone": "已运行（关联对话已删除）",
     "schedule.run.open": "查看对话",

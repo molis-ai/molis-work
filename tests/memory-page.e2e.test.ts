@@ -674,11 +674,11 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
 test("116-5: what the Assistant noted by itself leads back to the conversation it was said in", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("外卖选少盐的"), coding = await f.write("提交说明用中文写"), at = new Date().toISOString();
   // As learning keeps it: the person's words by the message they are in, and beside them the work that was in.
-  // It was said otherwise in an earlier one: only the words that hold are quoted, and the earlier work is still named.
+  // It was said otherwise in an earlier one: only the words that hold are quoted, and the earlier work is still named. So is a later one that suggested the same.
   const work = (id: string) => ({ kind: "work", text: null, ref: { kind: "work", id, project_id: f.project.project_id }, at });
   const said = (text: string) => ({ kind: "said", text, ref: { kind: "memory-source", id: "message" }, at });
   // Said anew in Coding, which names no work: nothing leads to the conversation of the words before.
-  const evidence = { [kept.memory_id]: [work("work-0"), said("以后外卖选少盐的"), work("work-1")], [coding.memory_id]: [work("work-0"), said("提交说明改用中文写")] };
+  const evidence = { [kept.memory_id]: [work("work-0"), said("以后外卖选少盐的"), work("work-1"), work("work-2")], [coding.memory_id]: [work("work-0"), said("提交说明改用中文写")] };
   await f.page.command("Page.enable");
   await f.page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const real = window.fetch; window.fetch = async (...asked) => { const answer = await real(...asked);
     const evidence = ${JSON.stringify(evidence)}[String(asked[0]?.url ?? asked[0]).split("/items/")[1]];

@@ -12028,6 +12028,7 @@
     "workbench.install-review.lasting": "Ongoing permission persists across reinstalls. You can revoke it anytime in Settings › Permissions.",
     "workbench.install-review.here": "Already installed in this space",
     "workbench.install-review.joined": "Already installed. Adding it to this space requires no new permissions.",
+    "workbench.install-review.joined-asks": "Already installed, so it can be added here. It still needs the following in this space; adding it agrees to them here only.",
     "workbench.install-review.join": "Add to this space",
     "workbench.install-review.complete": "Installed “{plugin}” in “{space}”",
     "workbench.install-review.check": "Check again",

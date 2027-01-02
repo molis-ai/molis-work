@@ -226,8 +226,9 @@ export interface PageInstallView extends PluginInstallDetails {
   replacing_author?: string;
   /** An earlier uninstall of this UUID left kept data or agreements in force that this other content takes over. */
   takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
-  /** The same bytes are installed in another space: confirming adds that installation here and asks for nothing again. */
+  /** The same bytes are installed in another space: confirming adds that installation here, and agrees to `asks_here` in this space. */
   installed_elsewhere?: true;
+  asks_here?: readonly string[];
   runtime_scope: "home" | "project";
   /** Author display text from the Manifest. */
   publisher: { label: string };
@@ -366,7 +367,7 @@ export async function pagePackageInstall(
       replacing: shown.replacing,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
       ...(shown.takes_over_uninstalled ? { takes_over_uninstalled: shown.takes_over_uninstalled } : {}),
-      ...(elsewhere ? { installed_elsewhere: true as const } : {}),
+      ...(elsewhere ? { installed_elsewhere: true as const, ...(shown.asks_here?.length ? { asks_here: shown.asks_here } : {}) } : {}),
       runtime_scope: shown.runtime_scope,
       publisher: { label: shown.publisher.publisher_id },
       permissions: shown.preview.permissions.map((row) => ({

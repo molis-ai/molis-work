@@ -56,7 +56,10 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     panel.append(trust);
   }
   if (shown.already_installed) {
-    panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : "workbench.install-review.joined")));
+    const local = shown.local_access, asks = [...view.permissions, ...(["files", "network"] as const).flatMap(name => local?.[name] ? [{ permission: `local:${name}`, reason: local.reason }] : [])]
+      .filter(({ permission }) => shown.asks_here?.includes(permission));
+    panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : asks.length ? "workbench.install-review.joined-asks" : "workbench.install-review.joined")));
+    if (asks.length) panel.append(permissions(asks));
     if (!shown.already_installed_here && extra.length) {
       panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...extra]) })));
     }

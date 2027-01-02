@@ -26,8 +26,9 @@ export interface PackageInstallSheet extends PluginInstallDetails, Pick<ReplaceF
   replacing: boolean; replacing_author?: string;
   /** An earlier uninstall of this UUID left kept data or agreements in force that this other content takes over. */
   takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
-  /** The same bytes are installed in another space: confirming adds it here and asks for nothing again. */
+  /** The same bytes are installed in another space: confirming adds it here, and agrees to what nobody has agreed to here yet (`asks_here`). */
   installed_elsewhere?: true;
+  asks_here?: readonly string[];
   runtime_scope: "home" | "project";
   publisher: { label: string };
   already_installed: boolean;
@@ -152,6 +153,9 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
   return tiles;
 }
 
+/** What of an installed plugin is still to be agreed to in the space it is added to. */
+const asksHere = (sheet: PackageInstallSheet): PackageInstallTile[] => packageInstallTiles(sheet).filter(({ row }) => sheet.asks_here?.includes(row.permission)).map(one => ({ ...one, row: { ...one.row, fresh: false } }));
+
 /** A tile lists this many addresses; past it, the last line says how many more and opens them all in a popover: folded, never dropped. */
 export const PACKAGE_INSTALL_ADDRESS_LINES = 3;
 const isNewTile = ({ row, addresses }: PackageInstallTile): boolean => row.fresh || !!addresses?.some(one => one.fresh);
@@ -251,7 +255,8 @@ function contentHeight(view: PackageInstallView, wide: boolean, width: number): 
   // Three lines wide and five at 320px in the longest language, with its padding and the space under it.
   const trust = sheet.own_work ? 0 : wide ? 78 : 110;
   const gap = wide ? 8 : 6, title = 18 + gap, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + trust + (wide ? 44 : 58) + (sheet.turns_on?.length ? gap + STRIP[size] : 0) + pad + foot);
+  const asks = sheet.installed_elsewhere ? asksHere(sheet).length : 0;
+  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + trust + (asks ? (wide ? 62 : 94) + asks * (TILE[size] + gap) : wide ? 44 : 58) + (sheet.turns_on?.length ? gap + STRIP[size] : 0) + pad + foot);
   const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.artifact_reads?.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0)
     + (sheet.skills?.length ?? 0) + (sheet.requires?.length ?? 0) + (sheet.turns_on?.length ? 1 : 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
@@ -470,8 +475,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   if (put_back.length) return `${band}<div class="${PART}main" data-framed-scroll data-update><h3 class="${PART}ask" tabindex="-1" data-install-focus>${escape(t("workbench.plugin-update.put-back-stop-title", name))}</h3>${replaceLinesHtml(put_back)}<p class="${PART}way">${escape(t("workbench.plugin-update.put-back-stop-note"))}</p></div>`
     + `<footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "<span></span>"}<span class="${PART}acts">${button("later", t("workbench.package-install-card.got-it"))}</span></footer>`;
   if (sheet.installed_elsewhere && view.stage !== "working") {
-    // The same bytes are installed in another space: the person agreed to them once, so nothing is asked again; one press adds it here.
-    const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t("workbench.package-install-card.already-installed-join"))}</span></p>`;
+    // The same bytes are installed in another space: one press adds it here, and agrees to what is listed for this space alone.
+    const asks = asksHere(sheet);
+    const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t(asks.length ? "workbench.install-review.joined-asks" : "workbench.package-install-card.already-installed-join"))}</span></p>${asks.length ? `<ul class="${PART}tiles">${asks.map(tile).join("")}</ul>` : ""}`;
     const acts = `<span class="${PART}acts">${button("later", t("workbench.package-install-card.not-installing-now"), "ghost")}${button("confirm", t("workbench.package-install-card.add-to-project"), "primary")}</span>`;
     return `${band}<div class="${PART}main" data-framed-scroll>${head}${trustNote}${joined}${together}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
   }

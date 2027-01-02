@@ -10933,6 +10933,7 @@
     "workbench.install-review.lasting": "授权长期有效，卸载重装后仍保留，可随时在「设置 › 权限与授权」中撤销。",
     "workbench.install-review.here": "已安装到此空间",
     "workbench.install-review.joined": "此插件已安装过，添加到当前空间无需重复授权。",
+    "workbench.install-review.joined-asks": "此插件已安装，可以加到这里。它在这里还要用到下面这些，按下就是同意，只在这个空间有效。",
     "workbench.install-review.join": "添加到此空间",
     "workbench.install-review.complete": "已将「{plugin}」安装到「{space}」",
     "workbench.install-review.check": "重新核对",

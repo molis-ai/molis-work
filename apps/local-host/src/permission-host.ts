@@ -649,8 +649,9 @@ export function agreePluginPermissions(service: LocalPermissionService, manifest
 }
 
 /**
- * The confirmed sheet of a version that takes the installed one's place: what it asks for besides is agreed to in this space, this computer's files and
- * network included, and the plugin's row names it in every other (S-closed-permissions). The rest is as at an install.
+ * The confirmed sheet of a version that takes the installed one's place, or that adds the installed one to this space: what nobody agreed to here yet is
+ * agreed to in this space, this computer's files and network included, and the plugin's row names it in every other (S-closed-permissions). The rest is
+ * as at an install.
  */
 export function recordReplacementConsent(service: LocalPermissionService, manifest: ConsentManifest, projectId: string, caller: PermissionCaller): void {
   service.applySync(caller, confirmedConsent({ ...manifest, local_access: undefined }, [], consentScope(projectId), { kind: "home" }));

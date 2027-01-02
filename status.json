@@ -1,6 +1,6 @@
 {
-  "revision": "6e77c68bec824e5243a74fa350c8f4ad7d77fed6",
-  "generatedAt": "2027-01-02T04:39:38Z",
+  "revision": "d9772e44efed2f8fb2972ac89d2cf5dfe852b296",
+  "generatedAt": "2027-01-02T04:41:35Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9238,7 +9238,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6e77c68bec824e5243a74fa350c8f4ad7d77fed6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d9772e44efed2f8fb2972ac89d2cf5dfe852b296/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10191,10 +10191,6 @@
     {
       "number": 5061,
       "title": "P0-04 AI 用量计费、中断归因与团队流式撤权"
-    },
-    {
-      "number": 5111,
-      "title": "测试 · 8 份浏览器测试复用项目启动，在侧栏验证搜索框和按钮"
     },
     {
       "number": 5113,

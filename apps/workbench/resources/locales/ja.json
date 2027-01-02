@@ -4036,6 +4036,7 @@
     "workbench.suggestions.later": "明日また",
     "workbench.suggestions.put-off": "明日、確認し直してから表示します",
     "workbench.suggestions.came-back": "「明日また」を選んだ提案です。確認し直しましたが、状況は変わっていません。",
+    "workbench.suggestions.elsewhere": "{project}、{time}",
     "workbench.suggestions.unfinished": "すでに{assistant}に任せた件で、まだ終わっていません。",
     "workbench.suggestions.unfinished-waiting": "待機中、{day} に開始",
     "workbench.suggestions.unfinished-open": "未完了、{day} に開始",

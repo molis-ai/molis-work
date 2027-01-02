@@ -4026,6 +4026,7 @@
     "workbench.suggestions.later": "明天再说",
     "workbench.suggestions.put-off": "明天重新核对后再提醒",
     "workbench.suggestions.came-back": "你之前选择了明天再说。刚重新核对过，情况没有变化。",
+    "workbench.suggestions.elsewhere": "{project}，{time}",
     "workbench.suggestions.unfinished": "这件事已经交给{assistant}，还没有完成。",
     "workbench.suggestions.unfinished-waiting": "等待中，{day} 开始处理",
     "workbench.suggestions.unfinished-open": "还没有完成，{day} 开始处理",

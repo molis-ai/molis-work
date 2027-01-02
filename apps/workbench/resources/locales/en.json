@@ -4404,6 +4404,7 @@
     "workbench.suggestions.later": "Ask tomorrow",
     "workbench.suggestions.put-off": "Back tomorrow, after another check",
     "workbench.suggestions.came-back": "You asked to see this again. It was just checked and still stands.",
+    "workbench.suggestions.elsewhere": "{project}, {time}",
     "workbench.suggestions.unfinished": "You already handed this to {assistant}, and it isn’t finished.",
     "workbench.suggestions.unfinished-waiting": "Waiting, started {day}",
     "workbench.suggestions.unfinished-open": "Not finished, started {day}",

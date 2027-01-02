@@ -65,8 +65,8 @@ export interface ProactiveHandIn {
   readonly quiet?: ProactiveQuiet;
 }
 const text = { type: "string", minLength: 1 } as const;
-/** The hand-in as the model is shown it: the kinds that are on now, and as many as the day still has room for. */
-export const proactiveHandInSchema = (kinds: readonly string[], room: number): ActionSchema => ({ type: "object", additionalProperties: false, required: ["suggestions"], properties: {
+/** The hand-in as the model is shown it: the kinds that are on now, as many as the day still has room for, and in the personal space (`elsewhere`) how to name what stands in another project's overview. */
+export const proactiveHandInSchema = (kinds: readonly string[], room: number, elsewhere = false): ActionSchema => ({ type: "object", additionalProperties: false, required: ["suggestions"], properties: {
   quiet: { type: "string", enum: Object.keys(PROACTIVE_QUIET), description: `Required when the list is empty, left out otherwise. ${Object.entries(PROACTIVE_QUIET).map(([key, means]) => `${key}: ${means}`).join(" ")}` },
   suggestions: { type: "array", maxItems: room,
   description: "Empty when nothing is worth saying, which is a complete answer.", items: { type: "object", additionalProperties: false, required: ["kind", "words", "sources", "first_step"], properties: {
@@ -74,7 +74,7 @@ export const proactiveHandInSchema = (kinds: readonly string[], room: number): A
     words: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "One sentence for the person, in their language: the fact, then what it affects." },
     unfinished: { ...text, description: "Only to remind the person of something they already started from an earlier suggestion and that is not finished: its id in said_before. The button then leads back to that conversation, so first_step is not shown." },
     sources: { type: "array", description: "What it rests on. At least one, unless occasions or unfinished are given.", items: { type: "object", additionalProperties: false, required: ["kind", "id", "quote"], properties: {
-      kind: { ...text, description: "The object's kind, as the capability gave it" }, id: { ...text, description: "The object's id" }, quote: { ...text, description: "One passage of that object, copied word for word" } } } },
+      kind: { ...text, description: `The object's kind, as the capability gave it${elsewhere ? ", or the kind of a row of another project's overview (overview.read)" : ""}` }, id: { ...text, description: `The object's id${elsewhere ? ", or the row's row_id" : ""}` }, quote: { ...text, description: `One passage of that object, copied word for word${elsewhere ? "; of a row, its title" : ""}` } } } },
     occasions: { type: "array", items: text, description: `For a habit or a repetition: record_id of each time the person did it themselves, from observation.records.query. At least ${PROACTIVE_OCCASIONS}.` },
     inferred: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "What of it you concluded and no source says, in the person's language. Leave it out when nothing is." },
     first_step: { ...text, description: "What you will do first when the person presses Start, in their language. They read it before they press." },
@@ -85,7 +85,8 @@ export interface ProactiveSuggestion {
   readonly suggestion_id: string; readonly project_id: string; readonly said_at: string;
   readonly kind: { readonly skill: SkillSelection; readonly name: string };
   readonly words: string; readonly inferred?: string; readonly first_step: string;
-  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly quote?: string }[];
+  /** `elsewhere`: it stands in another project, where `surface` opens it. */
+  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly quote?: string; readonly elsewhere?: { readonly project_id: string; readonly title: string; readonly surface: string; readonly at?: string; readonly all_day?: true } }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
   /** The person put it off until today; its sources were read again. */
   readonly put_off?: true;

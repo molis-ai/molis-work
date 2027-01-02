@@ -141,7 +141,7 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   const { words, inferred, first_step, sources, occasions, unfinished } = one.body, request_id = suggestionRequest(id);
   // It reminds of a conversation the person has already: they go back to that one, and no second is opened.
   if (unfinished) return finish({ state: "started", work_id: unfinished.work_id });
-  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title }) => ({ kind: subject.kind, id: subject.id, title })) };
+  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title, space }) => ({ kind: subject.kind, id: subject.id, title, ...(space ? { space } : {}) })) };
   try {
     const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
     return finish({ state: "started", work_id: work.work_id });

@@ -168,6 +168,9 @@ test("117-7 one put off, and one that reminds of something started, say so on th
       assert.ok(back.includes(text("workbench.suggestions.came-back")) && back.includes(text("workbench.suggestions.start")), locale);
       assert.ok(begun.includes("确认桌椅 &lt;b&gt;") && begun.includes(text("workbench.suggestions.resume")) && begun.includes('data-suggestion="skip"'), locale);
       assert.equal(begun.includes(">" + text("workbench.suggestions.start") + "<"), false, "it is not begun a second time");
+      const there = (over: object) => renderSuggestion({ ...base, sources: [{ subject: { kind: "event", id: "e" }, title: "主持彩排", elsewhere: { project_id: "p", title: "校庆 <b>", surface: "calendar", at: "2026-12-30T09:30:00.000Z", ...over } }] }, {});
+      assert.ok(there({}).includes("校庆 &lt;b&gt;") && there({}).includes("30") && /\d:30/.test(there({})) && !/\d:30/.test(there({ all_day: true })), locale);
+      assert.equal(there({}).includes(text("workbench.suggestions.source-unread")), false, "what its overview says was read");
     });
   }
 });

@@ -6,13 +6,16 @@ import { DatabaseSync } from "node:sqlite";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import test from "node:test";
-import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction, pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { passageOf } from "@molis-ai/molis-work-plugin-sdk";
+import { overviewContent, overviewThing, readOverviews, type OverviewThing } from "../horizontal/assistant/dist/assistant-overview-sources.js";
+import type { LookReads } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
 import { readWork, sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -200,13 +203,13 @@ test("117-5 the settings page turns it on, keeps each choice and stops it for th
 
 test("117-7 one back from yesterday and one that reminds of what was started say so, lead where they belong, and fit in every language and width", { timeout: 240_000 }, async t => {
   let home = "";
-  const f = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["pages"], prepareHome: directory => { home = directory; } });
+  const f = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["pages", "todo"], prepareHome: directory => { home = directory; } });
   if (!f) return;
   const { databasePath, localHost, command, sessionId, evaluate, waitFor, click } = f, projectId = f.projectId!;
   const ref = molisWorkHostProjectReference({ databasePath, projectId }), client = typedActionClient(localHost!.actionClient(ref)), me = await localHost!.localPersonContext(ref), actor = me.actor_id;
   const { document } = await client.invoke(me, pagesActions.create, { title: "志愿者提醒", markdown: "17:30 在南门集合。" });
   const { skills } = await client.invoke(me, skillCatalogActions.list, { applies_to: "assistant" }), of = (id: string) => { const { ref: skill, name } = skills.find(s => s.ref.skill_id === id)!; return { skill, name }; };
-  const store = localHost!.assistantStore!(), gate = store.proactiveGate(actor, () => Intl.DateTimeFormat().resolvedOptions().timeZone), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false };
+  const store = localHost!.assistantStore!(), gate = store.proactiveGate(actor, () => Intl.DateTimeFormat().resolvedOptions().timeZone), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false, daily_suggestions: 10 };
   store.preferences.set(actor, "proactive", JSON.stringify(on));
   const answer = await gate.begin({ project_id: projectId, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
   assert.ok("look" in answer);
@@ -250,4 +253,30 @@ test("117-7 one back from yesterday and one that reminds of what was started say
     assert.equal(await evaluate("(() => { const row = document.querySelector('.proactive-places'), box = row.getBoundingClientRect(); return row.scrollWidth <= row.clientWidth + 1 && box.right <= innerWidth; })()"), true, language);
     await shot(`117-7-settings-${language}-${width}`);
   }
+  // In the personal space it rests on what stands in this project's overview, and leads there.
+  const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const { item } = await client.invoke(me, { capability_id: "todo.items.create" } as never, { title: "布置放映场地", due_date: day, due_time: "17:00", request_id: randomUUID() } as never) as { item: { id: string } };
+  const home_reads = { discover: async () => [], invoke: async (_reference: unknown, input: unknown) => await localHost!.homeActionClient().invoke({ ...me, project_id: null } as never, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID } as never, input as never) } as unknown as LookReads;
+  let row: OverviewThing | undefined;
+  for (const until = Date.now() + 15_000; !row && Date.now() < until;) row = overviewThing((await readOverviews(home_reads)).things, { kind: "task", id: item.id });
+  assert.ok(row, "the overview has it");
+  const again = await gate.begin({ project_id: PERSONAL_SPACE_PROJECT_ID, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
+  assert.ok("look" in again);
+  const said = overviewContent(row);
+  gate.keep(again.look.look_id, [{ kind: of("look-ahead"), words: "布置场地和校庆彩排撞在同一个时间", first_step: "核对能不能改期", occasions: [], sources: [{ subject: { kind: "task", id: item.id }, title: row.title, space: projectId, passage: passageOf(said, { quote: said, mark: said })! }] }], on);
+  gate.end(again.look.look_id, "done");
+  for (const [language, width] of [["en", 390], ["zh", 1280]] as const) {
+    await f.setViewport(width, 860);
+    await f.navigate(() => command("Page.navigate", { url: `${f.origin}/locale?lang=${language}&next=%2Fprojects%2F${PERSONAL_SPACE_PROJECT_ID}%2F` }, sessionId));
+    await waitFor(`!!document.querySelector('${circle}')`);
+    await waitFor("performance.getEntriesByType('resource').some(e => new URL(e.name).pathname.endsWith('/api/assistant/proactive') && e.responseStatus === 200)");
+    await click(circle);
+    await waitFor(`document.querySelectorAll('${GROUP} .work-stack-head').length === 1`);
+    await evaluate(`(() => { const one = document.querySelector('${GROUP} .work-stack-head'); if (!one.closest('.work-stack-card')?.hasAttribute('data-open')) one.click(); })()`);
+    await waitFor(`!!document.querySelector('${GROUP} .suggestion-source')`);
+    await shot(`117-7-elsewhere-${language}-${width}`);
+  }
+  assert.match(await evaluate<string>(`document.querySelector('${GROUP} .suggestion-source').innerText`), /布置放映场地[\s\S]*17:00/);
+  await click(`${GROUP} .suggestion-source`);
+  await waitFor(`location.pathname.startsWith('/projects/${projectId}')`);
 });

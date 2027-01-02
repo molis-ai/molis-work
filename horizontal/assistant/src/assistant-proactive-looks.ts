@@ -3,7 +3,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PROACTIVE_OCCASIONS, type ProactiveHandIn, proactiveHandInSchema, type ProactiveHold, type ProactiveSuggestion, type LookOutcome, type ProactiveStart } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { assistantRoundOpen, assistantStateUnknown, assistantUnderWay, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
@@ -17,6 +16,7 @@ import { GLANCE, GLANCE_CANNOT_TELL, GLANCE_NOT_WORTH, GLANCE_WORTH } from "./as
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { type HoldFolder, hostedOutcome, type HostedPorts, onlyRead, openHostedWork } from "./assistant-hosted.js";
 import type { CameOf, LookEvent } from "./assistant-inputs.js";
+import { overviewContent, overviewThing, overviewTime, readOverviews } from "./assistant-overview-sources.js";
 import type { ProactiveAnswer, ProactiveGate, ProactiveGlance, ProactiveLook, SettlingChanges, StoredSuggestion } from "./assistant-proactive.js";
 import { callUsage, GLANCE_USE } from "./assistant-usage-ledger.js";
 import { belongsElsewhere, workPartition } from "./assistant-service-shared.js";
@@ -29,14 +29,15 @@ export const LOOK_SURFACE = "assistant-look";
 export interface KeptSuggestion {
   readonly kind: { readonly skill: SkillSelection; readonly name: string };
   readonly words: string; readonly inferred?: string; readonly first_step: string;
-  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly passage: Passage }[];
+  /** `space`: a row of that project's overview. Its passage is all the row says, so any of it changing takes the suggestion along. */
+  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly passage: Passage; readonly space?: string }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
   /** It reminds of something the person started from this earlier suggestion; `state`: how that stood when it was said. */
   readonly unfinished?: { readonly suggestion_id: string; readonly work_id: string; readonly state: Unfinished };
 }
 type Unfinished = Extract<CameOf, "waiting" | "open">;
 /** What it rests on, to know it again however it is worded. */
-const passageKey = ({ subject, passage }: KeptSuggestion["sources"][number]) => JSON.stringify([subject.kind, subject.id, passage.digest]);
+const passageKey = ({ subject, passage, space }: KeptSuggestion["sources"][number]) => JSON.stringify([subject.kind, subject.id, passage.digest, ...(space ? [space] : [])]);
 const restsOn = ({ sources, occasions, unfinished }: KeptSuggestion): string => unfinished ? sha256Json([unfinished.suggestion_id, unfinished.state])
   : sha256Json([sources.map(passageKey).sort(), occasions.map(({ record_id }) => record_id).sort()]);
 
@@ -136,6 +137,8 @@ async function readOccasions(reads: LookReads, project: string, ids: readonly st
 async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, unfinished: (id: string) => Promise<KeptSuggestion["unfinished"]>, inHand: readonly InHand[], signal: AbortSignal): Promise<KeptSuggestion[]> {
   const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
   const thing = (subject: ActionSubject) => { const key = actionSubjectKey(subject), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
+  // In the personal space it may also be a row of another project's overview. Which project is not the model's to say: the row is looked for.
+  const elsewhere = project === PERSONAL_SPACE_PROJECT_ID && input.suggestions.some(one => one.sources.length) ? (await readOverviews(reads)).things : [];
   const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
   const records = await readOccasions(reads, project, ids);
   const kept: KeptSuggestion[] = [];
@@ -145,15 +148,16 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
     if (one.unfinished !== undefined && !earlier) wrong.push(`${said}: ${one.unfinished} is not something the person started that is still unfinished. Use an id from said_before, or leave unfinished out.`);
     if (!one.sources.length && !occasions.length && one.unfinished === undefined) wrong.push(`${said} names no source.`);
     for (const { kind, id, quote } of one.sources) {
-      const found = await thing({ kind, id });
+      const row = overviewThing(elsewhere, { kind, id }), space = row?.row.partition_id;
+      const found = row ? { title: row.title, content: overviewContent(row) } : await thing({ kind, id });
       if (!found || found === "gone") { wrong.push(`${said}: ${kind} ${id} cannot be read here.`); continue; }
-      const passage = passageOf(found.content, { quote, mark: quote });
+      const passage = row && !passageOf(row.title, { quote, mark: quote }) ? undefined : passageOf(found.content, row ? { quote: found.content, mark: found.content } : { quote, mark: quote });
       if (!passage) wrong.push(`${said}: ${kind} ${id} does not say "${plainText(quote).slice(0, 80)}". Copy the passage word for word.`);
       else {
-        const source = { subject: { kind, id }, title: found.title, passage };
+        const source = { subject: { kind, id }, title: found.title, passage, ...(space === undefined ? {} : { space }) };
         sources.set(passageKey(source), source);
         // Started again as something new, the same work would be done twice.
-        const begun = one.unfinished === undefined ? inHand.find(({ sources }) => sources.some(({ subject, passage: earlier }) => subject.kind === kind && subject.id === id && overlaps(found.content, earlier, passage))) : undefined;
+        const begun = one.unfinished === undefined ? inHand.find(({ sources }) => sources.some(({ subject, passage: earlier, space: there }) => subject.kind === kind && subject.id === id && there === space && overlaps(found.content, earlier, passage))) : undefined;
         if (begun) wrong.push(`${said}: what it quotes of ${kind} ${id} is what the person already started on (${begun.suggestion_id}), and that is ${begun.state === "under_way" ? "under way. Leave it out." : `not finished. Hand it in with unfinished set to ${begun.suggestion_id} if a reminder is worth it, or leave it out.`} If this is another matter, quote the words that show it.`);
       }
     }
@@ -285,12 +289,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   const overviews = async (since: string): Promise<LookChanges["elsewhere"]> => {
     const there = await readsThere(PERSONAL_SPACE_PROJECT_ID);
     if (!there) return [];
-    const found: LookChanges["elsewhere"][number][] = [];
-    for (let cursor: string | null = null;;) {
-      const page = await there.reads.invoke({ capability_id: overviewReadAction.capability_id, provider_id: OVERVIEW_PROVIDER_ID }, { cursor }) as OverviewReadResult, names = new Map(page.spaces?.map(one => [one.partition_id, one.title] as const));
-      for (const { partition_id, kind, fields: { title, updated_at } } of page.items) if (partition_id !== PERSONAL_SPACE_PROJECT_ID && typeof updated_at === "string" && updated_at > since && typeof title === "string") found.push({ space: names.get(partition_id) ?? "", kind, title, at: updated_at });
-      if (!(cursor = page.next_cursor)) return found.sort((a, b) => a.at < b.at ? 1 : -1);
-    }
+    return (await readOverviews(there.reads)).things.flatMap(({ row: { kind, fields: { updated_at } }, title, space }) => typeof updated_at === "string" && updated_at > since ? [{ space, kind, title, at: updated_at }] : []).sort((a, b) => a.at < b.at ? 1 : -1);
   };
   const changesIn = async (project: LocalHostProjectReference, since: string): Promise<LookChanges | null> => {
     const here = await ports.changes(project, since);
@@ -343,8 +342,12 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     // What it reminds of went on or is over by now: there is nothing left to remind of.
     const left = unfinished && await unfinishedIn(project_id)(unfinished.suggestion_id), begun = unfinished && gate.suggestion<KeptSuggestion>(project_id, unfinished.suggestion_id);
     if (unfinished && left?.state !== unfinished.state) { gate.answer(suggestion_id, "withdrawn"); return []; }
-    const views = sources.length ? await discover() : [];
-    const found = await Promise.all(sources.map(async ({ subject, title, passage }) => { const thing = await readThing(reads, views, project_id, subject); return { subject, title, thing, said: thing && thing !== "gone" ? readPassage(thing.content, passage) : undefined }; }));
+    const views = sources.some(({ space }) => space === undefined) ? await discover() : [], rows = sources.some(({ space }) => space !== undefined) ? await readOverviews(reads).catch(() => undefined) : undefined;
+    const found = await Promise.all(sources.map(async ({ subject, title, passage, space }) => {
+      const row = space === undefined ? undefined : overviewThing(rows?.things ?? [], subject, space);
+      const thing = space === undefined ? await readThing(reads, views, project_id, subject) : row ? { title: row.title, content: overviewContent(row) } : rows?.whole ? "gone" as const : undefined;
+      return { subject, title, thing, said: thing && thing !== "gone" ? readPassage(thing.content, passage) : undefined, ...(row ? { elsewhere: { project_id: row.row.partition_id, title: row.space, surface: row.row.plugin_id, ...overviewTime(row) } } : {}) };
+    }));
     let records: Map<string, OccasionRecord>;
     try { records = await readOccasions(reads, project_id, occasions.map(one => one.record_id)); }
     catch (error) {
@@ -364,12 +367,12 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     }
     return [{ suggestion_id, project_id, said_at, kind, words, ...(inferred ? { inferred } : {}), first_step, occasions, unspoken: spoken_at === null, ...(put_off ? { put_off: true as const } : {}),
       ...(left && begun ? { unfinished: { work_id: left.work_id, title: store.get(actorId, left.work_id).title, state: left.state, started_at: begun.answered_at ?? begun.said_at } } : {}),
-      sources: found.map(({ subject, title, thing, said }) => ({ subject, title: thing && thing !== "gone" ? thing.title : title, ...(said ? { quote: said.quote } : {}) })) }];
+      sources: found.map(({ subject, title, thing, said, elsewhere }) => ({ subject, title: thing && thing !== "gone" ? thing.title : title, ...(elsewhere ? { elsewhere } : said ? { quote: said.quote } : {}) })) }];
   };
 
   /** The one thing the round may do: a tool of its own, held to this look. */
   const handIn = (look: ProactiveLook, project: LocalHostProjectReference, kinds: ReadonlyMap<string, SkillCatalogEntry>, room: number, work: () => StoredWork, stands: () => void) => {
-    const schema = proactiveHandInSchema([...kinds.keys()], room);
+    const schema = proactiveHandInSchema([...kinds.keys()], room, project.project_id === PERSONAL_SPACE_PROJECT_ID);
     let handed = false;
     const view = { capability_id: "assistant.proactive.hand-in", operation: "command", availability: { available: true }, provider: { provider_id: "system.assistant", kind: "system", title: "Assistant" },
       action: { title: "Hand in suggestions", description: "Hand in what is worth telling the person, once. It goes into their list of suggestions and nowhere else. An empty list with `quiet` is a complete answer.",

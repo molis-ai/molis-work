@@ -77,6 +77,7 @@ test("what the night added has a line of its own under the answer, with the same
   assert.deepEqual(lines(night("p")), ["夜间整理时记录了「通知先写要做什么」"]);
   assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜间整理时记录了 2 条记忆"]);
   assert.deepEqual(acts(notedLines([night("p")], since, place)), ["everywhere", "undo"]);
+  assert.deepEqual(lines(night("p", { state: "undone" })), ["已撤销夜间整理时的记录"], "what the person had said may be in use again in its place, so it is not said that nothing is kept");
   assert.deepEqual(lines(night("p", { now: null })), [], "forgotten elsewhere since");
   assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜间整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
 });

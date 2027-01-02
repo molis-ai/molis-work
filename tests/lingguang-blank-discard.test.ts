@@ -932,7 +932,7 @@ test("BCDR-03 checking a lost reply survives a failed refresh and cannot dismiss
   } finally { page.restore(); }
 });
 
-test("P1-73 ask form catches save rejection without unhandled promise or handover", async t => {
+test("P1-73 ask form catches save rejection without unhandled promise or handover", async () => {
   let refuse = true;
   const page = await mounted([spark("S1", "Title", "Body")], { update: () => refuse ? json({ error: "暂时存不上" }, 503) : null });
   try {

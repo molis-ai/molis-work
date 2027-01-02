@@ -82,13 +82,14 @@ export interface TextCompletionContext {
   readonly modelIdleMs: number | undefined;
 }
 
-function structuredRoute(protocol: string, request: PrologueStructuredRequest, options: { readonly tool?: boolean } = {}): StructuredRoute {
+function structuredRoute(protocol: string, request: PrologueStructuredRequest, options: { readonly tool?: boolean; readonly thinks?: boolean } = {}): StructuredRoute {
   const knobs = PROTOCOL_KNOBS.get(protocol) ?? [];
   const { schema } = request, name = request.name ?? "answer";
   if (options.tool !== false && knobs.includes("toolChoice")) {
     const isObject = schema.type === "object";
     const parameters: JsonSchema = isObject ? schema : { type: "object", properties: { answer: schema }, required: ["answer"] };
-    return { kind: "tool", schema, params: { toolChoice: "required" }, tools: [{ ...SUBMIT_ANSWER, parameters }],
+    // DeepSeek refuses a forced tool while it thinks (https://api-docs.deepseek.com/api/create-chat-completion, 2027-01-02). Left to choose, an answer in words is checked the same.
+    return { kind: "tool", schema, params: { toolChoice: options.thinks ? "auto" : "required" }, tools: [{ ...SUBMIT_ANSWER, parameters }],
       answerOf: call => isObject ? call.input : call.input.answer };
   }
   return { kind: "local", schema, params: { structured: { mode: "local", schema, name } } };
@@ -259,7 +260,7 @@ function buildTextRunStart(input: PrologueTextInput, session: Awaited<ReturnType
   }
   const toolNames = [...readers.map(tool => tool.registration.name), ...(input.folder === undefined ? [] : FOLDER_LOOKS)];
   // A run that reads anything already gives the model its reader tools, so its answer is checked locally (Q7, decision 99).
-  const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !toolNames.length });
+  const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !toolNames.length, ...(input.thinks ? { thinks: true } : {}) });
   if (route?.kind === "tool") select?.(TOOL_PROMPTS.submitAnswer);
   const params = {
     ...(input.max_output_tokens !== undefined ? { maxOutputTokens: input.max_output_tokens } : {}),
@@ -269,7 +270,8 @@ function buildTextRunStart(input: PrologueTextInput, session: Awaited<ReturnType
   const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
     credentialRef: ctx.credentialRef, ...(ctx.fallback.length ? { fallback: ctx.fallback } : {}), ...(attachments ? { attachments } : {}), messages: [
       // Keep the caller's dynamic reply language at the end of the system block.
-      ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
+      // A tool that is only offered may go unused: the answer in words is to have the same shape.
+      ...(route?.kind === "local" || route?.params.toolChoice === "auto" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
       ...(input.system ? [{ role: "system" as const, text: input.system }] : []),
       { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS, ...(ctx.modelIdleMs === undefined ? {} : { idleTimeoutMs: ctx.modelIdleMs }),
     ...(Object.keys(params).length ? { params } : {}),

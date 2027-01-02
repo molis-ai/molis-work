@@ -161,7 +161,7 @@ test("an automatic save that stopped after its note was written keeps its condit
   assert.deepEqual(await service.candidates(person, { spaces: ["project-q4"] }), []);
 });
 
-test("the drawing-out sends one registered instruction and the person's originals; malformed output writes nothing", { timeout: 60_000 }, async t => {
+test("the drawing-out sends one registered instruction and the person's originals; an answer without a shape writes nothing and is no answer, while a blank one says there is nothing", { timeout: 60_000 }, async t => {
   const { service, sources, setGeneration } = await memoryHome(t);
   const sent: Array<{ prompt: string; options?: Parameters<HostTextGeneration>[1] }> = [];
   const reply = (structured: unknown): HostTextGeneration => async (prompt, options) => {
@@ -178,7 +178,12 @@ test("the drawing-out sends one registered instruction and the person's original
   assert.equal(sent[0]!.options?.structured?.name, "memory_formation");
   setGeneration(reply(undefined));
   const bad = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["以后都用要点列表"], sources: [sources.add("bad-original", "以后都用要点列表")] });
-  assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "completed"); assert.deepEqual(bad.learned, []);
+  assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "failed", "so that it is asked again"); assert.deepEqual(bad.learned, []);
+  for (const none of [{ drafts: [] }, { drafts: [{}] }, { drafts: [null] }, { drafts: [{ text: "", slot_id: null }] }]) {
+    setGeneration(reply(none));
+    const blank = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["这次的表格用浅色就好"], sources: [sources.add(`blank-${JSON.stringify(none)}`, "这次的表格用浅色就好")] });
+    assert.deepEqual([blank.formation?.outcome, blank.learned], ["completed", []], JSON.stringify(none));
+  }
   assert.equal((await service.list(person)).items.length, 1);
   const before = sent.length;
   // A round in which the person said nothing asks no model; what they did say is the model's to judge.

@@ -21,7 +21,7 @@ import { scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 const FORM = builtinPluginUuid("form"), SCHEDULE = builtinPluginUuid("schedule"), SAID = "给住户做个问卷，以后问卷开头都先写要花几分钟", RULE = "以后问卷开头都先写要花几分钟", KEPT = "问卷开头先写要花几分钟";
 
 async function forms(t: TestContext) {
-  const model = scriptedMemoryExtraction(), nothing = scriptedMemoryExtraction(); let asked = 0, fails = false, slow = 0, during = async () => {};
+  const model = scriptedMemoryExtraction(), nothing = scriptedMemoryExtraction(); let asked = 0, fails = false, garbled = false, slow = 0, during = async () => {};
   const f = await serveHomeRuntime(t, { completeText: async data => { await during(); return JSON.stringify(data.includes("schedule.sentence") ? { title: "看天气", what: "看天气", once: null, repeat: null, hand_to: null, unclear: null }
     : { status: "done", questions: [{ type: "text", title: "你住几楼？" }] }); } }), project = await f.project("住户", [FORM, SCHEDULE]), { project_id } = project;
   t.after(learningModel.bind(f.home, (async (...[prompt, options]: Parameters<typeof model.generate>) => {
@@ -31,7 +31,8 @@ async function forms(t: TestContext) {
     asked += 1;
     if (slow) await new Promise(done => setTimeout(done, slow).unref());
     if (fails) throw new Error("offline");
-    return model.generate(prompt, options);
+    // A draft without the words it rests on.
+    return garbled ? { ...await model.generate(prompt, options), structured: { drafts: [{ slot_id: "new:convention", text: KEPT, suggested_basis: "explicit" }] } } : model.generate(prompt, options);
   }) as never));
   /** As the shell passes on what the person pressed for in the page; `quiet`: the page sent it by itself. */
   const post = async <T>(path: string, body: unknown, quiet = false) => { const response = await f.request(`/projects/${project_id}/api/plugins/${FORM}/forms${path}`, { method: "POST", body, headers: quiet ? {} : { [PLUGIN_PAGE_PRESS_HEADER]: "1" } }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
@@ -40,7 +41,7 @@ async function forms(t: TestContext) {
   const list = async () => (await service.list(person)).items, noted = () => ledger.prefsNotes(LOCAL_PERSON_ACTOR_ID, "said-in-call").map(one => one.body as { text: string; learned?: true });
   const until = async (done: () => unknown, what: string) => { for (let left = 200; left; left -= 1) { if (await done()) return; await new Promise(next => setTimeout(next, 25)); } assert.fail(what); };
   model.set([{ text: KEPT, kind: "convention", basis: "explicit", quote: RULE }]);
-  return { f, project, project_id, model, service, person, form, list, noted, until, asked: () => asked, fail: (next: boolean) => { fails = next; }, slowly: (ms: number) => { slow = ms; }, meanwhile: (next: typeof during) => { during = next; }, draft: (prompt: string, quiet = false) => post(`/${form.id}/draft-questions`, { prompt }, quiet),
+  return { f, project, project_id, model, service, person, form, list, noted, until, asked: () => asked, fail: (next: boolean) => { fails = next; }, garble: (next: boolean) => { garbled = next; }, slowly: (ms: number) => { slow = ms; }, meanwhile: (next: typeof during) => { during = next; }, draft: (prompt: string, quiet = false) => post(`/${form.id}/draft-questions`, { prompt }, quiet),
     told: async () => (await service.addedAway({ ...person, project_id: null }, { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project_id, session_id: "talk", consumer: "assistant" }, new Date(Date.now() + 1000).toISOString())).map(one => [one.text, one.away]) };
 }
 
@@ -94,6 +95,18 @@ test("a call that failed is learned from at the next tidying; words a waiting su
   assert.deepEqual((await list()).map(one => one.text), [KEPT]);
   await tidy();
   assert.deepEqual([asked(), noted()], [2, []]);
+});
+
+test("an answer none of whose drafts can be read is no answer: what the person said stays noted and is asked about once more", { timeout: 90_000 }, async t => {
+  const { f, draft, list, noted, until, asked, garble } = await forms(t);
+  garble(true);
+  await draft(SAID);
+  await until(() => asked() === 1, "asked");
+  await new Promise(done => setTimeout(done, 300));
+  assert.deepEqual([await list(), noted().length], [[], 1]);
+  garble(false);
+  await f.web.post("/api/memory/upkeep", {});
+  assert.deepEqual([asked(), (await list()).map(one => one.text), noted()], [2, [KEPT], []]);
 });
 
 test("learned after the plugin's call is long over, what is kept says why in the person's language; a model that never answers holds up no tidying", { timeout: 90_000 }, async t => {

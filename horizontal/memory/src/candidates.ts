@@ -21,12 +21,15 @@ import { learnedInSession } from "./forgetting.js";
 import { cardMemorySpaces, reachesPlugin, readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
 import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
-import { looksLikeInstruction, sameText, sameWords } from "./text.js";
+import { quotedFrom } from "./spoken.js";
+import { looksLikeInstruction, sameText, sameWords, standsIn } from "./text.js";
 
 const PENDING_PER_WORK = 3;
 /** The same words already suggested; a correction only counts against another correction of the same memory. */
 export const sameSuggestion = (note: MemoryCandidateRecord, text: string, supersedes: string | null | undefined): boolean =>
   note.fingerprint === suggestionFingerprint(text) && (!supersedes || note.supersedes === supersedes);
+/** Whoever learned something may not see what waits. The platform closes that in the person's place, as it does one that has lapsed. */
+const keeperOf = ({ actor_id, project_id, operation_id, signal }: MemoryCaller): MemoryCaller => ({ actor_id, project_id, consumer: "ui", person: true, ...(operation_id ? { operation_id } : {}), ...optSignal(signal) });
 const expiryOperation = (candidate: string) => `candidate-expiry:${candidate}`;
 
 export interface ProposalInput {
@@ -53,6 +56,14 @@ export interface MemoryCandidatesApi {
   accept(caller: MemoryCaller, candidateId: string, input?: Omit<MemoryCandidateDecision, "candidate_id">): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }>;
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }>;
   markKept(actorId: string, candidateId: string, memoryId: string): void;
+  /**
+   * What the person said became this memory, which rests on these words of theirs. A suggestion made of the same words of theirs, all of which stands in the
+   * memory, has nothing left to ask: an AI may have made it of the same message while it worked. One that says something else, or the same in other words,
+   * goes on waiting, and so does a rule from before that this is only the exception to: rather asked once too often than lost.
+   */
+  saidByThem(caller: MemoryCaller, memory: { memory_id: string; text: string; quotes: readonly string[] }): Promise<void>;
+  /** The same words wait already: this one goes, and is not taken for turned down. */
+  waitsAlready(caller: MemoryCaller, candidateId: string): Promise<void>;
 }
 
 /** SDK candidate facts, conditional proposal/accept/discard/expiry decisions and ledger projections. */
@@ -216,6 +227,18 @@ export function createMemoryCandidates(ports: {
   return {
     records,
     settle,
+    waitsAlready: async (caller, candidateId) => {
+      const keeper = keeperOf(caller), one = (await records(keeper)).find(item => item.candidate_id === candidateId && item.state === "pending");
+      if (one) await settle({ ...keeper, work: one.work }, one, "expired");
+    },
+    saidByThem: async (caller, { memory_id, text, quotes }) => {
+      const keeper = keeperOf(caller);
+      for (const one of await records(keeper)) {
+        if (one.state !== "pending" || one.candidate_id === memory_id || one.supersedes || !sameSpaces(one.spaces, [spaceOf(keeper)]) || !sameSuggestion(one, text, null) && !(quotedFrom(one.text, quotes) && standsIn(one.text, text))) continue;
+        await ports.beforeEffect?.();
+        await settle({ ...keeper, work: one.work }, { ...one, memory_id }, "discarded");
+      }
+    },
     expire: async caller => {
       const canonical = new Map<string, MemoryBackendCandidate>(), listed = await ports.backend.withCaller(caller).candidates.list();
       const noted = new Set(ports.ledger.candidates(caller.actor_id).map(note => note.candidate_id));

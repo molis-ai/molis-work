@@ -116,6 +116,10 @@ test("thinking off reaches a marked model on every try and in both ways a call i
   await models.generate()("pick one", { structured: { schema: { type: "object", properties: { choice: { type: "string" } }, required: ["choice"] } } });
   await models.generate()("summarize", { text_materials: [{ material_id: "note-1", title: "Note", text: "Read me.", delivery: "on-demand" }] });
   assert.deepEqual(thinkingOf(models.primary.bodies), [{ type: "disabled" }, { type: "disabled" }, { type: "disabled" }]);
+  const structured = { schema: { type: "object", properties: { choice: { type: "string" } }, required: ["choice"] } } as const, asked = () => models.primary.bodies.splice(0).map(body => [body.thinking, body.tool_choice]);
+  await models.generate()("pick one", { structured });
+  await models.generate()("compare these", { structured, mayThink: true });
+  assert.deepEqual(asked(), [[{ type: "disabled" }, "required"], [undefined, "auto"]], "a question that is to be thought over leaves it to the model, which then cannot be made to call a tool");
   busy = true;
   models.confirm(models.backup.origin);
   assert.equal((await models.generate()("say hello")).value, "from backup");
@@ -127,6 +131,8 @@ test("thinking off reaches a marked model on every try and in both ways a call i
   });
   await models.generate()("say hello");
   assert.deepEqual(thinkingOf(models.primary.bodies), [undefined], "turned on, the model is not told to stop");
+  await models.generate()("pick one", { structured });
+  assert.deepEqual(asked(), [[undefined, "auto"]]);
 });
 
 test("the backup keeps its own prompt cache basis when it speaks a different protocol", async t => {

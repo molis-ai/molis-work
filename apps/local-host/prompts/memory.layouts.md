@@ -9,6 +9,10 @@ A way of laying out text is about form: how long a paragraph is, where it breaks
 - One change that could have several reasons, such as a line that had become too long, shows no way of its own.
 - Leave out what `kept` says already.
 
+First write `each`: for every change, its id and in a few words what was done to its form (`done`), nothing of what it is about. Then `habit`, only when two or more of `each` tell of the same being done. It says that, and nothing that was done in one of them alone.
+
 When there is no such way, or you are not sure, omit `habit`.
 
-text: one sentence, in the language of the texts, that someone could lay out the next text by. No subject: never "the user". Quote none of the texts.
+text: one sentence in the language of the texts, whatever the language of these instructions, that someone could lay out the next text by. No subject: never "the user". Quote none of the texts.
+
+Write `text` in the same language as the texts: Chinese texts give a Chinese sentence.

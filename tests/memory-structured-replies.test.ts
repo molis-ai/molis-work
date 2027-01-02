@@ -60,7 +60,7 @@ test("formation and tidy use submitted answers and keep invalid replies with the
   const needsModel = { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" };
   await assert.rejects(memoryExtractor(env.home, () => undefined).extract(person, request), needsModel);
   await invalidAnswers("memory.extract", formation, async () => {
-    assert.deepEqual((await extractor.extract(person, request)).drafts, []);
+    await assert.rejects(extractor.extract(person, request), { code: "plugin.model_failed" }, "no answer is not an answer with nothing in it: it is asked again");
   });
   // A draft that does not fit is left out alone; the answer itself fits and the others are kept (113-6 §5.4).
   response = () => cogniaScriptedResponse({ name: "submit_answer", input: { drafts: [{ ...formation.drafts[0], evidence: [{ source_id: "s0" }] }, formation.drafts[0]] } });

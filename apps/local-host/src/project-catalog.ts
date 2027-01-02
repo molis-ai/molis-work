@@ -262,6 +262,7 @@ export class MolisWorkProjectCatalog {
   readonly personInputDirectories: ProjectsModule["workspaces"]["personInputDirectories"];
   readonly defaultDirectory: (projectId: string) => ProjectWorkspaceRef;
   readonly defaultOutputDirectoryId: (projectId: string) => string;
+  readonly defaultOutputDirectory: (projectId: string) => { readonly workspace_id: string; readonly canonical_path: string };
   readonly listWorkspaceMemberships: () => MolisWorkWorkspaceMembership[];
   readonly listWorkspaceDirectory: (projectId?: string) => MolisWorkWorkspaceDirectoryRecord[];
   readonly listProjectDeletions: () => MolisWorkProjectDeletionRecord[];
@@ -335,6 +336,7 @@ export class MolisWorkProjectCatalog {
     this.personInputDirectories = projectId => this.projects.workspaces.personInputDirectories(projectId);
     this.defaultDirectory = projectId => this.projects.query.defaultDirectory(projectId);
     this.defaultOutputDirectoryId = projectId => this.projects.query.defaultOutputDirectoryId(projectId);
+    this.defaultOutputDirectory = projectId => this.projects.query.defaultOutputDirectory(projectId);
     this.listWorkspaceMemberships = () => this.projects.query.listWorkspaceMemberships();
     this.listWorkspaceDirectory = projectId => this.projects.query.listWorkspaceDirectory(projectId);
     this.listProjectDeletions = () => this.projects.query.listProjectDeletions();

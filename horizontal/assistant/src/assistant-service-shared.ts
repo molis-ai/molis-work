@@ -86,6 +86,12 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   due?: AssistantFollowUpPorts<StoredWork>["due"];
   /** The same registry's entries for what the conversations wait for that is to appear or change; without it nothing can be watched. */
   changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
+  /** What of the computer and of other tools can be waited for though no plugin lists it: a file of the project's folders, another AI tool's session. */
+  waitedThings?: readonly import("./assistant-waited-things.js").WaitedThing[];
+  /** Whether that project is open and that plugin runs there just now; neither is started to answer. */
+  pluginRuns?(projectId: string, plugin_uuid: string): boolean;
+  /** Runs `read` without it counting as use of the projects it reads. */
+  quietly?<T>(read: () => Promise<T>): Promise<T>;
   /** Told as the person takes a permission back, whosever it was; answers how to stop. */
   onRevoked?(listener: (event: import("./assistant-wait-rights.js").TakenBack) => void): () => void;
   /** Which of the project's folders is at that place now. */

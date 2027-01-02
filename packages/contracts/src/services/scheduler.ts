@@ -50,6 +50,8 @@ export interface ObjectChange {
   readonly state?: string;
   /** As its owner said it; one that is no plain token (letters, digits and `_.:+/=-`, at most 200) is its digest, `sha256:…`, which equals no version read elsewhere. */
   readonly revision?: string;
+  /** It had changed before that as well, since whoever is told this was last told of it. */
+  readonly more?: true;
   readonly at: string;
 }
 /** A state is the owner's one word, so that nothing of an object's content is kept with its changes. */

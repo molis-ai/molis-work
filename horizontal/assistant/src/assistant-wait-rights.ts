@@ -46,6 +46,8 @@ export function createWaitRights(ports: {
   /** The conversation of that session, while it may wait; throws where it may not. None: no conversation of the Assistant's. */
   workOf(sessionId: string): StoredWork | undefined;
   authority(work: StoredWork, runId: string): Promise<AgentStartAuthority>;
+  /** Whether the person holds back what runs by itself where the work is. */
+  paused(work: StoredWork): boolean;
   /** Which of the project's folders is at that place now: one that was taken out and added again has another `id`. */
   folderAt(projectId: string, canonicalPath: string): { readonly id: string; readonly workspace_id: string } | undefined;
   /** Whether that was the project's own default location, let go as the person chose another default: nothing was taken back. */
@@ -74,6 +76,7 @@ export function createWaitRights(ports: {
     async of({ session_id, run_id }) {
       const work = ports.workOf(session_id);
       if (!work) return undefined;
+      if (ports.paused(work)) return { paused: true, may: () => false, offered: async () => true, actor_id: ports.actorId, assertCurrent: () => undefined };
       const authority = limited(await ports.authority(work, run_id), work.limited_to), as_given = ports.store.round(work.work_id, run_id)?.report_only ? reportOnlyAuthority(authority) : authority;
       const client: AgentActionClient | undefined = await as_given.actions?.(ports.runtime);
       return { may: look => records.of(run_id).some(key => {

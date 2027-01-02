@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -84,5 +84,5 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
   };
   /** Everything of the platform is closed and started again on the same Home, with no page open. Answers the new one. */
   const restarts = async (meanwhile?: (home: string) => void) => { await f.close(); await f.host.close(); meanwhile?.(home); ({ f, agentHost } = await opened()); return f; };
-  return { f, project, at, agentHost, restarts, look, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
+  return { f, project, at, agentHost, restarts, look, seen, read, say, stands, waits, helperId, arrives: async (path: string, text = "HERE\n") => { await mkdir(dirname(join(folder, path)), { recursive: true }); await writeFile(join(folder, path), text); }, id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
 }

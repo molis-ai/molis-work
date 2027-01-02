@@ -90,10 +90,15 @@ test("117-6 a name the person writes on a question card is theirs too, and so is
   const both = naming("叫小舟还是旺财好？", {}, {}, [], ["小舟"]);
   await both.call("change", { your_name: "小舟", said: "小舟" });
   assert.equal(both.now().name, "小舟", "said and then picked is as clear as either");
-  // What they picked is what they chose, and nothing beside it.
-  const other = naming("给自己起个名字吧", {}, {}, [], ["旺财"]);
-  await assert.rejects(other.call("change", { your_name: "小舟", said: "给自己起个名字吧" }), { code: "assistant.scope", text_key: "workbench.assistant.error.names-not-given" });
-  assert.equal(other.now().name, "阿笺");
+  const typedTwice = naming("叫小舟还是旺财好？", {}, {}, ["小舟"]);
+  await typedTwice.call("change", { your_name: "小舟", said: "小舟" });
+  assert.equal(typedTwice.now().name, "小舟");
+  // What they picked is what they chose, and nothing beside it; an option that only speaks of the name is not it.
+  for (const option of ["旺财", "整理小舟项目", "不用，别叫小舟", "小舟项目"]) {
+    const other = naming("给自己起个名字吧", {}, {}, [], [option]);
+    await assert.rejects(other.call("change", { your_name: "小舟", said: "给自己起个名字吧" }), { code: "assistant.scope", text_key: "workbench.assistant.error.names-not-given" }, option);
+    assert.equal(other.now().name, "阿笺");
+  }
 });
 
 test("117-6 refused, they are told which is missing: that they asked, or the name itself", async () => {
@@ -160,18 +165,19 @@ async function conversation(t: test.TestContext) {
   return { f, project, script, sent, preferences, send, ended, change, say: async (text: string) => ended(await send(text)) };
 }
 
-test("117-6 a name picked on the Assistant's own card holds; the same one on the card, not picked, does not", { timeout: 120_000 }, async t => {
-  for (const [index, name] of [[0, "小舟"], [1, ""]] as const) await t.test(name || "the other one picked", async t => {
+test("117-6 a name picked on the Assistant's own card holds; one not picked, or picked beforehand by the Assistant, does not", { timeout: 120_000 }, async t => {
+  for (const [why, index, preset, name] of [["picked", 0, undefined, "小舟"], ["the other one picked", 1, undefined, ""], ["the other one preset", 0, 1, "小舟"], ["preset, and the card only sent", 0, 0, ""]] as const) await t.test(why, async t => {
     const { f, project, script, preferences, send, ended, change, sent } = await conversation(t);
-    script.push({ name: "ask-user", input: { why: "挑一个名字", questions: [{ id: "name", prompt: "叫我什么？", options: [{ label: "小舟" }, { label: "旺财" }] }] } });
+    script.push({ name: "ask-user", input: { why: "挑一个名字", questions: [{ id: "name", prompt: "叫我什么？", options: ["小舟", "旺财"].map((label, at) => ({ label, ...(at === preset ? { default: true } : {}) })) }] } });
     change({ your_name: "小舟", said: "给自己起个名字吧" });
     const run = await send("给自己起个名字吧"), adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
     const pending = await untilSetup(async () => (await adapter.read(run)).awaiting_input.find(item => item.answerable), "the question card");
+    assert.deepEqual(pending.questions![0]!.default, preset === undefined ? undefined : [preset]);
     await f.web.post(`/projects/${project}/api/assistant/works/${run.work_id}/answer`, { run_id: run.run_id, pending_id: pending.pending_id, pending_revision: pending.pending_revision, values: { q0: { picked: [String(index)] } } });
     await ended(run);
     assert.equal(preferences.identity(ACTOR).name, name);
-    assert.deepEqual((await adapter.read(run)).activity.flatMap(step => step.picked ?? []), [["小舟", "旺财"][index]]);
-    if (!name) assert.match(JSON.stringify(sent.at(-1)), /也没有在卡片上选它/, "and the model reads what is missing");
+    assert.deepEqual((await adapter.read(run)).activity.flatMap(step => step.picked ?? []), name || index ? [["小舟", "旺财"][index]] : []);
+    if (!name) assert.match(JSON.stringify(sent.at(-1)), /也没有亲手在卡片上选它/, "and the model reads what is missing");
   });
 });
 

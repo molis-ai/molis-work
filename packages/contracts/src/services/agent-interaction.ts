@@ -120,11 +120,14 @@ export function writtenAnswers(questions: readonly { readonly index: number; rea
   });
 }
 
-/** Of an answer, the options picked on a choice question, as the person read them. An object, a date or a number is no option. */
-export function pickedOptions(questions: readonly { readonly index: number; readonly type?: string; readonly options?: readonly Pick<AgentQuestionOption, "index" | "label">[] }[], answer: Pick<AgentAnswerControl, "answers">): { question: number; label: string }[] {
+/**
+ * Of an answer, the options picked on a choice question, as the person read them. An object, a date or a number is no option, and one the asker had
+ * picked beforehand is not the person's pick: they may have sent the card without looking at it.
+ */
+export function pickedOptions(questions: readonly { readonly index: number; readonly type?: string; readonly default?: unknown; readonly options?: readonly Pick<AgentQuestionOption, "index" | "label">[] }[], answer: Pick<AgentAnswerControl, "answers">): { question: number; label: string }[] {
   return (answer.answers ?? []).flatMap(({ question, indexes }) => {
-    const asked = questions.find(one => one.index === question);
-    return (asked?.type ?? "choice") === "choice" ? (indexes ?? []).flatMap(index => asked?.options?.filter(one => one.index === index).map(({ label }) => ({ question, label })) ?? []) : [];
+    const asked = questions.find(one => one.index === question), preset = [asked?.default].flat();
+    return (asked?.type ?? "choice") === "choice" ? (indexes ?? []).filter(index => !preset.includes(index)).flatMap(index => asked?.options?.filter(one => one.index === index).map(({ label }) => ({ question, label })) ?? []) : [];
   });
 }
 

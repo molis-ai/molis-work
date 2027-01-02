@@ -22,7 +22,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { setServiceSwitch, switchServicesTo } from "./fixtures/runtime-grants.js";
+import { neverAsked, setServiceSwitch, switchServicesTo } from "./fixtures/runtime-grants.js";
 
 /**
  * S-43: a plugin that declares and holds `actions:delegate` reaches the Host's action directory from inside its own running action, as
@@ -689,6 +689,10 @@ test("S-15 S-43 what a plugin's page sets off reads the person's files and conve
   const code = async (response: Response) => (await response.json() as { code?: string }).code;
   for (const [definition, input] of [read, search]) assert.equal(await code(await page.run(definition as ActionDefinition, input)), "actions.plugin_permission", definition.capability_id);
   assert.equal(bare.delivered(), null);
+  // Declared and not agreed to in this project, it is the same.
+  neverAsked(s.host.permissions!.service, declared.id, project.project_id, ["workspace:read", "sessions:history"]);
+  assert.equal(await code(await other.run(read[0] as ActionDefinition, read[1])), "actions.plugin_permission");
+  for (const permission of ["workspace:read", "sessions:history"]) await setServiceSwitch(s.host.permissions!.service, declared.id, project.project_id, permission, true);
   const response = await other.run(read[0] as ActionDefinition, read[1]);
   assert.equal(response.status, 200, await response.clone().text());
   assert.match(declared.delivered()!, /The person's own\./u);

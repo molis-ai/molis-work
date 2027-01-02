@@ -25,11 +25,11 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 test("QA reads and uses the sandbox page, and its browser reaches neither the workbench nor any other address", { timeout: 180_000, skip: locateBrowser() ? false : "no Chrome-family browser here" }, async t => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-"))), data = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-data-")));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const host = new ExtensionHost({ launch: process.platform === "win32" ? { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY } : await extensionHostLaunch(roots), silenceMs: 5_000 });
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
   let origin = "";
   const qa = new StudioQaBrowser(home, { opened: address => { origin = address; } });
   // Another service of this computer, as the workbench is one.
@@ -38,7 +38,7 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   await new Promise<void>(resolve => elsewhere.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     await qa.close(); await new Promise(resolve => elsewhere.close(resolve)); await closePluginStudioSandbox(home); await host.stop();
-    for (const folder of [home, data]) rmSync(folder, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   });
   const draft = await drafts.create("Reading list"), folders = drafts.folders(draft.build_uuid), other = loopbackOrigin((elsewhere.address() as { port: number }).port);
   writeHandbookPlugin(folders.draft, draft.plugin_uuid);

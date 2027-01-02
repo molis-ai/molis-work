@@ -38,6 +38,7 @@ import { copyHomes } from "./copy-homes.js";
 import { commandFromPluginPage, isRoutedControl, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginHostAnswers, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { goneBackFrom } from "./plugin-earlier.js";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
 import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor, savedHistoryFor } from "./home-side.js";
@@ -337,7 +338,8 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
     assertActive();
     context.requireGrant(permission);
   };
-  return openPartitionPluginDatabase(scope, options.home?.directory ?? null, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined);
+  return openPartitionPluginDatabase(scope, options.home?.directory ?? null, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined,
+    options.home ? goneBackFrom(options.home.directory, scope.plugin_id) : undefined);
 }
 
 /** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the plugin's reference edges. */

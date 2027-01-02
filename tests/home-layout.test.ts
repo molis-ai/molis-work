@@ -264,6 +264,7 @@ test("HOME-USES a card kept on the home names whose figure, action or object it 
     assert.deepEqual(asked({ plugin_id }, false), placed, "where it is off its own block does not stand by itself");
     assert.deepEqual(asked({ plugin_id }, false, false).map(([id]) => id), ["kept:0", "kept:1", "drawn", "sum"], "with the plugin gone, what was placed still names it");
     assert.deepEqual(asked({ action: { capability_id: "receipts.add" } }), [["kept:0", true, "action receipts.add"]]);
+    assert.deepEqual(new Set(homeUsages({ plugin_id }, mine, { manifest, home, on: true }, "zh").map(({ uses, when_gone }) => `${uses?.[0]?.kind === "action"}: ${when_gone}`)), new Set(["true: 会用不了", "false: 这里会空着"]), "a place on the page is left blank; only an action on a card is of no use");
     assert.deepEqual(homeUsages({ plugin_id }, mine, { manifest, home, on: true }, "zh").map(usage => usage.title.match(/「(.+)」/u)?.[1]), ["记一笔", "合计", "报销", "报销", "本月", "合计", "报销"]);
   } finally { close(); rmSync(home, { recursive: true, force: true }); }
 });

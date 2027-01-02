@@ -555,6 +555,11 @@ export class DueRegistry {
     }
   }
 
+  /** Whether an installation has a time of its own to come in a partition: a reminder, or work it does then. Its overview being read again is neither. */
+  hasTimes(installId: string, partitionId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM due_entries WHERE install_id = ? AND partition_id = ? AND entry_key <> ? LIMIT 1").get(installId, partitionId, OVERVIEW_REFRESH_ENTRY_KEY) !== undefined;
+  }
+
   /** Clears an installation's entries, in one partition (it was disabled there) or in all of them (it was uninstalled). */
   clearInstall(installId: string, partitionId?: string): number {
     const sql = partitionId === undefined ? "install_id = ?" : "install_id = ? AND partition_id = ?";

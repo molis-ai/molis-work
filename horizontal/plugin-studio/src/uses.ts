@@ -54,7 +54,7 @@ export interface StudioCatalogPort {
   /** What was uninstalled with its data kept, by the package that wrote it. */
   left(pluginUuid: string): { readonly content: string; readonly trial: boolean } | undefined;
   /** The installed copy of this plugin, whether it is on trial and which of its permissions the person has turned off; none when it is not installed. */
-  installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly trial: boolean; readonly content: string; readonly off: readonly string[]; /** It is in place and does not start. */ readonly stopped?: true } | undefined;
+  installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly trial: boolean; readonly content: string; readonly off: readonly string[]; /** It is in place and does not start. */ readonly stopped?: true; /** The version they went back from, by the name of its package. */ readonly left?: string } | undefined;
 }
 
 export interface StudioUse {

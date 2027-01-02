@@ -332,9 +332,9 @@ function standing(facts: StudioFacts, state: PanelState): string {
     case "kept": {
       const { removals, update, after } = state.change, newer = !!facts.installed && !facts.installed.current && !state.working && facts.builds.length > 0;
       if (busy === "sheet") return now + place;
-      const cut = removals ? cutOf(state) : "", back = after?.earlier?.went_back === true, unfinished = !done(facts);
+      const cut = removals ? cutOf(state) : "", back = facts.installed?.back === true, unfinished = !done(facts);
       // While they are asked what may go, that is what the screen is about. Then how the new version did with what they keep, and else what they use.
-      const main = cut ? "" : !newer ? facts.installed?.stopped ? stoppedView(after, state) : lead(...inUse(facts, after?.earlier?.previous !== undefined && !back)) + (after && !state.working ? afterView(after, state) : "")
+      const main = cut ? "" : !newer ? facts.installed?.stopped ? stoppedView(after, state) : lead(...inUse(facts, after?.earlier?.previous !== undefined && !after.earlier.went_back)) + (after && !state.working ? afterView(after, state) : "")
         : state.change.trying ? nowView(t("plugin-builder.page.update.trying"), t("plugin-builder.page.update.trying-note"))
           : updateView(update, { busy, ...state.change, unfinished: unfinished ? newerWords(facts, state) : null, resumes: unfinished && state.stopped === null && !working(facts), gone: facts.qa.removed?.filter(({ gone }) => gone) ?? [] }, back);
       return now + change + cut + joinView(state, busy) + main + tablesView(facts, state) + place;

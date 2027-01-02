@@ -59,6 +59,27 @@ test('a closed table is refused to the text that names it, a declared trigger in
   } finally { db.close(); }
 });
 
+test("what a later version left is reached by SQLite itself and by the platform's own trigger, and by no statement that names it", () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`PRAGMA foreign_keys = ON; CREATE TABLE trips(id TEXT PRIMARY KEY); CREATE TABLE entries_2(id TEXT PRIMARY KEY, trip TEXT REFERENCES trips(id) ON DELETE CASCADE); CREATE TABLE journal(value TEXT);
+      CREATE TRIGGER sync_later_track AFTER DELETE ON trips BEGIN INSERT INTO journal VALUES(OLD.id); END; INSERT INTO trips VALUES('one'), ('two'), ('three'); INSERT INTO entries_2 VALUES('a', 'one'), ('b', 'two')`);
+    const was = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='sync_later_track'").get()!.sql), count = (table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n;
+    const boundary = (left?: Parameters<typeof nativeSqliteOwnerBoundary>[5]) => { const execute = nativeSqliteOwnerBoundary(db, new Set(['trips']), new Map(), new Map(), undefined, left); return (sql: string) => execute(sql, [], /^SELECT/u.test(sql) ? 'read' : 'write', () => db.prepare(sql).all()); };
+    const refused = { code: "ERR_SQLITE_ERROR", message: /not authorized|is prohibited/ }, left = { tables: ['Entries_2'], triggers: new Map([['sync_later_track', was]]) };
+    assert.throws(() => boundary()("DELETE FROM trips WHERE id = 'one'"), refused);
+    const run = boundary(left);
+    run("DELETE FROM trips WHERE id = 'one'");
+    assert.deepEqual([count('trips'), count('entries_2'), count('journal')], [2, 1, 1]);
+    for (const sql of ['SELECT count(*) FROM entries_2', 'SELECT * FROM "ENTRIES_2"', "DELETE FROM entries_2", "INSERT INTO entries_2 VALUES('c', 'two')", 'SELECT trips.id FROM trips JOIN [entries_2] ON trip = trips.id', 'SELECT * FROM \uFEFFentries_2', 'DELETE FROM \uFEFFentries_2', "DELETE FROM trips WHERE id IN (SELECT trip FROM entries_2)", 'SELECT * FROM journal']) assert.throws(() => run(sql), refused, sql);
+    assert.throws(() => run('WITH sync_later_track AS(SELECT 1) SELECT * FROM sync_later_track'), { code: "actions.forbidden" });
+    // Another trigger by that name is nobody's.
+    db.exec('DROP TRIGGER sync_later_track; CREATE TRIGGER sync_later_track AFTER DELETE ON trips BEGIN DELETE FROM journal; END;');
+    assert.throws(() => run("DELETE FROM trips WHERE id = 'two'"), refused);
+    assert.deepEqual([count('trips'), count('entries_2'), count('journal')], [2, 1, 1]);
+  } finally { db.close(); }
+});
+
 test('declared business triggers retain owner access without acquiring technical-table privileges', () => {
   const db = new DatabaseSync(':memory:');
   try {

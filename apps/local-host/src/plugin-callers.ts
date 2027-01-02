@@ -1,4 +1,4 @@
-import { handedOver } from "@molis-ai/molis-work-service-permissions";
+import { handedOver, THEIR_OWN_SERVICES } from "@molis-ai/molis-work-service-permissions";
 import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
@@ -529,5 +529,5 @@ export const DECLARED_SERVICES: ReadonlySet<string> = new Set([WORKSPACE_READ_PE
 export const declaredByCaller = (permissions: readonly string[], provider: { readonly plugin_id?: string }): readonly string[] =>
   [...handedOver(permissions), ...(provider.plugin_id === undefined && permissions.includes(AGENT_RUN_PERMISSION) ? [AGENT_RUN_PERMISSION] : [])];
 
-/** Every service of the table a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
-export const HELD_SERVICES: readonly string[] = Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission]));
+/** Every service a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
+export const HELD_SERVICES: readonly string[] = [...Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission])), ...THEIR_OWN_SERVICES];

@@ -4,7 +4,7 @@ import {
   ALL_AGENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, PERSONAL_CLIENT_PROMPT_KEY, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { allowed, deny, HOME_SCOPE_KEY, inFolder, inScope, partitionOf, personalAllows, ruleOf, spaceSubjectKey, switchedOffAbove, type GrantLookup, type PermissionRule, type StoredAnswer } from "./permission-rules.js";
+import { allowed, deny, HOME_SCOPE_KEY, inFolder, inScope, partitionOf, personalAllows, ruleOf, spaceSubjectKey, switchedOffAbove, THEIR_OWN_SERVICES, type GrantLookup, type PermissionRule, type StoredAnswer } from "./permission-rules.js";
 
 /**
  * What only the Host knows, asked through one port handed in when the service is built: never from the request or a caller's input (C-05).
@@ -239,8 +239,10 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // Required plugin permissions are a precondition of any action grant (Decision 87 A2 / U-01). A service switch can withdraw a
   // permission the plugin still declares in its manifest.
   const holds = (permission: string) => host.holdsPermission(subject, request.scope, permission);
-  if (subject.kind === "plugin" && request.requiredPermissions?.some(permission => !holds(permission)
-    || [scopeKey, HOME_SCOPE_KEY].some(at => grants.find(at, subjectKey, capabilities.service(permission)).deny))) return deny("explicit_deny", "permission_required");
+  if (subject.kind === "plugin" && request.requiredPermissions?.some(permission => {
+    const stored = [scopeKey, HOME_SCOPE_KEY].map(at => grants.find(at, subjectKey, capabilities.service(permission)));
+    return !holds(permission) || stored.some(({ deny }) => deny) || THEIR_OWN_SERVICES.includes(permission) && !stored.some(({ allow }) => allow);
+  })) return deny("explicit_deny", "permission_required");
   if (rule.needs !== undefined && !(own.allow && holds(rule.needs))) return deny("explicit_deny", rule.refusal!);
   const folder = folderOf(capability);
   const folderMode: StoredAnswer = folder !== undefined && partition !== undefined ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};

@@ -3,7 +3,7 @@ import type { ClosedPluginPermission, PluginArtifactReadView, PluginEarlierKept,
 import { blocksInstall, installDetails } from "./install-details.js";
 import { format, listArg, t as uiText, escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-words.js";
-import { earlierLines, inUseWords, leftIn, type ReplaceFacts, type ReplaceLine, replaceLines, replaceLinesHeight, replaceLinesHtml, replaceNote, stopLines, talkOf, textRows } from "./replace-details.js";
+import { agreedEverywhere, earlierLines, inUseWords, leftIn, type ReplaceFacts, type ReplaceLine, replaceLines, replaceLinesHeight, replaceLinesHtml, replaceNote, stopLines, talkOf, textRows } from "./replace-details.js";
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
@@ -251,7 +251,7 @@ function contentHeight(view: PackageInstallView, wide: boolean, width: number): 
   if (isUpdate(sheet)) {
     const inner = width - (wide ? 40 : 24), stops = stopLines(sheet), news = packageInstallTiles(sheet).filter(isNewTile), gap = wide ? 8 : 6, strips = changedStrips(sheet);
     return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + 16 + (wide ? 30 : 54) + replaceLinesHeight(stops.length ? stops : replaceLines(sheet), inner)
-      + (stops.length ? 0 : (news.length ? 26 + news.reduce((sum, tile) => sum + gap + (addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size]), 0) : 0) + strips * (gap + STRIP[size]) + 36 + (wide ? 44 : 64) + (trialNoteOf(sheet) ? (wide ? 60 : 92) : 0) + (sheet.goes_back?.untried ? (wide ? 78 : 110) : 0)) + 14 + (wide ? 60 : 96));
+      + (stops.length ? 0 : (agreedEverywhere(sheet) ? gap + 18 * textRows(agreedEverywhere(sheet), inner) : 0) + (news.length ? 26 + news.reduce((sum, tile) => sum + gap + (addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size]), 0) : 0) + strips * (gap + STRIP[size]) + 36 + (wide ? 44 : 64) + (trialNoteOf(sheet) ? (wide ? 60 : 92) : 0) + (sheet.goes_back?.untried ? (wide ? 78 : 110) : 0)) + 14 + (wide ? 60 : 96));
   }
   const put_back = putBackStops(sheet);
   if (put_back.length) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + 16 + (wide ? 30 : 54) + replaceLinesHeight(put_back, width - (wide ? 40 : 24)) + (wide ? 44 : 64) + (wide ? 60 : 96));
@@ -287,8 +287,10 @@ export function packageInstallSummary(say: Say, view: PackageInstallView): strin
   return count ? say("workbench.package-install-card.permission-count", { count }) : say("workbench.package-install-card.asks-for-nothing-extra");
 }
 
+/** One that goes is among what the version has no more. */
+const changedSkills = ({ skills = [] }: PackageInstallSheet) => skills.filter(({ change }) => change && change !== "removed");
 /** What of the sheet's folded part is new with this version, so that it stands outside the fold. */
-const changedStrips = (sheet: PackageInstallSheet): number => sheet.jobs.filter(job => job.fresh).length + (sheet.agent_prompts ?? []).filter(one => one.change).length + (sheet.skills ?? []).filter(one => one.change).length
+const changedStrips = (sheet: PackageInstallSheet): number => sheet.jobs.filter(job => job.fresh).length + (sheet.agent_prompts ?? []).filter(one => one.change).length + changedSkills(sheet).length
   + (sheet.effects?.more.artifact_reads.length ? 1 : 0) + (sheet.requires?.length ?? 0) + (sheet.turns_on?.length ? 1 : 0);
 
 /** What of the person's data came along with the version that went in, by space, as the platform counted it. */
@@ -472,11 +474,11 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
         + background(sheet.jobs)
         + prompts + skills + together + missing + "</section></div>";
   if (update) {
-    const stops = stopLines(sheet), fresh = asked.filter(isNewTile), same = asked.filter(one => !isNewTile(one)), readsMore = Boolean(sheet.effects?.more.artifact_reads.length), way = replaceNote(sheet);
+    const stops = stopLines(sheet), fresh = asked.filter(isNewTile), same = asked.filter(one => !isNewTile(one)), readsMore = Boolean(sheet.effects?.more.artifact_reads.length), way = replaceNote(sheet), everywhere = agreedEverywhere(sheet);
     const title = t(stops.length ? "workbench.plugin-update.stop-title" : sheet.goes_back ? "workbench.plugin-update.back-title" : "workbench.plugin-update.title", name);
     // What is new is asked for here; what stood before stands, and opens to every line of it.
-    const added = (fresh.length ? `<h4>${escape(t("workbench.plugin-update.new-permissions"))}</h4><ul class="${PART}tiles">${fresh.map(tile).join("")}</ul>` : "") + background(sheet.jobs.filter(job => job.fresh)) + (readsMore ? artifactReads : "")
-      + (sheet.agent_prompts ?? []).filter(one => one.change).map(prompt).join("") + (sheet.skills ?? []).filter(one => one.change).map(skill).join("") + together + missing;
+    const added = (fresh.length ? `<h4>${escape(t("workbench.plugin-update.new-permissions"))}</h4><ul class="${PART}tiles">${fresh.map(tile).join("")}</ul>${everywhere ? `<p class="${PART}way">${escape(everywhere)}</p>` : ""}` : "") + background(sheet.jobs.filter(job => job.fresh)) + (readsMore ? artifactReads : "")
+      + (sheet.agent_prompts ?? []).filter(one => one.change).map(prompt).join("") + changedSkills(sheet).map(skill).join("") + together + missing;
     const stands = `<details class="${PART}same"><summary class="${PART}strip">${icon("shield")}<span>${escape(same.length ? t(fresh.length ? "workbench.plugin-update.other-permissions-same" : "workbench.plugin-update.permissions-same", { count: same.length }) : t("workbench.plugin-update.nothing-more"))}</span></summary>`
       + `<div>${same.length ? `<ul class="${PART}tiles">${same.map(tile).join("")}</ul>` : ""}<p class="${PART}access">${icon("eye")}<span>${escape(t(seesWorkKey(packageInstallRows(sheet).map(row => row.permission))))}</span></p>${readsMore ? "" : artifactReads}${background(sheet.jobs.filter(job => !job.fresh))}${prompts}${skills}</div></details>`;
     const acts = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")

@@ -228,6 +228,14 @@ function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string
   try { return due.repeat(owner, entryKey, timing); } finally { due.close(); }
 }
 
+/** Whether turning a plugin off in this partition takes away a reminder or work that it has set a time for there. */
+export function partitionTimesSet(home: string, installId: string, partitionId: string): boolean {
+  const services = runningPartitionPlatformServices(home);
+  if (services) return services.due.hasTimes(installId, partitionId);
+  const due = openDueRegistry(home);
+  try { return due.hasTimes(installId, partitionId); } finally { due.close(); }
+}
+
 /** Until when what a partition does by itself is held back, or null. */
 export function partitionHeldUntil(home: string, partitionId: string): string | null {
   const services = runningPartitionPlatformServices(home);

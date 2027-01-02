@@ -3,6 +3,8 @@ import {
   ALL_PLUGINS_SUBJECT_KEY, ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, capability as capabilities, editableAssetKindOf, permissionScopeKey, subjectKeyOf, WORK_RECORDS_READ_PERMISSION,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey, type PermissionSubject,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SESSIONS_HISTORY_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 
 /** A stored row as the evaluation needs it. */
 export interface GrantView {
@@ -158,6 +160,13 @@ const refused = { read: "refuse", local_write: "refuse", exec: "refuse", externa
  */
 export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read", "commands:read"];
 
+/**
+ * The reads that hand over what is the person's own rather than the plugins' in common: the files of a project's folders, the text of their conversations
+ * in other AI tools, and the originals they brought in. Each space agrees to them for itself (S-closed-permissions); their AI's allowance, which shows
+ * nobody what is in a space, is not among them.
+ */
+export const THEIR_OWN_SERVICES: readonly string[] = [WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, "materials:original"];
+
 const heldService = { refusal: "service_not_held", enabledWhereCalled: true, staysOff: true } as const;
 
 /** Every kind of permission, one row each. */
@@ -166,6 +175,8 @@ const RULES: readonly PermissionRule[] = ([
   ...THIS_COMPUTER_SERVICES.map(permission => ({ name: capabilities.service(permission), unset: refused, home: "answers" as const, ...heldService })),
   // The project's work records hold what the person was working on (decision 109): a read no default gives, declared by the plugin and agreed to by the person.
   { name: capabilities.service(WORK_RECORDS_READ_PERMISSION), unset: refused, home: "refuses", under: capabilities.pluginContext, needs: WORK_RECORDS_READ_PERMISSION, ...heldService },
+  // What is the person's own in a space (`THEIR_OWN_SERVICES`): agreed to there, whatever any other space agreed to.
+  ...THEIR_OWN_SERVICES.map(permission => ({ name: capabilities.service(permission), unset: refused, home: "refuses" as const, ...heldService })),
   // One item of what the person is working on: an ordinary read, with two switches above its own.
   { name: `${capabilities.pluginContext}:`, unset: { ...refused, read: "allow", local_write: "allow" }, home: "refuses", under: capabilities.pluginContext, ...heldService },
   // One that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow of the person's install, enable or add: never a default, never asked.

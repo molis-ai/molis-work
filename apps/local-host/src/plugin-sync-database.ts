@@ -440,10 +440,20 @@ function sweepLibrary(home: string, partitionId: string, pluginId: string, space
 
 /** Compare compiled triggers to the actual baseline before registering their narrowly scoped SQL effects. */
 export function pluginSyncTriggers(db: ReplicaDatabase, declaration: PluginDatabaseDeclaration, manifest: PluginManifest, businessSchema: string): ReadonlyMap<string, string> {
-  const business = sqliteBaselineTriggers(businessSchema);
-  const triggers = new Map([...sqliteBaselineTriggers(declaration.schema, sectionsPlatformPrelude(manifest))].filter(([name]) => !business.has(name)));
+  const triggers = platformTriggers(declaration, manifest, businessSchema);
   assertSqliteBaselineTriggers(db, triggers);
   return triggers;
+}
+
+function platformTriggers(declaration: PluginDatabaseDeclaration, manifest: PluginManifest, businessSchema: string): ReadonlyMap<string, string> {
+  const business = sqliteBaselineTriggers(businessSchema);
+  return new Map([...sqliteBaselineTriggers(declaration.schema, sectionsPlatformPrelude(manifest))].filter(([name]) => !business.has(name)));
+}
+
+/** The triggers the platform set up in its library for a version of a plugin, for the one that runs there after the person went back from it. */
+export function platformTriggersOf(manifest: PluginManifest): ReadonlyMap<string, string> {
+  const business = manifest.databases?.partition;
+  return business ? platformTriggers(pluginSyncDatabaseDeclaration(manifest, business), manifest, business.schema) : new Map();
 }
 
 /** The project belongs to the open library, never to a plugin argument or incoming envelope. */

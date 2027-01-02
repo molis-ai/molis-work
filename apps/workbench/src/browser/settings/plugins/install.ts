@@ -2,7 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { blocksInstall, installDetails } from "../../../install-details.js";
 import { HANDED_PACKAGE_KEY, installApi, turnOnDependency, type InstallSpace } from "../../install-target.js";
 import type { PluginEarlierKept, PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { inUseWords, replaceLines, replaceLinesHtml, replaceNote } from "../../../replace-details.js";
+import { agreedEverywhere, inUseWords, replaceLines, replaceLinesHtml, replaceNote } from "../../../replace-details.js";
 import { installOnceFree } from "../../install-once-free.js";
 import { askGoBack } from "../../go-back.js";
 import { runBusy } from "../../browser-utils.js";
@@ -95,8 +95,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
   if (shown.replacing) {
     panel.insertAdjacentHTML("beforeend", replaceLinesHtml(replaceLines(shown)));
-    const note = replaceNote(shown);
-    if (note) panel.append(el("p", "settings-muted", note));
+    for (const note of [agreedEverywhere(shown), replaceNote(shown)]) if (note) panel.append(el("p", "settings-muted", note));
   }
   if (shown.replacing)
     panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));

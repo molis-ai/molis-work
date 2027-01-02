@@ -253,7 +253,7 @@ export function renderPackageInstallSection(readText: CatalogSay): string {
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // A version of the person's own in the place of their plugin, and the way back from it: what changes is said instead of that everything is taken over.
   const mine = s("workbench.package-install-specimens.place-mine"), river = s("workbench.package-install-specimens.place-river"), boat = s("workbench.package-install-specimens.place-boat");
-  const effects = { removed: [{ kind: "action" as const, name: s("workbench.package-install-specimens.save-as-pdf") }], affected: [{ title: s("workbench.package-install-specimens.hand-in"), detail: s("workbench.package-install-specimens.step-two"), how: "gone" as const }],
+  const effects = { removed: [{ kind: "action" as const, name: s("workbench.package-install-specimens.save-as-pdf") }], affected: [{ title: s("workbench.package-install-specimens.hand-in"), detail: s("workbench.package-install-specimens.step-two"), how: "gone" as const, when_gone: s("workbench.package-install-specimens.step-stops") }],
     spaces: [mine, river, boat], not_open: [river], unknown: [], more: { reads: [], goes_by: [], artifact_reads: [], jobs: [] }, kept: true as const };
   const tries = { said: [s("workbench.package-install-specimens.asked-currency")], spaces: [{ name: mine, before: 23, after: 23 }, { name: river, before: 6, after: 6 }, { name: boat, before: 4, after: 4 }],
     found: [{ space: boat, text: s("workbench.plugin-update.found.figures-changed") }], stops: [], way_back: true };

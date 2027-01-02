@@ -1,8 +1,10 @@
 import { declaresOnly, type PluginAgentBody, type PluginEarlierVersion, type PluginInstanceRecord, type PluginManifest, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginUnreadable } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { type PluginLocaleReader, UNINSTALL_PENDING } from "@molis-ai/molis-work-plugin-runtime";
 import type { ContentPackage } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UNREADABLE_PACKAGE } from "@molis-ai/molis-work-app-workbench";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { preinstalledPackageOf } from "./preinstalled-packages.js";
 import type { PluginDirectoryEntry, UnavailablePluginStage } from "./workbench-renderer.js";
@@ -96,6 +98,9 @@ export function sameInstalledRelease(expected: InstalledEdition, actual: Install
 
 const recoveryWords = () => ({ name: uiText.text("workbench.immersive-shell.plugin"), ui: { views: [{ view_id: "recovery", slot: "stage" as const, title: uiText.text("workbench.immersive-shell.plugin") }] } });
 
+/** Whose a package that cannot be read is to bring back, the same for the plugin's own page and its row in the settings. */
+export const unreadableOf = ({ package_source }: Pick<PluginInstanceRecord, "package_source">, inStudio: boolean): PluginUnreadable => package_source === "release" ? "application" : inStudio ? "studio" : "package";
+
 /** A damaged install keeps its surface key. If its Manifest cannot be verified, only the Host's recovery card is placed there. */
 export function installedRepairStage({ record, manifest: readable, kept }: { record: PluginInstanceRecord; manifest?: PluginManifest; /** What the Studio's own copy of the package declares. */ kept?: PluginManifest },
   scope: SurfaceInstallationRef["scope"], prefix: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
@@ -106,7 +111,7 @@ export function installedRepairStage({ record, manifest: readable, kept }: { rec
     const words = manifest ? projectDirectoryWords(manifest) : recoveryWords();
     return {
       directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
-      unavailable: { scope, surface: pluginId, label: words.name, reason: uiText.text("workbench.installed.error.reinstall-app"),
+      unavailable: { scope, surface: pluginId, label: words.name, reason: uiText.text(UNREADABLE_PACKAGE[unreadableOf(record, false)]),
         plugin_id: pluginId, code: "plugin.package_invalid", restart: null },
     };
   }
@@ -115,7 +120,7 @@ export function installedRepairStage({ record, manifest: readable, kept }: { rec
   return {
     directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
     unavailable: {
-      scope, surface: pluginId, label: words.name, reason: uiText.text(!readable && kept ? "workbench.unavailable-plugin-stage.package-in-studio" : "workbench.unavailable-plugin-stage.package-damaged"),
+      scope, surface: pluginId, label: words.name, reason: uiText.text(UNREADABLE_PACKAGE[unreadableOf(record, !readable && kept !== undefined)]),
       packageRepair: { plugin_id: pluginId, target: { install_id, installation_generation, manifest_digest },
         needsFile: !manifest, uninstallHref: prefix + "/settings/plugins?installation=" + encodeURIComponent(install_id) },
     },

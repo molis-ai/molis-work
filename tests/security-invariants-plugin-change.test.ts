@@ -204,13 +204,17 @@ test("114-4 a version that is in place and does not start is told to be just tha
   assert.deepEqual([shown.status, shown.body.tried?.stops, shown.body.tried?.way_back], [200, [], false], JSON.stringify(shown.body.tried));
   const failed = await sheet<{ details?: { install_phase?: string } }>({ operation: "confirm", preview_id: shown.body.preview_id });
   assert.deepEqual([failed.status >= 400, failed.body.details?.install_phase, h.digest() === before], [true, "start", false], "it is the one that is there now");
-  const again = (await sheet<{ already_installed: boolean; stopped?: true }>({ operation: "preview", bundle })).body, drafted = async () => (await h.studio<{ installed: { current: boolean; stopped?: true } }>("drafts.get", { build_uuid: h.draft.build_uuid })).installed;
+  const again = (await sheet<{ already_installed: boolean; stopped?: true }>({ operation: "preview", bundle })).body, drafted = async () => (await h.studio<{ installed: { current: boolean; stopped?: true; back?: true } }>("drafts.get", { build_uuid: h.draft.build_uuid })).installed;
   assert.deepEqual([again.already_installed, again.stopped, (await drafted()).current, (await drafted()).stopped], [true, true, true, true]);
   const kept = (await sheet<{ target: object; kept: PluginEarlierKept }>({ operation: "earlier", plugin_id: h.id })).body;
   assert.ok(kept.kept.previous && !kept.kept.went_back);
   const back = await sheet({ operation: "back", plugin_id: h.id, target: kept.target });
   assert.equal((await sheet({ operation: "confirm", preview_id: back.body.preview_id })).status, 200);
   assert.deepEqual([h.digest(), (await drafted()).stopped, ((await h.installed(h.id, "money.list")) as { items: object[] }).items.length], [before, undefined, 2]);
+  // The latest build is the one they left. Once the team has made another, that is no version to put in again.
+  assert.equal((await drafted()).back, true);
+  await h.build({ size: 4 });
+  assert.equal((await drafted()).back, undefined);
   // Switched off it does not run either, and nothing is wrong with it.
   assert.equal((await h.at("/api/plugin-trust/installed/disable", { plugin_id: h.id })).status, 200);
   assert.equal((await drafted()).stopped, undefined);

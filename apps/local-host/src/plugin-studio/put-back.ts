@@ -23,5 +23,8 @@ export const packageToPutBack = async (home: string, record: PluginInstanceRecor
   new PluginPackageStore(home).installedManifest(record) ? undefined : (await studioPackageOf(home, record))?.bundle;
 
 /** What the package declares that one press puts back, without a file the person would have to find; undefined where there is no such press. */
-export const putsBack = async (home: string, record: PluginInstanceRecord): Promise<PluginManifest | undefined> =>
-  record.package_source === "release" ? undefined : new PluginPackageStore(home).installedManifest(record) ?? (await studioPackageOf(home, record))?.manifest;
+export async function putsBack(home: string, record: PluginInstanceRecord): Promise<{ readonly manifest: PluginManifest; readonly in_studio: boolean } | undefined> {
+  if (record.package_source === "release") return undefined;
+  const own = new PluginPackageStore(home).installedManifest(record), manifest = own ?? (await studioPackageOf(home, record))?.manifest;
+  return manifest && { manifest, in_studio: !own };
+}

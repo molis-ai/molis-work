@@ -11,6 +11,7 @@ import { pluginDueFor } from "./partition-platform-services.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { fixedVersionsBinding } from "./plugin-fixed-versions.js";
+import { goneBackFrom } from "./plugin-earlier.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
 import { fixedVersionsCollection, keepsFixedVersions, passiveSyncLibraryRevision, pluginSyncAuthority } from "./plugin-sync-database.js";
@@ -320,7 +321,7 @@ export function passivePartitionSync(
   }
   function use<T>(run: (binding: PluginSyncBinding) => T): T {
     check();
-    const library = openPartitionPluginDatabase(scope, home, manifest, allowed, instance, (path, open) => borrow(path, open, path));
+    const library = openPartitionPluginDatabase(scope, home, manifest, allowed, instance, (path, open) => borrow(path, open, path), undefined, undefined, goneBackFrom(home, manifest.plugin_uuid));
     let pending = false;
     try {
       const binding = bind(library);

@@ -11,6 +11,7 @@ import { locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 import { writeExpenses } from "./fixtures/studio-expenses.js";
+import { sandboxRuns } from "./fixtures/studio-space.js";
 import { act, file, finish, handTo, openStep, saidIn, type StudioBody } from "./fixtures/studio-world.js";
 
 // 114-3b: a question has a plugin made from one message, in a room of its own, and then uses it. The Studio, its sandbox, the installation and the
@@ -156,13 +157,14 @@ test("S-evaluation-isolation 9: a question whose process is ended by force while
   t.after(() => { if (given === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = given; rmSync(place, { recursive: true, force: true }); });
   process.env.TMPDIR = place;
   const running = () => execFileSync("/bin/ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).split("\n");
+  const ownHome = () => join(place, made().find(name => name.startsWith("molis-eval-room-"))!);
   let held: readonly string[] = [], ended = false, browsers = 0;
-  const { model } = await scripted(t, () => join(place, made().find(name => name.startsWith("molis-eval-room-"))!), draft => ({ ...team(draft, "passed"), qa: [
+  const { model } = await scripted(t, ownHome, draft => ({ ...team(draft, "passed"), qa: [
     () => act("plugin_builder.sandbox.test", { build_uuid: draft().build_uuid }),
     () => ({ name: "read-capability", input: { capability_id: "plugin_builder.qa.browser.look", provider_id: "system.plugin-studio", input: { build_uuid: draft().build_uuid } } }),
     () => {
       browsers = running().filter(line => line.includes(basename(place)) && line.includes("--user-data-dir")).length;
-      held = readdirSync(join(place, made().find(name => name.startsWith("molis-eval-temp-"))!));
+      held = sandboxRuns(ownHome());
       const child = running().map(line => line.trim().split(/\s+/u)).find(([, parent, ...command]) => Number(parent) === process.pid && command.join(" ").includes("bench-process.js"))!;
       process.kill(Number(child[0]), "SIGKILL");
       ended = true;
@@ -171,7 +173,7 @@ test("S-evaluation-isolation 9: a question whose process is ended by force while
   await assert.rejects(evaluationBench(async () => model).do({ sample: sampleOf({ make, turns: ["记一笔。"] }) }), (error: unknown) => (error as Error).name === "EvaluationBenchFailure");
   assert.equal(ended, true);
   if (locateBrowser()) assert.ok(browsers > 0, "QA had a page open in a browser of the question's own");
-  assert.ok(held.some(name => name.startsWith("molis-work-studio-sandbox-")), "what the Studio keeps in the temporary folder is in the question's own");
+  assert.equal(held.length, 1, "what its sandbox keeps is in the question's own Home");
   assert.deepEqual(made(), []);
   assert.deepEqual(running().filter(line => line.includes(basename(place))), []);
 });

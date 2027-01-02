@@ -23,7 +23,7 @@ import { noteProjectOpened, noteProjectReleased } from "../apps/local-host/dist/
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { agreeToTheirOwn, setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-54: a host event (X-6) goes only to the installation it is addressed to — for `host.review.settled@1`, the one that asked for
@@ -111,6 +111,7 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const asker = probe(A, [SETTLED]), bystander = probe(B, [SETTLED]), deaf = probe(C, []), all = [asker, bystander, deaf, ...extra];
+  await agreeToTheirOwn(permissions, all.map(item => item.definition), DEMO_PROJECT_ID);
   const report = await running.start(all.map(item => (preinstalledEntry(running, item.definition))));
   assert.deepEqual(report.running.toSorted(), all.map(item => item.definition.manifest.plugin_uuid).toSorted(), JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;

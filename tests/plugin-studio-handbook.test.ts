@@ -14,12 +14,12 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 // The development handbook is all a member of the Studio has to go by, so what it shows as a whole plugin is one: taken from the chapter as
 // it is written, it builds without a warning, starts, and its page and actions work.
 test("114-1 the handbook's complete plugin builds as it is written and runs in the Studio's sandbox", { timeout: 60_000 }, async t => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-handbook-"))), data = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-handbook-data-")));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-handbook-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const host = new ExtensionHost({ launch: process.platform === "win32" ? { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY } : await extensionHostLaunch(roots), silenceMs: 5_000 });
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
-  t.after(async () => { await closePluginStudioSandbox(home); await host.stop(); for (const folder of [home, data]) rmSync(folder, { recursive: true, force: true }); });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  t.after(async () => { await closePluginStudioSandbox(home); await host.stop(); rmSync(home, { recursive: true, force: true }); });
 
   const draft = await drafts.create("Reading list"), folders = drafts.folders(draft.build_uuid);
   writeHandbookPlugin(folders.draft, draft.plugin_uuid);

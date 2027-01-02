@@ -3,12 +3,12 @@ import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   applySqliteBaseline, bindDatabaseSpace, createLibraryPool, ensureStorageSpace, isPathInsideRoot,
-  LocalSqliteJournal, nativeSqliteOwnerBoundary, onHeldHomeSqliteReleased, openPartitionLibrary,
+  LocalSqliteJournal, namesTable, nativeSqliteOwnerBoundary, onHeldHomeSqliteReleased, openPartitionLibrary,
   sqliteBaselineTriggers,
   type FixedVersionsDatabase, type LibraryLease, type LibraryPool, type LibraryTransactionHooks,
   type PartitionLibrary, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
-import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
+import { isPlatformTable, pluginSyncLibraryManifest, pluginSyncBusinessRecord, platformTriggersOf, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-fixed-versions.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type {
@@ -284,11 +284,11 @@ export interface OpenedPluginDatabase {
  * `services.database` of a plugin that declares a library in each partition (`databases.partition`, U2): its own partition's library,
  * `<partition root>/libraries/<plugin_uuid>.db`, and nothing else (S-partition-isolation). The partition comes from the scope the Host derived from
  * the call's trusted project, never from the plugin; its sync collections are bound to that partition. Its pins go through
- * `services.artifacts`, not through this library.
+ * `services.artifacts`, not through this library. `leftBy`: the version the person went back from, which ran on it before (`goneBackFrom`).
  */
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string | null, manifest: PluginManifest, authorize: (permission: string) => void,
   instance: PluginInstance, borrow?: (path: string, open: () => PartitionLibrary) =>
-    { db: PartitionLibrary; release(): void }, actorId = "", projectDb?: SqliteDatabase): OpenedPluginDatabase {
+    { db: PartitionLibrary; release(): void }, actorId = "", projectDb?: SqliteDatabase, leftBy?: PluginManifest): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`Plugin ${manifest.plugin_uuid} has no partition database declaration`);
   authorize("storage:private");
@@ -308,7 +308,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
     overviewChanged(hooks);
   } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader,
-    partitionId: scope.partition_id, actorId, projectDb, manifest, authorize, instance, close: connections.close,
+    partitionId: scope.partition_id, actorId, projectDb, manifest, leftBy, authorize, instance, close: connections.close,
     ...(changed ? { changed } : {}), committed: () => attentionChanged(scope.partition_id) });
 }
 
@@ -331,20 +331,25 @@ function ledgerDatabaseAdapter(db: PartitionLibrary["reader"]): ContextLedgerDat
  */
 function earlierTables(steps: readonly RowMove[]) {
   const tables = new Set(steps.map(({ from }) => from.toLowerCase())), keys = new Set(steps.map(step => movedKeys(step).toLowerCase())), operations = new Set(steps.map(movedOperation));
-  const names = (sql: string, table: string) => new RegExp(`(?<![\\w$\\u{80}-\\u{10ffff}])${table}(?![\\w$\\u{80}-\\u{10ffff}])`, "iu").test(sql);
   let copying = false;
   return {
-    closed: !tables.size ? undefined : (table: string, sql: string) => !tables.has(table) || copying || keys.has(sql.toLowerCase()) || !names(sql, table) ? undefined
+    closed: !tables.size ? undefined : (table: string, sql: string) => !tables.has(table) || copying || keys.has(sql.toLowerCase()) || !namesTable(sql, table) ? undefined
       : new ActionError("actions.forbidden", `Table ${table} belongs to the version before: databases.partition.moved copies from it, and only moveRows reads it`, { text_key: "common.error.forbidden" }),
     asked: (operation: string) => { copying ||= operations.has(operation); },
     ended: () => { copying = false; },
   };
 }
 
+/** The tables that other versions of this plugin left beside those of the one that runs: whatever is neither its own nor the platform's. */
+const leftTables = (db: PartitionLibrary["writer"], own: readonly string[]): string[] => {
+  const names = new Set(own.map(name => name.toLowerCase()));
+  return (db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map(({ name }) => name).filter(name => !names.has(name.toLowerCase()) && !isPlatformTable(name));
+};
+
 function libraryServices(options: {
   home: string | null; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: PartitionLibrary["writer"]; reader: PartitionLibrary["reader"];
-  partitionId?: string; actorId?: string; projectDb?: SqliteDatabase; manifest: PluginManifest | undefined;
+  partitionId?: string; actorId?: string; projectDb?: SqliteDatabase; manifest: PluginManifest | undefined; leftBy?: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
   /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */
   changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
@@ -359,8 +364,9 @@ function libraryServices(options: {
     const record = manifest && business ? pluginSyncBusinessRecord(manifest, business) : undefined;
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
     const earlier = earlierTables(manifest?.databases?.partition?.moved ?? []);
-    const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers, earlier.closed) : undefined;
-    const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers, earlier.closed) : undefined;
+    const left = { tables: leftTables(writer, record?.objects ?? []), triggers: options.leftBy ? platformTriggersOf(options.leftBy) : new Map<string, string>() };
+    const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers, earlier.closed, left) : undefined;
+    const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers, earlier.closed, left) : undefined;
     const journal = manifest && options.partitionId !== undefined
       ? projectJournalBinding({ project_id: options.partitionId, actor_id: options.actorId ?? "", writer: new LocalSqliteJournal(writer), reader: new LocalSqliteJournal(reader) }, authorize, instance, manifest.plugin_uuid)
       : undefined;

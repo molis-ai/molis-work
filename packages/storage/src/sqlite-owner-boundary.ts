@@ -13,19 +13,29 @@ export type PluginSqlExecution = <T>(sql: string, parameters: readonly PluginSql
 const forbidden = () => new ActionError('actions.forbidden', 'Statement exceeds plugin database permissions', { text_key: 'common.error.forbidden' });
 // node:sqlite.setAuthorizer is the SQLite authorizer API (Node >=24.10). No unprotected fallback on earlier hosts.
 const codes: Readonly<Record<string, number>> = Object.fromEntries(Object.entries(constants).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
+const PLAIN = /^[a-z_][a-z0-9_$]*$/u;
 const fold = (value: string) => value.replace(/[A-Z]/gu, letter => letter.toLowerCase());
 const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count date datetime format glob hex if ifnull iif instr julianday last_insert_rowid length like likelihood likely lower ltrim max min mod nullif octet_length printf quote random randomblob replace round rtrim sign soundex sqlite_version strftime substr substring sum time timediff total total_changes trim typeof unhex unicode unixepoch unlikely upper zeroblob group_concat string_agg avg ' +
   'json json_array json_array_length json_error_position json_extract json_insert json_object json_patch json_pretty json_quote json_remove json_replace json_set json_type json_valid json_group_array json_group_object jsonb jsonb_array jsonb_extract jsonb_insert jsonb_object jsonb_patch jsonb_remove jsonb_replace jsonb_set jsonb_group_array jsonb_group_object -> ->>').split(' '));
 
+/** Whether a statement names this table, in whatever quotes. Only of use for a name that is a plain identifier. SQLite passes over a byte order mark as over a space. */
+export const namesTable = (sql: string, table: string): boolean => new RegExp(`(?<![\\w$\\u{80}-\\u{fefe}\\u{ff00}-\\u{10ffff}])${table.replaceAll("$", "\\$")}(?![\\w$\\u{80}-\\u{fefe}\\u{ff00}-\\u{10ffff}])`, "iu").test(sql);
+
+/** What other versions of the plugin left in the library: their tables, and the triggers the platform set up for the one that was gone back from. */
+export interface LeftInLibrary { readonly tables: readonly string[]; readonly triggers: ReadonlyMap<string, string> }
+
 /**
  * SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. `closed`: why a statement does not get to
  * one of `tables` now, by its folded name, all the same. It is asked with the text that goes there: the statement, or the declared trigger it sets off.
+ * `left`: no statement that names one of these tables gets there. What SQLite looks up or changes there by itself, for a row that refers to another, is let through, and so
+ * is one of these triggers while it is in the library word for word (S-plugin-earlier-version).
  */
-export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), closed?: (table: string, sql: string) => Error | undefined): PluginSqlExecution {
+export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), closed?: (table: string, sql: string) => Error | undefined, left?: LeftInLibrary): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
     throw new ActionError('actions.service_unavailable', 'SQLite statement authorization requires Node 24.10 or later', { text_key: 'common.error.unavailable' });
   }
-  const db = connection as AuthorizedConnection, own = new Set([...tables].map(fold));
+  const db = connection as AuthorizedConnection, own = new Set([...tables].map(fold)), leftTables = new Set((left?.tables ?? []).map(fold).filter(name => PLAIN.test(name) && !own.has(name)));
+  const reserved = [...expectedTriggers.keys(), ...left?.triggers.keys() ?? []].map(fold);
   let active = false;
   // What the main schema says, kept while its `schema_version` stays the same (B-03). SQLite moves that number on every change to the
   // schema, by any connection, and no plugin statement can set it (PRAGMA is refused below), so a changed trigger or a new view is seen
@@ -43,6 +53,7 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
       if (triggers.get(name) !== expected) throw forbidden();
       if (expectedTriggers.has(name)) trusted.add(fold(name));
     }
+    for (const [name, was] of left?.triggers ?? []) if (triggers.get(name) === was) trusted.add(fold(name));
     known = {
       version, schema, trusted,
       schemaOrigins: new Set(schema.filter(row => row.type === 'trigger' || row.type === 'view').map(row => fold(row.name))),
@@ -55,7 +66,7 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
     // SQLite reports CTE aliases in the same origin slot as triggers. Reserve every trusted trigger identifier in caller SQL,
     // so a CTE named after a trigger cannot borrow its technical-table privilege (quoted identifiers preserve this substring).
     const foldedSql = fold(sql);
-    if ([...expectedTriggers.keys()].some(name => foldedSql.includes(fold(name)))) throw forbidden();
+    if (reserved.some(name => foldedSql.includes(name))) throw forbidden();
     const {schema, schemaOrigins, jsonTables, trusted} = mainSchema();
     // Attached and temporary schemas carry their own numbers and can come and go, so they are read for every statement.
     const unambiguous = unambiguousMainTables(db, schema);
@@ -66,15 +77,16 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
       if (origin && schemaOrigins.has(fold(origin)) && !trusted.has(fold(origin)) && !businessTriggers.has(origin)) return denied;
       const technical = origin !== null && trusted.has(fold(origin));
       if (!technical && first && own.has(fold(first)) && (refused ??= closed?.(fold(first), origin && businessTriggers.get(origin) || sql))) return denied;
+      const byItself = first !== null && leftTables.has(fold(first)) && !namesTable(origin && businessTriggers.get(origin) || sql, fold(first));
       if (action === codes.SQLITE_SELECT) return allowed;
       if (action === codes.SQLITE_FUNCTION) return second && safeFunctions.has(fold(second)) ? allowed : denied;
       if (action === codes.SQLITE_READ) {
         // SQLite leaves the schema null for an unqualified table reference that extracts no columns (count/exists/rowid).
         const main = database === 'main' || database === null && second === '' && first !== null && unambiguous.has(fold(first));
-        return main && first && (own.has(fold(first)) || technical || jsonTables.has(fold(first))) ? allowed : denied;
+        return main && first && (own.has(fold(first)) || technical || byItself || jsonTables.has(fold(first))) ? allowed : denied;
       }
       if ([codes.SQLITE_INSERT, codes.SQLITE_UPDATE, codes.SQLITE_DELETE].includes(action)) {
-        return mode === 'write' && database === 'main' && first && (own.has(fold(first)) || technical) ? allowed : denied;
+        return mode === 'write' && database === 'main' && first && (own.has(fold(first)) || technical || byItself && action !== codes.SQLITE_INSERT) ? allowed : denied;
       }
       // PRAGMA, schema changes, ATTACH, transaction control, virtual-table creation and recursive queries are refused.
       return denied;

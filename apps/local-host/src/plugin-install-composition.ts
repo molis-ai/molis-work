@@ -33,6 +33,7 @@ import { activePermissionService, agreePluginPermissions, recordReplacementConse
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
+import { settleAttempts } from "./plugin-attempts.js";
 import { clearEarlier, earlierKept, rowsBehind } from "./plugin-earlier.js";
 import { libraryOf, libraryStamp, rowsOf, spacesKept, tableLeft } from "./plugin-rows.js";
 import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
@@ -218,13 +219,13 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     trials: trialConsent(permissions),
     madeHere: pluginId => madeInStudio(home, pluginId) ? { href: objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: BUILDER_PLUGIN_ID, params: { openRecord: pluginId } }) } : undefined,
     putsBack: async (record, locale) => {
-      const manifest = await putsBack(home, record);
-      return manifest && { name: projectDirectoryWords(manifest, directoryWordResolver(null, locale)).name };
+      const back = await putsBack(home, record);
+      return back && { name: projectDirectoryWords(back.manifest, directoryWordResolver(null, locale)).name, in_studio: back.in_studio };
     },
     keptData: locale => [...homeInstallationDirectory(home).values()].flatMap(({ record, manifest, ...entry }) => record?.state !== "uninstalled" || !record.retain_private_data || isPendingUninstall(record) || PREINSTALLED_PACKAGES.has(record.plugin_id)
       || !spacesKept(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }).length ? []
       : [{ plugin_id: record.plugin_id, name: manifest ? projectDirectoryWords(manifest, directoryWordResolver(declarationText({ ...entry, record, manifest }, home), locale)).name : uiText.text("workbench.immersive-shell.plugin") }]),
-    settled: (pluginId, digest) => { if (digest === null) forgetStudioInstalls(home, pluginId); else recordStudioInstall(home, pluginId, digest); },
+    settled: (pluginId, digest) => { if (digest === null) forgetStudioInstalls(home, pluginId); else { recordStudioInstall(home, pluginId, digest); settleAttempts(home, { plugin_uuid: pluginId, install_id: installIdentity({ plugin_uuid: pluginId }) }, digest); } },
     effects: async (next, call) => source.localHost ? replaceEffects(home, next, call, () => pluginUsedBy(source.localHost!, next.plugin_uuid, call)) : undefined,
     access: { may: projectId => mayKnow(home, projectId), changed: look => heldLook(home, look) },
     workOf: sessionId => { const works = source.localHost?.assistantStore?.(); return (works?.ofSession(LOCAL_PERSON_ACTOR_ID, sessionId) ?? works?.carriedIn(LOCAL_PERSON_ACTOR_ID, sessionId))?.work_id; },

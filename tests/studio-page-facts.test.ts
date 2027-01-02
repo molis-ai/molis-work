@@ -7,7 +7,7 @@ import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/
 import { headView, mendWords, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { t as said } from "../horizontal/plugin-studio/src/browser/page.js";
 import { against, asked, connected, doingNow, done, notDone, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, unseen, working } from "../horizontal/plugin-studio/src/browser/facts.js";
-import { afterView, foundIn } from "../horizontal/plugin-studio/src/browser/change.js";
+import { afterView, cutView, foundIn } from "../horizontal/plugin-studio/src/browser/change.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
@@ -290,6 +290,9 @@ test("a version for what they keep is said to be tried only while it is, is offe
   assert.ok(!untold.includes(trying) && acts(untold).includes("swap") && untold.includes("[plugin-builder.page.update.review]"), "the sheet tries it then");
   const space = (findings: object[], more: object = {}) => ({ partition_id: "own", name: "Mine", held_back: false, findings, ...more }), told = (...spaces: object[]) => ({ spaces }) as never;
   assert.deepEqual([foundIn(null), foundIn(told(space([{ code: "entries-changed", text: "otherwise" }, { code: "rows-left", text: "left behind" }]))), foundIn(told(space([{ code: "rows-left", text: "not there" }], { held_back: true })))], [null, "left behind", null]);
+  // Back on the one before: only the version they left is put in again, and not what the team is making since.
+  const went = { earlier: { previous: { replaced_at: "2026-12-28" }, went_back: true, spaces: [], held: [], clears: false }, follow: [] }, newest = (more: object) => headView({ ...given, installed: { ...given.installed!, ...more } }, { ...shown, stage: "kept", change: { ...change, after: went } as never });
+  assert.deepEqual([newest({ back: true }), newest({})].map(html => html.includes("[plugin-builder.page.back.title]")), [true, false]);
   // In place, and it does not start: that is no news of a version that went in, and the way back comes first.
   const still = { ...given, installed: { ...given.installed!, current: true, stopped: true as const } }, stays = (earlier: object | null) => headView(still, { ...shown, stage: "kept", change: { ...change, after: { earlier, follow: [] } } as never });
   const offered = stays({ previous: { replaced_at: "2026-12-28" }, spaces: [], held: [], clears: false }), alone = stays(null);
@@ -302,6 +305,14 @@ test("a version for what they keep is said to be tried only while it is, is offe
   // What could not be read is not passed over where the rest came along.
   const after = afterView({ earlier: { spaces: [{ project_id: "a", name: "Here", state: "moved", tables: [] }, { project_id: "b", name: "There", state: "unreadable", tables: [] }], unopened: 1, held: [], clears: false }, follow: [] } as never, { busy: null });
   for (const key of ["moved", "unreadable", "unopened"]) assert.ok(after.includes(`[plugin-builder.page.after.${key}]`), key);
+});
+
+test("what becomes of a place that uses what goes is said in its owner's words, and nothing where the owner says nothing", () => {
+  const places = [{ title: "On the home page", enabled: true, when_gone: "It goes blank" }, { title: "Elsewhere", enabled: true }];
+  const cut = cutView({ parts: [{ kind: "action", id: "pdf", name: "PDF", state: "asked", used_at: places, times: null }], not_open: [], unknown: [] } as never, { busy: null }), after = afterView({ earlier: null, follow: places } as never, { busy: null });
+  for (const [view, name] of [[cut, "cut"], [after, "after"]] as const) assert.equal(view.split("It goes blank").length, 2, name);
+  assert.equal(after.split("[plugin-builder.page.after.follow-note]").length, 3);
+  assert.doesNotMatch(cut, /used-note/u);
 });
 
 test("having a version mended that was only tried on a copy is not said of one that could not go in, and the other way round", () => {

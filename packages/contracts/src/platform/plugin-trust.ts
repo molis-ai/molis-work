@@ -125,9 +125,9 @@ export interface PluginEarlierKept {
 /** What a package changes by taking the installed one's place, as far as the two declare and the person's own places tell. */
 export interface PluginReplaceEffects {
   /** What the installed version has and this one has not, by the names the person sees. A field is of an action. */
-  readonly removed: readonly { readonly kind: "action" | "page" | "object" | "block" | "button" | "input" | "output"; readonly name: string; readonly of?: string }[];
+  readonly removed: readonly { readonly kind: "action" | "page" | "object" | "block" | "button" | "role" | "skill" | "input" | "output"; readonly name: string; readonly of?: string }[];
   /** Places that use something of it that is gone, or that takes or answers something else now. */
-  readonly affected: readonly { readonly title: string; readonly detail?: string; readonly href?: string; readonly space?: string; readonly how: "gone" | "changed" }[];
+  readonly affected: readonly { readonly title: string; readonly detail?: string; readonly href?: string; readonly space?: string; readonly how: "gone" | "changed"; /** What becomes of it there, in its owner's words. */ readonly when_gone?: string }[];
   /** The spaces that have it, which all get this version. */
   readonly spaces: readonly string[];
   /** Those of them that are closed, so that nobody there could be asked; and who else could not be, in the reader's words. */
@@ -138,7 +138,7 @@ export interface PluginReplaceEffects {
   /** They had gone back from a later version, and a later one goes in again: what was changed or deleted meanwhile is as that one has it. */
   readonly again?: true;
   /** What it uses that the installed one did not, besides its permissions: this computer's files and network, memories its AI reads and cards its prompts go by, files of other plugins it reads (each by its place in the list the sheet has), and background jobs by their ids. */
-  readonly more: { readonly files?: true; readonly network?: true; readonly reads: readonly number[]; readonly goes_by: readonly number[]; readonly artifact_reads: readonly number[]; readonly jobs: readonly string[] };
+  readonly more: { readonly files?: true; readonly network?: true; /** Their AI's allowance, which one agreement gives it in every space. */ readonly ai?: true; readonly reads: readonly number[]; readonly goes_by: readonly number[]; readonly artifact_reads: readonly number[]; readonly jobs: readonly string[] };
   /** The installed one is kept, for the person to go back to. */
   readonly kept?: true;
 }
@@ -156,6 +156,9 @@ export interface ClosedPluginPermission {
   readonly scopes: readonly ("project" | "home")[];
   readonly expected: string;
 }
+
+/** A package that cannot be read. `application`: it is part of the application, and comes back with it. `studio`: only the Studio has it still. `package`: the same one is put in again. */
+export type PluginUnreadable = "application" | "studio" | "package";
 
 export interface PluginInstalledView {
   readonly install_id: string;
@@ -189,6 +192,8 @@ export interface PluginInstalledView {
   readonly pending_defaults: readonly PluginPendingDefaultSource[];
   /** Why the Host's plugin host could not start this installation when it last tried (its kept package missing, its start failing); null when nothing is wrong with it. The `state` is the record's own. */
   readonly recovery_error: string | null;
+  /** Its package cannot be read, and whose it is to bring back; absent where it can. */
+  readonly unreadable?: PluginUnreadable;
   /** The name of the plugin that holds a service or integration ID this one also declares; only while that is why it could not start. */
   readonly recovery_holder?: string;
   /** An installation that runs a package, preinstalled or installed by the person, which the person can take off in the settings (BL-915), even when its

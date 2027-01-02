@@ -28,7 +28,7 @@ import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
-import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { neverAsked, setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../horizontal/assistant/dist/assistant-hosted.js";
@@ -170,6 +170,18 @@ async function working(t: TestContext) {
   }
   return { ...w, ids, at, release };
 }
+
+test("S-agent-works S-15 S-closed-permissions declared and never agreed to in this project, what a plugin has an AI do is done without the project's files as well, whoever does it", { timeout: 180_000 }, async t => {
+  const w = await world(t, {}, [desk(), shop()]), { service } = w.host.permissions!, folderOf = async (request_id: string) => {
+    const done = await w.over(await w.start("assistant", { request_id })), [round] = await w.rounds(await w.session("assistant", done.open));
+    return round!.frozen.directory?.canonical_path;
+  };
+  neverAsked(service, DESK, w.project.project_id, ["workspace:read"]);
+  await assert.rejects(w.start("own"), { code: "actions.plugin_permission" });
+  assert.equal(await folderOf("before"), undefined, "nor does the Assistant work in the folder for it");
+  await setServiceSwitch(service, DESK, w.project.project_id, "workspace:read", true);
+  assert.equal(await folderOf("after"), w.place.canonical_path);
+});
 
 test("S-agent-works a piece of work is started, read and found again by its id, wherever its role has it done, and the call that asked has long answered", { timeout: 180_000 }, async t => {
   const w = await world(t, { own: [said => { assert.match(said, /Only the table\./u); return "March is right."; }], shop: [said => { assert.match(said, /What counts as done/u); assert.match(said, /Only the table\./u); return "April is right."; }], assistant: [said => { assert.match(said, /Only the table\./u); return "May is right."; }] });

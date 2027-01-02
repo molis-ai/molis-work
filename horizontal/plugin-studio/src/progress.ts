@@ -50,11 +50,11 @@ export const tried = ({ version, requirements }: Pick<StudioQaState, "version" |
 /**
  * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
  * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
- * look of its own that nobody asked for, while the person's data would not come along as it is, or while something they have now is gone without
+ * look of its own that nobody asked for, while the person's data would not come along as it is or the version could not take the installed one's place, or while something they have now is gone without
  * their word; once they were asked, it waits for that.
  */
-export function studioQaVerdict({ version, requirements, drawn, moved, removed, previous }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (previous || version === null || drawn.length || moved?.length || toBringBack(removed) || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+export function studioQaVerdict({ version, requirements, drawn, moved, stops, removed, previous }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (previous || version === null || drawn.length || moved?.length || stops !== undefined || toBringBack(removed) || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
   return toAnswer(removed).length || requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 

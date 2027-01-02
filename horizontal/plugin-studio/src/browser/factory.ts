@@ -645,7 +645,7 @@ function studioPage(host: StudioHost): void {
     tool: (_value, one) => { one.codeSeq += 1; one.code = null; one.tool.back(); paint(one); },
     data: (_value, one) => { one.codeSeq += 1; side("tool"); one.code = null; return one.tool.choose(); },
     "data-back": (_value, one) => { one.tool.back(); paint(one); },
-    use: (value, one, name) => { one.codeSeq += 1; one.code = null; return one.tool.use(value, name); },
+    use: (value, one, name) => { one.codeSeq += 1; side("tool"); one.code = null; return one.tool.use(value, name); },
     "data-again": (_value, one) => one.tool.renew(),
     "data-mend": (value, one) => doing(one, "data-mend", async () => { const [step, code] = value.split(" "); await say(one.id, t("plugin-builder.page.data.mend.said", { step: t(step === "start" ? "plugin-builder.page.data.step-start" : "plugin-builder.page.data.step-prepare"), code: code! }), [], crypto.randomUUID()); }),
     join: (_value, one) => doing(one, "join", async () => { const was = triedOn.get(one.id)!; await call("spaces.join", { build_uuid: one.id, space: was.space }); was.joined = true; }),

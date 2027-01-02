@@ -1,6 +1,6 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PluginAgentRole, PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -82,7 +82,7 @@ export interface AgentWorkReadPorts {
   readonly homeDirectory: string;
   readonly agentHost: AgentHost;
   readonly takers?: DispatchTakers | undefined;
-  permissions(): UnifiedPermissionService;
+  permissions(): LocalPermissionService;
   unattended(whose: { readonly plugin_id: string; readonly project_id: string }, work: string): string | null;
   hosted(): string;
 }

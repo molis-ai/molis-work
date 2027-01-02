@@ -69,7 +69,7 @@ export function replaceLines(facts: ReplaceFacts): ReplaceLine[] {
   lines.push(...spaceLine(facts));
   for (const text of new Set(tried?.found.map(one => one.text))) lines.push({ part: "found", icon: "circle-alert", text: several ? inPlaces(tried!.found, text) : text, warn: true });
   for (const one of effects?.affected ?? []) {
-    const where = [one.detail, one.space].filter(Boolean).join(" · ");
+    const where = [one.when_gone, one.detail, one.space].filter(Boolean).join(" · ");
     lines.push({ part: "affected", icon: "workflow", text: say(one.how === "gone" ? "workbench.plugin-update.affected-gone" : "workbench.plugin-update.affected-changed", { who: quoted(one.title) }), ...(where ? { detail: where } : {}), warn: true });
   }
   // Only where something goes does it matter who could not be asked.
@@ -94,6 +94,9 @@ export function replaceNote({ effects, tried, goes_back }: ReplaceFacts): string
   if (goes_back) return say("workbench.plugin-update.back-note");
   return (tried ? tried.way_back : effects?.kept) ? say("workbench.plugin-update.way-back") : "";
 }
+
+/** What of it is agreed to once for every space: their AI's allowance, which shows nobody what is in a space (S-closed-permissions). */
+export const agreedEverywhere = ({ effects }: ReplaceFacts): string => effects?.more.ai ? say("workbench.plugin-update.ai-everywhere") : "";
 
 /** Who is in the middle of something with it, each once. */
 export function inUseWords(by: readonly PluginInUseBy[]): string {

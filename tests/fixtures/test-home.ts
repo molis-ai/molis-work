@@ -10,7 +10,7 @@ import type { CleanupScope } from "./ordered-cleanup.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalActionGatewayClient, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { changeMcpClientCredential, molisWorkHostProjectReference, projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
-import type { ActionCallContext, ActionReference, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionReference, type ActionView, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -19,6 +19,7 @@ import {
   type McpActionGrantRow,
 } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./local-web-core.js";
+import { agreeToTheirOwn } from "./runtime-grants.js";
 
 /** The host the web server wraps. */
 type ServedHost = NonNullable<NonNullable<Parameters<typeof createMolisWorkWebServer>[0]>["localHost"]>;
@@ -198,7 +199,9 @@ export async function openTestHome(t: CleanupScope, options: { homeDirectory?: s
     if (failures.length) throw new AggregateError(failures, "Test Home cleanup failed");
   });
   served = await serveTestHost(null, { home, host, assertAccountCurrent: options.assertAccountCurrent });
-  return { ...served, host, withCatalog };
+  const { createProject } = served, agreed = (projectId: string) => agreeToTheirOwn(host.permissions?.service, options.host?.pluginFixtures?.project, projectId);
+  await agreed(PERSONAL_SPACE_PROJECT_ID);
+  return { ...served, host, withCatalog, createProject: async (...given: Parameters<typeof createProject>) => { const project = await createProject(...given); await agreed(project.project_id); return project; } };
 }
 
 export type TestHome = Awaited<ReturnType<typeof openTestHome>>;

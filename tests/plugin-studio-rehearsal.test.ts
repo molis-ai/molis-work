@@ -7,13 +7,14 @@ import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/p
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { closePluginStudioSandbox, PluginPackageStore, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { StudioQa, type StudioQaState, studioQaVerdict, type StudioRehearsalView, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection, ownerFilesBase } from "@molis-ai/molis-work-storage";
 import type { StudioSandboxPreviewHandle } from "../apps/local-host/dist/plugin-studio/sandbox.js";
 import { SandboxSpace } from "../apps/local-host/dist/plugin-studio/sandbox-space.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { every, found, library, money, type Money, moves, ONCE, rowsIn, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
+import { sandboxRuns } from "./fixtures/studio-space.js";
 import { teamHome } from "./fixtures/team-home.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
@@ -182,6 +183,24 @@ test("a team project they were taken out of is neither copied nor named, though 
   assert.equal(fs.existsSync(library(h.f.home, id, trip!.project_id)), true);
 });
 
+test("a team project they are taken out of while the sheet is made is not copied after that, nor named where it was found out before", { timeout: 300_000 }, async t => {
+  const names = ["River night", "Night train", "Boat show"], member = teamHome(t), { spaces, asks, again } = await trying(t, Object.fromEntries(names.map(name => [name, "Boat"])), member.home);
+  await again({ start: NO_BOATS });
+  const copied: string[] = [], start = SandboxSpace.prototype.start, ids = spaces.map(({ project_id }) => project_id);
+  t.mock.method(SandboxSpace.prototype, "start", function (this: SandboxSpace, ...given: Parameters<typeof start>) {
+    const there = sandboxRuns(member.home).flatMap(run => fs.readdirSync(run, { recursive: true }) as string[]), come = ids.find(id => !copied.includes(id) && there.some(path => path.includes(id)));
+    if (come) {
+      copied.push(come);
+      // With the first, one that is still to come; with the next, the first.
+      member.takenOut(copied.length === 1 ? ids.find(id => id !== come)! : copied[0]!);
+    }
+    return start.apply(this, given);
+  });
+  const { shut_out } = await asks();
+  assert.equal(copied.length, 2);
+  assert.deepEqual(shut_out, [names[ids.indexOf(copied[1]!)]]);
+});
+
 test("a project is not named where the copy may be why it did not start there", { timeout: 300_000 }, async t => {
   const { h, id, spaces: [trip], asks, again } = await trying(t, { "River night": "Boat" }), named = async (change: Money) => { await again(change); return (await asks()).shut_out; };
   const todo = { permissions: ["actions:invoke"], declared: { requires: [{ capability_id: "todo.items.list", optional: true, reason: "the rest" }] } };
@@ -341,6 +360,27 @@ test("where the installed version does not run on a copy, that is what is said, 
   // It would be told before every update of such a plugin, and say nothing of the version.
   await h.studio("sandbox.test", { build_uuid: h.draft.build_uuid });
   assert.equal((await h.studio<{ installed: { found: string | null } }>("drafts.get", { build_uuid: h.draft.build_uuid })).installed.found, null);
+});
+
+test("the work is not done while the version could not take the installed one's place, whatever QA passed, and the team is told that and what the installed one keeps", { timeout: 180_000 }, async t => {
+  const h = await using(t), { build_uuid } = h.draft, qa = new StudioQa(h.f.home), [asked] = qa.save(build_uuid, [{ via: "action", statement: "Lists what was spent", expected: "All of it" }]);
+  h.speaksFor(build_uuid);
+  const second: Money = { schema: V2, table: "entries_2", partition: { moved: [ONCE] }, start: moves() };
+  const made = async (change: Money) => {
+    const { code, manifest } = money(change);
+    await h.built("Money", code, manifest, {}, h.draft);
+    qa.record(build_uuid, (await h.drafts.package(build_uuid)).version!, "qa", [{ requirement_id: asked!.requirement_id, result: "passed", evidence: "Looked" }]);
+    await h.studio("sandbox.test", { build_uuid }, true);
+    const state = await h.studio<StudioQaState>("requirements.get", { build_uuid }, true), { materials } = await h.studio<{ materials: { id: string; text: string }[] }>("session.materials", { session: { session_id: "s", runtime_id: "r" }, role_id: "lead", task: "Go on" }, true);
+    return { state, told: Object.fromEntries(materials.map(({ id, text }) => [id, text])) };
+  };
+  const short = await made({ ...second, start: moves().replace("(row: any, tx: any) => {", "(row: any, tx: any) => { if (row.id === 'r2') throw new Error('no');") });
+  assert.ok(short.state.stops);
+  assert.deepEqual([studioQaVerdict(short.state), short.told.stops], ["continue", short.state.stops]);
+  assert.match(short.told["installed-tables"]!, /CREATE TABLE IF NOT EXISTS entries /u);
+  assert.doesNotMatch(short.told["installed-tables"]!, /entries_2/u);
+  const whole = await made(second);
+  assert.deepEqual([whole.state.stops, studioQaVerdict(whole.state), whole.told.stops], [undefined, "met", undefined]);
 });
 
 test("that a version did not start on a copy and nobody knows why is told before the person puts it in, and nothing else that could not be told is", { timeout: 300_000 }, async t => {

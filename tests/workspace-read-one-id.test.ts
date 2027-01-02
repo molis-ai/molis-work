@@ -31,6 +31,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { agreeToTheirOwn } from "./fixtures/runtime-grants.js";
 import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 /** The parts of the routes' JSON answers this test reads; a key a route does not send fails the assertion that reads it. */
 interface Reply {
@@ -167,6 +168,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     // The person turned Git on in the project, as its plugin switch records it (batch 113 P3): Git runs commands, which pass only on the stored
     // allow that switch writes. The catalog was written directly above; this is that press.
     await recordInstallConsent(host.permissions!.service, gitManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+    await agreeToTheirOwn(host.permissions!.service, [reader.definition], projectId);
     await host.permissions!.service.recordGrant(
       { principal: { kind: "human", entry: "workbench" }, project_id: projectId },
       { scope: { kind: "partition", partitionId: projectId }, subjectKey: "mcp_client:web-user", capability: capability.clientUse, origin: "explicit_grant" },
@@ -425,6 +427,7 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
   });
 
   const permissions = host.permissions!.service;
+  await agreeToTheirOwn(permissions, [reader.definition], projectId);
   const seenChecks: PermissionCheckRequest[] = [];
   const originalCheck = permissions.check.bind(permissions);
   t.mock.method(permissions, "check", (request: PermissionCheckRequest) => {

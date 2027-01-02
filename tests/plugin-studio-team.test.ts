@@ -111,6 +111,17 @@ test("114-3 a part of the lead's goes to a member by its id or to nobody, and th
   assert.match(tool.description, /To a member of your team[^]*To a helper/u);
 });
 
+test("114-3 a call that does not fit is told where and by which rule, before all that the action takes", { timeout: 60_000 }, async t => {
+  let draft = "", told = "";
+  const world = await studioWorld(t, {
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "page", statement: "It counts" }] }), body => { told = JSON.stringify(body.messages.at(-1)!.content); return "Later."; }, finish],
+  });
+  draft = (await world.draft("Counter")).build_uuid;
+  await world.send(draft, "Make a counter");
+  await world.until(() => told, 30_000);
+  assert.match(told, /do not fit, each with the rule it breaks: \/requirements\/0\/?(?:expected)? \(required\)[^]*must be a JSON value matching this schema/u);
+});
+
 test("114-3 what a member asks the lead is settled by the lead in its own words, also after it reported its step blocked; the person is not asked, and no answer passes for theirs", { timeout: 90_000 }, async t => {
   const asked = Promise.withResolvers<void>();
   t.after(() => asked.resolve());

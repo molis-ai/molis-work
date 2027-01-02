@@ -602,6 +602,8 @@ export const GATEWAY_FEEDBACK = {
     "Invalid input, not a permission problem; nothing ran."),
   schema: internalPrompt("system:agent-host", "tool.feedback.schema",
     "The input must be a JSON value matching this schema"),
+  unfit: internalPrompt("system:agent-host", "tool.feedback.unfit",
+    "These places in the input do not fit, each with the rule it breaks: {{fields}}."),
   objectFields: internalPrompt("system:agent-host", "tool.feedback.object-fields",
     "For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again. Do not repeat the same invalid input."),
   ownerRefused: internalPrompt("system:agent-host", "tool.feedback.owner-refused",

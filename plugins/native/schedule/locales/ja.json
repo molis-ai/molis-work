@@ -24,6 +24,8 @@
     "schedule.run.waiting": "返信待ち",
     "schedule.run.succeeded": "実行済み",
     "schedule.run.failed": "失敗",
+    "schedule.run.stopped": "停止しました",
+    "schedule.run.unknown": "結果は未確定です",
     "schedule.run.missed": "時刻超過（自動実行なし）",
     "schedule.run.gone": "実行済み（会話は削除済み）",
     "schedule.run.open": "会話を見る",

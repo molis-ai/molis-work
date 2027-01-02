@@ -156,6 +156,7 @@ const formSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: FORM_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(formAggregates),
+    subjects: [{ kind: "form", table: "forms", id: "id", revision: "version", state: "status", parts: [{ table: "submissions", of: "form_id" }] }],
   }],
 };
 

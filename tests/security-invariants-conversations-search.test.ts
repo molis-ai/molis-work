@@ -105,6 +105,12 @@ test("S-conversations-search what was said in 无痕 and the message a forgotten
   await send("东门还要贴海报", { work_id: plain.work_id });
   const titled = async () => [(await search(client, { query: "贴海报" })).conversations[0]!.title, (await client.invoke(conversationActions.read, { conversation: plain.session_id })).title];
   assert.ok((await titled()).every(Boolean));
+  // Kept out of the conversation that asks, it is not found there in the words it came from either, and is once it is let back in.
+  const theirs = async () => (await search(client, { query: "几点开" })).conversations.flatMap(one => one.passages.map(p => p.text));
+  service.skipInSession(person, asking.session_id, memory!.memory_id, true);
+  assert.deepEqual([await theirs(), await titled()], [[], ["", ""]]);
+  service.skipInSession(person, asking.session_id, memory!.memory_id, false);
+  assert.deepEqual([await theirs(), (await titled()).every(Boolean)], [["东门几点开"], true]);
   await service.forget(person, [memory!.memory_id]);
   assert.deepEqual(await titled(), ["", ""], "a title is found from what was said there");
   assert.deepEqual((await search(client, { query: "东门" })).conversations.map(one => one.passages.filter(p => p.who === "person").map(p => p.text)), [["东门还要贴海报"]]);

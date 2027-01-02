@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DEFAULT_ASSISTANT_PROACTIVE, type ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { renderProactiveBody, renderProactiveSettings } from "../apps/workbench/src/settings-proactive.js";
+import { renderSuggestion } from "../apps/workbench/src/suggestion-parts.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+
+const noop = () => {};
+const flushed = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("117-5 opening an unlisted look keeps it available but a later takeover makes it visible, with the more recent draft", async () => {
+  const globals = { document: new EventTarget(), CustomEvent };
+  const { createWorks } = assistantModule("works", globals), { listedWorks } = assistantModule("stage", { document: globals.document });
+  const local = { work_id: "a", unlisted: true, revision: 1, draft: "留在这里", draft_revision: 3, state: "completed" };
+  const session = { works: [local], curId: null, curEvent: null };
+  const remote = { work_id: "a", revision: 2, draft: "", draft_revision: 1, state: "completed" };
+  let taken = false;
+  const list = createWorks({ host: { route: (path: string) => path }, api: async () => ({ items: taken ? [remote] : [], next_cursor: null }),
+    session, island: { isConnected: true }, input: { value: "" }, heading: { drawHead: noop }, info: { paintSum: noop },
+    paintList: noop, paintAim: noop, streaming: () => false });
+  await list.loadWorks(true);
+  assert.equal(list.problem(), undefined);
+  assert.deepEqual([session.works.length, listedWorks(session.works).length], [1, 0]);
+  taken = true;
+  await list.loadWorks(true);
+  await list.loadWorks(true);
+  assert.deepEqual(structuredClone(listedWorks(session.works)), [{ ...remote, draft: local.draft, draft_revision: 3 }]);
+});
+
+test("117-5 coming back across midnight, the fourth hour or a failed request asks the Host again, staying put does not", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date("2026-12-30T15:55:00Z") });
+  const document = Object.assign(new EventTarget(), { hidden: false }), at: number[] = [];
+  const request = async (path: string) => {
+    if (!path.endsWith("/arrive")) return { known: "a", suggestions: [] };
+    at.push(Date.now());
+    if (at.length === 4) return { look: false, hold: "looked" };
+    if (at.length === 6) throw new Error("offline");
+    return { look: true };
+  };
+  const { createSuggestions } = assistantModule("../suggestions/loader", { document, Date, setTimeout, clearTimeout, molisWorkRequest: request });
+  createSuggestions({ route: (path: string) => path });
+  const back = async (minutes: number) => {
+    document.hidden = true; document.dispatchEvent(new Event("visibilitychange"));
+    t.mock.timers.tick(minutes * 60_000);
+    document.hidden = false; document.dispatchEvent(new Event("visibilitychange"));
+    await flushed();
+  };
+  t.mock.timers.tick(1600); await flushed();
+  await back(15); // 00:10 Shanghai
+  await back(530); // 09:00
+  await back(235); // 12:55, too soon
+  await back(10); // 13:05
+  await back(20); await back(1); // failed, then a new return
+  t.mock.timers.tick(86_400_000); await flushed();
+  assert.deepEqual(at.map(ms => new Date(ms + 8 * 3_600_000).toISOString().slice(11, 16)), ["23:55", "00:10", "09:00", "12:55", "13:05", "13:25", "13:26"]);
+});
+
+test("117-5 the queued banner waits through typing and a short pause before asking the Host", t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const document = { hidden: false, hasFocus: () => true, querySelector: () => null };
+  const { createSpeaker } = assistantModule("../suggestions/speak-up", { document, setInterval, clearInterval });
+  const asked: string[] = [];
+  const speaker = createSpeaker(async (lines: { id: string }[]) => { asked.push(...lines.map(x => x.id)); return []; });
+  let typing = true;
+  speaker.say([{ id: "waiting", words: "核对" }], { free: () => !typing });
+  t.mock.timers.tick(3500);
+  typing = false; t.mock.timers.tick(700);
+  typing = true; t.mock.timers.tick(1400);
+  assert.deepEqual(asked, []);
+  typing = false; t.mock.timers.tick(2100);
+  assert.deepEqual(asked, ["waiting"]);
+});
+
+test("117-5 before enabling, each language discloses model use, and only completed checks can report no suggestions", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const packs = [...new Set(["zh", locale])].map(lang => shippedPagePack("workbench", lang)), text = pageTextForPacks(locale, packs);
+    withPagePacks(locale, packs, () => {
+      const status: ProactiveStatus = { today: { projects: 1, said: 0, tokens: 10, progress: "done" }, model: true, per_look: 10, kinds: [], places: [], paused_until: null, stopped: null };
+      const off = renderProactiveSettings("") + renderProactiveBody(DEFAULT_ASSISTANT_PROACTIVE, status, "");
+      const disclosure = off.indexOf(text("workbench.proactive.promise-model"));
+      assert.ok(off.includes(text("workbench.proactive.about")) && disclosure >= 0 && disclosure < off.indexOf('data-proactive="on"'), locale);
+      const empty = text("workbench.proactive.today-nothing", { projects: 1 });
+      for (const [progress, key] of [["done", "workbench.proactive.today-nothing"], ["running", "workbench.proactive.today-running"],
+        ["stopped", "workbench.proactive.today-stopped"], ["failed", "workbench.proactive.today-failed"], ["unknown", "workbench.proactive.today-unknown"]] as const) {
+        const body = renderProactiveBody({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }, { ...status, today: { ...status.today, progress } }, "");
+        assert.equal(body.includes(empty), progress === "done", locale + " " + progress);
+        if (progress !== "done") assert.ok(body.includes(text(key)), locale + " " + progress);
+      }
+    });
+  }
+});
+
+test("117-5 returning while arrival is unresolved coalesces repeated returns without losing the last one", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const document = Object.assign(new EventTarget(), { hidden: false }), inFlight = Promise.withResolvers<void>();
+  let asked = 0;
+  const request = async (path: string) => {
+    if (!path.endsWith("/arrive")) return { known: "a", suggestions: [] };
+    if (++asked === 1) await inFlight.promise;
+    return { look: false, hold: "looked" };
+  };
+  const { createSuggestions } = assistantModule("../suggestions/loader", { document, setTimeout, clearTimeout, molisWorkRequest: request });
+  createSuggestions({ route: (path: string) => path });
+  t.mock.timers.tick(1600);
+  for (const hidden of [true, false, true, false]) {
+    document.hidden = hidden; document.dispatchEvent(new Event("visibilitychange"));
+  }
+  assert.equal(asked, 1);
+  inFlight.resolve(); await flushed();
+  assert.equal(asked, 2);
+});
+
+test("117-5 a pending start offers the existing conversation without presenting a new task or old evidence", () => {
+  const kind = { name: "核对", skill: { source: { kind: "plugin" as const, plugin_id: "pack" }, skill_id: "reconcile", install_id: "i" } };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const packs = [...new Set(["zh", locale])].map(lang => shippedPagePack("workbench", lang)), text = pageTextForPacks(locale, packs);
+    withPagePacks(locale, packs, () => {
+      for (const resume of ["started", "unconfirmed"] as const) {
+        const card = renderSuggestion({ suggestion_id: "one", project_id: "project", said_at: new Date().toISOString(), kind,
+          words: "核对入口", first_step: "修改旧通知", occasions: [], sources: [], resume, unspoken: false }, {});
+        assert.equal(card.includes("修改旧通知"), false);
+        assert.ok(card.includes(text("workbench.suggestions.resume")) && card.includes('data-suggestion="start"'));
+        assert.equal(card.includes(text("workbench.assistant.error.pending-request")), resume === "unconfirmed");
+      }
+    });
+  }
+});

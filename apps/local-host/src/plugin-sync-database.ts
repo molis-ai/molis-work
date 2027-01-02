@@ -27,6 +27,7 @@ import { createProjectEvidenceContent } from "./project-replication-content.js";
 import { replicaError } from "./project-replication-content.js";
 import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { passiveSyncRevisions } from "./sync-owner-connections.js";
+import { type SyncedChange, tellingReplica } from "./synced-subjects.js";
 
 export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
 
@@ -460,6 +461,8 @@ export interface PluginSyncLibraryPort {
   actorId(): string;
   projectId(): string;
   retain(collectionId: string, transaction: import('@molis-ai/molis-work-contracts/platform/plugin').PluginDatabaseTransaction, key: string, value: unknown): void;
+  /** Another device's writes to these things of the plugin's came in, and are there. */
+  cameIn?(changes: readonly SyncedChange[]): void;
 }
 
 type PassiveSyncSample = NonNullable<ReturnType<typeof passiveSyncRevisions.get>>;
@@ -532,7 +535,10 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
         hasArtifact(id, asset, version) { own(id); return context.hasArtifact(id, asset, version); },
         ...(context.hasReference ? {hasReference(id, reference) { own(id); return context.hasReference!(id, reference); }} : {}),
       };
-      try { return run(create(db, scoped, done)); }
+      try {
+        const own = create(db, scoped, done), { cameIn } = port;
+        return run(metadata?.subjects && cameIn ? tellingReplica(own, db, { ...metadata, plugin_uuid: port.manifest.plugin_uuid }, cameIn) : own);
+      }
       finally { end(); }
     }, write);
     const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);

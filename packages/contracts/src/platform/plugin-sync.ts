@@ -31,6 +31,29 @@ export interface PluginSyncCollection {
    * freezes their digest on the decision record when the decision is applied, and checks synced rows against it; no plugin code runs.
    */
   readonly approval_outcomes?: readonly SyncApprovalOutcomeDeclaration[];
+  /**
+   * Which of this plugin's things its rows are, so that the Assistant, where it waits for one, hears of a change another device made as of one made here (S-partition-wake-scope).
+   * The platform compares the rows itself; no plugin code runs and nothing in them is kept. Left out, nobody hears of what comes in.
+   */
+  readonly subjects?: readonly SyncSubjectDeclaration[];
+}
+
+/** One kind of thing in a collection's tables. */
+export interface SyncSubjectDeclaration {
+  /** The kind it goes by wherever it is named (`search_source.kinds`, `result_subject`). */
+  readonly kind: string;
+  /** One row for each of them, and the column that holds its id. */
+  readonly table: string;
+  readonly id: string;
+  /** The columns one of which holds what a record's key ends with, where that is not its id. `all`: one record is all of them together. */
+  readonly record?: readonly string[] | "all";
+  /** The column with the word for where it stands, or that column of the row that names it in another table, and the column with its version, as its commands give them (`result_subject.state`, `.revision`). */
+  readonly state?: string | { readonly table: string; readonly of: string; readonly column: string };
+  readonly revision?: string;
+  /** A row that is kept though the thing was deleted: the column that says so, by being set, by one of these words (`is`) or by what its JSON has at `at` (a JSON Pointer). */
+  readonly gone?: { readonly column: string; readonly is?: readonly string[]; readonly at?: string };
+  /** What else of it changes it: the rows that name it in that column. */
+  readonly parts?: readonly { readonly table: string; readonly of: string }[];
 }
 
 /**

@@ -37,7 +37,7 @@ export const IMAGES_STYLES = `
     color: var(--muted); background: var(--surface-soft);
     img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     > svg { position: absolute; width: 18px; height: 18px; }
-    &:has(.images-thumb-error) > svg { display: none; }
+    &:has(> .images-thumb-error) > [aria-hidden=true] { display: none; }
   }
   .images-thumb-error { padding: 10px; font-size: 12px; text-align: center; }
   .images-batch {

@@ -349,11 +349,6 @@ export function momentumClient(host: MomentumHost) {
       }
       view.centerGoal();
     },
-    handleMomentumNavigationClick: (target: Element) => {
-      if (!target.closest("[data-retry-goal-momentum]")) return false;
-      void loadGoalGraph(true);
-      return true;
-    },
     handleMomentumSelectionClick: (target: Element, event?: MouseEvent) => {
       const card = target.closest<HTMLElement>("[data-kanban-card]");
       if (card) { openBoardGoal(card.dataset.goalId, event?.detail); return true; }

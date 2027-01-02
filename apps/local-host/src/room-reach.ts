@@ -1,4 +1,6 @@
 import { actionReachesNetwork, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_FILE_IMPORT_ACTION } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { MAINLINE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/mainline";
 import { externalEffectOf } from "@molis-ai/molis-work-service-evaluation";
 import { hostServiceEffect } from "./plugin-callers.js";
 
@@ -27,5 +29,17 @@ export function roomExternalReachOf(view: ActionView | undefined): string | null
   return null;
 }
 
-/** Whether an action does in a room nothing of what it does for the person: it leaves the room, or looks at this computer. */
-export const untriedInRoom = (view: ActionView): boolean => roomExternalReachOf(view) !== null || view.action.permissions.some(closedInRoom);
+/**
+ * The parts of the platform that keep all they work on in the Home they run in: work items, and documents. Nothing else of the platform's own is done
+ * in a room for a draft. A Host in an empty Home still runs on the person's computer, and what reads that (the rule files and conversations of other
+ * AI tools, folders, programs) does not always say so in a permission: what is not known to stay inside stays out.
+ */
+const KEEPS_TO_ITS_HOME: ReadonlySet<string> = new Set([MAINLINE_PROVIDER_ID, ARTIFACT_FILE_IMPORT_ACTION.provider_id]);
+
+/**
+ * Whether nothing of what an action does can be tried in a room: it leaves the room or looks at this computer, it is about more than the one space
+ * a room has (`space`), or it is not the person's to call, in whose name a room is asked.
+ */
+export const untriedInRoom = (view: ActionView): boolean => roomExternalReachOf(view) !== null || view.action.permissions.some(closedInRoom)
+  || view.provider.kind === "system" && (!KEEPS_TO_ITS_HOME.has(view.provider.provider_id) || view.action.permissions.some(permission => permission.startsWith("workspace:")))
+  || view.action.space !== undefined || !view.action.audiences.includes("user");

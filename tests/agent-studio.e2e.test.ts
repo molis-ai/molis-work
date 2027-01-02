@@ -1275,9 +1275,9 @@ test("Studio preview runs a page on the installed page's own host: words, first 
   const { item } = (await actions.invoke(studio.sandboxInvoke, { build_uuid, capability_id: "todo.items.create", plugin_uuid: TODO_PLUGIN_ID, input: { title: "Chase the racket" } })).output as { item: { id: string } };
   const follow = (id: string) => previewPage.evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "/projects/studio-sandbox/?openObject=todo_item&openItem=${id}", textContent: "To it" }); document.body.append(link); link.click(); link.remove(); }`);
   await follow(item.id);
-  await waitFor("document.body.textContent.includes('this opens “Chase the racket” in')", WAIT_MS);
+  await waitFor("/Once installed, this opens “Chase the racket” in|装好后会打开「待办」里的「Chase the racket」/u.test(document.body.textContent)", WAIT_MS);
   await follow("00000000-0000-4000-8000-000000000001");
-  await waitFor("document.body.textContent.includes('has no such entry')", WAIT_MS);
+  await waitFor("/has no such entry|「待办」里没有这一条/u.test(document.body.textContent)", WAIT_MS);
 
   const { bundle } = await actions.invoke(studio.package, { build_uuid });
   const project = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath }));

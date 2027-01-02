@@ -21,7 +21,7 @@ export interface StudioCapability {
   readonly input_schema: unknown;
   /** Offered by a plugin this computer has and the personal space has not. */
   readonly elsewhere?: true;
-  /** It reaches an account, the network or this computer, which a sandbox has not: only the person can try what takes it. */
+  /** A sandbox cannot do it: it reaches an account, the network, this computer or more than one space, or is not the person's to call. Only they can try what takes it. */
   readonly untried?: true;
 }
 

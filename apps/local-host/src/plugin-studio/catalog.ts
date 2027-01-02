@@ -73,8 +73,9 @@ export function pluginStudioCatalog(ports: {
         const mine = (manifest.actions ?? []).filter(({ capability_id, action }) => wanted ? wanted.has(capability_id) : actionReachesAudience(action, "plugin"));
         if (!mine.length) return [];
         const words = packageWords(manifest, declarationText(entry, ports.home), locale), provider = words(manifest.name, manifest.name_text);
-        return mine.map(({ capability_id, action }) => ({ capability_id, provider_id: manifest.plugin_uuid, provider, title: words(action?.title ?? capability_id, action?.title_text),
-          description: action?.description ?? "", effect: action?.effect ?? "read", available: false, input_schema: action?.input_schema, elsewhere: true }));
+        return mine.map(({ capability_id, operation, action }) => ({ capability_id, provider_id: manifest.plugin_uuid, provider, title: words(action?.title ?? capability_id, action?.title_text),
+          description: action?.description ?? "", effect: action?.effect ?? "read", available: false, input_schema: action?.input_schema, elsewhere: true,
+          ...(untriedInRoom({ capability_id, operation, action, provider: { provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" }, availability: { available: true } }) ? { untried: true as const } : {}) }));
       });
     },
     async offers(pluginUuid, call) {

@@ -109,6 +109,11 @@ test("S-studio-sandbox-contained: a plugin the draft does not declare is not on 
   assert.deepEqual(await of("signin.list"), { people: ["Bea"] });
   for (const how of ["dependencies", "directory"]) assert.equal((await call("weekly.ask", { of: "diary.read", how })).ok, false, how);
   assert.equal((await call("diary.read", {}, { provider_id: diary.plugin_uuid })).error?.code, "actions.forbidden");
+  // Nor does the platform do anything there, though the draft declares it: that is for the sandbox with nothing of the person's in it.
+  await h.rebuilt({ requires: ["signin.list", "todo.items.list", "mainline.items.create"] });
+  const again = await h.on(fair.project_id);
+  assert.equal((await again.call("mainline.items.create", { name: "On the copy" }, { provider_id: "system.mainline" })).error?.code, "actions.forbidden");
+  for (const how of ["dependencies", "directory"]) assert.equal((await again.call("weekly.ask", { of: "mainline.items.create", how })).ok, false, how);
   const files = filesOf(h.f.home, h.draft.build_uuid);
   assert.ok(withText(files, "Bea").length, "what is there can be found in the files");
   for (const text of ["Nobody is to read this", "Pay the stall", ...KEPT]) assert.deepEqual(withText(files, text), [], text);

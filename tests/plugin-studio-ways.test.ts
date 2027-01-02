@@ -24,7 +24,7 @@ test("a way that cannot come true is said as the list is saved, each with what t
     [{ capability_id: undefined }, /name in capability_id the command/u],
     [{ via: "action", keeps: "elsewhere" }, /name in uses the actions that do/u],
     [{ uses: ["todo.items.gone"] }, /nothing here offers todo\.items\.gone/u],
-    [{ uses: ["mail.send"] }, /mail\.send reaches an account, the network or this computer/u],
+    [{ uses: ["mail.send"] }, /mail\.send cannot be tried in the sandbox/u],
   ];
   for (const [given, says] of told) {
     const said = wrong([entry(given)]);
@@ -78,6 +78,14 @@ test("met in another way, a requirement is the same one, and has to be checked a
   // Going back to the way it was met before brings back nothing that was found then.
   save(entry(), other);
   assert.equal(state()[0]!.result, null);
+  // What was seen to fail has failed until it is checked again, however the way is worded since.
+  record("r1", "failed");
+  save(entry({ where: "The same page, said otherwise" }), other);
+  assert.equal(state()[0]!.result, "failed");
+  record("r1", "passed");
+  assert.equal(state()[0]!.result, "passed");
+  save(entry(), other);
+  assert.equal(state()[0]!.result, null, "a failure that was mended comes back with nothing");
   // What the person is to get is another requirement once it is worded otherwise.
   assert.deepEqual(save(entry({ expected: "Anything" }), other).map(({ requirement_id }) => requirement_id), ["r3", "r2"]);
 });

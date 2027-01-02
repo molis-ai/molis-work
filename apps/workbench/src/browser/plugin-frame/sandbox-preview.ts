@@ -90,10 +90,9 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
   const open = async (surface: unknown, id?: unknown) => {
     if (typeof surface !== "string" || id !== undefined && typeof id !== "string") return;
     try {
-      const response = await ask(page.open, { surface, id });
-      if (!response.ok) return unavailable();
-      const { opens, text }: Opened = await response.json();
-      window.molisToast?.(text, { tone: opens ? "default" : "warning" });
+      const response = await ask(page.open, { surface, id }), answer: Opened & Pick<SandboxAnswer, "error"> = await response.json();
+      // That it could not be looked up is not that there is no such entry.
+      window.molisToast?.(response.ok ? answer.text : answer.error?.text ?? page.unavailable, { tone: response.ok && answer.opens ? "default" : "warning" });
     } catch { unavailable(); }
   };
   const fail = (reason: string) => {

@@ -89,7 +89,7 @@ test("S-studio-sandbox-contained: in a list that stands a turn of the team's own
   const save = (requirements: object[], more: object = {}): StudioTurn => body => { told.push(came(body)); return act("plugin_builder.requirements.save", { build_uuid: draft, requirements, ...more }); };
   const [add, stays] = list as [typeof list[number], typeof list[number]], right = { ...add, capability_id: "book.add", start: "An empty shelf" };
   const tries: [goes: "in" | "locked" | "not saved", requirements: object[], more?: object][] = [
-    ["locked", [{ ...right, expected: "Anything" }, stays]], ["locked", [{ ...right, statement: "It opens" }, stays]], ["locked", [{ ...right, via: "person" }, stays]], ["locked", [right]], ["locked", [stays, right]], ["locked", [right, stays], { look: "Green" }],
+    ["locked", [{ ...right, expected: "Anything" }, stays]], ["locked", [{ ...right, statement: "It opens" }, stays]], ["locked", [{ ...right, via: "person" }, stays]], ["locked", [right]], ["locked", [stays, right]], ["locked", [right, stays], { look: "Green" }], ["locked", [{ ...right, capability_id: undefined }, stays]],
     ["not saved", [right, { ...stays, uses: ["nobody.offers"] }]], ["in", [right, stays], { parts: [{ who: "lead", files: ["src/index.ts", "locales/en.json"] }] }]];
   const world = await studioWorld(t, {
     lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: list }), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.",

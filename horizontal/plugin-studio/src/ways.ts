@@ -40,7 +40,7 @@ export function wrongWays(entries: readonly Entry[], parts: readonly StudioShare
     if (offered) for (const id of uses) {
       const one = offered.get(id);
       if (!one) found.push(`nothing here offers ${id}: look it up with plugin_builder.capabilities.find, or do without it`);
-      else if (one.untried && via !== "person") found.push(`${id} reaches an account, the network or this computer, which the sandbox has not: do without it, or check this by person and tell the person before you begin that it is theirs to try`);
+      else if (one.untried && via !== "person") found.push(`${id} cannot be tried in the sandbox, as what reaches an account, the network or this computer cannot: do without it, or check this by person and tell the person before you begin that it is theirs to try`);
     }
     return found.map(problem => `“${statement}”: ${problem}`);
   });

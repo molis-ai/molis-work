@@ -33,7 +33,7 @@ import { isMainStage, stageReadInput, stageRequest } from "../plugin-stage-data-
 import { onSpacesChanged } from "../team-project-scope.js";
 import { reachesComputer, rehearseOn, startOn, type StartOnCopy, wantedMore } from "./rehearsal.js";
 import { keptCopy, type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
-import { type InstalledPackageRef, type RoomPlatform, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
+import { type InstalledPackageRef, kindsOf, type RoomPlatform, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { spaceName } from "../personal-space.js";
 import { mayOpen, nameOf, type OpenSpace, openSpaces, SpaceCopy } from "./space-copy.js";
@@ -889,7 +889,7 @@ class StudioSandbox implements StudioSandboxPort {
 
   openPreview(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, { surface, id }: { readonly surface: string; readonly id?: string }, signal?: AbortSignal): Promise<StudioSandboxOpened | null> {
     return this.#onPreviewed(buildUuid, instanceId, key, async running => {
-      const there = running.beside.find(({ manifest: { plugin_uuid, presentation }, problem }) => problem === undefined && (plugin_uuid === surface || presentation?.objects?.some(({ kind }) => kind === surface)));
+      const there = running.beside.find(({ manifest, problem }) => problem === undefined && (manifest.plugin_uuid === surface || kindsOf(manifest).includes(surface)));
       if (!there) return { opens: false, text: readWorkbenchText("workbench.plugin-studio.preview.unavailable", locale) };
       const plugin = nameOf(this.#home, there.manifest, locale), entry = id === undefined ? undefined : await there.entry(id, signal);
       return entry === null ? { opens: false, text: readWorkbenchText("workbench.plugin-studio.preview.opens-nothing", locale, textArgs({ plugin })) }

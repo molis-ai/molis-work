@@ -3,9 +3,12 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition, ActionError, actionReachesAudience, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioCapability, type StudioQaState, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
+import { PREINSTALLED_LIST } from "../apps/local-host/dist/preinstalled-packages.js";
+import { kindsOf } from "../apps/local-host/dist/plugin-studio/sandbox-room.js";
 import { studioSandboxPreviewHandle } from "../apps/local-host/dist/plugin-studio/sandbox.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
@@ -170,7 +173,8 @@ const LEDGER = `export default { start({ services }: any) { const ask = (capabil
   { capability_id: "ledger.chase", handle: (_caller: any, input: any) => ask("todo.items.create", input) },
   { capability_id: "ledger.other", handle: (_caller: any, input: any) => ask(input.of, {}) },
 ] }; } };\n`;
-const REACHES_OUT = ["connectors.web_search.query", "plugins.install.confirm"];
+// The network; the person's alone; and what a Host reads of the computer it runs on, whatever Home it has, though no permission says so.
+const REACHES_OUT = ["connectors.web_search.query", "plugins.install.confirm", "characters.roles.list", "characters.imports.discover", "sessions.list", "materials.read", "skills.catalog.list"];
 const ledgerManifest = {
   permissions: ["actions:invoke", "actions:delegate"].map(permission => ({ permission, reason: "to work with others" })),
   requires: ["mainline.items.create", "todo.items.create", ...REACHES_OUT].map(capability_id => ({ capability_id, optional: true, reason: "to work with" })),
@@ -190,6 +194,10 @@ test("S-studio-sandbox-contained: what a draft calls of the platform is done by 
   assert.match(JSON.stringify(seen.output ?? seen.error), /Call the landlord/u);
   for (const of of ["mainline.read", ...REACHES_OUT]) assert.equal((await h.run(draft, "ledger.other", { of })).ok, false, of);
   assert.equal((await h.run(draft, "mainline.items.rename", {}, "system.mainline")).error?.code, "action-missing", "a command it does not call is nobody's to run here");
+  // Whoever tests it gets at no other part of the platform either, and of this one at no read that a plugin is not offered.
+  for (const [id, part] of [["characters.imports.discover", "system.characters"], ["sessions.list", "system.sessions"], ["materials.read", "system.materials"]] as const) assert.equal((await h.run(draft, id, {}, part)).error?.code, "actions.forbidden", id);
+  const reads = new Set(platform.actions);
+  for (const { capability_id, operation, action } of Object.values(mainlineActions as Record<string, ActionDefinition>)) if (operation === "query" && !actionReachesAudience(action, "plugin")) assert.equal(reads.has(capability_id), false, capability_id);
   // The person's own space is as it was.
   const theirs = await h.f.host.actionClient(personal.reference).invoke({ ...person(personal.project_id), permissions: ["mainline:read"] }, { capability_id: "mainline.read", provider_id: "system.mainline" }, {});
   assert.doesNotMatch(JSON.stringify(theirs), /landlord/u);
@@ -211,6 +219,11 @@ test("a draft is tried without a plugin it can do without, and its page is told 
   assert.equal((await opens("system.settings"))?.opens, false, "the preview has no other page of the workbench's");
   assert.equal(await handle.openPreview(build_uuid, at.get("i"), "0".repeat(64), "en", { surface: todo.plugin_uuid }), null, "only the page that was given the address asks");
 
+  // A plugin that declares nothing for the workbench to draw still says which objects it reads for whoever refers to one.
+  const reads = PREINSTALLED_LIST.filter(({ manifest }) => manifest.actions?.some(({ action }) => isSubjectReader(action!)));
+  assert.ok(reads.some(({ manifest }) => !manifest.presentation?.objects?.length), "there are such plugins");
+  assert.deepEqual(reads.filter(({ manifest }) => !kindsOf(manifest).length).map(({ manifest }) => manifest.name), []);
+
   const without = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid, without: [todo.plugin_uuid] });
   assert.deepEqual([without.ok, without.beside?.some(({ plugin_uuid }) => plugin_uuid === todo.plugin_uuid), without.absent?.includes("todo.items.create")], [true, false, true]);
   assert.equal((await h.run(draft, "ledger.chase", { title: "Nobody takes it" })).ok, false);
@@ -225,9 +238,9 @@ test("the team is shown what the plugins of this computer offer though the perso
   const [todo] = await find("todo.items.create");
   assert.ok(todo, "the to-do plugin comes with the app");
   assert.equal(todo.untried, undefined);
-  const [create] = await find("mainline.items.create"), [search] = await find("connectors.web_search.query");
-  assert.equal(create?.untried, undefined);
-  if (search) assert.equal(search.untried, true, "it asks the network");
+  const marks = (all: readonly StudioCapability[]) => Object.fromEntries(all.map(({ capability_id, untried }) => [capability_id, untried === true]));
+  // The network, and what reads this computer: neither can be tried, and the list is told so before it is saved.
+  assert.deepEqual(marks(await find("mainline.items.create", "connectors.web_search.query", "sessions.list")), { "mainline.items.create": false, "connectors.web_search.query": true, "sessions.list": true });
 });
 
 test("S-studio-sandbox-contained: the sandbox asks the person's model with the draft's own words, and what would go out or tell them something is only kept", { timeout: 180_000 }, async t => {

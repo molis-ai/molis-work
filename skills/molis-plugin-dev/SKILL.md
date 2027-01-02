@@ -38,7 +38,7 @@ Settle how each thing the person will look for comes about: where they do it, wh
 | Words typed and not yet submitted | `host.drafts` | Until the page is opened again |
 | A day to remind of | `services.due` and `services.notifications` | What would be said, and for when. The time never comes. |
 | What another plugin keeps or does | Its action, named in `requires`, with `optional` where yours does without it | Yes, next to yours on an empty database. Any plugin of this computer can be there. |
-| Something of the platform's, such as a work item | Its `system.*` action, named in `requires` | Yes, unless it reaches an account, the network or this computer |
+| Something of the platform's own | Its `system.*` action, named in `requires` | Work items (`system.mainline`) and documents (`system.artifacts`), yes. The rest is the person's to try. |
 | To go to an entry of another plugin | A link to `objectLink(host.projectId(), { kind, id })`, from `@molis-ai/molis-work-contracts/platform/actions` | Which entry would open, by its name |
 | An account, the network, a message that goes out | `connections`, `materials:fetch`, an `external_send` action | No. What would be sent is kept and shown. The rest is the person's to try. |
 

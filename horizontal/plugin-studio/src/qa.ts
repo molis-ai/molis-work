@@ -66,10 +66,8 @@ export interface StudioQaState {
   readonly requirements: readonly StudioRequirementState[];
 }
 
-/** `way` is `StudioWay` as JSON. What QA recorded up to `since` was of another way, and counts no more. */
+/** `way` is `StudioWay` as JSON. What QA recorded up to `since` was of another way: a pass counts no more, and a failure stands until it is checked again. */
 type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; way: string; since: number };
-/** A record of the way the requirement is met now. */
-const COUNTS = "record_id > COALESCE((SELECT since FROM plugin_studio_requirements q WHERE q.build_uuid = r.build_uuid AND q.requirement_id = r.requirement_id), 0)";
 const ROWS = "SELECT requirement_id, statement, expected, via, way, since FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position";
 const wayOf = ({ where, keeps, uses, start, capability_id }: StudioWay): StudioWay =>
   ({ where, keeps, ...(uses?.length ? { uses } : {}), ...(start ? { start } : {}), ...(capability_id ? { capability_id } : {}) });
@@ -92,7 +90,7 @@ export class StudioQa {
 
   /**
    * Replaces the whole list. An entry whose words, expectation and route are as they were keeps its id. Met in the same way as well, it keeps what QA
-   * found; in another way it has to be checked again, and how often it failed stands. One that was reworded is another requirement, with an id
+   * found; in another way no earlier pass counts for it, while a failure, and how often it failed, stands. One that was reworded is another requirement, with an id
    * nothing had before. `look` is what the person asked of its looks and `parts` who writes what; left out, each stays as it was.
    */
   save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}, { look, parts }: { look?: string | null; parts?: readonly StudioShare[] } = {}): StudioRequirement[] {
@@ -197,9 +195,10 @@ export class StudioQa {
   /** `drawn`: what the latest build's pages draw themselves; it counts only while the person asked for no look. */
   state(buildUuid: string, version: string | null, drawn: readonly string[] = []): StudioQaState {
     const look = (this.db(({ reader }) => reader.prepare("SELECT asked FROM plugin_studio_looks WHERE build_uuid = ?").get(buildUuid)) as { asked: string } | undefined)?.asked ?? null;
-    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, verification FROM plugin_studio_qa_records r
-      WHERE build_uuid = ? AND version = ? AND ${COUNTS} ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
-    const last = new Map(found.map(row => [row.requirement_id, row]));
+    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT record_id, requirement_id, result, evidence, verification FROM plugin_studio_qa_records 
+      WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as (RecordRow & { record_id: number })[];
+    const since = new Map((this.db(({ reader }) => reader.prepare(ROWS).all(buildUuid)) as Row[]).map(row => [row.requirement_id, row.since])), last = new Map<string, RecordRow>();
+    for (const row of found) if (row.record_id > (since.get(row.requirement_id) ?? 0) || row.result === "failed") last.set(row.requirement_id, row); else last.delete(row.requirement_id);
     const said = new Map((this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
       { requirement_id: string; version: string; result: StudioPersonFinding["result"]; note: string | null }[]).map(row => [row.requirement_id, row]));
     const unpassed = this.unpassed(buildUuid);

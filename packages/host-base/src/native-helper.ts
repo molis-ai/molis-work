@@ -20,8 +20,8 @@ export interface NativeHelperFailures {
   /** There is no connection to send on: nothing was sent. */
   notRunning(): ActionError;
   requestTimedOut(): ActionError;
-  /** The helper answered with an error; `code` is absent when it named none. */
-  refused(answer: { readonly code?: string; readonly partial?: boolean }): ActionError;
+  /** The helper answered with an error; `code` is absent when it named none. Raw helper prose (`message`) is never forwarded. */
+  refused(answer: { readonly code?: string; readonly partial?: boolean; readonly detail?: Readonly<Record<string, unknown>> }): ActionError;
 }
 
 export interface NativeHelperOptions {
@@ -220,7 +220,21 @@ export class NativeHelperConnection<Status, Event extends { readonly event: stri
     this.waiting.delete(id);
     clearTimeout(entry.timer);
     if (message.ok === true) entry.resolve(message.result);
-    else entry.reject(this.helper.failures.refused((message.error ?? {}) as { code?: string; partial?: boolean }));
+    else {
+      const rawError = (message.error && typeof message.error === "object" && !Array.isArray(message.error) ? message.error : {}) as {
+        code?: unknown;
+        partial?: unknown;
+        detail?: unknown;
+      };
+      const detail = rawError.detail && typeof rawError.detail === "object" && !Array.isArray(rawError.detail)
+        ? rawError.detail as Readonly<Record<string, unknown>>
+        : undefined;
+      entry.reject(this.helper.failures.refused({
+        ...(typeof rawError.code === "string" ? { code: rawError.code } : {}),
+        ...(typeof rawError.partial === "boolean" ? { partial: rawError.partial } : {}),
+        ...(detail ? { detail } : {}),
+      }));
+    }
   }
 
   private emit(event: Event | NativeHelperClosed): void {

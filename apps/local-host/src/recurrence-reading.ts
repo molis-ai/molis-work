@@ -4,7 +4,7 @@ import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assertJsonMatches, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { RECURRENCE_READ } from "./agent-definitions/system-prompts.js";
 import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 
@@ -22,7 +22,7 @@ export function recurrenceReadHandler(home: string, generation: () => HostTextGe
   return bindActionHandler(recurrenceReadAction, async (input, caller) => {
     const generate = generation();
     if (!generate) throw textModelRequired();
-    const prompt = preparePrompt(home, { ...RECURRENCE_READ, data: fencedMaterials({ sentence: input.text, start: input.start }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
+    const prompt = materialPrompt(home, RECURRENCE_READ, fencedMaterials({ sentence: input.text, start: input.start }, `MATERIALS_${randomUUID().replaceAll("-", "")}`));
     const reply = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "repeat_rule", schema: recurrenceReadAction.action.output_schema as never }, maxOutputTokens: "model-window",
       ...(caller.signal ? { signal: caller.signal } : {}), beforeDispatch: () => caller.beforeEffect() }));

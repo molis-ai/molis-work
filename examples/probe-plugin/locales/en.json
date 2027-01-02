@@ -45,6 +45,11 @@
     "probe.settings.read.description": "Read the default notebook setting.",
     "probe.settings.write": "Save note settings",
     "probe.settings.write.description": "Choose the default notebook.",
-    "probe.prompt.read-notes": "Note reading instructions"
+    "probe.prompt.read-notes": "Note reading instructions",
+    "probe.artifact.note": "Probe note",
+    "probe.agent-role.reader.name": "Note reader",
+    "probe.agent-role.reader.purpose": "Read project notes while preserving the author’s wording",
+    "probe.skill.probe-notes.name": "Read probe notes",
+    "probe.skill.probe-notes.description": "For testing: use when the user asks to view notes stored by the probe plugin."
   }
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import { toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
+import { feedContentActions, toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
 import { PROVIDER_CONTRACT_FIXTURES } from "./fixtures/provider-contract.js";
 
 import type { FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
@@ -177,4 +177,9 @@ test("a failure Feed did not declare is read by its kind, never by words in its 
   assert.equal(toFeedPublicError({ code: "actions.timeout" }).category, "network");
   // A code only reported by another failure does not take that failure's kind.
   assert.equal(toFeedPublicError(new ActionError("feed.connector_failed", "", { kind: "invalid", text_key: "common.error.invalid", details: { error_code: "listener.unknown" } })).category, "unknown");
+});
+
+test("PS-07: feed.content.list action description explicitly clarifies url/body omission and directs callers to item readers", () => {
+  assert.match(feedContentActions.list.action.description, /omitting body and url/i);
+  assert.match(feedContentActions.list.action.description, /feed\.items\.material/);
 });

@@ -1,22 +1,35 @@
 import { spreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
-import { NO_FAVICON_LINK, STANDALONE_PAGE_COLORS, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, safeJsonScriptLiteral as scriptJson, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import {
+  NO_FAVICON_LINK,
+  STANDALONE_PAGE_COLORS,
+  activeUiIntlLocale,
+  activeUiLocale,
+  escapeHtml as esc,
+  formatMessage,
+  safeJsonScriptLiteral as scriptJson,
+  textArgs,
+  tryUiText,
+} from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn } from "./pagination.js";
 import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
-/** One word in the exporter's language, falling back to `fallback` (or the key itself, which names it in every language). */
-const localized = (key: string, fallback = key): string => tryUiText(key) ?? fallback;
+/** Resolves a Form dictionary key via the mounted UI text context, falling back to neutral English when headless. */
+function readFormWord(key: string, fallback: string, values?: Record<string, string | number>): string {
+  const active = tryUiText(key, values);
+  if (active !== undefined) return active;
+  return values ? formatMessage(fallback, textArgs(values)) : fallback;
+}
 
 /** What an exported fill page writes and `form.answers.import` reads back. */
 export const FORM_ANSWER_FORMAT = "molis.form.answer.v1";
 
-function resolveFillHtmlLang(locale?: string): string {
-  const explicit = locale?.trim();
-  return explicit || activeUiIntlLocale() || activeUiLocale() || "";
+function resolveFillHtmlLang(): string {
+  return activeUiIntlLocale() || activeUiLocale() || "";
 }
 
-function exportFilename(title: string, suffixKey: string, fallbackSuffix: string): string {
-  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").trim() || localized("form.page.title", "问卷");
-  return [...base].slice(0, 80).join("") + localized(suffixKey, fallbackSuffix);
+function sanitizeExportBase(title: string): string {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").trim() || readFormWord("form.page.title", "Form");
+  return [...base].slice(0, 80).join("");
 }
 
 /**
@@ -24,15 +37,24 @@ function exportFilename(title: string, suffixKey: string, fallbackSuffix: string
  * answer file for them to send back. Nothing is uploaded anywhere; the owner imports the files into Results
  * (specs/archive/work-placement §6: forms are shared without a hosted collector).
  */
-export function formFillPageHtml(form: FormRecord, locale?: string): string {
-  const displayTitle = form.title || localized("form.untitled");
+export function formFillPageHtml(form: FormRecord): string {
+  const displayTitle = form.title || readFormWord("form.untitled", "Untitled form");
   const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: displayTitle, description: form.description, questions: form.questions.map(questionContent) };
-  const initialLang = resolveFillHtmlLang(locale);
+  const initialLang = resolveFillHtmlLang();
   // The page speaks the language of the person who exports it, in Form's own words; the page's script reads the same words.
   const words = {
-    title: localized("form.page.title"), untitled: localized("form.fillpage.untitled"), required: localized("form.fillpage.required"), missing: data.questions.map(({ title }) => tryUiText("form.fill.missing-required-title", { title }) ?? title),
-    file: localized("form.fillpage.file"), go: localized("form.fillpage.go"), h: localized("form.fillpage.hint"), okt: localized("form.fillpage.ok-title"),
-    okd: localized("form.fillpage.ok-text"), redownload: localized("form.fillpage.redownload"), again: localized("form.fillpage.again"), foot: localized("form.fillpage.foot"),
+    title: readFormWord("form.page.title", "Form"),
+    untitled: readFormWord("form.fillpage.untitled", "(Untitled question)"),
+    required: readFormWord("form.fillpage.required", "(Required)"),
+    missing: data.questions.map(({ title }) => readFormWord("form.fill.missing-required-title", "Please answer the required question “{title}”.", { title })),
+    file: readFormWord("form.fillpage.file", " · response · "),
+    go: readFormWord("form.fillpage.go", "Download response file"),
+    h: readFormWord("form.fillpage.hint", "Download the response file (.json) and send it back to the person who shared the form. This page doesn’t upload anything."),
+    okt: readFormWord("form.fillpage.ok-title", "Check that the response file has downloaded"),
+    okd: readFormWord("form.fillpage.ok-text", "Send the file to the person who shared the form. You can download the same response again. Starting over creates a separate response, so send only the new file if you make changes."),
+    redownload: readFormWord("form.fillpage.redownload", "Download this response again"),
+    again: readFormWord("form.fillpage.again", "Clear and start over"),
+    foot: readFormWord("form.fillpage.foot", "Molis Work form · fill in offline in your browser, no account needed"),
   };
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -122,7 +144,7 @@ h1,.lede,.q>:first-child,.opts label{white-space:pre-wrap}
 }
 
 export const formFillPageFilename = (title: string): string =>
-  exportFilename(title, "form.export.fill-suffix", " · 填写页.html");
+  sanitizeExportBase(title) + readFormWord("form.export.fill-suffix", " · fill-page.html");
 
 /** Keep column identity and answers independent of the spreadsheet's presentation and safety rules. */
 export function formResultsTable(form: FormRecord, submissions: readonly FormSubmissionRecord[]) {
@@ -130,16 +152,16 @@ export function formResultsTable(form: FormRecord, submissions: readonly FormSub
   for (const question of form.questions) columns.set(answerColumn(question), question.title || question.id);
   for (const submission of submissions) for (const question of submission.questions) columns.set(answerColumn(question), question.title || question.id);
   const source = {
-    preview: localized("form.try.label", "试填"),
-    fill: localized("form.source.fill", "本机填写页"),
-    file: localized("form.source.file", "答卷文件"),
-    agent: localized("form.source.agent", "助理提交"),
-    mcp: localized("form.source.mcp", "外部工具提交"),
-    workflow: localized("form.source.workflow", "工作流提交"),
-    plugin: localized("form.source.plugin", "插件提交"),
+    preview: readFormWord("form.try.label", "Test response"),
+    fill: readFormWord("form.source.fill", "Fill-in page on this computer"),
+    file: readFormWord("form.source.file", "Response file"),
+    agent: readFormWord("form.source.agent", "Submitted by the Assistant"),
+    mcp: readFormWord("form.source.mcp", "Submitted by an external tool"),
+    workflow: readFormWord("form.source.workflow", "Submitted by a workflow"),
+    plugin: readFormWord("form.source.plugin", "Submitted by a plugin"),
   } as const;
   const facts = ["request_id", "submitted_at", "source"], keys = [...facts, ...columns.keys()];
-  const header = ["request_id", localized("form.csv.submitted-at", "提交时间"), localized("form.csv.source", "来源"), ...columns.values()];
+  const header = ["request_id", readFormWord("form.csv.submitted-at", "Submitted at"), readFormWord("form.csv.source", "Source"), ...columns.values()];
   const ordered = [...submissions].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at));
   const rows = ordered.map(submission => {
     const answers = new Map(submission.questions.map(question => [answerColumn(question), submission.answers[question.id] ?? ""]));
@@ -162,4 +184,4 @@ export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmi
 }
 
 export const formResultsCsvFilename = (title: string): string =>
-  exportFilename(title, "form.export.csv-suffix", " · 答卷.csv");
+  sanitizeExportBase(title) + readFormWord("form.export.csv-suffix", " · responses.csv");

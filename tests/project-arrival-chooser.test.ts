@@ -181,27 +181,33 @@ test("the page never scrolls: the names scroll in their own place, beside a line
 });
 
 // P2-14: chooserAssistantHost wires showToast so Assistant notices on the chooser page never silently drop.
-test("P2-14: chooserAssistantHost wires showToast for default and error notices", () => {
-  const toasts: Array<{ text: string; options?: Record<string, unknown> }> = [];
+test("P2-14: chooserAssistantHost wires showToast for default, error, and failure-object notices", () => {
+  const toasts: Array<{ text: unknown; options?: Record<string, unknown> }> = [];
   const { chooserAssistantHost } = browserModule("arrival/chooser", {
     t: { text: pageText("en") },
-    window: { molisToast: (text: string, options?: Record<string, unknown>) => toasts.push({ text, options }) },
+    window: { molisToast: (text: unknown, options?: Record<string, unknown>) => toasts.push({ text, options }) },
     molisWorkControlHeaders: () => ({}),
     molisWorkRequest: async () => ({}),
   }) as {
     chooserAssistantHost(
       ui: { interaction(): unknown; receipts(): unknown },
       route: (path: string) => string,
-    ): { showToast?: (message: string, failed?: boolean) => void };
+    ): { showToast?: (message: unknown, failed?: boolean) => void };
   };
 
   const host = chooserAssistantHost({ interaction: () => ({}), receipts: () => ({}) }, path => path);
   assert.equal(typeof host.showToast, "function", "chooserAssistantHost must define showToast");
 
+  const offline = new Error("offline");
   host.showToast!("Draft kept");
   host.showToast!("Could not read draft", true);
-  assert.deepEqual(structuredClone(toasts), [
+  host.showToast!(offline);
+  assert.equal(toasts.length, 3);
+  assert.deepEqual(structuredClone(toasts.slice(0, 2)), [
     { text: "Draft kept", options: { tone: "default" } },
     { text: "Could not read draft", options: { tone: "error" } },
   ]);
+  // Pillar 3 (P3-04): structured failure objects are forwarded untouched to window.molisToast so unified toast formatting keeps text_key and recovery hints.
+  assert.equal(toasts[2]!.text, offline);
+  assert.deepEqual(structuredClone(toasts[2]!.options), { tone: "error" });
 });

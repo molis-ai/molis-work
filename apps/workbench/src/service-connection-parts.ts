@@ -44,7 +44,7 @@ export function renderConnectionProgress(view: ConnectionProgressView, _readText
     cancelled: uiText.text("workbench.service-connection-parts.cancelled"),
   };
   const suffix = words[view.state];
-  const data = `data-steps="${escapeHtml(JSON.stringify(view.steps))}" data-caption="${escapeHtml(uiText.text(PROGRESS_CAPTION))}" data-words="${escapeHtml(JSON.stringify(words))}"`;
+  const data = `data-steps="${escapeHtml(JSON.stringify(view.steps))}" data-words="${escapeHtml(JSON.stringify(words))}"`;
   const caption = escapeHtml(uiText.text(PROGRESS_CAPTION, { n: at + 1, total, step: view.steps[at] ?? "" }));
   return `<div class="connection-progress" data-connection-progress data-state="${view.state}" ${data}>${marks}<p class="connection-progress__caption" tabindex="-1"${view.live === false ? "" : ' aria-live="polite"'}>${caption}${suffix ? ` <span class="connection-progress__state">· ${escapeHtml(suffix)}</span>` : ""}</p></div>`;
 }

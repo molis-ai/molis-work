@@ -12,7 +12,7 @@ type PagePrograms = {
   molisCopy?: (button: HTMLElement, source: () => string | Promise<string>, labels?: { done?: string; failed?: string }) => Promise<boolean>;
   molisFollow?: (scroller: HTMLElement, options?: { onChange?: (state: string) => void }) => Follower;
   molisStreamText?: (container: HTMLElement, html: string, options?: { reveal?: boolean; grow?: ReturnType<typeof createAssistantCodeGrow>["growCode"] }) => unknown;
-  molisShowMore?: (list: HTMLElement, options: { key: string; label: string; limit?: number; keep?: string }) => void;
+  molisShowMore?: (list: HTMLElement, options: { key: string; label: string | ((n: number) => string); limit?: number; keep?: string }) => void;
 };
 type Frame = { steps: string[]; reply: string; copy: "ok" | "fail"; pace: number };
 const page = window as Window & PagePrograms;
@@ -65,7 +65,7 @@ one("[data-cond-copy-reply]").addEventListener("click", (event) => { void copyFr
 show(S.steps[S.steps.length - 1]!, false);
 setState("done");
 for (const [selector, key] of [["[data-cond-tools]", "cond-tools"], ["[data-cond-tools-edge]", "cond-tools-edge"]] as const) {
-  page.molisShowMore?.(one(selector), { key, label: uiText.text("workbench.conditions-frame.show-n-more"), keep: "[data-cond-kept]" });
+  page.molisShowMore?.(one(selector), { key, label: (n: number) => uiText.text("workbench.conditions-frame.show-n-more", { n }), keep: "[data-cond-kept]" });
 }
 
 const env = () => {

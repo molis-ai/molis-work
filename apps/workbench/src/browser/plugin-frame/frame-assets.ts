@@ -229,21 +229,21 @@ export function pageFrameAssetsConsumer(port: MessagePort, scope: FrameScope, pa
         send({ asset: resolved ? serialize(resolved) : null });
       } else if (message.type === "frame-assets-read-block") {
         const target = message.target;
-        if (!target || typeof target !== "object") throw new Error("Invalid block target");
+        if (!target || typeof target !== "object") throw new Error(globalThis.t.text("common.error.invalid"));
         let block: UiFrameBlock;
         if (target.kind === "stage") {
-          if (!WORK_SURFACE.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
+          if (!WORK_SURFACE.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error(globalThis.t.text("common.error.invalid"));
           block = await molisWorkRequest<UiFrameBlock>(routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
             { headers: { "x-molis-plugin-page": pageId }, scope, signal });
         } else if (target.kind === "artifact") {
-          if (!isUuid(target.version_uuid)) throw new Error("Invalid block target");
+          if (!isUuid(target.version_uuid)) throw new Error(globalThis.t.text("common.error.invalid"));
           block = await molisWorkRequest<UiFrameBlock>(routePrefix("/artifacts/versions/" + target.version_uuid),
             { headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal });
-        } else throw new Error("Invalid block target");
+        } else throw new Error(globalThis.t.text("common.error.invalid"));
         scope.assertCurrent(signal); send({ block });
       }
     } catch (error) {
-      if (scope.alive && !controller.signal.aborted) send({ error: error instanceof Error ? error.message : "Frame asset operation failed" });
+      if (scope.alive && !controller.signal.aborted) send({ error: molisWorkRequest.text(error, globalThis.t.text("common.error.unavailable")) });
     } finally { if (active.get(id) === controller) active.delete(id); }
   };
 }

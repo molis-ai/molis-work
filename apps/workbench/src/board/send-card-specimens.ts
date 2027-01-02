@@ -48,5 +48,5 @@ export function renderSendCardSection(readText: CatalogSay): string {
 
 /** The board's layout for the section; the card's own styles are the shell's. */
 export const SEND_CARD_SECTION_STYLES = SEND_AREA_STYLES
-  + `.mw-send-board__stage{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-width:100%;overflow-x:auto;padding:16px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}`
-  + `.mw-send-board__stage>.mw-platform-area{flex:none}`;
+  + `.mw-send-board__stage{box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-width:100%;overflow-x:auto;padding:16px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}`
+  + `.mw-send-board__stage>.mw-platform-area{flex:0 1 auto;max-width:100%}`;

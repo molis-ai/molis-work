@@ -18,7 +18,7 @@ import { homePermissionServiceFor } from "../permission-host.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import type { HostActionClients, HostProjects } from "../project-host-ports.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
-import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
+import { sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
 import { type BrowserConversations, isConversationId, sendGlance, tellPages } from "./browser-pages.js";
 import type { WebCoreAttachments } from "../web-routing.js";
@@ -316,7 +316,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
             return true;
           }
           if (request.method !== "GET") {
-            writeNativePluginJsonResponse(response, { status: 405, body: { error: "Method not allowed" } });
+            sendMethodNotAllowed(response, ["GET", "POST"]);
             return true;
           }
           assertWorkbench();
@@ -448,7 +448,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
         const names = files.map(file => String(file.name ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_") || "file");
         // L5: a file system holds a name of at most 255 bytes; a longer one is refused, never shortened.
         if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {
-          throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.desktop-shelf.invalid-filename" });
+          throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.native-shelf.file-name-isnt-valid-couldnt" });
         }
         const browser = ports.browsers(), written: string[] = [];
         try {
@@ -492,7 +492,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
         });
         return true;
       }
-      json(405, { error: "Method not allowed" });
+      sendMethodNotAllowed(response, match![2] === "glance" || match![3] ? ["GET"] : ["POST"]);
       return true;
     } catch (error) {
       if (isBrowserError(error)) {

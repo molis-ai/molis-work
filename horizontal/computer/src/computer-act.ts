@@ -175,7 +175,7 @@ function openVerifiedRegularFile(candidate: string): { fd: number; realPath: str
   }
   let stat: fs.Stats;
   try { stat = fs.lstatSync(candidate); }
-  catch { throw refused("outside-target", "File missing or unreadable", { key: "workbench.desktop-shelf.file-read-failed" }); }
+  catch { throw refused("outside-target", "File missing or unreadable", { key: "workbench.computer.error.file-missing" }); }
   if (stat.isSymbolicLink()) throw refused("outside-target", "Refused symlink in file path", { key: "workbench.computer.error.link" });
   if (!stat.isFile()) throw refused("outside-target", "Expected a regular file", { key: "workbench.computer.error.regular-file" });
   let realPath: string;
@@ -275,48 +275,87 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       if (assessed && (assessed.x !== action.x || assessed.y !== action.y || assessed.fingerprint !== fingerprint)) {
         throw refused("outside-target", "Click target changed", { key: "workbench.computer.error.control-changed" });
       }
-      const verb = readWorkbenchText(action.button === "right" ? "workbench.computer.inject.right-click" : action.clicks > 1 ? "workbench.computer.inject.double-click" : "workbench.computer.inject.click");
-      ctx.mark(label
-        ? readWorkbenchText("workbench.computer.inject.pointer-label", undefined, textArgs({ app: target.name, verb, label }))
-        : readWorkbenchText("workbench.computer.inject.pointer-point", undefined, textArgs({ app: target.name, verb, x: String(action.x), y: String(action.y) })), { x: action.x, y: action.y });
+      const verbKey = action.button === "right" ? "workbench.computer.inject.right-click" : action.clicks > 1 ? "workbench.computer.inject.double-click" : "workbench.computer.inject.click";
+      const verb = readWorkbenchText(verbKey);
+      ctx.mark(
+        label
+          ? readWorkbenchText("workbench.computer.inject.pointer-label", undefined, textArgs({ app: target.name, verb, label }))
+          : readWorkbenchText("workbench.computer.inject.pointer-point", undefined, textArgs({ app: target.name, verb, x: String(action.x), y: String(action.y) })),
+        { x: action.x, y: action.y },
+        label
+          ? { key: "workbench.computer.inject.pointer-label", args: { app: target.name, label }, key_args: { verb: verbKey } }
+          : { key: "workbench.computer.inject.pointer-point", args: { app: target.name, x: String(action.x), y: String(action.y) }, key_args: { verb: verbKey } },
+      );
       return void await helper.call("input.pointer", { pid, point: at(action.x, action.y), button: action.button, clicks: action.clicks,
         ...selfPids, ...(assessed ? { expected_control: assessed.fingerprint } : {}) });
     }
     case "hover":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
-      ctx.mark(readWorkbenchText("workbench.computer.inject.hover", undefined, textArgs({ app: target.name, x: String(action.x), y: String(action.y) })), { x: action.x, y: action.y });
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.hover", undefined, textArgs({ app: target.name, x: String(action.x), y: String(action.y) })),
+        { x: action.x, y: action.y },
+        { key: "workbench.computer.inject.hover", args: { app: target.name, x: String(action.x), y: String(action.y) } },
+      );
       return void await helper.call("input.hover", { pid, point: at(action.x, action.y), ...selfPids });
     case "scroll":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
-      ctx.mark(readWorkbenchText("workbench.computer.inject.scroll", undefined, textArgs({ app: target.name })), { x: action.x, y: action.y });
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.scroll", undefined, textArgs({ app: target.name })),
+        { x: action.x, y: action.y },
+        { key: "workbench.computer.inject.scroll", args: { app: target.name } },
+      );
       return void await helper.call("input.scroll", { pid, point: at(action.x, action.y), dx: action.dx, dy: action.dy, ...selfPids });
     case "drag":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
       await deps.landsOnTarget(at(action.to_x, action.to_y));
-      ctx.mark(readWorkbenchText("workbench.computer.inject.drag", undefined, textArgs({ app: target.name, x: String(action.x), y: String(action.y), toX: String(action.to_x), toY: String(action.to_y) })), { x: action.to_x, y: action.to_y });
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.drag", undefined, textArgs({ app: target.name, x: String(action.x), y: String(action.y), toX: String(action.to_x), toY: String(action.to_y) })),
+        { x: action.to_x, y: action.to_y },
+        { key: "workbench.computer.inject.drag", args: { app: target.name, x: String(action.x), y: String(action.y), toX: String(action.to_x), toY: String(action.to_y) } },
+      );
       return void await helper.call("input.drag", { pid, from: at(action.x, action.y), to: at(action.to_x, action.to_y), ...selfPids });
     case "key":
       await deps.settled();
-      ctx.mark(readWorkbenchText("workbench.computer.inject.key", undefined, textArgs({ app: target.name, keys: action.keys.join(" + ") })), null);
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.key", undefined, textArgs({ app: target.name, keys: action.keys.join(" + ") })),
+        null,
+        { key: "workbench.computer.inject.key", args: { app: target.name, keys: action.keys.join(" + ") } },
+      );
       return void await helper.call("input.key", { pid, keys: action.keys });
     case "text": {
       await deps.settled();
       const field = await deps.focusedField();
       if (field.sensitive) throw refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" });
-      ctx.mark(field.label
-        ? readWorkbenchText("workbench.computer.inject.type-field", undefined, textArgs({ app: target.name, field: field.label, count: [...action.text].length }))
-        : readWorkbenchText("workbench.computer.inject.type", undefined, textArgs({ app: target.name, count: [...action.text].length })), null);
+      const count = [...action.text].length;
+      ctx.mark(
+        field.label
+          ? readWorkbenchText("workbench.computer.inject.type-field", undefined, textArgs({ app: target.name, field: field.label, count }))
+          : readWorkbenchText("workbench.computer.inject.type", undefined, textArgs({ app: target.name, count })),
+        null,
+        field.label
+          ? { key: "workbench.computer.inject.type-field", args: { app: target.name, field: field.label, count } }
+          : { key: "workbench.computer.inject.type", args: { app: target.name, count } },
+      );
       return void await helper.call("input.text", { pid, text: action.text });
     }
     case "menu":
-      ctx.mark(readWorkbenchText("workbench.computer.inject.menu", undefined, textArgs({ app: target.name, path: action.path.join(" › ") })), null);
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.menu", undefined, textArgs({ app: target.name, path: action.path.join(" › ") })),
+        null,
+        { key: "workbench.computer.inject.menu", args: { app: target.name, path: action.path.join(" › ") } },
+      );
       return void await helper.call("input.menu", { pid, path: action.path });
     case "wait": {
       const ms = Math.max(0, Math.min(action.ms, 10_000));
-      ctx.mark(readWorkbenchText("workbench.computer.inject.wait", undefined, textArgs({ app: target.name, seconds: String(Math.round(ms / 100) / 10) })), null);
+      const seconds = String(Math.round(ms / 100) / 10);
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.wait", undefined, textArgs({ app: target.name, seconds })),
+        null,
+        { key: "workbench.computer.inject.wait", args: { app: target.name, seconds } },
+      );
       return void await new Promise(resolve => setTimeout(resolve, ms));
     }
     case "upload": {
@@ -324,7 +363,12 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       const candidate = path.resolve(path.sep, ...action.from);
       const verified = openVerifiedRegularFile(candidate);
       fs.closeSync(verified.fd);
-      ctx.mark(readWorkbenchText("workbench.computer.inject.upload", undefined, textArgs({ app: target.name, file: path.basename(verified.realPath) })), null);
+      const fileName = path.basename(verified.realPath);
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.upload", undefined, textArgs({ app: target.name, file: fileName })),
+        null,
+        { key: "workbench.computer.inject.upload", args: { app: target.name, file: fileName } },
+      );
       await helper.call("file.give", { pid, path: verified.realPath });
       return;
     }
@@ -337,7 +381,12 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       }
       const precheck = openVerifiedRegularFile(document.path);
       fs.closeSync(precheck.fd);
-      ctx.mark(readWorkbenchText("workbench.computer.inject.download", undefined, textArgs({ app: target.name, file: path.basename(precheck.realPath), destination })), null);
+      const fileName = path.basename(precheck.realPath);
+      ctx.mark(
+        readWorkbenchText("workbench.computer.inject.download", undefined, textArgs({ app: target.name, file: fileName, destination })),
+        null,
+        { key: "workbench.computer.inject.download", args: { app: target.name, file: fileName, destination } },
+      );
       const current = await helper.call<{ path: string }>("document", { pid });
       if (current.path !== document.path) throw refused("outside-target", "Window document changed or unavailable", { key: "workbench.computer.error.file-changed" });
       deps.assertCurrent();

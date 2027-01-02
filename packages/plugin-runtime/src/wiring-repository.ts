@@ -436,7 +436,13 @@ export function buildWiringView(input: {
         const optional = port.optional === true || !required.has(port.port);
         const fixed = repository.getArtifactBinding(projectId, pluginId, port.port);
         const resolved = resolvePortInput({ projectId, manifest, port: port.port, repository, artifacts: input.artifacts, systemSources: input.systemSources });
-        const reason = resolved.reason?.text_key ? tryUiText(resolved.reason.text_key) : resolved.reason?.message;
+        const reason = resolved.reason?.text_key
+          ? tryUiText(resolved.reason.text_key) ?? tryUiText("common.error.unavailable")
+          : resolved.reason?.code === "source_invalidated"
+            ? resolved.reason.message
+            : resolved.reason
+              ? tryUiText("common.error.unavailable")
+              : undefined;
         if (fixed) {
           const readable = resolved.record !== null;
           return {

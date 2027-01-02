@@ -316,11 +316,11 @@ test("Shelf puts its first-run sample down once and restores it on explicit shel
   const names = async () => (await bound.invoke(a.snapshot, {})).materials.map(item => item.name);
   try {
     const [sample] = (await bound.invoke(a.snapshot, {})).materials;
-    assert.equal(sample?.name, "试用示例.pdf", "Shelf put its first-run sample down itself");
+    assert.equal(sample?.name, "Sample.pdf", "Shelf put its first-run sample down itself");
     await bound.invoke(a.delete, { item_id: sample!.item_id });
     assert.deepEqual(await names(), []);
     await bound.invoke(a.sample, {});
-    assert.deepEqual(await names(), ["试用示例.pdf"], "explicit shelf.sample.seed restores the sample");
+    assert.deepEqual(await names(), ["Sample.pdf"], "explicit shelf.sample.seed restores the sample");
   } finally {
     if (previous === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS; else process.env.MOLIS_WORK_LOCAL_TOOLS = previous;
     await host.close();

@@ -7,7 +7,7 @@ import { assertJsonMatches, createExecutionLifetime } from "@molis-ai/molis-work
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { assertStillJoined, type JoinedProjects, keepRead, type MainlineItemPorts, matterReader, type MatterText, type RelationPorts } from "@molis-ai/molis-work-service-mainline";
 import { hostTextGeneration, textModelAvailability, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { RELATIONS_CHECK } from "./agent-definitions/system-prompts.js";
 import { draftMaterials } from "./model-draft.js";
 
@@ -65,7 +65,7 @@ async function compare(home: string, generate: HostTextGeneration, matters: read
     things.set(thing, { item_id: matter.item_id, subject, project: matter.project });
     return { thing, title, content: drafts.deliver(screened(content), title) };
   }) }));
-  const prompt = preparePrompt(home, { ...RELATIONS_CHECK, data: fencedMaterials({ work_items: material }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
+  const prompt = materialPrompt(home, RELATIONS_CHECK, fencedMaterials({ work_items: material }, `MATERIALS_${randomUUID().replaceAll("-", "")}`));
   const reply = await generate(prompt.user, promptRequest(prompt, { structured: { name: "work_item_relations", schema: CHECK_SCHEMA as never }, maxOutputTokens: "model-window",
     ...(drafts.materials.length ? { text_materials: drafts.materials } : {}), ...(caller.signal ? { signal: caller.signal } : {}),
     async beforeDispatch() {

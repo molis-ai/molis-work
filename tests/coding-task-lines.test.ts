@@ -297,7 +297,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
 
   // What was done at the step stands at its head; it is read again as the step moves on, and not for every drawing.
   await setImmediate();
-  assert.match(workEl.innerHTML, /<span>AI<\/span>[^]*改了[^]*src\/a\.ts[^]*跑了[^]*npm test[^]*成功/);
+  assert.match(workEl.innerHTML, /<span>AI<\/span>[^]*修改的文件[^]*src\/a\.ts[^]*运行的命令[^]*npm test[^]*成功/);
   assert.equal(reads.at(-1), "/sessions/sess-1/steps?step=t-round");
   const before = reads.length;
   drawRecords(fakePage);

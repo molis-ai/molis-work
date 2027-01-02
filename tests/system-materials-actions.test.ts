@@ -624,7 +624,7 @@ test("a project file reads the same as the one dropped into a conversation: a te
   const m = await materialsHome(t), chinese = "预算,金额\n设计,三千\n", gbk = Buffer.from("d4a4cbe32cbdf0b6ee0ac9e8bcc62cc8fdc7a70a", "hex");
   const recognizer = join(m.f.home, "recognizer"), previous = process.env.MOLIS_MATERIAL_NATIVE_HELPER;
   await writeFile(recognizer, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify({ text: "Signed", extractor: "macos-pdfkit-vision",
-    pages: [{ number: 1, text: "Signed contract", method: "vision-ocr", confidence: 0.9 }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }))});\n`, { mode: 0o700 });
+    pages: [{ number: 1, text: "Signed contract", method: "vision-ocr", confidence: 0.9 }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issue_codes: [] } }))});\n`, { mode: 0o700 });
   process.env.MOLIS_MATERIAL_NATIVE_HELPER = recognizer;
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_MATERIAL_NATIVE_HELPER; else process.env.MOLIS_MATERIAL_NATIVE_HELPER = previous; });
   const long = Buffer.concat(Array.from({ length: 20_000 }, () => gbk));

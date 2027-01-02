@@ -83,7 +83,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
       await molisWorkRequest("/api/onboarding/context", { body: { id, project_id: project }, signal });
       await molisWorkRequest("/api/onboarding/context/" + id + "/selection", { body: { sources: [], pick: { scene_id: sceneIdOf(pack.source), answer: null } }, signal });
       location.assign("/onboarding?mode=new-project&project=" + encodeURIComponent(project) + "&journey=" + id);
-    } catch (error) { opening = false; why.textContent = molisWorkRequest.text(error); }
+    } catch (error) { opening = false; molisWorkRequest.show(why, error); }
   };
   /** The setups this computer carries for a project, read once for the project in front. Unread, the page's own row still leads to them. */
   const readPacks = () => {

@@ -91,7 +91,7 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   const readNotice = () => { const note = host.reviews.receipt(run.run_id)?.note; return note && typeof note !== "string" ? readReviewNotice(note, say.text) : note; };
   assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this sub-task.");
   assert.equal(inAssistantPage("ja", readNotice), "親タスクがこのサブタスクを停止しました。");
-  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止此子任务。");
+  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止这个子任务。");
 });
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {

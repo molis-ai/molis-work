@@ -26,8 +26,8 @@ test("nothing is written until the person turns it on; from then one issue at ea
   await b.at(morning(17));
   const { input } = b.last();
   assert.equal(b.works.size, 1);
-  assert.match(input.text, /特别想看：报名先说$/u, "the person's words as they wrote them");
-  assert.match(input.text, /最多三句话。\n这是第一期/u);
+  assert.match(input.text, /重点关注：报名先说$/u, "the person's words as they wrote them");
+  assert.match(input.text, /最多三句话。\n这是首期简报/u);
   assert.deepEqual([input.report, input.skills?.[0]?.skill_id], [{ action: issueActions.take.capability_id, input: { run_id: input.request_id } }, "work-report"]);
   await b.handIn();
   await b.ends();
@@ -89,8 +89,8 @@ test("a source that cannot be read leaves its part empty, the issue is kept, and
   assert.deepEqual(gap!.issue.gaps, [{ source: MAIL, name: { literal: "订阅" }, since: morning(17) }], "what was last read of it is as old as the issue before");
   b.world.sources.get(MAIL)!.read = () => ({ subjects: [] });
   await b.at(morning(21));
-  assert.match(b.last().input.text, /订阅上次只读到/u);
-  assert.match(b.last().input.text, /没有新变化，就直说没有/u, "one that follows another may have nothing to tell");
+  assert.match(b.last().input.text, /订阅上次只读取到/u);
+  assert.match(b.last().input.text, /没有新变化，请直接说明没有变化/u, "one that follows another may have nothing to tell");
   await b.handIn({ claims: [{ text: "发电机周六到。", cites: [{ kind: "thing", id: "m" }], catch_up: true }] });
   await b.ends();
   const { version } = await b.get((await b.view()).issues.items[0]!.brief_id);
@@ -382,7 +382,7 @@ test("a source missed twice is made up for since the first time, and one the iss
   assert.deepEqual(await gaps(), since(morning(17)), "and not only since the last issue");
   mail.read = () => ({ subjects: [] });
   await b.at(morning(22));
-  assert.match(b.last().input.text, /订阅上次只读到/u);
+  assert.match(b.last().input.text, /订阅上次只读取到/u);
   // It is there again, and the round did not look: nothing of those days was told.
   await b.handIn(); await b.ends();
   assert.deepEqual([await gaps(), (await b.view()).issues.items[0]!.issue.behind], [since(morning(17)), since(morning(17))]);
@@ -400,7 +400,7 @@ test("C-09 a kind of the person's own content they turn off is not read from the
   await assert.rejects(b.handIn(), code("work_brief.conflict"));
   await b.call(issueActions.write, { rhythm_id });
   assert.deepEqual(b.last().input.without, ["feed:read"], "the platform holds the round to it");
-  assert.match(b.last().input.text, /订阅和邮件这次不读，也不用提/u);
+  assert.match(b.last().input.text, /本期不读取订阅和邮件，也不要提及/u);
   // A sentence names something of it all the same: Work Brief, which may read it, looks up not even its title.
   b.world.reads_by = ["feed:read"];
   await b.handIn(); await b.ends();
@@ -517,7 +517,7 @@ test("a source that is behind and left alone now stays behind without being call
   assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ source: MAIL, name: { literal: "订阅" }, since: morning(17), left: true }]);
   mail.read = () => ({ subjects: [] });
   await b.at(morning(22));
-  assert.match(b.last().input.text, /订阅上次只读到/u);
+  assert.match(b.last().input.text, /订阅上次只读取到/u);
 });
 
 test("a conversation that ends between being looked at and being waited for is not waited for in vain", async t => {

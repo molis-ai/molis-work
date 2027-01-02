@@ -37,8 +37,8 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     assert.equal(read("workbench.kit.tools-open", { open: 1, total: 2 }), "1 of 2 tools available");
     assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 file");
     assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 files");
-    assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
-    assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
+    assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select “Import” to continue.");
+    assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select “Import” to continue.");
     const history = { first: "Guide", then: "Form", of: 5 };
     assert.equal(read("workbench.matters.habit-counted", { ...history, n: 1 }),
       "Of the last 5 changes to “Guide”, 1 was followed by a change to “Form” within 30 minutes");
@@ -46,7 +46,7 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
       "Of the last 5 changes to “Guide”, 4 were followed by a change to “Form” within 30 minutes");
     for (const count of [0, 1, 2]) {
       assert.equal(read("inbox.client.resume-materials", { count }), count === 1
-        ? "Continue editing the draft with 1 source" : `Continue editing the draft with ${count} sources`);
+        ? "Continue editing the draft with 1 material" : `Continue editing the draft with ${count} materials`);
       assert.equal(read("coding.reading.plan-left", { count }), count === 1 ? "1 plan step left" : `${count} plan steps left`);
       const suffix = count === 1 ? "" : "s";
       assert.equal(read("coding.home-background.n-unclaimed-steps", { n: count }), `${count} unclaimed step${suffix}`);

@@ -43,7 +43,7 @@ test("the line keeps to one line however long the words are, and counts only wha
   assert.equal(line(notedLine([undone, change("b", ["river"])], place)), "已记录 1 条记忆");
   assert.equal(line(notedLine([change("a", ["river"], { kind: "auto_replaced", state: "undone" })], place)), "这次更改当前未生效。", "the older one is back in force: it is not said that nothing is kept");
   const lost = (more: Partial<MemoryKept>) => words(notedLine([change("a", ["river"], { text: "", ...more })], place));
-  assert.match(lost({ text_expired: true }), /已多次修改/u); assert.match(lost({ text_unreadable: true }), /暂时无法显示/u); assert.match(lost({}), /已被删除/u);
+  assert.match(lost({ text_expired: true }), /已多次修改/u); assert.match(lost({ text_unreadable: true }), /暂时无法显示/u); assert.match(lost({}), /已删除/u);
 });
 
 test("it stands under the latest answer once that is over, and counts from where the person last spoke", () => {

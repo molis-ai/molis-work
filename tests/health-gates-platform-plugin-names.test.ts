@@ -225,3 +225,106 @@ test("G1 guardrail: a line its file no longer matches must be lowered or deleted
   assert.match(ownerless[0], /needs a positive "count" and the item or lane that removes it/);
   assert.deepEqual(platformPluginNameProblems(tree({ [PLATFORM_PLUGIN_NAMES_FILE]: "{" }), isSource), [`${PLATFORM_PLUGIN_NAMES_FILE} is not valid JSON`]);
 });
+
+test("G1 guardrail: distinctive ZH/JA/EN display names of generic-ID plugins and content-pack titles are caught while genuinely ordinary words pass", () => {
+  const words = (owner: string, messages: Record<string, string>) => JSON.stringify({ owner, messages });
+  const files: Record<string, string> = {
+    "plugins/native/diff/package.json": "{}",
+    "plugins/native/diff/locales/zh.json": words("diff", { "diff.directory.name": "差异对比" }),
+    "plugins/native/diff/locales/en.json": words("diff", { "diff.directory.name": "Diff" }),
+    "plugins/native/inbox/package.json": "{}",
+    "plugins/native/inbox/locales/zh.json": words("inbox", { "inbox.directory.name": "收件箱" }),
+    "plugins/native/inbox/locales/en.json": words("inbox", { "inbox.directory.name": "Inbox" }),
+    "plugins/native/issues/package.json": "{}",
+    "plugins/native/issues/locales/zh.json": words("issues", { "issues.directory.name": "问题记录" }),
+    "plugins/native/issues/locales/en.json": words("issues", { "issues.directory.name": "Issue" }),
+    "plugins/native/ppt/package.json": "{}",
+    "plugins/native/ppt/locales/zh.json": words("ppt", { "ppt.directory.name": "演示稿" }),
+    "plugins/native/ppt/locales/en.json": words("ppt", { "ppt.directory.name": "PPT" }),
+    "plugins/native/form/package.json": "{}",
+    "plugins/native/form/locales/zh.json": words("form", { "form.directory.name": "问卷" }),
+    "plugins/native/form/locales/en.json": words("form", { "form.directory.name": "Forms" }),
+    "plugins/native/form/locales/ja.json": words("form", { "form.directory.name": "フォーム" }),
+    "plugins/native/todo/package.json": "{}",
+    "plugins/native/todo/locales/zh.json": words("todo", { "todo.directory.name": "待办" }),
+    "plugins/native/todo/locales/en.json": words("todo", { "todo.directory.name": "Todo" }),
+    "plugins/native/todo/locales/ja.json": words("todo", { "todo.directory.name": "ToDo" }),
+    "plugins/native/schedule/package.json": "{}",
+    "plugins/native/schedule/locales/zh.json": words("schedule", { "schedule.directory.name": "自动" }),
+    "plugins/content/industry-watch/package.json": "{}",
+    "plugins/content/industry-watch/locales/zh.json": words("industry-watch", { "industry-watch.title": "行业观察与写作" }),
+    "plugins/content/industry-watch/locales/en.json": words("industry-watch", { "industry-watch.title": "Industry research and writing" }),
+    "apps/workbench/resources/locales/zh.json": words("workbench", {
+      "workbench.leak.diff": "在差异对比里查看",
+      "workbench.leak.inbox": "放入收件箱",
+      "workbench.leak.issues": "打开问题记录",
+      "workbench.leak.ppt": "导出演示稿",
+      "workbench.leak.form": "填写问卷",
+      "workbench.leak.todo": "查看你的待办",
+      "workbench.leak.pack": "推荐行业观察与写作",
+      "workbench.ok.auto": "系统将自动保存",
+      "workbench.work-line-specimens.kind-todo": "待办",
+    }),
+    "apps/workbench/resources/locales/en.json": words("workbench", {
+      "workbench.leak.inbox": "Open in Inbox",
+      "workbench.leak.issues": "File an Issue",
+      "workbench.leak.ppt": "Export PPT",
+      "workbench.leak.form": "Open Forms",
+      "workbench.leak.todo": "Check Todo",
+      "workbench.leak.pack": "Try Industry research and writing",
+      "workbench.ok.diff": "Diff lines 1-10",
+    }),
+    "apps/workbench/resources/locales/ja.json": words("workbench", {
+      "workbench.leak.todo": "ToDo を開く",
+      "workbench.ok.platform": "プラットフォームのフォームを準備します",
+    }),
+  };
+  const extracted = pluginDisplayNames(Object.keys(files), (file: string) => files[file] ?? null) as Record<string, string[]>;
+  for (const name of ["差异对比", "收件箱", "问题记录", "演示稿", "问卷", "待办", "行业观察与写作"]) {
+    assert.ok(extracted.zh?.includes(name), `zh should guard ${name}`);
+  }
+  assert.ok(!extracted.zh?.includes("自动"), "ordinary zh word 自动 stays exempt");
+  for (const name of ["Inbox", "Issue", "PPT", "Forms", "Todo", "Industry research and writing"]) {
+    assert.ok(extracted.en?.includes(name), `en should guard ${name}`);
+  }
+  assert.ok(!extracted.en?.includes("Diff"), "ordinary en word Diff stays exempt");
+  assert.ok(extracted.ja?.includes("ToDo"), "ja should guard ToDo");
+  assert.ok(!extracted.ja?.includes("フォーム"), "ja フォーム (substring of プラットフォーム) stays exempt");
+
+  const problems = platformPluginNameProblems({ files: Object.keys(files), read: (file: string) => files[file] ?? null }, isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]).sort(), [
+    "apps/workbench/resources/locales/en.json names a plugin 6 times",
+    "apps/workbench/resources/locales/ja.json names a plugin 1 time",
+    "apps/workbench/resources/locales/zh.json names a plugin 7 times",
+  ]);
+});
+
+test("G1 guardrail: scans desktop Rust production files while ignoring Rust comments and #[cfg(test)] blocks", () => {
+  const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const files: Record<string, string> = {
+    "plugins/native/goals/package.json": "{}",
+    "plugins/native/goals/src/manifest.ts": `export const manifest = { plugin_uuid: "${goalsUuid}", name: "Goals" };`,
+    "apps/desktop/adapters/tauri/src/clean.rs": [
+      `// comment naming ${goalsUuid} and "goals"`,
+      `/* nested /* block comment io.molis.work.goals */ still comment */`,
+      `#[cfg(test)]`,
+      `fn test_helper() -> &'static str { "${goalsUuid}" }`,
+      `pub fn ok() -> &'static str { r#"hello // not a comment"# }`,
+      `#[cfg(test)]`,
+      `mod tests {`,
+      `  const UUID: &str = "${goalsUuid}";`,
+      `  const NAME: &str = "goals";`,
+      `}`,
+    ].join("\n"),
+    "apps/desktop/adapters/tauri/src/leaky.rs": [
+      `#[cfg(test)]`,
+      `fn ignored_helper() { let _ = "${goalsUuid}"; }`,
+      `pub fn bad() -> &'static str { "${goalsUuid}" }`,
+      `pub fn bad_id() -> &'static str { "io.molis.work.goals" }`,
+    ].join("\n"),
+  };
+  const problems = platformPluginNameProblems({ files: Object.keys(files), read: (file: string) => files[file] ?? null }, isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]), [
+    "apps/desktop/adapters/tauri/src/leaky.rs names a plugin 2 times",
+  ]);
+});

@@ -30,14 +30,16 @@ async function client(lang='en',search=''){
     removeAttribute(name:string){this.attributes.delete(name);},
   }));
   element('projects').querySelectorAll=()=>projects;
-  const pack=readFileSync(new URL('../modules/local-collab/public/locales/'+lang+'.json',import.meta.url),'utf8');
-  element('continuity-words').textContent=pack;
+  const packRaw=readFileSync(new URL('../apps/workbench/resources/locales/'+lang+'.json',import.meta.url),'utf8');
+  const pack=JSON.parse(packRaw) as {messages:Record<string,string>};
+  element('continuity-words').textContent=packRaw;
   const listeners=new Map<string,(event:any)=>Promise<void>>();
+  const windowListeners=new Map<string,Array<()=>Promise<void>|void>>();
   let fetcher: (...args:any[])=>unknown=async()=>response({member:null});
-  const context=createContext({fillMessage,document:{documentElement:{lang},getElementById:element,addEventListener:listeners.set.bind(listeners),activeElement:null},window:{addEventListener(){}},location:{search},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
+  const context=createContext({fillMessage,document:{documentElement:{lang,dataset:{intl:lang}},getElementById:element,addEventListener:listeners.set.bind(listeners),activeElement:null,createElement:(tag:string)=>({tag,textContent:''})},window:{addEventListener(name:string,fn:()=>Promise<void>|void){windowListeners.set(name,[...(windowListeners.get(name)??[]),fn]);}},location:{search},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
   runInContext(source,context);await new Promise(resolve=>setImmediate(resolve));
   if(!search)runInContext("session={member:{id:'member',display_name:'Member'},projects:[{id:'a',title:'Project'}],devices:[]}",context);
-  return {context,element,projects,localStorage,streams,words:JSON.parse(pack),listeners,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};
+  return {context,element,projects,localStorage,streams,words:pack.messages,listeners,windowListeners,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};
 }
 
 for(const lang of ['zh','en','ja']){
@@ -45,30 +47,37 @@ for(const lang of ['zh','en','ja']){
     const c=await client(lang);
     const raw='Internal diagnostic /private/project';
     const login=()=>c.listeners.get('submit')!({preventDefault(){},target:{id:'login-form',querySelector:()=>null}});
+    // Unkeyed server error strings never leak raw diagnostics: they fall back to status-class common.error.* words.
     for(const [code,status,key] of [
-      ['im.identity.code_invalid',401,'code-invalid'],
-      ['im.invalid_input',400,'invalid-input'],
-      ['im.server.too_large',413,'too-large'],
-      ['im.server.rate_limited',429,'rate-limited'],
-      ['im.unknown',429,'rate-limited'],
-      ['constructor',400,'invalid-input'],
-      ['im.unknown',500,'unavailable'],
-      [undefined,429,'rate-limited'],
+      ['im.identity.code_invalid',401,'common.error.forbidden'],
+      ['im.invalid_input',400,'common.error.invalid'],
+      ['im.server.too_large',413,'common.error.too-large'],
+      ['im.server.rate_limited',429,'common.error.rate-limited'],
+      ['im.unknown',429,'common.error.rate-limited'],
+      ['constructor',400,'common.error.invalid'],
+      ['im.unknown',500,'common.error.unavailable'],
+      [undefined,429,'common.error.rate-limited'],
     ] as const){
       c.fetch(()=>response({code,error:raw},status));
       await login();
       assert.equal(c.element('notice').textContent,c.words[key],String(code));
       assert.ok(!c.element('notice').textContent.includes(raw));
     }
-    c.fetch(()=>response({code:'im.identity.unauthenticated',error:raw},401));
+    // Keyed server refusals surface the server-localized text, recovery hint, and call_id without leaking raw paths.
+    c.fetch(()=>response({code:'im.identity.code_invalid',text_key:'workbench.local-collab.error.code-expired',error:c.words['workbench.local-collab.error.code-expired'],recovery:'reconnect',call_id:'abcdef123456'},401));
+    await login();
+    assert.ok(c.element('notice').textContent.includes(c.words['workbench.local-collab.error.code-expired']));
+    assert.ok(c.element('notice').textContent.includes(c.words['common.recovery.reconnect']));
+    assert.ok(c.element('notice').textContent.includes('abcdef12'));
+    c.fetch(()=>response({code:'im.identity.unauthenticated',text_key:'workbench.local-collab.error.device-required',error:c.words['workbench.local-collab.error.device-required']},401));
     await c.listeners.get('click')!({target:{closest:()=>({id:'pair',dataset:{}})}});
-    assert.equal(c.element('notice').textContent,c.words['connection-required']);
-    c.fetch(()=>response({code:'im.continuity.progress_unavailable',error:raw},503));
+    assert.equal(c.element('notice').textContent,c.words['workbench.local-collab.error.device-required']);
+    c.fetch(()=>response({code:'im.continuity.progress_unavailable',text_key:'workbench.local-collab.error.progress-unavailable',error:c.words['workbench.local-collab.error.progress-unavailable']},503));
     await c.run("loadProject('a')");
-    assert.equal(c.element('notice').textContent,c.words['progress-unavailable']);
+    assert.equal(c.element('notice').textContent,c.words['workbench.local-collab.error.progress-unavailable']);
     c.fetch(()=>{throw new TypeError(raw);});
     await c.run('start()');
-    assert.equal(c.element('notice').textContent,c.words.unavailable);
+    assert.equal(c.element('notice').textContent,c.words['common.error.unavailable']);
   });
 
   test(`continuity shows the ${lang} availability and actual package omissions even if the download is canceled`,async()=>{
@@ -79,27 +88,27 @@ for(const lang of ['zh','en','ja']){
     assert.equal(c.element('scope').hidden,false);
     assert.equal(c.element('items').innerHTML,'');
     const preview=c.element('artifacts').innerHTML;
-    assert.ok(preview.includes(c.words['plugin-required'])&&!preview.includes(artifact.plugin_id));
+    assert.ok(preview.includes(c.words['workbench.local-collab.continuity.plugin-required'])&&!preview.includes(artifact.plugin_id));
     const omitted={...artifact,content:{kind:'unavailable',reason:'too_large'}};
     c.fetch(()=>response({artifacts:[omitted,{...artifact,content:{kind:'json'}}]}));
     const lines:string[]=[];
     c.element('notice').replaceChildren=(...children:{textContent:string}[])=>lines.push(...children.map(child=>child.textContent));
     let requested=false;
     Object.assign(c.context,{Blob,URL});
-    c.context.document.createElement=(tag:string)=>tag==='a'?{click:()=>{requested=true;}}:{};
+    c.context.document.createElement=(tag:string)=>tag==='a'?{click:()=>{requested=true;}}:{textContent:''};
     await c.listeners.get('click')!({target:{closest:()=>({id:'export',dataset:{}})}});
     assert.ok(requested);
-    assert.deepEqual(lines,[c.words['export-saved'],c.words['export-scope'],fillMessage(c.words['export-too-large'],{title:'Shared',version:7})]);
+    assert.deepEqual(lines,[c.words['workbench.local-collab.continuity.export-saved'],c.words['workbench.local-collab.continuity.export-scope'],fillMessage(c.words['workbench.local-collab.continuity.export-too-large'],{title:'Shared',version:7})]);
   });
 
   test(`continuity preview uses the ${lang} sample member throughout`,async()=>{
     const c=await client(lang,'?preview');
     assert.equal(c.element('scope').hidden,true);
-    assert.ok(c.element('items').innerHTML.includes(c.words['sync-hint']));
-    const member=c.words['demo-member'];
+    assert.ok(c.element('items').innerHTML.includes(c.words['workbench.local-collab.continuity.sync-hint']));
+    const member=c.words['workbench.local-collab.continuity.demo-member'];
     assert.equal(c.element('identity').textContent,member);
     assert.ok(c.element('members').innerHTML.includes(member));
-    assert.ok(c.element('items').innerHTML.includes(fillMessage(c.words['next-line'],{actor:member,step:c.words['demo-next']})));
+    assert.ok(c.element('items').innerHTML.includes(fillMessage(c.words['workbench.local-collab.continuity.next-line'],{actor:member,step:c.words['workbench.local-collab.continuity.demo-next']})));
   });
 }
 
@@ -109,7 +118,7 @@ test('a non-JSON access refusal still clears private content and drafts',async()
   c.run("savePending([{command_id:'draft',project_id:'a'}])");
   c.fetch(()=>({ok:false,status:403,json:async()=>{throw new SyntaxError('Internal diagnostic');}}));
   await c.run("loadProject('a')");
-  assert.equal(c.element('notice').textContent,c.words['access-expired']);
+  assert.equal(c.element('notice').textContent,c.words['workbench.local-collab.continuity.access-expired']);
   assert.equal(c.element('items').innerHTML,'');
   assert.equal(c.localStorage['molis-continuity:member'],undefined);
 });
@@ -120,17 +129,32 @@ test('a refused update explains the cause and keeps the draft until access is re
   c.run("savePending([{command_id:'draft',project_id:'a',item_id:'goal',summary:'Unsent'}])");
   c.fetch(()=>response({code:'im.server.too_large',error:'Internal diagnostic'},413));
   await c.run('send(pending()[0])');
-  assert.equal(c.element('notice').textContent,c.words['too-large']);
+  assert.equal(c.element('notice').textContent,c.words['common.error.too-large']);
   assert.equal(c.run('pending()[0].summary'),'Unsent');
   // One item not shared with this person is not a revoked membership: the draft and the session stay.
-  c.fetch(()=>response({code:'im.continuity.item_denied',error:'Internal diagnostic'},403));
+  c.fetch(()=>response({code:'im.continuity.item_denied',text_key:'workbench.local-collab.error.item-denied',error:c.words['workbench.local-collab.error.item-denied']},403));
   await c.run('send(pending()[0])');
-  assert.equal(c.element('notice').textContent,c.words['item-denied']);
+  assert.equal(c.element('notice').textContent,c.words['workbench.local-collab.error.item-denied']);
   assert.equal(c.run('pending()[0].summary'),'Unsent');
   c.fetch(()=>response({code:'im.identity.forbidden',error:'Internal diagnostic'},403));
   await c.run('send(pending()[0])');
-  assert.equal(c.element('notice').textContent,c.words['revoked-update']);
+  assert.equal(c.element('notice').textContent,c.words['workbench.local-collab.continuity.revoked-update']);
   assert.equal(c.localStorage['molis-continuity:member'],undefined);
+});
+
+test('P3-03: unconfirmed drafts offer check-latest instead of blind retry and online never auto-replays them',async()=>{
+  const c=await client('en');
+  const requests:string[]=[];
+  c.fetch((url:string)=>{requests.push(url);return response(projection);});
+  await c.run("loadProject('a')");
+  c.run("savePending([{command_id:'draft',project_id:'a',item_id:'goal',summary:'Unsent',conflict:false}])");
+  c.run('render()');
+  assert.ok(c.element('items').innerHTML.includes('data-check-latest'));
+  assert.ok(!c.element('items').innerHTML.includes('data-retry="draft"'));
+  requests.length=0;
+  c.fetch((url:string)=>{requests.push(url);return response({member:{id:'member',display_name:'Member'},projects:[{id:'a',title:'Project'}],devices:[]});});
+  for(const fn of c.windowListeners.get('online')??[]) await fn();
+  assert.ok(!requests.some(url=>url.includes('/progress')),'online event must never auto-replay unconfirmed updates');
 });
 
 test('late project and save responses cannot restore private content after logout or access revocation',async()=>{

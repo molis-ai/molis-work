@@ -4,6 +4,9 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
   intakeMaterial,
+  type ActionResultLinkRef,
+  type ActionResultSummaryRef,
+  type ActionResultView,
   type ActionView,
   type IntakeNeed,
   type JudgmentUseDefaultRule,
@@ -110,6 +113,8 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   readonly stations: ReadonlyMap<T, string>;
   /** A search source with the names of its object kinds. */
   readonly sources: ReadonlyMap<T, SearchSourceDeclaration>;
+  /** Action result views with `summary` and `link.label` localized in the viewer's language. */
+  readonly resultViews: ReadonlyMap<T, ActionResultView>;
 } {
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
@@ -118,8 +123,10 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   const verbs = new Map<T, DestinationWords>();
   const nouns = new Map<T, string>(), stations = new Map<T, string>(), sources = new Map<T, SearchSourceDeclaration>();
   const fields = new Map<T, Partial<Pick<ActionView["action"], "input_schema" | "output_schema">>>();
+  const resultViews = new Map<T, ActionResultView>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
+  const workbenchResolve = manifestWordResolver(workbenchPlatformText, locale);
   let ruleWords: ReturnType<typeof declaredRuleWords> | undefined;
   const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf, options.homeDirectory);
   for (const view of actions) {
@@ -183,8 +190,23 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const intakeTitle = intake && "title_text" in intake && intake.title_text ? resolveManifestText(owner, intake.title, intake.title_text, resolve) : undefined;
     const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
     if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
+    const resultView = view.action.result_view;
+    if (resultView && (resultView.summary_text || resultView.link?.label_text)) {
+      const resolveResultRef = (ref: ActionResultSummaryRef | ActionResultLinkRef | undefined, original: string): string => {
+        if (!ref) return original;
+        const textRef = { key: ref.key, ...(ref.args ? { args: ref.args } : {}) };
+        if (ref.owner === "workbench") return resolveManifestText(WORKBENCH_TEXT_OWNER, original, textRef, workbenchResolve);
+        if (owner && ref.owner === owner.owner) return resolveManifestText(owner, original, textRef, resolve);
+        return original;
+      };
+      const localizedSummary = resolveResultRef(resultView.summary_text, resultView.summary);
+      const localizedLink = resultView.link?.label_text
+        ? { ...resultView.link, label: resolveResultRef(resultView.link.label_text, resultView.link.label) }
+        : resultView.link;
+      resultViews.set(view, { ...resultView, summary: localizedSummary, ...(localizedLink ? { link: localizedLink } : {}) });
+    }
   }
-  return { titles, descriptions, providers, verbs, nouns, stations, sources, fragments, fields };
+  return { titles, descriptions, providers, verbs, nouns, stations, sources, fragments, fields, resultViews };
 }
 
 /** What a station that takes content is called in the reader's language: the words it declares, its plugin's own name where it goes by that, or the title as written. */

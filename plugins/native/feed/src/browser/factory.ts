@@ -57,6 +57,15 @@ function createFeedPage(host: FeedHost) {
   const { root, scope } = host;
   // Outside what a refresh draws again, or the next one would take the words away with the list.
   const toast = createFailureToast(document.body, scope);
+  const withFailureMessage = (error: unknown, message: string): unknown => {
+    const source = error && typeof error === "object" ? (error as { callId?: unknown; recovery?: unknown; code?: unknown; status?: unknown }) : null;
+    return Object.assign(new Error(message), {
+      callId: typeof source?.callId === "string" ? source.callId : null,
+      recovery: typeof source?.recovery === "string" ? source.recovery : null,
+      ...(typeof source?.code === "string" ? { code: source.code } : {}),
+      ...(typeof source?.status === "number" ? { status: source.status } : {}),
+    });
+  };
   const page: FeedPage = {
     host, selection: "all", panel: "messages",
     unpressed: pressOver(target => root.contains(target), scope.signal),
@@ -102,8 +111,13 @@ function createFeedPage(host: FeedHost) {
     failed: (check, error, inPlace, lead) => {
       if (page.holds(check)) { inPlace(); return; }
       if (!scope.alive || isAbortError(error)) return;
-      if (lead && error instanceof Error) error.message = lead + " " + error.message;
-      toast(error);
+      if (lead) {
+        const reason = molisWorkRequest.text(error, "");
+        const message = reason ? uiText.text("feed.factory.action-failed-with-lead", { lead, reason }) : lead;
+        toast(withFailureMessage(error, message));
+      } else {
+        toast(error);
+      }
       void page.refresh().catch(page.error);
     },
     refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),

@@ -843,3 +843,87 @@ test("P1-11: computer-http sanitizes helper permission failures, preserves Actio
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("P4.3-01: translateDesktopError maps all operational Swift helper codes and forwards structured menu.missing availability", async () => {
+  const perform = (action: HostSurfaceAction, fail: Record<string, Error>) =>
+    performSurface(new ComputerDriver(desktop(seen("com.apple.TextEdit", "TextEdit", "Notes"), {}, { png: "" }, { fail })).surface(), action, surfaceContext("s"));
+
+  const cases: ReadonlyArray<readonly [HostSurfaceAction, string, string, string]> = [
+    [{ what: "menu", path: ["File", "Export"] }, "input.menu", "menu.none", "workbench.computer.error.menu-none"],
+    [{ what: "menu", path: ["File", "Export"] }, "input.menu", "menu.disabled", "workbench.computer.error.menu-disabled"],
+    [{ what: "menu", path: ["File", "Export"] }, "input.menu", "menu.failed", "workbench.computer.error.menu-failed"],
+    [{ what: "key", keys: ["Hyper"] }, "input.key", "key.unknown", "workbench.computer.error.key-unknown"],
+    [{ what: "text", text: "hi" }, "input.text", "input.text_failed", "workbench.computer.error.input-text-failed"],
+    [{ what: "menu", path: ["File"] }, "input.menu", "app.not_front", "workbench.computer.error.app-not-front"],
+    [{ what: "menu", path: ["File"] }, "input.menu", "app.gone", "workbench.computer.error.app-gone"],
+    [{ what: "app", app: "com.apple.TextEdit" }, "app.open", "app.not_installed", "workbench.computer.error.app-not-installed"],
+    [{ what: "app", app: "com.apple.TextEdit" }, "app.open", "app.failed", "workbench.computer.error.app-open-failed"],
+  ];
+  for (const [action, op, code, expectedKey] of cases) {
+    await assert.rejects(
+      () => perform(action, { [op]: helperFailure(code, `raw swift detail for ${code}`, false) }),
+      (error: unknown) => error instanceof ActionError && error.text_key === expectedKey && !error.message.includes("raw swift detail"),
+      `${code} -> ${expectedKey}`,
+    );
+  }
+
+  for (const [code, expectedKey] of [
+    ["display.none", "workbench.computer.error.display-none"],
+    ["window.offscreen", "workbench.computer.error.window-offscreen"],
+    ["file.missing", "workbench.computer.error.file-missing"],
+    ["file.delivery_failed", "workbench.computer.error.file-delivery-failed"],
+    ["file.delivery_unavailable", "workbench.computer.error.file-delivery-unavailable"],
+  ] as const) {
+    const context = desktop(seen("com.apple.TextEdit", "TextEdit", "Notes"), {}, { png: "" }, {
+      fail: { "observe.screenshot": helperFailure(code, `raw swift ${code}`, false) },
+    });
+    await assert.rejects(
+      () => observeSurface(new ComputerDriver(context).surface(), "screenshot", surfaceContext("s")),
+      (error: unknown) => error instanceof ActionError && error.text_key === expectedKey && !error.message.includes("raw swift"),
+      `${code} -> ${expectedKey}`,
+    );
+  }
+
+  await assert.rejects(
+    () => perform({ what: "menu", path: ["File", "Missing"] }, {
+      "input.menu": helperFailure("menu.missing", "raw swift prose", false, { title: "Missing", level: 2, available: ["New", "Open", "Save"] }),
+    }),
+    (error: unknown) => error instanceof ActionError
+      && error.text_key === "workbench.computer.error.menu-missing"
+      && error.message.includes("New, Open, Save")
+      && !error.message.includes("raw swift prose")
+      && Array.isArray(error.details?.available)
+      && (error.details.available as string[]).join(",") === "New,Open,Save",
+  );
+});
+
+test("P4.3-05: presentComputerRecord renders recorded summary_text and failures cleanly in the reader's locale", async t => {
+  const home = mkdtempSync(path.join(tmpdir(), "cu-record-locale-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const records = new ComputerRecords(home);
+  const { id } = records.start({ session_id: "s-loc", run_id: null, project_id: null, goal: "Locale check" });
+  records.step(id, {
+    kind: "act",
+    app: { bundle_id: "com.apple.TextEdit", name: "TextEdit" },
+    summary: "在「TextEdit」点击「Save」",
+    summary_text: { key: "workbench.computer.inject.pointer-label", args: { app: "TextEdit", label: "Save" }, key_args: { verb: "workbench.computer.inject.click" } },
+  });
+  records.step(id, {
+    kind: "failed",
+    app: { bundle_id: "com.apple.TextEdit", name: "TextEdit" },
+    summary: "在「TextEdit」查看窗口",
+    summary_text: { key: "workbench.computer.step.window", args: { app: "TextEdit" }, key_args: { title: "workbench.computer.step.untitled-window" } },
+    failure: { code: "computer.outside_target", text_key: "workbench.computer.error.window-changed" },
+  });
+  records.finish(id, { outcome: "failed", unfinished: [1] });
+  const saved = new ComputerRecords(home).get(id)!;
+  const en = presentComputerRecord(saved, "en");
+  const ja = presentComputerRecord(saved, "ja");
+  assert.doesNotMatch(en.steps[0]!.summary, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  assert.doesNotMatch(en.steps[1]!.summary, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  assert.ok(en.steps[0]!.summary.includes("TextEdit") && en.steps[0]!.summary.includes("Save"));
+  assert.match(ja.steps[0]!.summary, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  assert.match(ja.steps[1]!.summary, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  assert.notEqual(en.steps[0]!.summary, ja.steps[0]!.summary);
+  assert.deepEqual(en.unfinished, [en.steps[1]!.summary]);
+});

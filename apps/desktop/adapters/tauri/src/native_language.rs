@@ -26,6 +26,8 @@ struct TrayWords {
     running_tip: String,
     open: String,
     open_logs: String,
+    #[serde(default)]
+    opening_logs: Option<String>,
     quit: String,
     quit_confirm_title: String,
     quit_confirm_active_body: String,
@@ -34,6 +36,138 @@ struct TrayWords {
     restore_appearance: String,
     stopped: String,
     stopped_tip: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub(crate) struct MenuWords {
+    pub about: String,
+    pub services: String,
+    pub hide: String,
+    pub hide_others: String,
+    pub quit: String,
+    pub file: String,
+    pub close_window: String,
+    pub edit: String,
+    pub undo: String,
+    pub redo: String,
+    pub cut: String,
+    pub copy: String,
+    pub paste: String,
+    pub select_all: String,
+    pub view: String,
+    pub actual_size: String,
+    pub zoom_in: String,
+    pub zoom_out: String,
+    pub full_screen: String,
+    pub window: String,
+    pub minimize: String,
+    pub zoom: String,
+    pub help: String,
+}
+
+impl MenuWords {
+    fn valid(&self) -> bool {
+        [
+            &self.about,
+            &self.services,
+            &self.hide,
+            &self.hide_others,
+            &self.quit,
+            &self.file,
+            &self.close_window,
+            &self.edit,
+            &self.undo,
+            &self.redo,
+            &self.cut,
+            &self.copy,
+            &self.paste,
+            &self.select_all,
+            &self.view,
+            &self.actual_size,
+            &self.zoom_in,
+            &self.zoom_out,
+            &self.full_screen,
+            &self.window,
+            &self.minimize,
+            &self.zoom,
+            &self.help,
+        ]
+        .iter()
+        .all(|word| valid_word(word, 100))
+    }
+
+    fn for_builtin(locale: BuiltinLocale) -> Self {
+        Self {
+            about: text_for(locale, words::APP_MENU_ABOUT).to_string(),
+            services: text_for(locale, words::APP_MENU_SERVICES).to_string(),
+            hide: text_for(locale, words::APP_MENU_HIDE).to_string(),
+            hide_others: text_for(locale, words::APP_MENU_HIDE_OTHERS).to_string(),
+            quit: text_for(locale, words::APP_MENU_QUIT).to_string(),
+            file: text_for(locale, words::APP_MENU_FILE).to_string(),
+            close_window: text_for(locale, words::APP_MENU_CLOSE_WINDOW).to_string(),
+            edit: text_for(locale, words::APP_MENU_EDIT).to_string(),
+            undo: text_for(locale, words::APP_MENU_UNDO).to_string(),
+            redo: text_for(locale, words::APP_MENU_REDO).to_string(),
+            cut: text_for(locale, words::APP_MENU_CUT).to_string(),
+            copy: text_for(locale, words::APP_MENU_COPY).to_string(),
+            paste: text_for(locale, words::APP_MENU_PASTE).to_string(),
+            select_all: text_for(locale, words::APP_MENU_SELECT_ALL).to_string(),
+            view: text_for(locale, words::APP_VIEW).to_string(),
+            actual_size: text_for(locale, words::APP_ACTUAL_SIZE).to_string(),
+            zoom_in: text_for(locale, words::APP_ZOOM_IN).to_string(),
+            zoom_out: text_for(locale, words::APP_ZOOM_OUT).to_string(),
+            full_screen: text_for(locale, words::APP_MENU_FULL_SCREEN).to_string(),
+            window: text_for(locale, words::APP_MENU_WINDOW).to_string(),
+            minimize: text_for(locale, words::APP_MENU_MINIMIZE).to_string(),
+            zoom: text_for(locale, words::APP_MENU_ZOOM).to_string(),
+            help: text_for(locale, words::APP_MENU_HELP).to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub(crate) struct UnresponsiveQuitWords {
+    pub title: String,
+    pub body: String,
+    pub active_body: String,
+    pub wait: String,
+    pub quit: String,
+}
+
+impl UnresponsiveQuitWords {
+    fn valid(&self) -> bool {
+        [&self.title, &self.wait, &self.quit]
+            .iter()
+            .all(|word| valid_word(word, 100))
+            && [&self.body, &self.active_body]
+                .iter()
+                .all(|word| valid_word(word, 320))
+    }
+
+    fn for_builtin(locale: BuiltinLocale) -> Self {
+        Self {
+            title: text_for(locale, words::APP_QUIT_UNRESPONSIVE_TITLE).to_string(),
+            body: text_for(locale, words::APP_QUIT_UNRESPONSIVE_BODY).to_string(),
+            active_body: text_for(locale, words::APP_QUIT_UNRESPONSIVE_ACTIVE_BODY).to_string(),
+            wait: text_for(locale, words::APP_QUIT_UNRESPONSIVE_WAIT).to_string(),
+            quit: text_for(locale, words::APP_QUIT_UNRESPONSIVE_QUIT).to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub(crate) struct KeyWords {
+    pub space: String,
+    pub esc: String,
+    pub unknown: String,
+}
+
+impl KeyWords {
+    fn valid(&self) -> bool {
+        [&self.space, &self.esc, &self.unknown]
+            .iter()
+            .all(|word| valid_word(word, 32))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -177,7 +311,7 @@ fn primary_tag(tag: &str) -> String {
 }
 
 /// Structured Shelf notice payload passed alongside localized fallback text so the workbench
-/// shell (`apps/desktop/src/shell.ts`) can render every `workbench.desktop-shelf.*` key in any
+/// shell (`apps/desktop/src/shell.ts`) can render every `workbench.native-shelf.*` key in any
 /// active Nth language via `globalThis.t.text(...)`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct ShelfNoticeCode {
@@ -221,6 +355,12 @@ pub(crate) struct NativeLanguage {
     wheel: Option<WheelWords>,
     #[serde(default)]
     dialogs: Option<DialogWords>,
+    #[serde(default)]
+    menu: Option<MenuWords>,
+    #[serde(default)]
+    unresponsive_quit: Option<UnresponsiveQuitWords>,
+    #[serde(default)]
+    keys: Option<KeyWords>,
 }
 
 impl NativeLanguage {
@@ -251,13 +391,24 @@ impl NativeLanguage {
             ]
             .iter()
             .all(|word| valid_word(word, 100))
+            && words
+                .opening_logs
+                .as_deref()
+                .is_none_or(|word| valid_word(word, 100))
             && self.wheel.as_ref().is_none_or(WheelWords::valid)
             && self.dialogs.as_ref().is_none_or(DialogWords::valid)
+            && self.menu.as_ref().is_none_or(MenuWords::valid)
+            && self
+                .unresponsive_quit
+                .as_ref()
+                .is_none_or(UnresponsiveQuitWords::valid)
+            && self.keys.as_ref().is_none_or(KeyWords::valid)
     }
 
     pub(crate) fn for_home(home: &Path) -> Self {
         read_saved_home_locale(home)
             .and_then(|tag| builtin_language(&tag))
+            .or_else(|| pick_preferred_builtin(&os_preferred_languages()))
             .unwrap_or_default()
     }
 
@@ -308,6 +459,15 @@ impl NativeLanguage {
         &self.words.open_logs
     }
 
+    pub(crate) fn opening_logs_label(&self) -> &str {
+        self.words.opening_logs.as_deref().unwrap_or_else(|| {
+            text_for(
+                BuiltinLocale::from_tag(&self.language.tag),
+                words::FILES_OPENING_LOGS,
+            )
+        })
+    }
+
     pub(crate) fn quit_confirmation(&self) -> (&str, &str, &str, &str) {
         (
             &self.words.quit_confirm_title,
@@ -315,6 +475,54 @@ impl NativeLanguage {
             &self.words.quit_confirm_cancel,
             &self.words.quit,
         )
+    }
+
+    pub(crate) fn menu_words(&self) -> MenuWords {
+        self.menu
+            .clone()
+            .unwrap_or_else(|| MenuWords::for_builtin(BuiltinLocale::from_tag(&self.language.tag)))
+    }
+
+    pub(crate) fn unresponsive_quit_confirmation(
+        &self,
+        owns_host: bool,
+    ) -> (String, String, String, String) {
+        let words = self.unresponsive_quit.clone().unwrap_or_else(|| {
+            UnresponsiveQuitWords::for_builtin(BuiltinLocale::from_tag(&self.language.tag))
+        });
+        let body = if owns_host {
+            words.active_body
+        } else {
+            words.body
+        };
+        (words.title, body, words.wait, words.quit)
+    }
+
+    fn key_words(&self) -> Option<&KeyWords> {
+        self.keys.as_ref().or_else(|| {
+            builtin_for_locale(BuiltinLocale::from_tag(&self.language.tag))
+                .keys
+                .as_ref()
+        })
+    }
+
+    pub(crate) fn key_space(&self) -> String {
+        self.key_words()
+            .map(|keys| keys.space.clone())
+            .unwrap_or_else(|| "Space".to_string())
+    }
+
+    pub(crate) fn key_esc(&self) -> String {
+        self.key_words()
+            .map(|keys| keys.esc.clone())
+            .unwrap_or_else(|| "Esc".to_string())
+    }
+
+    pub(crate) fn key_unknown(&self, code: u32) -> String {
+        let code_text = code.to_string();
+        self.key_words()
+            .map(|keys| fill(&keys.unknown, &[("code", code_text.as_str())]))
+            .unwrap_or_else(|| format!("Key{code}"))
     }
 
     fn wheel_words(&self, destination: &Destination) -> (String, String) {
@@ -465,6 +673,67 @@ impl ActiveLocale {
         }
         builtin_for_locale(self.effective_builtin()).choose_folder_message(id)
     }
+
+    fn key_space(&self) -> String {
+        if let Some(projected) = self.projected_matches_surface() {
+            return projected.key_space();
+        }
+        builtin_for_locale(self.effective_builtin()).key_space()
+    }
+
+    fn key_esc(&self) -> String {
+        if let Some(projected) = self.projected_matches_surface() {
+            return projected.key_esc();
+        }
+        builtin_for_locale(self.effective_builtin()).key_esc()
+    }
+
+    fn key_unknown(&self, code: u32) -> String {
+        if let Some(projected) = self.projected_matches_surface() {
+            return projected.key_unknown(code);
+        }
+        builtin_for_locale(self.effective_builtin()).key_unknown(code)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn os_preferred_languages() -> Vec<String> {
+    use objc2::rc::{autoreleasepool, Retained};
+    use objc2::{class, msg_send};
+    use objc2_foundation::{NSArray, NSString};
+
+    autoreleasepool(|_| {
+        // SAFETY: `+[NSLocale preferredLanguages]` is a standard thread-safe Foundation
+        // class method returning an `NSArray<NSString *> *`.
+        let list: Option<Retained<NSArray<NSString>>> =
+            unsafe { msg_send![class!(NSLocale), preferredLanguages] };
+        list.map(|array| array.iter().map(|entry| entry.to_string()).collect())
+            .unwrap_or_default()
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn os_preferred_languages() -> Vec<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter_map(|raw| {
+            let trimmed = raw.trim();
+            let base = trimmed.split(['.', '@']).next().unwrap_or_default().trim();
+            if base.is_empty()
+                || base.eq_ignore_ascii_case("C")
+                || base.eq_ignore_ascii_case("POSIX")
+            {
+                None
+            } else {
+                Some(base.replace('_', "-"))
+            }
+        })
+        .collect()
+}
+
+fn pick_preferred_builtin(candidates: &[String]) -> Option<NativeLanguage> {
+    candidates.iter().find_map(|tag| builtin_language(tag))
 }
 
 fn active_store() -> &'static RwLock<ActiveLocale> {
@@ -473,16 +742,16 @@ fn active_store() -> &'static RwLock<ActiveLocale> {
 }
 
 pub(crate) fn init_from_home(home: &Path) {
-    let saved = read_saved_home_locale(home);
+    let initial = read_saved_home_locale(home)
+        .and_then(|tag| builtin_language(&tag))
+        .or_else(|| pick_preferred_builtin(&os_preferred_languages()));
     if let Ok(mut active) = active_store().write() {
-        active.home_fallback = saved
-            .as_deref()
-            .map(BuiltinLocale::from_tag)
+        active.home_fallback = initial
+            .as_ref()
+            .map(|lang| BuiltinLocale::from_tag(&lang.language.tag))
             .unwrap_or_default();
         if active.projected.is_none() {
-            if let Some(tag) = saved.as_deref() {
-                active.projected = builtin_language(tag);
-            }
+            active.projected = initial;
         }
     }
 }
@@ -642,6 +911,27 @@ pub(crate) fn choose_folder_message(id: &str) -> String {
         .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).choose_folder_message(id))
 }
 
+pub(crate) fn key_space() -> String {
+    active_store()
+        .read()
+        .map(|active| active.key_space())
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).key_space())
+}
+
+pub(crate) fn key_esc() -> String {
+    active_store()
+        .read()
+        .map(|active| active.key_esc())
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).key_esc())
+}
+
+pub(crate) fn key_unknown(code: u32) -> String {
+    active_store()
+        .read()
+        .map(|active| active.key_unknown(code))
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).key_unknown(code))
+}
+
 fn valid_tag(value: &str) -> bool {
     let mut parts = value.split('-');
     let base = parts.next().unwrap_or_default().as_bytes();
@@ -694,17 +984,41 @@ pub(crate) fn builtin_language(tag: &str) -> Option<NativeLanguage> {
         .cloned()
 }
 
+fn service_word_match(failure: &str) -> Option<(&'static str, Word)> {
+    SERVICE_WORD_KEYS
+        .iter()
+        .find(|(_, word)| texts(*word).any(|candidate| candidate == failure))
+        .copied()
+}
+
 pub(crate) fn bootstrap_view_values(
     failure: Option<&str>,
     preferred_locale: Option<&str>,
 ) -> serde_json::Value {
     let catalog =
         serde_json::from_str::<serde_json::Value>(BOOTSTRAP_VIEW).expect("compiled startup words");
+    let matched = failure.and_then(service_word_match);
+    let failure_key = matched.map(|(key, _)| key);
+    let failure_by_locale = matched.map(|(_, word)| {
+        bootstrap()
+            .locales
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                (
+                    entry.language.tag.clone(),
+                    serde_json::Value::String(text_for(BuiltinLocale(index), word).to_string()),
+                )
+            })
+            .collect::<serde_json::Map<String, serde_json::Value>>()
+    });
     serde_json::json!({
         "catalog": catalog,
         "token_rules": serde_json::from_str::<serde_json::Value>(BOOTSTRAP_TOKEN_RULES).expect("compiled startup token rules"),
         "preferred_locale": preferred_locale,
-        "failure": failure
+        "failure": failure,
+        "failure_key": failure_key,
+        "failure_by_locale": failure_by_locale
     })
 }
 
@@ -1051,5 +1365,108 @@ mod tests {
         assert_eq!(read_saved_home_locale(&home), None);
 
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn p4_2_cold_start_bootstrap_maps_service_failures_and_os_languages_cleanly() {
+        let zh_timeout = super::text_for(
+            BuiltinLocale::from_tag("zh"),
+            super::words::SERVICE_MOLIS_WORK_TOOK_TOO_LONG,
+        );
+        let en_timeout = super::text_for(
+            BuiltinLocale::from_tag("en"),
+            super::words::SERVICE_MOLIS_WORK_TOOK_TOO_LONG,
+        );
+        let ja_timeout = super::text_for(
+            BuiltinLocale::from_tag("ja"),
+            super::words::SERVICE_MOLIS_WORK_TOOK_TOO_LONG,
+        );
+        let view = bootstrap_view_values(Some(zh_timeout), None);
+        assert_eq!(
+            view["failure_key"],
+            "workbench.native-service.molis-work-took-too-long"
+        );
+        assert_eq!(view["failure_by_locale"]["en"], en_timeout);
+        assert_eq!(view["failure_by_locale"]["ja"], ja_timeout);
+
+        // Unrecognized failure text leaves failure_key/failure_by_locale null and preserves raw failure fallback.
+        let custom = bootstrap_view_values(Some("custom failure"), None);
+        assert!(custom["failure_key"].is_null());
+        assert!(custom["failure_by_locale"].is_null());
+
+        // OS preferred language matching skips unsupported tags and selects the first compiled locale.
+        assert_eq!(
+            super::pick_preferred_builtin(&["fr-FR".into(), "ja-JP".into(), "en-US".into()])
+                .map(|lang| lang.language.tag),
+            Some("ja".to_string())
+        );
+        assert_eq!(
+            super::pick_preferred_builtin(&["en-GB".into(), "zh-Hans-CN".into()])
+                .map(|lang| lang.language.tag),
+            Some("en".to_string())
+        );
+    }
+
+    #[test]
+    fn p4_2_n_language_projection_covers_menu_opening_logs_unresponsive_quit_and_keys() {
+        let mut french = builtin_language("en").unwrap();
+        french.language.tag = "fr".into();
+        french.language.html_lang = "fr".into();
+        french.words.opening_logs = Some("Ouverture du dossier des journaux…".into());
+        french.menu = Some(super::MenuWords {
+            about: "À propos de Molis Work".into(),
+            services: "Services".into(),
+            hide: "Masquer Molis Work".into(),
+            hide_others: "Masquer les autres".into(),
+            quit: "Quitter Molis Work".into(),
+            file: "Fichier".into(),
+            close_window: "Fermer la fenêtre".into(),
+            edit: "Édition".into(),
+            undo: "Annuler".into(),
+            redo: "Rétablir".into(),
+            cut: "Couper".into(),
+            copy: "Copier".into(),
+            paste: "Coller".into(),
+            select_all: "Tout sélectionner".into(),
+            view: "Présentation".into(),
+            actual_size: "Taille réelle".into(),
+            zoom_in: "Zoom avant".into(),
+            zoom_out: "Zoom arrière".into(),
+            full_screen: "Plein écran".into(),
+            window: "Fenêtre".into(),
+            minimize: "Réduire".into(),
+            zoom: "Zoom".into(),
+            help: "Aide".into(),
+        });
+        french.unresponsive_quit = Some(super::UnresponsiveQuitWords {
+            title: "La fenêtre ne répond pas".into(),
+            body: "Quitter quand même ?".into(),
+            active_body: "Les tâches en cours vont s'arrêter.".into(),
+            wait: "Continuer d'attendre".into(),
+            quit: "Quitter quand même".into(),
+        });
+        french.keys = Some(super::KeyWords {
+            space: "Espace".into(),
+            esc: "Échap".into(),
+            unknown: "Touche {code}".into(),
+        });
+        assert!(french.valid());
+        assert_eq!(
+            french.opening_logs_label(),
+            "Ouverture du dossier des journaux…"
+        );
+        assert_eq!(french.menu_words().file, "Fichier");
+        assert_eq!(
+            french.unresponsive_quit_confirmation(true),
+            (
+                "La fenêtre ne répond pas".to_string(),
+                "Les tâches en cours vont s'arrêter.".to_string(),
+                "Continuer d'attendre".to_string(),
+                "Quitter quand même".to_string(),
+            )
+        );
+        assert_eq!(french.key_space(), "Espace");
+        assert_eq!(french.key_esc(), "Échap");
+        assert_eq!(french.key_unknown(42), "Touche 42");
     }
 }

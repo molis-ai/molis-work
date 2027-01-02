@@ -91,7 +91,7 @@ const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: Carry
   const [item] = focus.granularity === "object" ? await offShelf(focus)?.() ?? [] : [];
   if (item?.why) return { ways: [], why: item.why };
   let text = "", why: string | undefined;
-  if (item?.words) try { text = await item.text(); } catch (error) { why = reasonOf(error, globalThis.t.text("workbench.desktop-shelf.file-read-failed")); }
+  if (item?.words) try { text = await item.text(); } catch (error) { why = reasonOf(error, globalThis.t.text("workbench.native-shelf.couldnt-read-file-check-still")); }
   if (new Blob([JSON.stringify(text)]).size > MOST_WORDS) { text = ""; why = globalThis.t.text("workbench.carry.too-long-page"); }
   // What goes in is `selection_text`, whole; the target only shows what kind of thing it is, so the words are not sent twice.
   const forms: SurfaceFocus[] = [...(text.trim() ? [{ ...focus, granularity: "range" as const, targets: [{ kind: "text_range" as const, text: text.trim().slice(0, HEAD) }], selection_text: text }] : []), focus];

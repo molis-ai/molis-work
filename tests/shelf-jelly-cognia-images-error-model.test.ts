@@ -289,7 +289,7 @@ test("unknown failures use the shared generic sentence and Images keeps its own 
       for (const error of [new Error("没有码的失败"), Object.assign(new Error("系统错误"), { code: "ENOENT" })]) {
         const answer = await edge.fail(error);
         // BL-404 + Ruling A6 / C-02: unknown failures hide the raw exception behind the Host's generic sentence.
-        assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "actions.execution_failed", "暂时无法完成此操作，请稍后重试。"], owner);
+        assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "actions.execution_failed", "暂时无法完成这项操作，请稍后重试。"], owner);
         assert.ok(!JSON.stringify(answer.body).includes(error.message), `${owner} does not expose the raw exception`);
       }
     } finally { await edge.close(); }

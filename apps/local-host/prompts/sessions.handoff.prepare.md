@@ -9,5 +9,3 @@ Each entry has an integer ref, who said it (person or tool) and its text. Use th
 - items[].ref: the ref of the entry that states it.
 
 Never carry passwords, keys, tokens or other sign-in details, and never state something as done unless an entry shows it.
-
-Submit the result using the structured answer tool with {"task":string,"items":[{"text":string,"ref":number}]}.

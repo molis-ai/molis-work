@@ -10,7 +10,7 @@
     "stripe.payment.list": "查看收款",
     "stripe.payment.list.description": "查看 Stripe 收款状态和实收金额，可按客户 ID 筛选。",
     "stripe.cli.note": "CLI 使用默认测试环境；正式支付账号可用 API Key 或 OAuth。",
-    "stripe.connection.auth-help": "建议使用受限的 Stripe API 密钥。请允许读取账号信息，并按需授权读取事件、客户、账单或收款。请勿将密钥提交到 Git。",
+    "stripe.connection.auth-help": "建议使用受限的 Stripe API 密钥。允许读取账号信息，并按需授权读取事件、客户、账单或收款。不要将密钥提交到 Git。",
     "stripe.connection.inbound": "订阅读取 Stripe 账号事件",
     "stripe.connection.summary": "支付与客户。",
     "stripe.connection.token-label": "Stripe API 密钥（建议使用受限密钥）",

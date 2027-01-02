@@ -4,7 +4,7 @@ import { servicePlugin } from "./integration-plugins.js";
 
 export function alternateAsanaIntegration(): PluginDefinition {
   const definition = servicePlugin("asana");
-  const { ui: { locales: _locales, ...ui }, connection_services, ...manifest } = definition.manifest;
+  const { ui: { locales: _locales, ...ui }, connection_services, name_text: _nameText, summary_text: _summaryText, ...manifest } = definition.manifest;
   const service = connection_services?.[0];
   assert.ok(service);
   // The replacement owns its display text. The service's authentication fields and endpoints stay the same.

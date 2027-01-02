@@ -26,6 +26,12 @@ export { workbenchPlatformText };
 
 provideAssistantShown(() => assistantIdentity());
 
+/** Workbench language catalog and wrapped locale packs for modules that render or localize standalone pages (e.g. Continuity). */
+export const continuityLocales = {
+  catalog: WORKBENCH_LANGUAGES,
+  pack: (tag: string) => workbenchPlatformText.pack(tag),
+};
+
 const modelFailureReason = (reason: string): ModelProviderCheckReason | undefined =>
   Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
 

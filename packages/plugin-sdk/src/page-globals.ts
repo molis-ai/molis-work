@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiDevicePreferences, UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiTransferLook, UiTransferPoint, UiTransferTone, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";
@@ -47,8 +47,8 @@ export type DropMark = (on: boolean) => void;
 export type ShowMoreOptions = {
   /** Names the list for the page's life: revealed once, it stays revealed when drawn again under this key. */
   key: string;
-  /** The button's words, with `{n}` for how many are tucked away (「再显示 {n} 项」). */
-  label: string;
+  /** The button's words, either a formatter `(n) => t.text(key, { n })` or a translated template with `{n}` for how many are tucked away. */
+  label: string | ((n: number) => string);
   /** How many items stay in sight; 5 unless said. */
   limit?: number;
   /** Items matching this selector (a failure) are never tucked away. */
@@ -474,6 +474,8 @@ export interface MolisToastOptions {
   readonly action?: { readonly label: string; readonly onClick: () => void };
   readonly undo?: () => void;
   readonly undoLabel?: string;
+  readonly fallback?: string;
+  readonly steps?: UiFailureSteps;
 }
 
 /** Shared button busy options (`window.molisBusy`). */
@@ -583,8 +585,8 @@ declare global {
     molisFit?: (field: HTMLTextAreaElement) => void;
     /** `window.molisBusy(button, work, options)`: disables only the action button and waits 250ms before showing its spinner. */
     molisBusy?: <T>(button: HTMLButtonElement | HTMLElement, work: () => Promise<T>, options?: MolisBusyOptions) => Promise<T>;
-    /** `window.molisToast(message, options)`: unified host toast with 3 duration tiers, hover-pause, undo/action, and --helm-h clearance. */
-    molisToast?: (message: string, options?: boolean | MolisToastOptions) => void;
+    /** `window.molisToast(message, options)`: unified host toast with 3 duration tiers, hover-pause, undo/action, structured failure callId/recovery, and --helm-h clearance. */
+    molisToast?: (message: unknown, options?: boolean | MolisToastOptions) => void;
     /** `window.molisAutosave(target, save, options)`: five-state autosave lifecycle with 250ms silent saving threshold. */
     molisAutosave?: (target: HTMLElement, save: () => Promise<unknown>, options?: AutosaveOptions) => AutosaveController;
     /** `window.molisOptimisticToggle(control, work, options)`: flips control immediately and rolls back with toast on failure. */

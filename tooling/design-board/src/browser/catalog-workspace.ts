@@ -431,7 +431,7 @@ export function wireCatalogBudget(): void {
 
 // The 展示逻辑 chapter's two live specimens: a load that shows nothing for a quarter of a second, and a long list that keeps its
 // first five in sight. Presentation only.
-type ShowMore = (list: HTMLElement, options: { key: string; label: string; limit?: number; keep?: string }) => void;
+type ShowMore = (list: HTMLElement, options: { key: string; label: string | ((n: number) => string); limit?: number; keep?: string }) => void;
 const SILENT_MS = 250;
 
 export function wireCatalogDisplay(): void {
@@ -462,7 +462,7 @@ export function wireCatalogDisplay(): void {
   const tuck = () => {
     const showMore = (globalThis as typeof globalThis & { molisShowMore?: ShowMore }).molisShowMore;
     for (const list of document.querySelectorAll<HTMLElement>("[data-display-more]")) {
-      showMore?.(list, { key: "catalog-display-more", label: list.dataset.displayMoreLabel ?? "{n}", keep: "[data-failed]" });
+      showMore?.(list, { key: "catalog-display-more", label: (n: number) => say("workbench.catalog-board.dp.of-more-label", { n }), keep: "[data-failed]" });
     }
   };
   if (document.readyState === "complete") tuck();

@@ -51,11 +51,20 @@ export function markHelper(error: ActionError): ActionError {
 }
 
 /** A failure whose code arrived from the helper process, not from this owner's table. */
-export function helperFailure(code: string, message: string, partial?: boolean): ActionError & { readonly partial?: boolean } {
-  return Object.assign(markHelper(new ActionError(code, message, { kind: "unavailable", text_key: "common.error.unavailable" })), typeof partial === "boolean" ? { partial } : {});
+export function helperFailure(
+  code: string,
+  message: string,
+  partial?: boolean,
+  detail?: Readonly<Record<string, unknown>>,
+): ActionError & { readonly partial?: boolean; readonly detail?: Readonly<Record<string, unknown>> } {
+  return Object.assign(
+    markHelper(new ActionError(code, message, { kind: "unavailable", text_key: "common.error.unavailable" })),
+    typeof partial === "boolean" ? { partial } : {},
+    detail ? { detail } : {},
+  );
 }
 
-export function isHelperFailure(error: unknown): error is ActionError & { readonly partial?: boolean } {
+export function isHelperFailure(error: unknown): error is ActionError & { readonly partial?: boolean; readonly detail?: Readonly<Record<string, unknown>> } {
   return error instanceof ActionError && error.name === "HelperError";
 }
 

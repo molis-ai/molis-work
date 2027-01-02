@@ -282,7 +282,7 @@ export function renderColumnChart(options: {
   const peak = options.columns.reduce((best, column, at) => (column.value ?? -1) > (options.columns[best]!.value ?? -1) ? at : best, 0);
   const columns = options.columns.map((column, at) => {
     const parts = [column.label, column.valueLabel, column.compareLabel].filter((part): part is string => Boolean(part));
-    const said = uiDefault(parts.join(", "), () => format.list.text(parts));
+    const said = uiDefault(new Intl.ListFormat(activeUiIntlLocale() || undefined).format(parts), () => format.list.text(parts));
     const compare = column.compare === undefined ? "" : `<i class="mw-columns__compare" style="inset-block-end:${round((column.compare / high) * 100)}%"></i>`;
     return `<li tabindex="0" aria-label="${escapeHtml(said)}"${column.current ? ' data-current="true"' : ""}${at === peak ? ' data-peak="true"' : ""}${column.value === null ? ' data-missing="true"' : ""}>
       <span class="mw-columns__track"><i class="mw-columns__bar" style="block-size:${round(((column.value ?? 0) / high) * 100)}%"><span class="mw-columns__value mw-num">${escapeHtml(column.valueLabel)}${column.compareLabel ? `<small>${escapeHtml(column.compareLabel)}</small>` : ""}</span></i>${compare}</span>
@@ -368,7 +368,7 @@ export function renderInteractionOptions(options: InteractionOption[], group: { 
   const described = options.some(option => option.description || option.recommended);
   const radio = !group.multiple;
   const state = (selected: boolean | undefined) => radio ? ` role="radio" aria-checked="${selected ? "true" : "false"}"` : ` aria-pressed="${selected ? "true" : "false"}"`;
-  const recommendedLabel = group.recommendedLabel ?? uiDefault("推荐", () => t.text("common.interaction.recommended"));
+  const recommendedLabel = group.recommendedLabel ?? uiDefault("Recommended", () => t.text("common.interaction.recommended"));
   const body = options.map(option => described
     ? `<button type="button" class="mw-ix-option" data-ix-option="${esc(option.value)}"${state(option.selected)}${option.disabled ? " disabled" : ""}>
         <span class="mw-ix-option__top"><span class="mw-ix-option__title">${esc(option.label)}</span>${option.recommended ? `<span class="mw-ix-tag">${esc(recommendedLabel)}</span>` : ""}<span class="mw-ix-option__check" aria-hidden="true">${icon("check")}</span></span>
@@ -383,14 +383,14 @@ function calendarPopup(calendar: InteractionCalendar | undefined, selected: stri
   if (!calendar?.months.length) return "";
   const pages = calendar.months.map(({ year, month }, index) => renderCalendar({ year, month, today: calendar.today, selected, compact: true,
     attrs: { "data-ix-calendar-page": index, hidden: index > 0 || undefined } })).join("");
-  const label = calendar.label ?? uiDefault("选择日期", () => t.text("common.interaction.choose-date"));
+  const label = calendar.label ?? uiDefault("Choose date", () => t.text("common.interaction.choose-date"));
   return `<div class="mw-ix-calendar" data-ix-calendar role="dialog" aria-label="${esc(label)}" hidden>${pages}</div>`;
 }
 
 function dateControl(control: { value: string; weekday?: string; placeholder?: string; calendar?: InteractionCalendar; calendarLabel?: string }, input: Record<string, AttrValue>): string {
   return `<span class="mw-ix-date" data-ix-date><input class="mw-input mw-ix-date__input" data-slot="input"${renderAttrs({ type: "text", value: control.value, placeholder: control.placeholder ?? "YYYY-MM-DD", autocomplete: "off", inputmode: "numeric", ...input })}>
     <span class="mw-ix-weekday" data-ix-weekday aria-hidden="true">${esc(control.weekday ?? "")}</span>${control.calendar ? renderButton({
-      label: control.calendarLabel ?? uiDefault("打开日历", () => t.text("common.interaction.open-calendar")), icon: "calendar", iconOnly: true, variant: "ghost", attrs: { "data-ix-calendar-open": true, "aria-expanded": "false" } }) : ""}${calendarPopup(control.calendar, control.value)}</span>`;
+      label: control.calendarLabel ?? uiDefault("Open calendar", () => t.text("common.interaction.open-calendar")), icon: "calendar", iconOnly: true, variant: "ghost", attrs: { "data-ix-calendar-open": true, "aria-expanded": "false" } }) : ""}${calendarPopup(control.calendar, control.value)}</span>`;
 }
 
 function control(scope: string, field: InteractionField): string {
@@ -408,8 +408,8 @@ function control(scope: string, field: InteractionField): string {
     case "number": {
       const step = c.step ?? 1;
       const [less, more] = c.stepLabels ?? [
-        uiDefault(`减少 ${step}`, () => t.text("common.interaction.step-decrease", { step })),
-        uiDefault(`增加 ${step}`, () => t.text("common.interaction.step-increase", { step })),
+        uiDefault(`Decrease by ${step}`, () => t.text("common.interaction.step-decrease", { step })),
+        uiDefault(`Increase by ${step}`, () => t.text("common.interaction.step-increase", { step })),
       ];
       const stepper = (sign: 1 | -1) => renderButton({ label: sign > 0 ? more : less, icon: sign > 0 ? "plus" : "minus", iconOnly: true, variant: "ghost", attrs: { "data-ix-step-by": sign * step } });
       // The unit is read with the field (after its label), so a screen reader hears "时长, 分钟", not a bare number.
@@ -417,18 +417,18 @@ function control(scope: string, field: InteractionField): string {
       return `<span class="mw-ix-number-row"><span class="mw-number mw-ix-number">${stepper(-1)}<input class="mw-input" data-slot="input"${renderAttrs({ id, type: "text", value: c.value, placeholder: c.placeholder, inputmode: c.integer ? "numeric" : "decimal", autocomplete: "off", "data-ix-min": c.min, "data-ix-max": c.max, ...value, ...(unit ? { "aria-describedby": `${unit} ${describedBy}` } : {}) })}>${stepper(1)}</span>${unit ? `<span class="mw-ix-unit" id="${esc(unit)}">${esc(c.unit!)}</span>` : ""}</span>`;
     }
     case "date": return dateControl(c, { id, ...value });
-    case "datetime": return `<span class="mw-ix-when">${dateControl({ ...c, value: c.date }, { id: `${id}-date`, "data-ix-part": "date", "data-ix-focus": true, "aria-label": c.dateLabel ?? uiDefault("日期", () => t.text("common.interaction.date")), "aria-describedby": describedBy })}<span class="mw-ix-clock"><input class="mw-input mw-ix-time" data-slot="input"${
-      renderAttrs({ id, type: "text", value: c.time, placeholder: "10:00", inputmode: "numeric", autocomplete: "off", "data-ix-part": "time", "aria-label": c.timeLabel ?? uiDefault("时刻（24 小时制）", () => t.text("common.interaction.time-24h")), "aria-describedby": describedBy })}><span class="mw-ix-zone">${esc(c.zone)}</span></span></span>`;
+    case "datetime": return `<span class="mw-ix-when">${dateControl({ ...c, value: c.date }, { id: `${id}-date`, "data-ix-part": "date", "data-ix-focus": true, "aria-label": c.dateLabel ?? uiDefault("Date", () => t.text("common.interaction.date")), "aria-describedby": describedBy })}<span class="mw-ix-clock"><input class="mw-input mw-ix-time" data-slot="input"${
+      renderAttrs({ id, type: "text", value: c.time, placeholder: "10:00", inputmode: "numeric", autocomplete: "off", "data-ix-part": "time", "aria-label": c.timeLabel ?? uiDefault("Time (24-hour)", () => t.text("common.interaction.time-24h")), "aria-describedby": describedBy })}><span class="mw-ix-zone">${esc(c.zone)}</span></span></span>`;
     case "reference": return referenceControl(id, c, describedBy);
   }
 }
 
 function defaultReferenceLabels(): Required<Omit<InteractionReferenceLabels, "found">> {
   return {
-    remove: uiDefault("去掉", () => t.text("common.interaction.ref-remove")),
-    empty: uiDefault("没有找到", () => t.text("common.interaction.ref-empty")),
-    failed: uiDefault("暂时搜不了，稍后再试。", () => t.text("common.interaction.ref-failed")),
-    full: uiDefault("已经选够了", () => t.text("common.interaction.ref-full")),
+    remove: uiDefault("Remove", () => t.text("common.interaction.ref-remove")),
+    empty: uiDefault("No matches found", () => t.text("common.interaction.ref-empty")),
+    failed: uiDefault("Search is unavailable right now. Try again shortly.", () => t.text("common.interaction.ref-failed")),
+    full: uiDefault("Selection limit reached", () => t.text("common.interaction.ref-full")),
   };
 }
 
@@ -466,7 +466,7 @@ function answerText(c: InteractionControl): string {
 function renderInteractionAnswer(scope: string, field: InteractionField, optionalLabel?: string, clearLabel?: string): string {
   const more = fieldId(scope, field.id, "more");
   return `<div class="mw-ix-ask" data-ix-asked><button type="button" class="mw-ix-ask__line" data-ix-ask aria-expanded="false" aria-controls="${esc(more)}"><span class="mw-ix-ask__question">${esc(field.label)}</span>
-    <span class="mw-ix-ask__answer"><span data-ix-answer data-blank="${esc(uiDefault("还没有答案", () => t.text("common.interaction.no-answer")))}">${esc(answerText(field.control))}</span>${icon("chevron-down")}</span></button>
+    <span class="mw-ix-ask__answer"><span data-ix-answer data-blank="${esc(uiDefault("No answer yet", () => t.text("common.interaction.no-answer")))}">${esc(answerText(field.control))}</span>${icon("chevron-down")}</span></button>
     <div class="mw-ix-ask__more" id="${esc(more)}" inert><div>${renderInteractionField(scope, field, optionalLabel, clearLabel)}</div></div></div>`;
 }
 
@@ -474,8 +474,8 @@ function renderInteractionAnswer(scope: string, field: InteractionField, optiona
 export function renderInteractionField(
   scope: string,
   field: InteractionField,
-  optionalLabel = uiDefault("选填", () => t.text("common.interaction.optional")),
-  clearLabel = uiDefault("清除选择", () => t.text("common.interaction.clear-choice")),
+  optionalLabel = uiDefault("Optional", () => t.text("common.interaction.optional")),
+  clearLabel = uiDefault("Clear choice", () => t.text("common.interaction.clear-choice")),
 ): string {
   const c = field.control, group = c.kind === "choice";
   const labelId = fieldId(scope, field.id, "label");
@@ -524,7 +524,7 @@ export function renderInteractionOperation(view: InteractionOperationView): stri
 /** Next steps beside a composer: at most one primary and one secondary; a busy step shows its progress. */
 export function renderInteractionNextSteps(
   steps: InteractionNextStep[],
-  label = uiDefault("下一步", () => t.text("common.interaction.next-steps")),
+  label = uiDefault("Next steps", () => t.text("common.interaction.next-steps")),
   options?: InteractionNextStepsOptions,
 ): string {
   const max = options?.max;

@@ -1,4 +1,4 @@
-import { isActionId as isId, isWorkflowQueryRole, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionId as isId, isWorkflowQueryRole, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type ActionResultOwnerScope, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isNonBlankText as isText, isRecord, canonicalJsonText } from "./json-value.js";
 import { textRefProblems } from "./ui/text-lookup.js";
 import { contextDeclarationProblems, composerSourceDeclarationProblems, directoryListDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems, placementRelationProblems, searchSourceDeclarationProblems } from "./source-declarations.js";
@@ -10,18 +10,18 @@ import { workExecutorDeclarationProblems } from "./service-declarations.js";
 // the whole contract at once; that order and the wording are part of what an author reads.
 
 /** Cheap manifest shape validation; the execution owner compiles JSON Schemas. */
-export function inspectActionDeclarations(definitions: unknown, uses: unknown): string[] {
-  return [...definitionListProblems(definitions), ...judgmentUseListProblems(uses)];
+export function inspectActionDeclarations(definitions: unknown, uses: unknown, ownerScope?: ActionResultOwnerScope): string[] {
+  return [...definitionListProblems(definitions, ownerScope), ...judgmentUseListProblems(uses)];
 }
 
-function definitionListProblems(definitions: unknown): string[] {
+function definitionListProblems(definitions: unknown, ownerScope?: ActionResultOwnerScope): string[] {
   if (definitions === undefined) return [];
   if (!Array.isArray(definitions)) return ["actions must be an array"];
   const seen = new Set<string>();
-  return [...definitions.flatMap(raw => definitionProblems(raw, seen)), ...placementRelationListProblems(definitions)];
+  return [...definitions.flatMap(raw => definitionProblems(raw, seen, ownerScope)), ...placementRelationListProblems(definitions)];
 }
 
-function definitionProblems(raw: unknown, seen: Set<string>): string[] {
+function definitionProblems(raw: unknown, seen: Set<string>, ownerScope?: ActionResultOwnerScope): string[] {
   if (!isRecord(raw) || !isId(raw.capability_id)) return ["Action requires a valid capability_id"];
   const key = `${raw.capability_id}`;
   const problems = seen.has(key) ? [`Duplicate action: ${key}`] : [];
@@ -33,7 +33,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
   if (!isCompleteBody(action)) return [...problems, `Action ${key} has incomplete input, output, permission, or display metadata`];
   return [
     ...problems,
-    ...referenceProblems(key, action),
+    ...referenceProblems(key, action, ownerScope),
     ...threadProtocolProblems(key, raw.operation, action),
     ...subjectProtocolProblems(key, raw.operation, action),
     ...offerChoiceProblems(key, action),
@@ -139,7 +139,7 @@ function validActionTextRef(value: unknown): boolean {
   return ref.args === undefined && ref.fallback === undefined;
 }
 
-function referenceProblems(key: string, a: ActionBody): string[] {
+function referenceProblems(key: string, a: ActionBody, ownerScope?: ActionResultOwnerScope): string[] {
   const problems: string[] = [];
   if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
     problems.push(`Action ${key} title_text must be a single-line text reference without args`);
@@ -165,7 +165,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.result_use !== undefined && (!isRecord(a.result_use) || !isId(a.result_use.use_id) || !isText(a.result_use.owner))) {
     problems.push(`Action ${key} result_use reference is invalid`);
   }
-  if (a.result_view !== undefined && !validActionResultView(a.result_view)) {
+  if (a.result_view !== undefined && !validActionResultView(a.result_view, ownerScope)) {
     problems.push(`Action ${key} result_view definition is invalid`);
   }
   if (a.execution !== undefined && !validActionExecutionPolicy(a.execution)) {

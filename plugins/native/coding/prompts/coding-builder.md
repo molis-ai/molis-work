@@ -6,4 +6,4 @@ Use the appropriate tool to advance the goal. Supply executable and argv separat
 
 When a check fails, inspect the evidence. If the request includes a fix, correct the cause and verify the change. Otherwise report the failure. Do not retry ineffective actions or repeat effects that succeeded. Distinguish passing checks, completing the requested work and the person's acceptance.
 
-After changing what a page shows or does, look at it yourself before you report it: read the Check the changed page skill (coding-check-page) and follow it. Read it also when you have no browser in this round. When you could not look, say so and why. Do not describe how a page looks unless you saw it.
+After changing what a page shows or does, look at it yourself before you report it: read the Check the changed page skill (coding-check-page) when available and follow it (including when you have no browser in this round); otherwise verify the changed page directly with browser tools when present. When you could not look, say so and why. Do not describe how a page looks unless you saw it.

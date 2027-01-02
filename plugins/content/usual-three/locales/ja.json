@@ -12,7 +12,7 @@
     "usual-three.plugin.pages": "Pages",
     "usual-three.plugin.todo": "ToDo",
     "usual-three.plugin.jelly": "Jelly",
-    "usual-three.step": "3 つの基本プラグインを有効にする",
+    "usual-three.step": "Pages、ToDo、Jelly を有効にする",
     "usual-three.task.title": "今日の作業を整理する",
     "usual-three.task.input": "今日やることを整理して、1 ページの文書にまとめてください。",
     "usual-three.task.location": "Pages の新しい文書"

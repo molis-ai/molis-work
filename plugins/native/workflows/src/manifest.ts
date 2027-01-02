@@ -69,7 +69,7 @@ export const workflowsManifest: PluginManifest = {
   prompts: workflowsPrompts,
   plugin_uuid: WORKFLOWS_PLUGIN_ID,
   sync: workflowsSync,
-  name: "工作流",
+  name: "Workflows",
   name_text: { key: "workflows.directory.name" },
   summary: "Combine available plugin actions into a workflow with AI steps, conditional branches, or item-by-item loops, and run manually or automatically.", summary_text: { key: "workflows.directory.summary" },
   market: { category: "automate" },

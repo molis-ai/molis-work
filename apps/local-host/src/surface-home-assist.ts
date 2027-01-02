@@ -10,7 +10,7 @@ import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canBeProposed } from "@molis-ai/molis-work-service-surfaces";
 import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { HOME_ARRANGE, HOME_DRAW } from "./agent-definitions/system-prompts.js";
 import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { draftMaterials } from "./model-draft.js";
@@ -66,7 +66,7 @@ export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubje
     if (!generate) throw textModelRequired();
     const drafts = draftMaterials();
     const delivered = Object.fromEntries(Object.entries(long).map(([key, value]) => [key, drafts.deliver(value, key)]));
-    const prompt = preparePrompt(home, { ...owned, data: fencedMaterials({ ...data, ...delivered }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
+    const prompt = materialPrompt(home, owned, fencedMaterials({ ...data, ...delivered }, `MATERIALS_${randomUUID().replaceAll("-", "")}`));
     const reply = await generate(prompt.user, promptRequest(prompt, { structured: { name, schema: schema as never }, maxOutputTokens: "model-window",
       ...(drafts.materials.length ? { text_materials: drafts.materials } : {}), signal: call.signal,
       beforeDispatch: async () => { await call.beforeDispatch(); assertNotKeptFromAi(subjects); } }));

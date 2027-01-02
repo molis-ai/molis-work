@@ -1,13 +1,12 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { FrameBox, FrameScope } from "./types.js";
 
-/** Extracts a safe message string from an error value without assuming this realm's `Error` constructor. */
+/** Extracts a safe message string from an error value without leaking developer messages from non-request errors. */
 export function errorMessage(error: unknown, fallback?: string): string {
-  if (error instanceof Error) return error.message || fallback || String(error);
-  if (typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string") {
-    return (error as { message: string }).message || fallback || String(error);
-  }
-  return fallback ?? String(error);
+  const safeFallback = fallback || globalThis.t?.text("common.error.unavailable") || "Unavailable";
+  const requestText = (globalThis as { molisWorkRequest?: { text?: (err: unknown, fb?: string) => string } }).molisWorkRequest?.text;
+  if (typeof requestText === "function") return requestText(error, safeFallback) || safeFallback;
+  return safeFallback;
 }
 
 export function isSafePositiveId(value: unknown): value is number {

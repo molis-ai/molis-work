@@ -12,10 +12,10 @@ import { type CodingRound, readRound, roundTaskText } from "./rounds.js";
 import { filled, roundImages, text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
 
-/** What the model is asked when the page's 「接着做」 starts a round: the page's request, in no words of the person's. */
-const BOARD_GO_ON = JSON.stringify({ source: "task-board", written_by: "page", request: "Go on with this conversation's task board: do the steps on it that are still open and yours, in their order." });
-/** The same press where the board has nothing for the AI: the person has just said what became of a write, and the Host states that answer itself. */
-const ANSWERED_GO_ON = JSON.stringify({ source: "outcome-answer", written_by: "page", request: "The person has said what became of the change whose outcome was unknown. Go on with what is left of their request; do not repeat a change that happened." });
+/** What the model is asked when the page's 「接着做」 starts a round: structured marker paired with the registered `coding.board-go-on` prompt. */
+const BOARD_GO_ON = JSON.stringify({ source: "task-board", written_by: "page" });
+/** The same press where the board has nothing for the AI: structured marker paired with the registered `coding.answered-go-on` prompt. */
+const ANSWERED_GO_ON = JSON.stringify({ source: "outcome-answer", written_by: "page" });
 
 function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
   if (body.continued_from === undefined) return undefined;
@@ -135,10 +135,14 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ? undefined : text(body.continuation_line, "coding.field.task", 500);
   // Only attachment references survive. The Host verifies them under this installation's current authority.
   const image_materials = roundImages(repeat ? stored?.replay?.images : body.images);
+  const boardGoOn = body.board_go_on === true ? "board" as const
+    : body.board_go_on === "answered" ? "answered" as const
+    : (repeat || fromStop) ? stored?.replay?.board_go_on : undefined;
   const replay: NonNullable<CodingRound["replay"]> = {
     ...(opening !== origin ? { opening } : {}),
     ...(reask ? { reask: reask.reference } : {}),
     ...(read ? { read_check: read } : {}),
+    ...(boardGoOn ? { board_go_on: boardGoOn } : {}),
     ...(resumedFrom ? { resume_from: resumedFrom.run_id } : {}),
     ...(image_materials.length ? { images: image_materials } : {}),
     ...(temporary.length ? { required_materials: temporary } : {}),

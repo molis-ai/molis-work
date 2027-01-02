@@ -73,7 +73,7 @@
     "todo.empty.unscheduled-title": "No unscheduled to-dos",
     "todo.empty.upcoming-text": "Shows active to-dos due in the next 7 days starting tomorrow, sorted by date.",
     "todo.empty.upcoming-title": "Nothing due in the next 7 days",
-    "todo.empty.waiting-text": "Ask {assistant} to track a waiting item (e.g. “Wait for Alex to send the report”), or set a to-do’s status to “Waiting on others.” Items are grouped by person.",
+    "todo.empty.waiting-text": "Ask {assistant} to track a waiting item (e.g. “Wait for Alex to send the report”), or set a to-do’s status to “Waiting on others”. Items are grouped by person.",
     "todo.empty.waiting-title": "Nothing waiting on others",
     "todo.error.conflict": "This to-do was just updated elsewhere. Your current input is still here but unsaved. Copy anything you need, then reload.",
     "todo.error.title-empty": "Title can’t be empty",
@@ -373,7 +373,7 @@
     "todo.agent-prompt.todo-organize-basic.purpose": "Identifies action items for you, your commitments, items waiting on others, and suggestions from selected materials, then compares them with existing to-dos without inventing owners, dates, priorities, or completion states.",
     "todo.agent-prompt.todo-organize-organizer.title": "Todo organizer method",
     "todo.agent-prompt.todo-organize-organizer.used-by-1": "Todo organizer",
-    "todo.agent-prompt.todo-organize-organizer.purpose": "Goes beyond basic organization to surface implicit expectations, informal commitments, and unassigned actions, distinguish ownership from participation, and suggest scheduling—without inventing details or writing directly.",
+    "todo.agent-prompt.todo-organize-organizer.purpose": "Goes beyond basic organization to surface implicit expectations, informal commitments, and unassigned actions, distinguish ownership from participation, and suggest scheduling — without inventing details or writing directly.",
     "todo.read-group.todo.description": "To-dos, their dates, and due reminders",
     "todo.read-group.todo.title": "Todo",
     "todo.onboarding.kind-request": "Needs your action",
@@ -494,7 +494,7 @@
     "todo.actions.composer-pick.title": "Pick a to-do reference",
     "todo.actions.composer-pick.description": "Searches active to-dos by title to attach as context in the composer.",
     "todo.actions.fragment-offers.title": "Prepare to-do actions from selection",
-    "todo.actions.fragment-offers.description": "Prepares parameters to add the selected text or file as a to-do without creating anything yet.",
+    "todo.actions.fragment-offers.description": "Prepares the details to add the selected text or file as a to-do without creating anything yet.",
     "todo.actions.dates-read.title": "Detect dates in a to-do line",
     "todo.actions.dates-read.description": "Uses a model to identify planned dates, deadlines, and reminders from one line of text without saving anything.",
     "todo.actions.organize-extract.title": "Organize to-dos from materials",
@@ -745,6 +745,10 @@
     "todo.work-event.follow-up-on": "Follow up on {date}",
     "todo.view.closed": "Closed",
     "todo.note.no-longer-waiting": "None of the selected to-dos are still waiting for a reply. No follow-up was recorded.",
-    "todo.view.search": "All unarchived to-dos"
+    "todo.view.search": "All unarchived to-dos",
+    "todo.action-result.created": "Added to to-dos",
+    "todo.action-result.updated": "Updated to-do",
+    "todo.action-result.status-updated": "Updated to-do status",
+    "todo.action-result.organize-saved": "Organize result saved for review"
   }
 }

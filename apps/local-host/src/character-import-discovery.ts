@@ -85,7 +85,7 @@ export class CharacterScan {
   }
 
   private warnRead(path: string, error: unknown, folder = false): void {
-    const reason = resolveActionErrorText(error) ?? readWorkbenchText(folder ? "workbench.desktop-shelf.folder-read-failed" : "workbench.desktop-shelf.file-read-failed");
+    const reason = resolveActionErrorText(error) ?? readWorkbenchText(folder ? "workbench.native-shelf.couldnt-read-folder-check-permissions" : "workbench.native-shelf.couldnt-read-file-check-still");
     this.warn(readWorkbenchText("workbench.characters.error.scan-warning", undefined, textArgs({ path, reason })));
   }
 

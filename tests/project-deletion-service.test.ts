@@ -320,7 +320,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
 
   const blocked = await callTool(mcp, "molis_work_v1_project_delete", request);
   assert.equal(blocked.isError, true);
-  assert.match(blocked.content[0]?.text ?? "", /终端在运行：deletion/);
+  assert.match(blocked.content[0]?.text ?? "", /终端正在运行：deletion/);
   assert.match(blocked.content[0]?.text ?? "", /catalog\.project_terminal_live/);
   assert.equal(existsSync(project.database_path), true);
   assert.equal(isOpen(localHost), true, "a refused deletion leaves the resident Host's runtime open");

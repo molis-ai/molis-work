@@ -174,13 +174,17 @@ function ensureHostToast(): HTMLDivElement {
   return node;
 }
 
-function hideHostToast(): void {
+function cancelHostToastTimer(): void {
   window.clearTimeout(hostToastTimer);
   hostToastTimer = 0;
   hostToastRemaining = 0;
   hostToastPaused = false;
   hostToastPointerInside = false;
   hostToastFocusInside = false;
+}
+
+function hideHostToast(): void {
+  cancelHostToastTimer();
   if (!hostToastNode || !hostToastLabel || !hostToastNode.contains(hostToastLabel)) {
     return;
   }
@@ -227,17 +231,63 @@ function resolveToastDuration(opts: MolisToastOptions): number {
   return TOAST_MS.short;
 }
 
-function molisToast(message: string, options: boolean | MolisToastOptions = {}): void {
+type RequestToastHost = {
+  text?: (error: unknown, fallback?: string) => string;
+  toast?: (target: HTMLElement, error: unknown, fallback?: string, options?: { ms?: number; steps?: MolisToastOptions["steps"]; onHide?: () => void }) => void;
+  cancelToast?: (target: HTMLElement) => void;
+};
+
+function requestToastHost(): RequestToastHost | undefined {
+  return (globalThis as { molisWorkRequest?: RequestToastHost }).molisWorkRequest;
+}
+
+function molisToast(message: unknown, options: boolean | MolisToastOptions = {}): void {
   const opts: MolisToastOptions = typeof options === "boolean"
     ? { tone: options ? "error" : "default" }
     : options;
+  const node = ensureHostToast();
+  const requestHost = requestToastHost();
+  if (typeof message !== "string") {
+    const fallback = opts.fallback ?? readLocaleText("common.confirm-box.action-failed", "Action failed");
+    if (requestHost?.toast) {
+      const spoken = requestHost.text ? requestHost.text(message, fallback) : fallback;
+      if (!spoken) return;
+      cancelHostToastTimer();
+      node.hidden = false;
+      requestHost.toast(node, message, fallback, {
+        ms: resolveToastDuration({ ...opts, tone: opts.tone ?? "error" }),
+        ...(opts.steps ? { steps: opts.steps } : {}),
+        onHide: () => {
+          if (hostToastOwned) node.hidden = true;
+          node.classList.remove("is-error");
+          delete node.dataset.mwState;
+        },
+      });
+      // Keep the toast's own copy of the words out of screen-reader live-region playback so the failure is announced
+      // once urgently via the page announcer, matching the string toast path below.
+      const lead = node.firstChild;
+      if (lead && lead.nodeType === 3) {
+        const hiddenText = document.createElement("span");
+        hiddenText.setAttribute("aria-hidden", "true");
+        hiddenText.textContent = lead.textContent;
+        lead.replaceWith(hiddenText);
+      }
+      announce(spoken, { urgent: true });
+      return;
+    }
+    if (typeof message === "object" && message !== null && (message as { name?: unknown }).name === "AbortError") {
+      return;
+    }
+    message = fallback;
+  }
+  requestHost?.cancelToast?.(node);
+  const text = message as string;
   const actionSpec = opts.action ?? (opts.undo
     ? {
         label: opts.undoLabel ?? readLocaleText("common.control.undo", "Undo"),
         onClick: opts.undo,
       }
     : undefined);
-  const node = ensureHostToast();
   // A failure said here before (`molisWorkRequest.toast`) keeps a time of its own, which ends with it.
   node.dispatchEvent(new Event("molis:toast-taken"));
   // replaceChildren() tears down any previously focused action button without firing focusout;
@@ -252,14 +302,14 @@ function molisToast(message: string, options: boolean | MolisToastOptions = {}):
   hostToastPaused = keepPaused;
   node.replaceChildren();
   const label = document.createElement("span");
-  label.textContent = message;
+  label.textContent = text;
   // The words are said once by the page's announcer, a failure urgently. The toast keeps the one role it was made with and its
   // own copy of the words stays out of the reading, so they are neither said twice nor said by a region that changed its role.
   label.setAttribute("aria-hidden", "true");
   node.append(label);
   hostToastLabel = label;
   const isError = opts.tone === "error";
-  announce(message, { urgent: isError });
+  announce(text, { urgent: isError });
   node.classList.toggle("is-error", isError);
   if (opts.tone === "success") {
     node.dataset.mwState = "done";
@@ -425,9 +475,10 @@ async function molisOptimisticToggle(
   } catch (error) {
     apply(previous);
     options.onRollback?.(error);
-    const msg = options.errorMessage
-      ?? (error instanceof Error && error.message ? error.message : readLocaleText("common.confirm-box.action-failed", "Action failed"));
-    molisToast(msg, { tone: "error" });
+    molisToast(error, {
+      tone: "error",
+      fallback: options.errorMessage ?? readLocaleText("common.confirm-box.action-failed", "Action failed"),
+    });
     return previous;
   } finally {
     busyToggles.delete(control);
@@ -496,6 +547,9 @@ function bindSliderProgress(): void {
 
 window.molisBusy ??= molisBusy;
 window.molisToast ??= molisToast;
+(globalThis as { __molisCancelHostToast?: (target?: unknown) => void }).__molisCancelHostToast = (target) => {
+  if (!target || target === hostToastNode) cancelHostToastTimer();
+};
 installAnnouncer();
 window.molisAutosave ??= molisAutosave;
 window.molisOptimisticToggle ??= molisOptimisticToggle;

@@ -126,7 +126,7 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
 }
 
 function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"]["targets"], total: number): string {
-  const untitled = localized("pages.doc.untitled", "无标题");
+  const untitled = localized("pages.doc.untitled", "Untitled");
   const names = listArg(targets.map(target => uiText.text("pages.offer.item-name", { title: target.ref?.title ?? untitled })));
   if (targets.length < total) return uiText.text("pages.offer.synthesize-subset", { count: targets.length, total, names });
   return uiText.text(offerId === "synthesize" ? "pages.offer.synthesize-summary" : "pages.offer.compare-summary", { count: targets.length, names });
@@ -146,6 +146,6 @@ function synthesizeInput(requestId: string, sources: FragmentOffersInput["fragme
   const titles = inputs.map(item => item.title).filter(Boolean);
   const title = titles.length
     ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })
-    : localized("pages.offer.synthesize-untitled", "综合文稿");
+    : localized("pages.offer.synthesize-untitled", "Synthesized document");
   return { request_id: requestId, request_hash: requestId, inputs, title, mode: "synthesize", instructions: "" };
 }

@@ -498,7 +498,7 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
     },
   ];
   for (const [locale, words] of [
-    ["zh", { bound: "使用判断规则", rechoose: "更换判断规则", use: "应用此规则" }],
+    ["zh", { bound: "使用判断规则", rechoose: "更换判断规则", use: "应用这条规则" }],
     ["en", { bound: "Uses a judgment rule", rechoose: "Change judgment rule", use: "Use this rule" }],
     ["ja", { bound: "判断ルールを使用", rechoose: "判断ルールを変更", use: "このルールを適用" }],
   ] as const) {
@@ -847,7 +847,7 @@ test("91B-2 a source's settings read the same in the Feed page's panel and on th
   const page = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) });
   const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
   assert.deepEqual(titles(panel), ["来源信息", "拉取计划", "拉取管理", "移除来源"]);
-  assert.deepEqual(titles(page), [...titles(panel), "此来源的最新消息"], "the page adds what the source brought in lately");
+  assert.deepEqual(titles(page), [...titles(panel), "这个来源的最新消息"], "the page adds what the source brought in lately");
   // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
   const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
   for (const html of [panel, page]) {

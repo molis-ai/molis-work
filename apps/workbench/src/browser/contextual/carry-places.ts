@@ -160,7 +160,7 @@ async function shelved({ file, inside }: Given, nameOnly = false): Promise<Shelv
   let size = 0;
   for await (const one of filesIn(inside)) { held.push(one); size += one.file.size; }
   try {
-    if (size > MATERIAL_FILE_MAX_BYTES) throw new Error(globalThis.t.text("workbench.desktop-shelf.folder-too-large"));
+    if (size > MATERIAL_FILE_MAX_BYTES) throw new Error(globalThis.t.text("workbench.native-shelf.folder-over-32-mb-split"));
     const entries = [];
     for (const one of held) entries.push({ relative: one.relative, mime: one.file.type, bytes_base64: await readBase64(one.file) });
     return await molisWorkRequest<Shelved>("/api/platform/shelf/folders", { body: { name: file.name, entries } });

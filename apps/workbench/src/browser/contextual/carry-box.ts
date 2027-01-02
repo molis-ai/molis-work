@@ -100,7 +100,7 @@ const given = (carried: SurfaceFocus): DiscussionGiven | null => {
 /** What a message has no place for yet: it brings what the project's plugins have, by its owner's name, and no files. What is text on the Shelf goes as a quote. */
 const FILES = ["workspace_file", "workspace_folder"];
 /** Text that can be read as text. */
-const quotable = async (item: OnShelf) => item.words ? item.text().then(said => said.trim() ? "" : globalThis.t.text("workbench.carry.no-words", { name: item.name }), error => reasonOf(error, globalThis.t.text("workbench.desktop-shelf.file-read-failed"))) : globalThis.t.text("workbench.carry.no-files");
+const quotable = async (item: OnShelf) => item.words ? item.text().then(said => said.trim() ? "" : globalThis.t.text("workbench.carry.no-words", { name: item.name }), error => reasonOf(error, globalThis.t.text("workbench.native-shelf.couldnt-read-file-check-still"))) : globalThis.t.text("workbench.carry.no-files");
 /** The box of the discussion on the right. */
 export const DOCK = "[data-discussion-form]";
 
@@ -144,10 +144,10 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   const box = { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), current: () => !receiverNow() }, shelf = offShelf(carried);
   // Off the Shelf a file is a file, as from the desktop: a picture is then seen, and a document read.
   if (shelf) return shelfBox(box, shelf, { why: () => "", async take(items) {
-    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.desktop-shelf.file-read-failed"), typed);
+    const { done: files, left } = await eachOf(items, globalThis.t.text("workbench.native-shelf.couldnt-read-file-check-still"), typed);
     let placed: Placed | undefined;
     if (files.length) open({ files, placed: (undo: () => void, added: number) => { placed = { added, left, undo }; } });
-    return placed ?? { added: 0, left, ...(files.length ? { refused: globalThis.t.text("workbench.desktop-shelf.no-message-box") } : {}), undo: () => undefined };
+    return placed ?? { added: 0, left, ...(files.length ? { refused: globalThis.t.text("workbench.carry.no-message-box") } : {}), undo: () => undefined };
   } }, ports);
   return { ...box, checks: false, refuses: async () => null,
     put: async (files = []) => {
@@ -160,7 +160,7 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
       let added: number | undefined;
       open({ ...detail, placed: (undo: () => void, count: number) => { added = count; if (count) said(name, undo, ports); } });
       // Only a thing is known again. Of words, nothing taken is nothing there: a picture picked in a document has none.
-      if (!added) ports.refused(globalThis.t.text(added === undefined ? "workbench.desktop-shelf.no-message-box" : whole(carried) ? "workbench.carry.already-there" : "workbench.context-bus.there-nothing-put"), "");
+      if (!added) ports.refused(globalThis.t.text(added === undefined ? "workbench.carry.no-message-box" : whole(carried) ? "workbench.carry.already-there" : "workbench.context-bus.there-nothing-put"), "");
     } };
 }
 

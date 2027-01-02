@@ -9,6 +9,7 @@ import ts from "typescript";
 import { isMainScript } from "./script-paths.mjs";
 
 const CATALOG_SPECIMEN_KEY = /(?:^workbench\.env\.|\b(?:catalog|specimens?|board-frame|style-probe)\b)/u;
+const CATALOG_MIXED_SCRIPT_SPECIMEN = /^workbench\.catalog\.assistant-mixed\./u;
 const LOCALE_JSON_FILE = /(?:^|\/)locales\/(?:[^/]+\/)*[^/]+\.json$/u;
 const WORKBENCH_MAIN_PACK = /^apps\/workbench\/resources\/locales\/[^/]+\.json$/u;
 const CATALOG_SUBPACK_FILE = /\/locales\/catalog\/[^/]+\.json$/u;
@@ -106,7 +107,7 @@ const JA_RULES = [
 ];
 
 const PROD_SOURCE_ROOT = /^(?:apps|horizontal|modules|packages|plugins|server\/src)\//u;
-const UI_LOCALE_FORMAT_ROOT = /^(?:apps\/workbench\/src|horizontal|modules|packages|plugins)\//u;
+const UI_LOCALE_FORMAT_ROOT = /^(?:apps\/(?:workbench|local-host)\/src|horizontal|modules|packages|plugins|server\/src)\//u;
 const PROD_JS_TS_EXT = /\.(?:ts|mts|tsx|js|mjs)$/u;
 const PROD_NATIVE_EXT = /\.(?:rs|swift)$/u;
 const PROD_HTML_EXT = /\.html?$/iu;
@@ -366,21 +367,37 @@ export function auditRepositoryCopy(root, options = {}) {
 
   const localeFiles = tracked
     .filter((f) => LOCALE_JSON_FILE.test(f))
-    .filter((f) => !f.startsWith("examples/") && !f.startsWith("tests/") && !/(?:^|\/)fixtures\//u.test(f));
+    .filter((f) => !f.startsWith("examples/") && !f.startsWith("tests/") && !/(?:^|\/)fixtures\//u.test(f))
+    .filter((f) => fs.existsSync(path.join(root, f)));
 
   const packs = new Map(localeFiles.map((file) => [file, JSON.parse(fs.readFileSync(path.join(root, file), "utf8"))]));
-  const english = new Map([...packs].filter(([file, pack]) => (pack.locale ?? path.basename(file, ".json")) === "en")
-    .flatMap(([, pack]) => Object.entries(pack.messages ?? {})));
+  const english = new Map([...packs].filter(([file, pack]) => (pack?.locale ?? path.basename(file, ".json")) === "en")
+    .flatMap(([, pack]) => (pack?.messages && typeof pack.messages === "object" && !Array.isArray(pack.messages)) ? Object.entries(pack.messages) : []));
   const names = pluginNames(root, tracked, english);
   const findings = [];
   for (const file of localeFiles.sort()) {
     if (ownerFilter && !file.includes(ownerFilter)) continue;
     const parsed = packs.get(file);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+      || !parsed.messages || typeof parsed.messages !== "object" || Array.isArray(parsed.messages)) {
+      if (!categoryFilter || categoryFilter === "locale.unwrapped-pack") {
+        findings.push({
+          file,
+          key: "$pack",
+          rule: "locale.unwrapped-pack",
+          label: "Locale JSON file must be a wrapped UiLocalePack object with a `messages` map (flat JSON packs are forbidden)",
+          text: typeof parsed?.locale === "string" ? parsed.locale : path.basename(file),
+        });
+      }
+      continue;
+    }
     const locale = typeof parsed.locale === "string" ? parsed.locale : path.basename(file, ".json");
-    const checkEveryKey = includeCatalog || WORKBENCH_MAIN_PACK.test(file) || CATALOG_SUBPACK_FILE.test(file);
-    const messages = parsed.messages ?? {};
+    const isCatalogSubpack = CATALOG_SUBPACK_FILE.test(file);
+    const checkEveryKey = includeCatalog || WORKBENCH_MAIN_PACK.test(file) || isCatalogSubpack;
+    const messages = parsed.messages;
     for (const [key, entry] of Object.entries(messages)) {
       if (!checkEveryKey && CATALOG_SPECIMEN_KEY.test(key)) continue;
+      if (!includeCatalog && isCatalogSubpack && CATALOG_MIXED_SCRIPT_SPECIMEN.test(key)) continue;
       const texts = typeof entry === "string" ? [entry] : Object.values(entry?.forms ?? {});
       for (const text of texts) {
         if (typeof text !== "string") continue;
@@ -390,7 +407,8 @@ export function auditRepositoryCopy(root, options = {}) {
   }
 
   const sourceFiles = tracked
-    .filter((f) => PROD_SOURCE_ROOT.test(f) && (PROD_JS_TS_EXT.test(f) || PROD_NATIVE_EXT.test(f) || PROD_HTML_EXT.test(f)) && !EXCLUDED_SOURCE_PATH.test(f));
+    .filter((f) => PROD_SOURCE_ROOT.test(f) && (PROD_JS_TS_EXT.test(f) || PROD_NATIVE_EXT.test(f) || PROD_HTML_EXT.test(f)) && !EXCLUDED_SOURCE_PATH.test(f))
+    .filter((f) => fs.existsSync(path.join(root, f)));
   for (const file of sourceFiles.sort()) {
     if (ownerFilter && !file.includes(ownerFilter)) continue;
     const source = fs.readFileSync(path.join(root, file), "utf8");

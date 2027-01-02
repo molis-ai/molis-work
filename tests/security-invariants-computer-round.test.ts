@@ -128,7 +128,7 @@ test("APR-11: an exited app never silently retargets the approved action to a ne
   const f = await fixture(t), original = context(); await f.open(original);
   const expected = await surfaceTarget(f.surface, original.control);
   const before = f.frames.length, barrier = f.holdNext("app.state");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control, expected), { name: "HelperError", code: "app.gone" });
+  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control, expected), { code: "computer.outside_target", text_key: "workbench.computer.error.app-gone" });
   await barrier.reached; barrier.reject("app.gone", "original app exited"); await rejected;
   assert.equal(f.frames.slice(before).some(frame => frame.op === "apps.running" || frame.op.startsWith("input.")), false);
   assert.equal(f.desk.target()?.pid, 42);

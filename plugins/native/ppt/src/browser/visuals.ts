@@ -6,8 +6,14 @@ import { deckUrl, type Ppt, type PptPage, type Slide } from "./page.js";
 
 const uiText = globalThis.t;
 
-export const chartWords = (): ChartWords => ({ locale: document.documentElement.lang || undefined, blank: uiText.text("ppt.chart.blank"), rows: uiText.text("ppt.chart.rows"),
-  rest: count => uiText.text("ppt.chart.rest", { count }) });
+export const chartWords = (): ChartWords => ({
+  locale: document.documentElement.lang || undefined,
+  blank: uiText.text("ppt.chart.blank"),
+  rows: uiText.text("ppt.chart.rows"),
+  rest: count => uiText.text("ppt.chart.rest", { count }),
+  list: items => globalThis.format.list.text(items),
+  summary: (title, items) => uiText.text("ppt.chart.summary", { title, items }),
+});
 
 const percent = (part: number, whole: number) => `${part / whole * 100}%`;
 function placeAt(node: HTMLElement | SVGElement, box: Box): void {

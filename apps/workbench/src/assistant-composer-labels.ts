@@ -9,15 +9,15 @@ export function subtaskConversationLabels(): MwSubtaskConversationLabels {
 }
 
 /** Shared by the Dock's first paint and the mounted composer. The browser serializes this function. */
-export function assistantComposerLabels(readText: (key: string) => string, mac: boolean, tools?: "conversations"): MwComposerAiLabels {
+export function assistantComposerLabels(readText: (key: string, vars?: Record<string, string | number>) => string, mac: boolean, tools?: "conversations"): MwComposerAiLabels {
   const keys = (text: string) => mac ? text : text.replace("⌘⇧↵", "Ctrl+Shift+↵").replace("⌘↵", "Ctrl+↵");
   return {
     input: readText("workbench.assistant-dock.send-assistant"), send: readText("workbench.assistant-dock.send"), sendTitle: keys(readText("common.conversation.input.send-title")),
     add: tools ? readText("workbench.assistant-composer.add-and-manage") : readText("workbench.assistant-dock.add-file-reference-capability"), more: readText("workbench.context-toolbar.more"),
     files: readText("workbench.assistant-composer.add-file-picture"), filesHint: readText("workbench.assistant-composer.drop-paste"), dropRefused: readText("common.conversation.input.drop-refused"), commands: readText("workbench.assistant-composer.use-method-capability-start-like"),
-    searching: readText("common.conversation.input.searching"), nothing: readText("workbench.agent-question-card.no-matches"), unavailable: readText("common.conversation.input.not-now"), reading: readText("workbench.assistant-context-strip.reading"), remove: readText("common.conversation.input.remove"), retryFile: readText("common.conversation.input.retry-file"),
-    previewClose: readText("workbench.assistant-source.close"), previewOpen: readText("workbench.assistant-source.open"), previewPosition: readText("workbench.assistant-source.attachment"),
-    blocked: readText("common.conversation.input.blocked"), restored: readText("common.conversation.input.restored"), clear: readText("common.conversation.input.clear"), unsaved: readText("workbench.assistant-composer-labels.the-draft-could-not-be-saved-your-words"),
+    searching: readText("common.conversation.input.searching"), nothing: readText("workbench.agent-question-card.no-matches"), unavailable: readText("common.conversation.input.not-now", { name: "{name}" }), reading: readText("workbench.assistant-context-strip.reading"), remove: readText("common.conversation.input.remove", { name: "{name}" }), retryFile: readText("common.conversation.input.retry-file", { name: "{name}" }),
+    previewClose: readText("workbench.assistant-source.close"), previewOpen: readText("workbench.assistant-source.open"), previewPosition: readText("workbench.assistant-source.attachment", { n: "{n}" }),
+    blocked: readText("common.conversation.input.blocked"), restored: readText("common.conversation.input.restored", { time: "{time}" }), clear: readText("common.conversation.input.clear"), unsaved: readText("workbench.assistant-composer-labels.the-draft-could-not-be-saved-your-words"),
     notice: readText("common.conversation.input.notice"), sending: readText("common.conversation.input.sending"), sendingText: readText("common.conversation.input.sending-text"),
     failed: readText("common.conversation.input.failed"), retry: readText("common.control.retry"), unknown: readText("common.conversation.input.unknown"), unknownText: readText("common.conversation.input.unknown-text"), check: readText("common.conversation.input.check"),
     notSent: readText("common.conversation.input.not-sent"),

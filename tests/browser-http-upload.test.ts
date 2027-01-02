@@ -67,7 +67,7 @@ test("C-03/L5: a separator never becomes a path, and a name longer than a file s
   assert.equal(refused.status, 400, "304 bytes is past what a file system names");
   const body = await refused.json() as { code: string; text_key: string };
   assert.equal(body.code, "browser.invalid");
-  assert.equal(body.text_key, "workbench.desktop-shelf.invalid-filename");
+  assert.equal(body.text_key, "workbench.native-shelf.file-name-isnt-valid-couldnt");
   assert.equal(chosen.length, 1, "nothing reaches the page for the refused upload");
 });
 

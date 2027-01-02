@@ -67,7 +67,7 @@ test("maximizing borrows the project directory and the same editor across conver
   const actions = `.assistant-directory [data-conversation="${other}"] button`;
   await click(actions);
   await click(".conversation-menu button:nth-child(2)");
-  await waitFor(`one('.conversation-list h3').textContent === "置顶" && one('.conversation-link').dataset.workId === "${other}"`);
+  await waitFor(`one('.conversation-list h3').textContent === "已置顶" && one('.conversation-link').dataset.workId === "${other}"`);
   await click(actions);
   await click(".conversation-menu button:first-child");
   await waitFor("shown('[data-page-dialog=prompt] input')");

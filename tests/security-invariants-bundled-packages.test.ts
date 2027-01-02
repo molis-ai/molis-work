@@ -78,7 +78,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
     installHostUiText();
     const english = await runWithLocale("en", () => s.install.bundled());
     assert.equal(english.plugins[0]?.name, "Design and accessibility");
-    assert.match(english.plugins[0]?.summary ?? "", /^Five Skills for Assistant, Coding, and Pages covering design critique/);
+    assert.match(english.plugins[0]?.summary ?? "", /^Five Skills covering design critique, WCAG 2\.1 AA accessibility reviews/);
     s.nothingWritten();
 
     const preview = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, package_digest: list.plugins.find(row => row.plugin_id === PLUGIN_ID)!.package_digest } }, who);

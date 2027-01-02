@@ -568,7 +568,7 @@ export async function handleModelSettingsHttp(
     } else if (request.method === "DELETE" && providerId && !match[2]) {
       await handleModelProviderDelete(request, response, providerId, withCatalog, homeDirectory, control, options?.host);
     } else {
-      writeLocalJson(response, 405, { error: "Method not allowed" });
+      sendMethodNotAllowed(response);
     }
   } catch (error) {
     // Settings forms have one rejection status, even when a connection check failed upstream.

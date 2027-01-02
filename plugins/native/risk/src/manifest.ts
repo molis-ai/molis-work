@@ -68,7 +68,7 @@ const ACTION_PERMISSIONS = [...new Set(RISK_ACTIONS.flatMap(definition => defini
  */
 export const riskManifest: PluginManifest = {
   plugin_uuid: RISK_PLUGIN_ID,
-  name: "风险", name_text: { key: "risk.directory.name" },
+  name: "Risk", name_text: { key: "risk.directory.name" },
   summary: "Record project risks, track them by status, and review them when due.", summary_text: { key: "risk.directory.summary" },
   market: { category: "plan" },
   publisher: { publisher_id: "molis" },

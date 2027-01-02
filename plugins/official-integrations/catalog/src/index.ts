@@ -201,6 +201,51 @@ const PERMISSION_REASONS: Readonly<Record<CatalogConnectorId, { network: TextRef
   tavily: { network: { key: "tavily.permission.network.reason" }, secret: { key: "tavily.permission.secret.reason" }, connections: { key: "tavily.permission.connections.reason" } },
 };
 
+const CATALOG_SUMMARIES: Readonly<Record<CatalogConnectorId, string>> = {
+  "google-calendar": "Events and meetings.",
+  outlook: "Mail and calendars.",
+  "google-drive": "Drive, Docs, Sheets, and Slides.",
+  onedrive: "Files in the selected account’s OneDrive.",
+  sharepoint: "Sites and document libraries.",
+  dropbox: "Cloud files.",
+  box: "Cloud files.",
+  notion: "Pages and databases.",
+  slack: "Channels and messages.",
+  teams: "Messages, channels, and chats.",
+  discord: "Servers and channels.",
+  feishu: "Messages, documents, and calendars.",
+  lark: "Messages and documents from Lark.",
+  wechat: "Look up WeCom members and send app messages.",
+  zoom: "Meetings and recordings.",
+  gitlab: "Repositories, issues, and merge requests.",
+  bitbucket: "Repositories and pull requests.",
+  vercel: "Deployments and previews.",
+  cloudflare: "Zones, Workers, and cache purging.",
+  huggingface: "Models, datasets, and READMEs.",
+  sentry: "Issues and stack traces.",
+  supabase: "Projects and database table schemas.",
+  linear: "Issues and comments.",
+  jira: "Issues and projects.",
+  confluence: "Wikis and pages.",
+  asana: "Tasks and comments.",
+  clickup: "Tasks and comments.",
+  monday: "Boards, items, and updates.",
+  airtable: "Tables and records.",
+  loom: "Read recordings from a linked site through Atlassian Rovo MCP.",
+  figma: "Designs and annotations.",
+  canva: "Design details and comments.",
+  adobe: "Creative tools.",
+  salesforce: "CRM objects and records.",
+  hubspot: "Contacts, companies, and deals.",
+  intercom: "Customer conversations.",
+  stripe: "Payments and customers.",
+  x: "Posts and accounts.",
+  linkedin: "Professional networking.",
+  "brave-search": "Uses Brave’s own web index. Pricing depends on your plan.",
+  "deepseek-search": "Search the web with DeepSeek. Current service rates apply.",
+  tavily: "Web search for AI. Limits and pricing depend on your Tavily plan.",
+};
+
 export function catalogIntegrationManifest(connectorId: string): PluginManifest {
   const spec = getCatalogSpec(connectorId);
   const integrations = catalogIntegrations(connectorId);
@@ -209,26 +254,28 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
     name: spec.title,
-    ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
+    ...(connectorId === "feishu" ? { name_text: { key: "feishu.directory.name" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
+    summary: CATALOG_SUMMARIES[spec.id],
+    summary_text: typeof spec.summary === "string" ? { literal: spec.summary } : spec.summary,
     publisher: { publisher_id: "io.adeptify" },
     runtime: { scope: "home" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
         permission: `network:${host}`,
-        reason: spec.web_search ? `使用 ${spec.title} 进行网页搜索与账号状态检查`
-          : actions ? `读取 ${spec.title} 账号数据，并执行你确认的外部操作` : `读取 ${spec.title} 账号信息`,
+        reason: spec.web_search ? `Use ${spec.title} for web search and account checks`
+          : actions ? `Read ${spec.title} account data and run external actions with your approval` : `Read ${spec.title} account information`,
         reason_text: reasons.network,
       })),
       {
         permission: `secret:${connectorId}`,
-        reason: `使用已安全保存的 ${spec.title} 连接凭据`,
+        reason: `Use your securely stored ${spec.title} connection credentials`,
         reason_text: reasons.secret,
       },
       ...(spec.token_label || actions ? [{
         permission: "connections:use",
-        reason: spec.web_search ? "使用你选择的账号搜索网页" : !actions ? "检查你选择的账号的连接状态"
-          : spec.source_available === false ? "使用你选择的账号执行你请求的操作" : "使用你选择的账号读取来源更新，并执行你请求的操作",
+        reason: spec.web_search ? "Use the account you choose to search the web" : !actions ? "Check the connection status of the account you choose"
+          : spec.source_available === false ? "Use the account you choose to run actions you request" : "Use the account you choose to read source updates and run actions you request",
         reason_text: reasons.connections,
       }] : []),
     ],

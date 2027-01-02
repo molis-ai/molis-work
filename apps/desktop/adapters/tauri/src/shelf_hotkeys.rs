@@ -517,16 +517,16 @@ fn key_name(code: u32) -> String {
         0x2E => "M",
         0x2F => ".",
         0x30 => "⇥",
-        0x31 => "Space",
+        0x31 => return crate::native_language::key_space(),
         0x32 => "`",
         0x33 => "⌫",
-        0x35 => "Esc",
+        0x35 => return crate::native_language::key_esc(),
         0x75 => "⌦",
         0x7B => "←",
         0x7C => "→",
         0x7D => "↓",
         0x7E => "↑",
-        _ => return format!("Key{code}"),
+        _ => return crate::native_language::key_unknown(code),
     }
     .to_string()
 }

@@ -153,7 +153,7 @@ test("SKC-10 S-skill-import the preview lists every Skill found, each that canno
     assert.match(by.get("undescribed")!.reason!, /description/u);
     assert.deepEqual([by.get("nested")!.applies_to, by.get("nested")!.applies_to_from], [undefined, undefined], "a Skill that cannot be imported says no 「给谁用」");
     assert.equal(preview.applies_to, "both", "the platform names no plugin's scene: an unscoped Skill pre-selects everyone (BL-b44-coding-scene-enum)");
-    assert.match(by.get("linked")!.reason!, /符号链接/u);
+    assert.match(by.get("linked")!.reason!, /是链接/u);
     assert.equal(by.get("leaky")!.file_count, 1, "a resource linking out of its Skill is not read");
     assert.equal(by.get("leaky")!.compatibility, "native-only", "and the Skill says it is incomplete");
     assert.equal(preview.package.installed, false);

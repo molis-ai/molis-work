@@ -43,7 +43,7 @@ test("a session followed from its menu runs on Coding's task board, and its line
     await page.wait(ready, { timeoutMs: 30_000 });
   };
   await menu();
-  assert.deepEqual(await page.evaluate(`[${item}.disabled, ${item}.querySelector('small').textContent]`), [true, "此项目当前没有可添加到任务板的对话。"], "why it cannot be followed yet is said in place");
+  assert.deepEqual(await page.evaluate(`[${item}.disabled, ${item}.querySelector('small').textContent]`), [true, "当前项目没有可添加到任务板的对话。"], "why it cannot be followed yet is said in place");
   await home.ended(await start("Review the release."));
   await menu();
   await page.click("[data-session-board]");

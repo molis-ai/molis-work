@@ -803,6 +803,95 @@ test("P1-87 cross-owner enforcement spans apps, packages, modules, horizontal, a
   assert.ok(trackedStale.problems.some(p => p.includes(TRACKER) && p.includes("lower its line")), trackedStale.problems.join("\n"));
 });
 
+test("call-site placeholder validation blocks omitted or mismatched args while allowing dynamic vars, spreads, and textArgs", () => {
+  const zh = { "alpha.page.open": "打开{name}", "alpha.page.pair": "{a} 和 {b}", "alpha.page.close": "关闭" };
+  const en = { "alpha.page.open": "Open {name}", "alpha.page.pair": "{a} and {b}", "alpha.page.close": "Close" };
+  const base = { ...core(), [ZH]: messages("zh", zh), [EN]: messages("en", en) };
+  const scanCode = (code: string) => repositoryProblems(read({ ...base, [UI]: code }));
+
+  // Smuggled zero-arg / wrong-arg calls fail across t.text, tryUiText, globalThis.t.text, and say.text.
+  const bad = scanCode([
+    'import { say, t, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'export const a = () => t.text("alpha.page.open");',
+    'export const b = () => t.text("alpha.page.open", { title: "x" });',
+    'export const c = () => tryUiText("alpha.page.pair", { a: "1" });',
+    'export const d = () => globalThis.t.text("alpha.page.open");',
+    `export const e = () => say.text({ owner: "${ID}", key: "alpha.page.open" });`,
+    `export const f = () => say.text({ owner: "${ID}", key: "alpha.page.pair", args: textArgs({ a: "1" }) });`,
+    `export const g = () => say.text({ owner: "${ID}", key: "alpha.page.close" });`,
+  ].join("\n"));
+  const missingArgProblems = bad.filter(p => p.includes("omits required placeholder argument"));
+  assert.equal(missingArgProblems.length, 6, missingArgProblems.join("\n"));
+  assert.ok(missingArgProblems.some(p => p.includes(":2:") && p.includes("{name}")));
+  assert.ok(missingArgProblems.some(p => p.includes(":3:") && p.includes("{name}")));
+  assert.ok(missingArgProblems.some(p => p.includes(":4:") && p.includes("{b}")));
+  assert.ok(missingArgProblems.some(p => p.includes(":5:") && p.includes("{name}")));
+  assert.ok(missingArgProblems.some(p => p.includes(":6:") && p.includes("{name}")));
+  assert.ok(missingArgProblems.some(p => p.includes(":7:") && p.includes("{b}")));
+
+  // Valid literal args, dynamic vars, spread objects, and textArgs(vars) produce 0 errors.
+  const good = scanCode([
+    'import { say, t, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'export const a = (name: string) => t.text("alpha.page.open", { name });',
+    'export const b = (vars: Record<string, string>) => t.text("alpha.page.pair", vars);',
+    'export const c = (rest: Record<string, string>) => tryUiText("alpha.page.pair", { a: "1", ...rest });',
+    `export const d = (name: string) => say.text({ owner: "${ID}", key: "alpha.page.open", args: textArgs({ name }) });`,
+    `export const e = (args: { name: string; kind: "text"; text: string }[]) => say.text({ owner: "${ID}", key: "alpha.page.pair", args });`,
+    `export const f = () => say.text({ owner: "${ID}", key: "alpha.page.pair", args: [{ name: "a", kind: "text", text: "1" }, { name: "b", kind: "text", text: "2" }] });`,
+    'export const g = () => t.text("alpha.page.close");',
+  ].join("\n"));
+  assert.deepEqual(good, []);
+});
+
+test("undeclared locale packs are blocked across all shipping directories, and TextArgs ports and embedded say/tryUiText are scanned", () => {
+  const zh = { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭" };
+  const en = { "alpha.page.open": "Open {name}", "alpha.page.close": "Close" };
+  const stray = read({
+    ...core(),
+    [ZH]: messages("zh", zh),
+    [EN]: messages("en", en),
+    [UI]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const ok = (name: string) => [t.text("alpha.page.open", { name }), t.text("alpha.page.close")];',
+    "modules/local-collab/public/locales/zh.json": JSON.stringify({ title: "Flat island" }),
+    "packages/demo/locales/en.json": messages("en", { "demo.x": "X" }, "demo"),
+    "server/locales/ja.json": messages("ja", { "server.x": "X" }, "server"),
+    "apps/local-host/locales/zh.json": messages("zh", { "host.x": "X" }, "host"),
+  });
+  for (const file of [
+    "modules/local-collab/public/locales/zh.json",
+    "packages/demo/locales/en.json",
+    "server/locales/ja.json",
+    "apps/local-host/locales/zh.json",
+  ]) {
+    assert.ok(stray.problems.some(p => p.includes(`${file}: no locale declaration reaches this file`)), stray.problems.join("\n"));
+  }
+
+  // TextArgs typed port is scanned without shadowing a multi-arg top-level wrapper of the same name,
+  // and embedded scripts calling tryUiText / say / globalThis.say are inspected.
+  const portScan = read({
+    ...core(),
+    [ZH]: messages("zh", zh),
+    [EN]: messages("en", en),
+    [UI]: [
+      'import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";',
+      'type Port = (key: string, args?: TextArgs) => string;',
+      'export const wrap = (port: Port | undefined, key: string, args?: TextArgs) => (port ?? ((k: string) => k))(key, args);',
+      'export const bad = (p: Port) => [p("alpha.page.missing"), p("alpha.page.open", { name: "ok" })];',
+      'export const safe = (wrap: Port) => wrap("alpha.page.close");',
+      `export const script = \`tryUiText("alpha.page.script-missing"); say({ owner: "${ID}", key: "alpha.page.open" });\`;`,
+      `export const globalSay = \`globalThis.say.text({ owner: "${ID}", key: "alpha.page.open" });\`;`,
+    ].join("\n"),
+  });
+  assert.ok(portScan.problems.some(p => p.includes("alpha.page.missing")), portScan.problems.join("\n"));
+  assert.ok(portScan.problems.some(p => p.includes("alpha.page.script-missing")), portScan.problems.join("\n"));
+  assert.equal(portScan.problems.filter(p => p.includes("omits required placeholder argument") && p.includes("{name}")).length, 2, portScan.problems.join("\n"));
+  assert.ok(portScan.calls.some(c => c.key === "alpha.page.open" && c.line === 5), JSON.stringify(portScan.calls));
+  assert.ok(portScan.calls.some(c => c.key === "alpha.page.script-missing" && c.embedded), JSON.stringify(portScan.calls));
+  assert.deepEqual(portScan.dynamicCalls, []);
+  const uiScan = portScan.files.find(file => file.file === UI);
+  assert.ok((uiScan?.scripts ?? 0) >= 1, "embedded tryUiText/say script is inspected");
+});
+
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {
   const scan = scanTree(workingTreeSnapshot(process.cwd()));
   assert.deepEqual(repositoryProblems(scan), []);

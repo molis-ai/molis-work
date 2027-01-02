@@ -12,7 +12,7 @@
     "usual-three.plugin.pages": "Pages",
     "usual-three.plugin.todo": "Todo",
     "usual-three.plugin.jelly": "Jelly",
-    "usual-three.step": "Enable the three core plugins",
+    "usual-three.step": "Enable Pages, Todo, and Jelly",
     "usual-three.task.title": "Organize today’s tasks",
     "usual-three.task.input": "Help me organize what I need to do today onto a single page.",
     "usual-three.task.location": "A new document in Pages"

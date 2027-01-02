@@ -45,6 +45,11 @@
     "probe.settings.read.description": "既定のノートブック設定を読み取ります。",
     "probe.settings.write": "ノート設定を保存",
     "probe.settings.write.description": "既定のノートブックを選択します。",
-    "probe.prompt.read-notes": "ノートの読み取り手順"
+    "probe.prompt.read-notes": "ノートの読み取り手順",
+    "probe.artifact.note": "テスト用ノート",
+    "probe.agent-role.reader.name": "ノート読み取りロール",
+    "probe.agent-role.reader.purpose": "プロジェクト内のノートを読み取り、元の表現を保ちます",
+    "probe.skill.probe-notes.name": "テスト用ノートを読む",
+    "probe.skill.probe-notes.description": "テスト用：テスト用ノートプラグインが保存したノートを表示するよう求められたときに使います。"
   }
 }

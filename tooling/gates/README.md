@@ -18,7 +18,7 @@ Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.
 | 2 | Package boundaries: dependency direction and cycles (including `source-import-cycle` forbidding circular file imports inside `apps/local-host/src`, each package split out of it, `horizontal/sessions/src`, and `horizontal/agent-host/src`), no deep imports into another package, `node:sqlite` only (no `better-sqlite3`), plugin code kept off the Node built-ins it must reach through platform services, platform code that imports no plugin package, no production imports of `./testing` entries (`plugin-testing-entry-import`, `host-testing-entry-import`), the install-package self-check | C-10 (tiered extension processes by `local_access`, partitioned libraries, no npm lifecycle scripts), C-03/C-06 (plugins reach files and processes only through the platform's path checks and restricted execution), and the one-way package graph `AGENTS.md` requires | `pnpm boundary:check` (`scripts/check-package-boundaries.mjs`); CI step "Package boundaries" |
 | 3 | Health 1 — Security invariants: every record under `docs/system/security-invariants/` names tests that exist, AST-extracted title fragments match, code-column symbols exist (A10), and the CI column names tests CI actually runs; every `tests/security-invariants-*.test.ts` is named by a record | C-01..C-12 (a floor with no test behind it is no floor) | `pnpm health:check` |
 | 4 | Health 2 — Table owners: a table is read and written only by the package that creates it, except what `table-owners.json` lists | C-10 / C-12 (independent partition libraries; no second writer corrupting another owner's rows) | `pnpm health:check` |
-| 5 | Health 3 — Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`) name no plugin (per User 2026-12-06 approval #18, TS comments and generic HTML/VCS/PDF/UI/English bare words are ignored), and platform dictionaries (`apps/workbench/resources/locales/`, `horizontal/plugin-studio/locales/`, `modules/shelf/locales/`; excluding dev component-board samples under `catalog/`) name no plugin or official-integration provider by its `<prefix>.directory.name` display name in that language (decision 97); four Chinese display names that are ordinary words (目标、订阅、简报、数据表) are not counted by the word alone (user 2026-12-25). Every remaining entry is listed in `platform-plugin-names.json`, one line per file with its count and rationale/owner; lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling and decision 97's word ownership: the platform neither branches on a plugin nor names one in its own copy | `pnpm health:check` |
+| 5 | Health 3 — Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`, plus desktop Rust production files `apps/desktop/**/*.rs` with comments and `#[cfg(test)]` items stripped; excluding release-distribution JSON config `apps/local-host/src/release-profiles.json` per decision Q5) name no plugin (per User 2026-12-06 approval #18, TS comments and generic HTML/VCS/PDF/UI/English bare words are ignored), and platform dictionaries (`apps/workbench/resources/locales/`, `horizontal/plugin-studio/locales/`, `modules/shelf/locales/`; excluding dev component-board samples under `catalog/` and `workbench.work-line-specimens.kind-todo`) name no native plugin, official-integration provider (`<prefix>.directory.name` / `<prefix>.connection.title`), or content pack (`<id>.title`) by its display name in that language (decision 97); exemptions are strictly value-based per language (`ORDINARY_DISPLAY_NAMES`, never by plugin directory ID) so distinctive ZH/JA/EN plugin display names (`差异对比`, `收件箱`/`Inbox`, `问题记录`/`Issue`, `演示稿`/`PPT`, `问卷`/`Forms`, `待办`/`Todo`/`ToDo`) stay strictly guarded. Every remaining entry is listed in `platform-plugin-names.json`, one line per file with its count and rationale/owner; lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling and decision 97's word ownership: the platform neither branches on a plugin nor names one in its own copy | `pnpm health:check` |
 | 6 | Health 4 — Test import splits: no test process loads one package from both its source (`../P/src`) and its build (package name, `../P/dist`), absolute zero | Test evidence integrity: a split process tests a different module instance from the one the product runs | `pnpm health:check`; fix splits with `node scripts/test-imports.mjs --write` |
 | 7 | Health 5 — Refusal assertions (`F-TEST-03`): no tracked test file across the workspace (excluding `specs/archive/`) writes a 1-argument `assert.throws`/`assert.rejects` (D15 ①), a 2-argument call whose second argument is a string or `undefined`, or a tautological matcher (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/`) | Refusal evidence integrity: an unchecked, bare-string, or tautological matcher accepts any error, so a refusal test passes for the wrong reason | `pnpm health:check`; fix matchers with `{ code: "…" }`, a non-trivial `RegExp`, an error class, or a predicate checking the error |
 | 8 | Health 6 — Check plugin package declarations and prevent application dependencies on plugin source packages | A missing or foreign factory could ship the wrong implementation | `pnpm health:check` |
@@ -143,16 +143,19 @@ A fixed property or literal subscript selects that entry. A computed index colle
 The SDK compares keys and named arguments across declared languages.
 
 - **Repository.** `scripts/gates/translations.mjs` loads the checker from source before a build. It checks the registered
-  platform packs (including the workbench's nested `catalog/` pack), built-in plugins, framed surfaces, official
+  platform packs (including the workbench's nested `catalog/` pack and continuity copy unified under `workbench.local-collab.continuity.*`), built-in plugins, framed surfaces, official
   integrations and shipped content packs. It resolves public words against the platform packs, requires English and
-  checks the declared languages. Undeclared or missing files, incorrect owner or language markers, duplicate keys,
-  HTML-like markup (except in content packs), retired translators, duplicate folder owners and missing prefixes fail the gate.
+  checks the declared languages. Undeclared or missing locale files anywhere under `apps/`, `packages/`, `modules/`,
+  `horizontal/`, `plugins/`, `server/` or `tooling/` (outside tests/fixtures), incorrect owner or language markers, duplicate keys,
+  HTML-like markup (except in content packs), retired translators, duplicate folder owners, missing prefixes, and direct
+  call sites (`t`, `t.text`, `globalThis.t.text`, `tryUiText`, `say`, `say.text`, `globalThis.say.text`, typed `TextArgs` translator ports) that omit
+  required `{arg}` placeholders fail the gate (`ui.locale_missing_args`).
   `health:check` and the standalone command both use `repositoryProblems` (decision 97 ⑤). They also fail on
   dynamic keys and unreferenced words, and on a sentence that calls the person's own Assistant by the generic word instead of
   `{assistant}` (decision 157): sentences about any other assistant are listed with why in `assistant-generic-words.json`. Use `--calls` for resolved reads, `--dead` for unreferenced keys and `--json` for totals.
-  - In product `.ts` and `.mts` files the checker also recognises `globalThis.t`, the `readText` convention and typed
-    translation ports. It follows forwarded parameters through same-owner relative named imports, including aliases
-    and chains of exported functions. Embedded browser scripts share wrappers by name across linked files.
+  - In product `.ts`, `.mts`, `.tsx`, `.js`, `.mjs` and `.cjs` files the checker also recognises `globalThis.t`, the `readText` convention and typed
+    translation ports (accepting `Record<string, string | number>`, `TextValues`, or `TextArgs`). It follows forwarded parameters through same-owner relative named imports, including aliases
+    and chains of exported functions. Embedded browser scripts (matching `t`, `say`, `tryUiText`, `uiText`, `readText`, or shared wrappers) share wrappers by name across linked files.
   - It checks `text_key` and TextRef-shaped object initialisers (`key`, optionally `owner`, `args`, `fallback`) for
     dynamic expressions. It skips ambiguous lone keys in partial updates, request data, and plain single-argument calls
     such as `lookup({ key })`: a lone `{ key }` call argument only counts when passed to a word reader (`say`, an
@@ -166,7 +169,7 @@ The SDK compares keys and named arguments across declared languages.
   `ui.locales.available` languages are required. The plugin need not supply the platform's `common.*` dictionary.
   A missing translation in a declared language, an argument mismatch or a missing local key written directly in an SDK
   call stops the command. A possible missing key inferred from a table or forwarded argument goes to `locale_notes`,
-  alongside invalid or foreign source keys, dynamic calls and unreferenced words. The CLI follows SDK bindings (`t`,
+  alongside invalid or foreign source keys, omitted call-site placeholder arguments (`ui.locale_missing_args`), dynamic calls and unreferenced words. The CLI follows SDK bindings (`t`,
   `tryUiText`, `say`) in each source file, including CommonJS `require` of the SDK UI module, without applying repository
   naming conventions; unlike repository mode, heuristic `{ key }` data literals are ignored so ordinary records do not
   block packaging — only explicit `text_key`, explicit `*TextRef` / `ActionErrorText` annotations, `say` / `*.text`
@@ -179,7 +182,10 @@ See [Workbench interface words](../../apps/workbench/README.md#integration-and-b
 Tests cover both policies in `tests/translation-check.test.ts` and `tests/ui-text-locale-files.test.ts`.
 
 The copy audit `node scripts/audit-ui-copy.mjs --strict` is separate and on demand: it checks the Chinese wording rules,
-CJK leaking into `en.json`, Japanese quality rules, and binary `zh`/`en` branches or hard-coded locales in production source.
+CJK leaking into `en.json`, Japanese quality rules, unwrapped/flat locale JSON files (`locale.unwrapped-pack`), and binary
+`zh`/`en` branches or hard-coded locales/bare `.toLocaleString()` across production source (including `apps/local-host/src`
+and `server/src`), while exempting intentional `workbench.catalog.assistant-mixed.*` mixed-script typography specimens unless
+`--include-catalog` is passed.
 It is a reminder, not a gate: no CI step or test runs it over the repository's copy (user decision, batch 113.3). Run it when you
 change interface words, and before review; `--owner plugins/` (or any path prefix) narrows it to one owner, `--category` to one
 rule family, and without `--strict` it only prints. What it reports is judged by the author and the reviewer. Its term rules follow

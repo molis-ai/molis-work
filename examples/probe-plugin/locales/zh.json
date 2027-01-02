@@ -24,7 +24,7 @@
     "probe.notification.shared-about": "分享了一条笔记",
     "probe.notification.is-shared": "笔记已分享",
     "probe.error.note-missing": "这条笔记已不存在。",
-    "probe.error.note-changed": "这条笔记已被修改，未执行撤销。请先查看最新内容。",
+    "probe.error.note-changed": "这条笔记已更新，未执行撤销。查看最新内容后再操作。",
     "probe.notebook": "默认笔记本",
     "probe.notes.list": "列出笔记",
     "probe.notes.list.description": "列出这个项目的探针笔记。",
@@ -45,6 +45,11 @@
     "probe.settings.read.description": "查看默认笔记本设置。",
     "probe.settings.write": "保存笔记设置",
     "probe.settings.write.description": "选择默认笔记本。",
-    "probe.prompt.read-notes": "读取笔记说明"
+    "probe.prompt.read-notes": "读取笔记说明",
+    "probe.artifact.note": "探针笔记",
+    "probe.agent-role.reader.name": "笔记读取角色",
+    "probe.agent-role.reader.purpose": "读取项目中的探针笔记并保留原文表述",
+    "probe.skill.probe-notes.name": "读取探针笔记",
+    "probe.skill.probe-notes.description": "测试用：当用户要求查看探针插件保存的笔记时使用。"
   }
 }

@@ -327,8 +327,10 @@ async function handleComputerRecordsHttp(
         control.assertCurrent();
         const record = ports.records.get(id);
         control.assertCurrent();
-        if (record) json(200, { record: presentComputerRecord(record) });
-        else fail(computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" }));
+        if (record) {
+          const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
+          json(200, { record: presentComputerRecord(record, locale) });
+        } else fail(computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" }));
       } catch (error) { fail(error); }
       return true;
     }
@@ -473,7 +475,8 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
           try { status = await ports.helper.ensure({ by_person: true }); }
           catch (error) {
             assertWorkbench();
-            const problem = localizeWebErrorMessage(error, "common.error.unavailable");
+            const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
+            const problem = localizeWebErrorMessage(error, "common.error.unavailable", locale);
             json(200, { permissions: null, problem, ...(error instanceof ActionError ? { problem_code: error.code } : {}) });
             return true;
           }

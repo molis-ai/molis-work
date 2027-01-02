@@ -46,9 +46,9 @@ test("AC-17 / AC-04: a typed SDK question set converts to field views with help,
   const fields = questions.map(q => toField(q, [], {}));
   const html = renderInteractionQuestion({ id: "sdk", kicker: "需要你补充", title: "安排", fields, footer: { note: "", actions: [] } });
   assert.match(html, /data-ix-option="0" role="radio" aria-checked="true"/, "a default only pre-selects; the answer is whatever the person submits");
-  assert.match(html, /<span class="mw-ix-tag">推荐<\/span>/);
+  assert.match(html, /<span class="mw-ix-tag">Recommended<\/span>/);
   assert.match(html, /data-ix-other="format"/, "allowOther becomes a free answer slot");
-  assert.match(html, /<span class="mw-ix-optional">选填<\/span>/);
+  assert.match(html, /<span class="mw-ix-optional">Optional<\/span>/);
   assert.match(html, /说清想解决什么。/);
   assert.match(html, /data-ix-min="15" data-ix-max="120"/);
   assert.match(html, /data-ix-references data-ix-ref-source="goal"/, "a reference names the question's kinds for the search, and lists nothing itself");

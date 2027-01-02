@@ -67,7 +67,7 @@ test("told once, the AI is not told again because that could not be written down
   await at.arrive();
   assert.deepEqual([at.told.length, at.posts.length, at.kept.has(DRAFT("A")), at.s.stepSaying, at.shown.length], [1, 1, false, "", 1]);
   assert.equal(at.s.stepWork.revision, "1", "what is kept here is all there is of it");
-  assert.match(at.html(), /还差闰年[^]*已交给它/);
+  assert.match(at.html(), /还差闰年[^]*已交给 AI/);
   assert.doesNotMatch(at.html(), /data-step-say|data-step-verdict="fix"/);
 });
 
@@ -76,7 +76,7 @@ test("what was begun and put away is kept when the AI is told something else", a
   at.s.stepSaying = "";
   at.press("fix");
   await at.arrive();
-  assert.deepEqual([at.told.map(([, words]) => words), at.kept.get(DRAFT("A"))], [["「补闰年」：没做成，接着做。"], "还差闰年"]);
+  assert.deepEqual([at.told.map(([, words]) => words), at.kept.get(DRAFT("A"))], [["「补闰年」：还未完成，请继续处理。"], "还差闰年"]);
 });
 
 test("what is to be put right goes to a round that may change files where the folder allows it, whatever the box is set to", async () => {

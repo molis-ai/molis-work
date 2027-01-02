@@ -5,7 +5,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
 import { githubLocales } from "../../locale-files.js";
 import { serviceWords } from "../../provider-words.js";
@@ -154,7 +154,7 @@ export function createGithubProvider(opts?: {
         const identity = await fetchGithubIdentity(fetchImpl, token, now());
         await control.beforeEffect(); control.current();
         const scopeCopy = identity.scopes.length
-          ? ` · ${githubSays("github.health.scopes", { scopes: identity.scopes.join(", ") })}`
+          ? ` · ${githubSays("github.health.scopes", { scopes: listArg(identity.scopes) })}`
           : ` · ${githubSays("github.health.scope-pending")}`;
         return {
           ok: true,

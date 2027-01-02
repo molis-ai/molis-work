@@ -430,7 +430,7 @@ function runWithLocalCliLocale<T>(homeDirectory: string | undefined, args: reado
 export function workAssetsForCli<R extends { readonly warnings: readonly WorkAssetRestoreWarning[] }>(destination: string, run: () => Promise<R>): Promise<Omit<R, "warnings"> & { warnings: string[] }> {
   return runWithLocalCliLocale(destination, [], async () => {
     const result = await run();
-    return { ...result, warnings: result.warnings.map(warning => cliText(warning.key, warning.args)) };
+    return { ...result, warnings: result.warnings.map((warning: WorkAssetRestoreWarning) => cliText(warning.key, warning.args)) };
   });
 }
 

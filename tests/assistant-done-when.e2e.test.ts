@@ -236,7 +236,7 @@ test("「后面不用问了」 on the card that asks before a step is the third 
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "3", code: "Digit3", windowsVirtualKeyCode: 51 }, sessionId);
   await waitFor("sent.length === 1");
   assert.deepEqual(await evaluate("sent[0][1]"), { decision: "approve", version: "v1", remember: "conversation" });
-  await waitFor("document.body.innerText.includes('此对话已关闭每步确认')");
+  await waitFor("document.body.innerText.includes('当前对话已关闭每步确认')");
   await evaluate("[...document.querySelectorAll('button')].find(button => button.innerText.trim() === '撤销' && button.checkVisibility()).setAttribute('data-test-undo', '')");
   await click("[data-test-undo]");
   await waitFor("sent.length === 2");

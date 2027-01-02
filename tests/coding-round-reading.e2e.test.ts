@@ -82,7 +82,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   assert.match(line, /运行 \d+ 条命令，评审过，1 项未通过/); assert.match(line, /已拒绝「.*git push.*」，未执行/);
   // 115-7: what is left stands out, with one thing to press; the rest is one line of words. Decision ③: nobody is said to have made the commit.
   assert.equal((await each(".mw-turn-end__item")).length, 1); assert.match((await each(".mw-turn-end__item"))[0]!, /未通过 退出码 2$/);
-  assert.deepEqual(await each(".mw-turn-end__act"), ["让它接着修"]);
+  assert.deepEqual(await each(".mw-turn-end__act"), ["继续修复"]);
   const facts = await each(".mw-turn-end__fact");
   assert.deepEqual(facts.slice(0, 2), ["2 个文件 +3", "本轮新增 1 个提交"]); assert.match(facts.slice(2).join(" "), / 通过/);
   assert.equal(await frame.evaluate(`document.querySelectorAll('${within(".mw-unsettled")}').length`), 0);
@@ -99,7 +99,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
 
   // It was told of the command as it was about to end: that, and what it had said by then, is read among its steps, and its reply is not put away.
   await frame.click(within(".mw-process__line"), 1, "center", 30_000);
-  assert.match(await frame.evaluate<string>(words(within("[data-reading-key^=reminded]"))), /已提醒 AI 处理：.*没有成功 它当时怎么说/);
+  assert.match(await frame.evaluate<string>(words(within("[data-reading-key^=reminded]"))), /已提醒 AI 处理：.*没有成功 当时的回复/);
   await frame.click(within("[data-reading-key^=reminded] summary"), 1, "center", 30_000);
   assert.match(await frame.evaluate<string>(words(within("[data-reading-key^=reminded]"))), /全部检查都通过了。/);
   await shot(conversation, "round-process");
@@ -212,7 +212,7 @@ test("115-7: a test left in the background that failed is left under the answer,
   assert.deepEqual([first.phase, first.activity.find(item => item.name === "start-command")?.command_end], ["completed", 3]);
   await back(conversation);
   const left = (run: string) => frame.evaluate<string[][]>(`[".mw-turn-end__item", ".mw-turn-end__act"].map(part => [...document.querySelectorAll('[data-run="${run}"] [data-coding-after] ' + part)].map(node => node.innerText.replace(/\\s+/g, ' ').trim()))`);
-  const expected = [["node -e 'process.exit(3)' 未通过 退出码 3"], ["让它接着修"]], press = `[data-run="${ref.run_id}"] [data-coding-fix-run]`;
+  const expected = [["node -e 'process.exit(3)' 未通过 退出码 3"], ["继续修复"]], press = `[data-run="${ref.run_id}"] [data-coding-fix-run]`;
   await frame.waitFor(`document.querySelector('${press}')?.checkVisibility()`, 60_000);
   assert.deepEqual(await left(ref.run_id), expected);
   await frame.click(press, 1, "center", 30_000);

@@ -14,7 +14,7 @@ const HEIGHTS = { least: 72, most: 480 } as const;
 interface Entry {
   readonly id: number; readonly target: UiChecksCardTarget; readonly heights: { narrow: number; wide: number };
   area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver;
-  rows: readonly AgentCheckRow[]; held?: AgentHeldCheck; sandboxed?: boolean; folder?: string; /** The plugin whose settings page has the whole list. */ page?: string; scripts?: string; busy: boolean; catching?: true; refused?: string;
+  rows: readonly AgentCheckRow[]; held?: AgentHeldCheck; sandboxed?: boolean; folder?: string; /** The plugin whose settings page has the whole list. */ page?: string; scripts?: string; busy: boolean; catching?: true; refused?: string; refusedError?: unknown;
   /** Its height is known and the page has not brought it into view yet. */
   arrives?: boolean;
 }
@@ -54,7 +54,15 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     for (const part of surface.querySelectorAll("[data-framed-area-head],[data-framed-scroll]>*,[data-framed-area-foot]")) sizes.observe(part);
     fit(own);
   };
-  const draw = (own: Entry, rearm = false) => { if (entry !== own) return; own.area?.redraw(htmlOf(own), rearm); watch(own); };
+  const draw = (own: Entry, rearm = false) => {
+    if (entry !== own) return;
+    own.area?.redraw(htmlOf(own), rearm);
+    if (own.refusedError) {
+      const alert = own.area?.surface?.querySelector<HTMLElement>('[role="alert"]');
+      if (alert) molisWorkRequest.show(alert, own.refusedError);
+    }
+    watch(own);
+  };
   const close = (error?: string) => {
     if (!entry) return;
     const own = entry;
@@ -92,13 +100,14 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
   const press = async (own: Entry, event: MouseEvent) => {
     const name = gateFramedAreaPress(event, own.area!, () => entry === own && !own.busy, () => send("reveal", own.id), reason => {
       own.refused = uiText.text(reason === "moved" ? "common.connection-need.just-moved-press-again" : "common.connection-need.show-whole-area-first");
+      own.refusedError = undefined;
       draw(own);
     });
     if (!name) return;
     if (name.startsWith("scripts:")) { const id = name.slice("scripts:".length); own.scripts = own.scripts === id ? undefined : id; draw(own); return; }
     // Its next step runs it again; there is nothing to change first.
     if (name === "again") { settle(own, "go-on"); return; }
-    own.busy = true; own.refused = undefined; draw(own);
+    own.busy = true; own.refused = undefined; own.refusedError = undefined; draw(own);
     try {
       if (name === "skip") { await ask(own, { turn: own.held!.check_id, on: false }); settle(own, "go-on"); return; }
       const on = name === "decide:all", shown = own.rows.map(row => row.check_id);
@@ -117,7 +126,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
       if (entry !== own || isAbortError(error)) return;
       // Turned on, and the run of this once did not come back: the round's own record says what became of each check.
       if (own.catching) { own.catching = undefined; if (!showRemaining(own)) settle(own, "on"); return; }
-      own.busy = false; own.refused = molisWorkRequest.text(error); draw(own, true);
+      own.busy = false; own.refused = " "; own.refusedError = error; draw(own, true);
     }
   };
 

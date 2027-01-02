@@ -17,7 +17,7 @@ import { pluginPageRequest, pluginPagesFor, type ReadShownProjectPlugins } from 
 import { markProjectOpened, pruneProjectArrival } from "./project-arrival.js";
 import { projectTextPacks } from "./ui-text-provider.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
-import { isTopLevelNavigation, readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { isTopLevelNavigation, readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { isWebLocale, localePreference, localeSetCookie, resolveWebLocaleChoice, webLanguage, type WebLocale } from "./web-locale.js";
 import type { WebRequestContext } from "./web-routing.js";
 
@@ -78,7 +78,7 @@ export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: Ho
         const { snapshot } = owner.preview(selection, appearanceLocale());
         if (!response.destroyed) sendLocalWebJson(response, 200, { current: documentAppearance(snapshot, selection) });
       } else {
-        writeLocalJson(response, 405, { error: "Method not allowed" });
+        sendMethodNotAllowed(response, ["GET", "POST"]);
       }
     } catch (error) {
       if (!response.destroyed) sendLocalWebRefusal(response, error);
@@ -131,7 +131,7 @@ export async function handleLanguagePreference(request: IncomingMessage, respons
     sendLocalWebJson(response, 200, { preference: localePreference(cookie), ...resolveWebLocaleChoice(cookie, accept) });
     return true;
   }
-  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
   const sessionCurrent = captureWebSessionAuthority();
   const body = await readLocalWebBody(request), preference = body.preference;
   if (Object.keys(body).length !== 1 || preference !== "system" && !isWebLocale(preference)) {
@@ -153,7 +153,7 @@ export async function handleLanguagePreference(request: IncomingMessage, respons
 export async function handlePageLocales({ request, response, url, serverOptions }: Pick<WebRequestContext, "request" | "response" | "url" | "serverOptions">,
   projectId: string | null, shown?: ReadShownProjectPlugins): Promise<void> {
   if (!shellPageRead(request, `http://${requestHost(request)}`)) { refuseLocalWebRequest(response); return; }
-  if (request.method !== "GET") { writeLocalJson(response, 405, { error: "Method not allowed" }); return; }
+  if (request.method !== "GET") { sendMethodNotAllowed(response, ["GET"]); return; }
   const locale = url.searchParams.get("locale"), ids = [...new Set(url.searchParams.getAll("page"))];
   const texts = [...new Set(url.searchParams.getAll("surface_text"))];
   if (!isWebLocale(locale) || url.searchParams.getAll("locale").length !== 1 || !ids.length && !texts.length || ids.length + texts.length > 256

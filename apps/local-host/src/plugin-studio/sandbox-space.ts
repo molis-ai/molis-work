@@ -28,7 +28,7 @@ import { type PartitionPluginScope, partitionPluginScope } from "../partition-pl
 import { PartitionPrivateStorage } from "../partition-private-storage.js";
 import { actionPermission, createHostPermissions, type EnabledPlugins, recordInstallConsent } from "../permission-host.js";
 import { pluginHostActions, pluginPageActions } from "../plugin-actions-client.js";
-import { pluginInteraction } from "../plugin-agent-service.js";
+import { pluginInteractionFor } from "../plugin-agent-service.js";
 import { heldPermissions, issuePluginCaller } from "../plugin-callers.js";
 import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
 import { pluginRetrieval, vouchOwnerFiles } from "../plugin-host-services.js";
@@ -338,7 +338,7 @@ export class SandboxSpace {
       dependencyCheck: reference => this.#here(this.#actions.registry.descriptor(reference, this.#partition, () => true)) ? { available: true }
         : { available: false, code: "actions.dependency_missing", reason: "Not in this sandbox", text_key: "common.error.unavailable" } });
     member.page = pluginPageActions(manifest, context, { client: this.#client, actions, caller, provider: context.provider_id });
-    const services: Record<string, unknown> = { actions, storage: this.#storage.forPlugin(context, manifest), interaction: pluginInteraction, retrieval: pluginRetrieval(assertActive) };
+    const services: Record<string, unknown> = { actions, storage: this.#storage.forPlugin(context, manifest), interaction: pluginInteractionFor(manifest), retrieval: pluginRetrieval(assertActive) };
     // The notices go to a store of the sandbox's own, which no page and no system banner reads.
     const notifications = pluginNotificationsFor(manifest, context, this.options.data, this.#partition, assertActive, () => this.#record(member));
     if (notifications) services.notifications = platformClient(notifications);

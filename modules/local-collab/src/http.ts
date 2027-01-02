@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { defineErrorCodes, ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
-import { readContinuityAsset, renderContinuityPage } from "./continuity/page.js";
+import { createContinuityLocalizer, readContinuityAsset, renderContinuityPage, type ContinuityLocales } from "./continuity/page.js";
 import { Identity, type Session } from "./identity.js";
 import { collaborationRefusal, ImError, readJsonBody, textInput, writeJson } from "./errors.js";
 import { ContinuityService, progressInput } from "./continuity/service.js";
@@ -22,6 +22,7 @@ export interface ServerOptions {
   identity: Identity; continuity: ContinuityService; events: ServerEvents;
   hostname?: string; port?: number; publicOrigin?: string; tls?: {key:string;cert:string};
   pageLocale?(request: IncomingMessage): string;
+  locales?: ContinuityLocales;
   im?: ImDomain; imAssets?: {html:string | ((request: IncomingMessage) => string);css:string;script:string};
 }
 const body = (request: IncomingMessage) => readJsonBody(request, {
@@ -69,7 +70,10 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
         throw new ImError("im.server.invalid_url", "Invalid collaboration request URL", 400, { text_key: "common.error.invalid" });
       }
       if (request.headers.host !== expectedHost || url.origin !== origin) throw new ImError("im.server.host_denied", "Collaboration host mismatch", 403, { text_key: "common.error.forbidden" });
-      if (!["GET","POST"].includes(request.method ?? "")) throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.invalid" });
+      if (!["GET","POST"].includes(request.method ?? "")) {
+        response.setHeader("allow", "GET, POST");
+        throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.method-not-allowed" });
+      }
       if (request.method === "POST" && request.headers.origin !== origin) throw new ImError("im.server.origin_denied", "Unexpected POST origin", 403, { text_key: "common.error.forbidden" });
       if (request.headers["sec-fetch-site"] === "cross-site") throw new ImError("im.server.origin_denied", "Cross-site request rejected", 403, { text_key: "common.error.forbidden" });
       const path = url.pathname;
@@ -77,7 +81,7 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
         if (path === "/continuity" || path === "/continuity/") {
           const locale = options.pageLocale?.(request);
           response.setHeader("content-type", "text/html; charset=utf-8");
-          response.end(await renderContinuityPage(locale, request.headers["accept-language"]));
+          response.end(await renderContinuityPage(locale, request.headers["accept-language"], options.locales));
           return;
         }
         const files:Record<string,["client.js" | "style.css",string]> = {"/continuity/style.css":["style.css","text/css"],"/continuity/client.js":["client.js","text/javascript"]};
@@ -130,7 +134,10 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       if (!operation && request.method === "GET") {writeJson(response,200,await continuity.read(session,projectId));return;}
       if (operation === "assets" && request.method === "GET") {writeJson(response,200,await continuity.assets(session,projectId));return;}
       if (operation === "events" && request.method === "GET") {events.open(response,"project",projectId,eventCursor(request,url),()=>identity.access(session,projectId),session.member_id!);return;}
-      if (request.method !== "POST") throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.invalid" });
+      if (request.method !== "POST") {
+        response.setHeader("allow", "POST");
+        throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.method-not-allowed" });
+      }
       const value = await body(request);
       if (operation === "progress") {writeJson(response,200,await continuity.progress(session,progressInput(value,projectId)));return;}
       if (operation === "invite") {writeJson(response,200,await continuity.invite(session,projectId,value.role));return;}
@@ -138,8 +145,9 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       throw new ImError("im.server.not_found", "Continuity route not found", 404, { text_key: "common.error.endpoint-not-found" });
     } catch (error) {
       if (response.headersSent) {response.end();return;}
+      const localize = createContinuityLocalizer(options.pageLocale?.(request), request.headers["accept-language"], options.locales);
       if (error instanceof ImError || error instanceof ActionError) {
-        const failure = collaborationRefusal(error);
+        const failure = collaborationRefusal(error, localize);
         if (failure.status === 429) response.setHeader("retry-after", "60");
         return writeJson(response, failure.status, failure.body);
       }
@@ -149,13 +157,13 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       if (code === "im.forbidden" || code === "im.unauthenticated") {
         const failure = collaborationRefusal(code === "im.forbidden"
           ? new ImError(code, "Group access denied", 403, { text_key: "common.error.forbidden" })
-          : new ImError(code, "Device connection required", 401, { text_key: "workbench.local-collab.error.device-required" }));
+          : new ImError(code, "Device connection required", 401, { text_key: "workbench.local-collab.error.device-required" }), localize);
         return writeJson(response, failure.status, failure.body);
       }
       // D0017: the request can be correlated without logging inputs, paths, stacks or credentials.
       process.stderr.write(JSON.stringify({event:"server.request_failed",request_id:requestId,code}) + "\n");
-      const failure = collaborationRefusal(new ImError(code, "Collaboration request failed", 503, { text_key: "common.error.unavailable" }));
-      writeJson(response, failure.status, { ...failure.body, request_id: requestId });
+      const failure = collaborationRefusal(new ImError(code, "Collaboration request failed", 503, { text_key: "common.error.unavailable" }), localize);
+      writeJson(response, failure.status, { ...failure.body, call_id: requestId, request_id: requestId });
     }
   };
 }

@@ -71,7 +71,7 @@
     "notes.error.note-missing": "This sample note no longer exists.",
     "notes.error.greeting-invalid": "Enter a greeting of up to {limit} characters.",
     "notes.main.title": "Local Plugin Sample",
-    "notes.permission.artifact-read.reason": "Read previously saved versions of sample results",
+    "notes.permission.artifact-read.reason": "Read previously saved fixed versions of sample results",
     "notes.permission.artifact-write.reason": "Save sample results to Artifacts",
     "notes.permission.storage-private.reason": "Save private counter data for this sample plugin",
     "notes.action.helper-run.title": "Ask note helper to write a note",
@@ -119,6 +119,14 @@
     "notes.helper.state.ended": "Ended",
     "notes.helper.state.needs-check": "Needs review",
     "notes.helper.state.unreadable": "Unreadable",
-    "notes.helper.row": "{title} · {state}"
+    "notes.helper.row": "{title} · {state}",
+    "notes.main.summary": "Sample notes plugin demonstrating actions, views, settings, reminders, and AI helpers.",
+    "notes.connection.title": "Notes",
+    "notes.connection.summary": "Local notes",
+    "notes.connection.capability.read": "Read saved notes",
+    "notes.artifact.result": "Sample result",
+    "notes.skill.short-note.name": "Short notes",
+    "notes.skill.short-note.description": "Writing or tidying a note the user will read later.",
+    "notes.action-result.sample-saved": "Sample result saved"
   }
 }

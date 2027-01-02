@@ -86,7 +86,7 @@ export class HelperConnection extends NativeHelperConnection<HelperStatus, Helpe
         exitedDuringRequest: () => markHelper(computerErrors.crashed("Computer helper exited during a step", { key: "workbench.computer.error.check-result" })),
         notRunning: () => markHelper(computerErrors.crashed("Computer helper is not running", { key: "common.error.unavailable" })),
         requestTimedOut: () => markHelper(computerErrors.timeout("Computer helper response timed out", { key: "workbench.computer.error.check-result" })),
-        refused: ({ code, partial }) => code ? helperFailure(code, "Computer helper request failed", partial)
+        refused: ({ code, partial, detail }) => code ? helperFailure(code, "Computer helper request failed", partial, detail)
           : markHelper(computerErrors.failed("Computer helper request failed", { key: "common.error.internal" })),
       },
     });

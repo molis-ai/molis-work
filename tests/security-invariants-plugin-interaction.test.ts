@@ -10,8 +10,10 @@ import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assi
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { renderInteractionNextSteps, renderInteractionOperation, renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, pluginInteraction, pluginInteractionFor, pluginPackageText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { codePackageServices, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
@@ -172,4 +174,105 @@ test("S-56 an installed code package draws through the same client across the Ex
     assert.equal(drawn.shape, "host.plugin_interaction_invalid");
     assert.deepEqual(cursor(), before, "drawing writes no record");
   });
+});
+
+test("S-56 services.interaction enforces activation-bound owner scope and rejects forged reference.provider_id and un-scoped cross-plugin TextRefs", async () => {
+  const VICTIM = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
+  const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const invalid = refused("host.plugin_interaction_invalid");
+  const spoofedSummary = { owner: VICTIM, key: "todo.action-result.created" };
+  const spoofedShelf = { owner: "system.shelf", key: "shelf.action-result.material-received" };
+
+  const forgedCard = (change: Partial<AssistantCard> & { reference?: { capability_id: string; provider_id: string } }) =>
+    raw<AssistantCard>({ ...card(change), ...(change.reference ? { reference: change.reference } : {}) });
+
+  // 1. Live plugin activation (`PROBE`): forged `reference.provider_id` pointing at VICTIM or `system.shelf` is ignored and rejected.
+  await withProbe(async ({ interaction }) => {
+    await assert.rejects(interaction.card(forgedCard({
+      status: "done",
+      reference: { capability_id: "todo.items.create", provider_id: VICTIM },
+      presentation: { summary: "Spoof", summary_text: spoofedSummary },
+    })), invalid, "forged reference.provider_id cannot unlock another plugin's summary_text");
+    await assert.rejects(interaction.card(forgedCard({
+      status: "done",
+      reference: { capability_id: "todo.items.create", provider_id: VICTIM },
+      presentation: { summary: "Spoof", link: { label: "Open", label_text: spoofedSummary, href: "/projects/p/1" } },
+    })), invalid, "forged reference.provider_id cannot unlock another plugin's link.label_text");
+    await assert.rejects(interaction.card(forgedCard({
+      status: "done",
+      reference: { capability_id: "todo.items.create", provider_id: VICTIM },
+      outcome: spoofedSummary,
+    })), invalid, "forged reference.provider_id cannot unlock another plugin's outcome");
+    await assert.rejects(interaction.card(forgedCard({
+      status: "done",
+      reference: { capability_id: "shelf.items.admit", provider_id: "system.shelf" },
+      presentation: { summary: "Spoof", summary_text: spoofedShelf },
+    })), invalid, "plugin cannot spoof system.shelf owner");
+    await assert.rejects(interaction.nextSteps({
+      questions: [],
+      cards: [forgedCard({
+        status: "done",
+        reference: { capability_id: "todo.items.create", provider_id: VICTIM },
+        presentation: { summary: "Spoof", summary_text: spoofedSummary },
+      })],
+    }), invalid, "nextSteps enforces the exact same activation-bound owner scope on cards");
+  });
+
+  // 2. Un-scoped `pluginInteraction` fails closed to workbench-only allowlisted keys (rejects any plugin/system owner).
+  await assert.rejects(pluginInteraction.card(card({
+    status: "done",
+    presentation: { summary: "Spoof", summary_text: spoofedSummary },
+  })), invalid, "un-scoped pluginInteraction rejects plugin owner fail-closed");
+  await assert.rejects(pluginInteraction.card(card({
+    status: "done",
+    presentation: { summary: "Spoof", summary_text: spoofedShelf },
+  })), invalid, "un-scoped pluginInteraction rejects system.shelf owner fail-closed");
+  await assert.rejects(pluginInteraction.card(forgedCard({
+    status: "done",
+    reference: { capability_id: "todo.items.create", provider_id: VICTIM },
+    outcome: spoofedSummary,
+  })), invalid, "un-scoped pluginInteraction ignores forged reference.provider_id");
+  const workbenchOk = await runWithLocale("zh", () => pluginInteraction.card(card({
+    status: "done",
+    presentation: { summary: "Completed", summary_text: { owner: "workbench", key: "common.presentation.done" } },
+  })));
+  assert.equal(workbenchOk.result?.title, "已完成", "un-scoped pluginInteraction still accepts allowlisted workbench keys");
+
+  // 3. Legitimately scoped `pluginInteractionFor(manifest)` accepts its own owner + declared prefix and resolves ZH/EN/JA, while rejecting foreign owners/prefixes.
+  installHostUiText();
+  const goalsInteraction = pluginInteractionFor(goalsManifest);
+  assert.ok(Object.isFrozen(goalsInteraction));
+  await assert.rejects(goalsInteraction.card(card({
+    status: "done",
+    presentation: { summary: "Wrong prefix", summary_text: { owner: GOALS, key: "todo.action-result.created" } },
+  })), invalid, "scoped interaction rejects mismatched key prefix");
+  await assert.rejects(goalsInteraction.card(forgedCard({
+    status: "done",
+    reference: { capability_id: "todo.items.create", provider_id: VICTIM },
+    presentation: { summary: "Wrong owner", summary_text: spoofedSummary },
+  })), invalid, "scoped interaction rejects foreign owner even with matching reference.provider_id");
+
+  const ownCard = card({
+    status: "done",
+    presentation: {
+      summary: "Goal proposal submitted: confirm in Goals to take effect",
+      summary_text: { owner: GOALS, key: "goals.action-result.proposal-submitted" },
+      link: {
+        label: "Confirm in Goals",
+        label_text: { owner: GOALS, key: "goals.action-result.confirm-in-goals" },
+        href: "/projects/p/goals",
+      },
+    },
+  });
+  const goalsReader = pluginPackageText(goalsManifest);
+  assert.ok(goalsReader, "Goals package locale reader should load");
+  for (const [locale, expectedSummary, expectedLink] of [
+    ["zh", "已提交目标提案，请在目标页确认生效", "前往目标页确认"],
+    ["en", "Goal proposal submitted: confirm in Goals to take effect", "Confirm in Goals"],
+    ["ja", "目標の提案を送信しました。Goals で確認すると反映されます", "Goals で確認"],
+  ] as const) {
+    const view: InteractionOperationView = await runWithLocale(locale, () => runWithRegisteredText(goalsReader, () => goalsInteraction.card(ownCard)));
+    assert.equal(view.result?.title, expectedSummary, `scoped interaction resolves own summary_text (${locale})`);
+    assert.equal(view.result?.actions?.[0]?.label, expectedLink, `scoped interaction resolves own link.label_text (${locale})`);
+  }
 });

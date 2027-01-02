@@ -29,7 +29,7 @@ test("off the Shelf the Assistant gets the file itself, a picture among them, an
   assert.deepEqual(s.opened, []);
   const nobody = setup(t, { shelf: all, box: false });
   await messageBox(lying(plan), nobody.ports).put();
-  assert.deepEqual([nobody.said, nobody.refused], [[], ["desktop-shelf.no-message-box"]]);
+  assert.deepEqual([nobody.said, nobody.refused], [[], ["carry.no-message-box"]]);
 });
 
 test("the Assistant is told that what the Shelf reads as text is text: a name without an ending says nothing", async t => {

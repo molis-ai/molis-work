@@ -2,7 +2,7 @@ import ts from "typescript";
 import type { UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  inspectLocaleSet, pluginLocaleFilePath, pluginLocaleReader, SHARED_OWNER, STABLE_KEY,
+  inspectLocaleSet, localeMessageArguments, pluginLocaleFilePath, pluginLocaleReader, SHARED_OWNER, STABLE_KEY,
   type LocaleSetProblem, type PluginLocaleManifest, type PluginLocaleReader,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkUndeclaredPacks, declarationReader, declaredOwners, mentionManifest, readMessages, type PackDefinition } from "./repository.js";
@@ -11,8 +11,21 @@ import { collectRaiserNames, isSourceFile, ownerOf, scanSources, sourceOf, unwra
 export { scanFile, isSourceDirectory, isSourceFile, withoutComments } from "./scan.js";
 
 export interface TranslationSnapshot { readonly files: readonly string[]; read(file: string): string | null }
+/** Call-site placeholder arguments observed by the AST scanner for a resolved translation lookup. */
+export type TranslationCallArgs =
+  | { readonly kind: "none" }
+  | { readonly kind: "known"; readonly names: readonly string[] }
+  | { readonly kind: "dynamic" };
 /** A `t` / `say` call whose key the scanner resolved. */
-export interface TranslationCall { readonly file: string; readonly line: number; readonly key: string; readonly inferred: boolean; readonly callee: string; readonly embedded: boolean }
+export interface TranslationCall {
+  readonly file: string;
+  readonly line: number;
+  readonly key: string;
+  readonly inferred: boolean;
+  readonly callee: string;
+  readonly embedded: boolean;
+  readonly args?: TranslationCallArgs;
+}
 /** A call whose key is chosen at run time; `prefix` is what the scanner could still read of it. */
 export interface DynamicTranslationCall { readonly file: string; readonly line: number; readonly callee: string; readonly prefix?: string; readonly embedded: boolean }
 export interface TranslationFileScan {
@@ -200,6 +213,7 @@ function applyCrossOwnerTracker(snapshot: TranslationSnapshot, issues: Translati
 function checkCall(
   call: TranslationCall,
   words: Map<string, string>,
+  wordArgs: Map<string, readonly string[]>,
   prefixes: Map<string, string>,
   catalogPrefixes: ReadonlySet<string>,
   plugin?: PluginScope,
@@ -224,6 +238,18 @@ function checkCall(
     }
   }
   if (!words.has(key)) return issue("ui.locale_missing_key", `no registered default word for ${key}`, "Add the word in each declared language.");
+  const required = wordArgs.get(key);
+  if (required?.length && call.args && call.args.kind !== "dynamic") {
+    const present = call.args.kind === "known" ? new Set(call.args.names) : new Set<string>();
+    const missing = required.filter(name => !present.has(name));
+    if (missing.length) {
+      return issue(
+        "ui.locale_missing_args",
+        `${callee}("${key}") omits required placeholder argument${missing.length === 1 ? "" : "s"}: ${missing.map(name => `{${name}}`).join(", ")}`,
+        `Pass ${missing.join(", ")} in the arguments object instead of interpolating the returned string.`,
+      );
+    }
+  }
 }
 
 function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin?: PluginScope) {
@@ -235,7 +261,7 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
     directory: "locales", prefix: reader.textOwner.prefix, languages: reader.available, default: reader.default,
     contentPack: declaresOnly(plugin.manifest),
   });
-  const words = new Map<string, string>(), packFiles = new Set<string>(), shown: { file: string; messages: Readonly<Record<string, UiMessage>> }[] = [];
+  const words = new Map<string, string>(), wordArgs = new Map<string, readonly string[]>(), packFiles = new Set<string>(), shown: { file: string; messages: Readonly<Record<string, UiMessage>> }[] = [];
   const issues: TranslationIssue[] = [];
   for (const [name, definition] of owners) {
     const packs = definition.languages.flatMap(tag => {
@@ -254,10 +280,12 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
     // The component board is for whoever builds the product, and shows it as it is before anybody has met their Assistant.
     if (!definition.directory.endsWith("/catalog")) shown.push(...packs.map(pack => ({ file: `${definition.directory}/${pack.locale}.json`, messages: pack.messages })));
     const baseline = packs.find(pack => pack.locale === definition.default);
-    for (const key of Object.keys(baseline?.messages ?? {})) {
+    for (const [key, message] of Object.entries(baseline?.messages ?? {})) {
       if (name === "workbench" && /^workbench\.catalog[.-]/u.test(key)) problems.push(`${definition.directory}: component board key ${key} belongs in locales/catalog`);
       if (words.has(key)) problems.push(`${definition.directory}: duplicate owner of ${key}`);
       words.set(key, definition.prefix);
+      const required = localeMessageArguments(message);
+      if (required.length) wordArgs.set(key, required);
     }
   }
 
@@ -280,7 +308,7 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
     if (definition.directory.startsWith(CATALOG_ROOT)) catalogPrefixes.add(definition.prefix);
   }
   if (!reader?.problems().length) for (const call of calls) {
-    const issue = checkCall(call, words, prefixes, catalogPrefixes, plugin);
+    const issue = checkCall(call, words, wordArgs, prefixes, catalogPrefixes, plugin);
     if (issue) issues.push(issue);
   }
   const finalIssues = plugin ? issues : applyCrossOwnerTracker(snapshot, issues, problems);

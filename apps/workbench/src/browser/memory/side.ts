@@ -94,7 +94,7 @@ async function readWork(id: string): Promise<{ round: NonNullable<Shown["round"]
 
 /** Used in one project and nowhere else, it may be a rule of that project, or a way of working worth a Skill there: either is the person's to write, and starts from these words. */
 const ownProject = ({ spaces }: MemoryBoardRow) => spaces.length === 1 && store.board!.projects.some(one => one.project_id === spaces[0]) ? "/projects/" + encodeURIComponent(spaces[0]) : undefined;
-const unreadHtml = (failure: unknown): string => `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(failure))}</p><div class="memory-actions">${act(say("workbench.memory-page.read-again"), "read-one")}</div>`;
+const unreadHtml = (_failure: unknown): string => `<p class="memory-hint" role="alert" data-memory-side-error="main"></p><div class="memory-actions">${act(say("workbench.memory-page.read-again"), "read-one")}</div>`;
 
 function whoHtml(board: MemoryBoard, character: { id: string; title: string } | null): string {
   const known = board.characters ?? [], all = [...known, ...(character && !known.some(one => one.id === character.id) ? [character] : [])];
@@ -175,7 +175,7 @@ const renderCategoryMemory = (category: MemoryCategory, kept: (field: string) =>
 /** What is kept of this conversation and given to it. The Assistant's has its switches in its own information; any other has them here. */
 function renderRoundMemory(at: Shown): string {
   const { round, session } = at;
-  if (!round) return `<p class="memory-hint" role="${at.failure ? "alert" : "status"}">${e(at.failure ? molisWorkRequest.text(at.failure) : say("workbench.memory-page.reading"))}</p>`;
+  if (!round) return at.failure ? `<p class="memory-hint" role="alert" data-memory-side-error="main"></p>` : `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>`;
   const { incognito = false, no_earlier = false } = round.conversation ?? {};
   const hint = `<p class="memory-hint">${e(say(no_earlier ? "workbench.memory-page.incognito-all" : incognito ? "workbench.memory-page.incognito-new" : "workbench.memory-page.round-hint"))}</p>`;
   const conversation = !round.conversation || !session || session.kind === "assistant"
@@ -186,14 +186,14 @@ function renderRoundMemory(at: Shown): string {
   const noted: (readonly [string, string])[] = [...round.noted.map(id => [id, ""] as const), ...round.own.map(one => [one.memory_id, one.text] as const)], cards = cardsById(store.board!), { reader } = round;
   const shut = (reader?.closed ?? []).flatMap(id => cards.get(id) ?? []);
   return `${conversation}${group(say("workbench.memory-page.round-used"), [...round.used]) || `<p class="memory-none">${e(say("workbench.memory-page.round-none"))}</p>`}${group(say("workbench.memory-page.round-left"), [...round.left])}${group(say("workbench.memory-page.round-learned"), noted)}
-    ${!noted.length ? "" : at.clearing ? `<div class="memory-said"><span>${e(say("workbench.memory-page.round-forget-sure", { count: noted.length }))}</span><div class="memory-actions">${act(say("workbench.memory-page.round-forget-do"), "forget-round-do", "", { variant: "danger" })}${act(say("workbench.memory-page.erase-not"), "forget-round")}</div></div>` : act(say("workbench.memory-page.round-forget"), "forget-round", "", { variant: "ghost" })}${round.failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(round.failure))}</p>` : ""}
+    ${!noted.length ? "" : at.clearing ? `<div class="memory-said"><span>${e(say("workbench.memory-page.round-forget-sure", { count: noted.length }))}</span><div class="memory-actions">${act(say("workbench.memory-page.round-forget-do"), "forget-round-do", "", { variant: "danger" })}${act(say("workbench.memory-page.erase-not"), "forget-round")}</div></div>` : act(say("workbench.memory-page.round-forget"), "forget-round", "", { variant: "ghost" })}${round.failure ? `<p class="memory-hint" role="alert" data-memory-side-error="round"></p>` : ""}
     ${reader && shut.length ? heading(say("workbench.memory-page.round-shut")) + shut.map(one => `<div class="memory-said"><span>${e(say("workbench.memory-page.shut-to", { card: cardPath(one), name: reader.name }))}</span><footer>${act(say("workbench.memory-page.open-to", { name: reader.name }), "open-to", one.card.card_id)}</footer></div>`).join("") : ""}`;
 }
 
 /** 整理过的: one question first, then what was done without the person, each with its way back. */
 function renderTidiedMemory(board: MemoryBoard, at: Shown): string {
   const { tidied } = at;
-  if (!tidied) return `<p class="memory-hint" role="${at.failure ? "alert" : "status"}">${e(at.failure ? molisWorkRequest.text(at.failure) : say("workbench.memory-page.reading"))}</p>`;
+  if (!tidied) return at.failure ? `<p class="memory-hint" role="alert" data-memory-side-error="main"></p>` : `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>`;
   const ask = board.waiting === null ? `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.asks-unread"))}</p>` : askHtml(board, board.waiting) || pairHtml(tidied.pairs) || `<p class="memory-hint">${e(say("workbench.memory-page.tidied-nothing"))}</p>`;
   return `${ask}${tidied.changes.length ? heading(say("workbench.memory-page.tidied-done")) + `<ul class="memory-dids" role="list">${tidied.changes.map(didHtml).join("")}</ul>` : ""}
     <p class="memory-hint memory-foot">${e([say("workbench.memory-page.tidied-foot"), tidied.last_upkeep ? say("workbench.memory-page.tidied-last", { date: shortDay(tidied.last_upkeep.at) }) : "", tidied.asked?.calls ? say("workbench.memory-page.tidied-asked", { count: tidied.asked.calls }) : "",
@@ -405,6 +405,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     const guide = row && !shown.erasing && !store.leaving(row.memory_id) && !isOver(row) && ownProject(row)
       ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost", icon: "edit" }) + (row.kind === "experience" || row.pattern ? act(say("workbench.memory-page.to-skill"), "to-skill", "", { variant: "ghost", icon: "sparkles" }) : "") : "";
     root.innerHTML = `<div class="memory-side__body">${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}${guide}</div></div>`;
+    const mainErr = root.querySelector<HTMLElement>('[data-memory-side-error="main"]');
+    if (mainErr && shown.failure) molisWorkRequest.show(mainErr, shown.failure);
+    const roundErr = root.querySelector<HTMLElement>('[data-memory-side-error="round"]');
+    if (roundErr && shown.round?.failure) molisWorkRequest.show(roundErr, shown.round.failure);
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && row) places.replaceWith(spacesPicker({ value: row.spaces, projects: store.board!.projects, choose: spaces => {
       store.patch(row.memory_id, { spaces });

@@ -93,14 +93,14 @@ export function codingGoalVersionLabel(value: { agreement_version: number }, rea
  * (`coding.composer.*` in messages.ts); `{name}` and the like stay in them for the composer to fill. Send and 补充 are the plain
  * Enter (user 2026-12-03); 下一轮再做 is ⌘⇧↵ on a Mac and Ctrl+Shift+↵ elsewhere.
  */
-export function codingComposerLabels(readText: (key: string) => string, mac: boolean): MwComposerAiLabels {
+export function codingComposerLabels(readText: (key: string, vars?: Record<string, string | number>) => string, mac: boolean): MwComposerAiLabels {
   const keys = (text: string) => mac ? text : text.replace("⌘⇧↵", "Ctrl+Shift+↵");
   return {
     input: readText("coding.composer.task-label"), send: readText("coding.composer.send"), sendTitle: keys(readText("coding.composer.send-title")), add: readText("coding.attach.title"),
     more: readText("coding.composer.more"), files: readText("coding.composer.files"), filesHint: readText("coding.composer.files-hint"), dropRefused: readText("coding.composer.drop-refused"),
-    commands: readText("coding.slash.label"), adding: readText("coding.composer.adding"), searching: readText("coding.composer.searching"), nothing: readText("coding.composer.nothing"), unavailable: readText("coding.composer.unavailable"),
-    reading: readText("coding.composer.reading"), remove: readText("coding.composer.remove"), retryFile: readText("coding.composer.retry-file"), blocked: readText("coding.composer.blocked"),
-    restored: readText("coding.composer.restored"), clear: readText("coding.composer.clear"), unsaved: readText("coding.composer.draft-unsaved-short"),
+    commands: readText("coding.slash.label"), adding: readText("coding.composer.adding"), searching: readText("coding.composer.searching"), nothing: readText("coding.composer.nothing"), unavailable: readText("coding.composer.unavailable", { name: "{name}" }),
+    reading: readText("coding.composer.reading"), remove: readText("coding.composer.remove", { name: "{name}" }), retryFile: readText("coding.composer.retry-file", { name: "{name}" }), blocked: readText("coding.composer.blocked"),
+    restored: readText("coding.composer.restored", { time: "{time}" }), clear: readText("coding.composer.clear"), unsaved: readText("coding.composer.draft-unsaved-short"),
     notice: readText("coding.composer.notice"),
     sending: readText("coding.composer.sending-caption"), sendingText: readText("coding.composer.sending"), failed: readText("coding.composer.failed"), retry: readText("coding.composer.retry"),
     unknown: readText("coding.composer.unknown"), unknownText: readText("coding.composer.unknown-text"), check: readText("coding.composer.check"), notSent: readText("coding.composer.not-sent"),

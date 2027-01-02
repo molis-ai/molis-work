@@ -21,6 +21,8 @@ export interface CodingRound {
     readonly reask?: ReaskRef;
     /** Which original turn to read. A call narrows this to one earlier command. */
     readonly read_check?: { readonly run_id: string; readonly call_id?: string };
+    /** Whether this round was opened from the page's task-board / outcome-answer continue button. */
+    readonly board_go_on?: "board" | "answered";
     /** The round went on from where this earlier round of its session stopped (`resume: "from-stop"`); a repeat does the same. */
     readonly resume_from?: string;
     readonly images?: readonly AgentImageMaterial[];

@@ -71,7 +71,7 @@ test("the execution report says of the person's checks what the conversation say
     for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /「类型检查」未通过/); assert.doesNotMatch(failed, /未记录验证命令/); }
     assert.match(said([], [], { unseen: 2 }), /仓库中有 2 项检查未运行 · 本轮执行时还未启用/);
     const theirs = said([], [], {}, [{ session_id: "c", run: { activity: [{ call_id: "x", name: "write", activity_kind: "file-change", state: "completed", target: "b.ts" }, { call_id: "y", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1 }] } }]);
-    assert.match(theirs, /pnpm test · 未通过 · 退出码 1 · 子任务跑的/, "the report has what the page has");
+    assert.match(theirs, /pnpm test · 未通过 · 退出码 1 · 由子任务运行/, "the report has what the page has");
     assert.match(theirs, /本轮记录了 2 个写入文件：a\.ts、b\.ts（子任务写的）/); assert.match(theirs, /本轮记录了 2 个改动文件/);
     assert.match(theirs, /首次改动后的检查摘要/);
     const again = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [], run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [{ call_id: "t", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1, summary: "", at: null }], awaiting_input: [], command_outputs: [],

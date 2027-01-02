@@ -87,7 +87,7 @@
   "GET /__ui/catalog (page)": {
     "status": 404,
     "type": "text/plain",
-    "text": "Not found"
+    "text": "找不到这项内容，可能已被删除或移动。"
   },
   "GET /api/agent-definitions/": {
     "status": 400,
@@ -989,7 +989,7 @@
   "GET <missing>/ (page)": {
     "status": 404,
     "type": "text/plain",
-    "text": "Molis Work 项目数据库不存在（<home>/projects/<missing>/molis-work.db）"
+    "text": "找不到这个项目的数据文件。请先在工作台创建项目，或运行 molis-work projects create。\n"
   },
   "GET /projects/personal/health": {
     "status": 200,

@@ -41,7 +41,7 @@
     "notes.status.blank": "空白",
     "notes.clear.summary": "清空 {count} 张示例便笺",
     "notes.note.title": "示例便笺 {number}",
-    "notes.list.empty": "还没有示例便笺，请先在主视图新建一张。",
+    "notes.list.empty": "还没有示例便笺，可在主视图新建一张。",
     "notes.checklist.title": "便笺清单",
     "notes.checklist.pending": "只看待处理",
     "notes.checklist.done": "便笺已全部处理。",
@@ -60,7 +60,7 @@
     "notes.error.greeting-invalid": "请输入不超过 {limit} 个字符的问候语。",
     "notes.main.title": "本地插件样例",
     "notes.permission.artifact-read.reason": "读取先前保存的示例结果版本",
-    "notes.permission.artifact-write.reason": "将示例结果保存到成果",
+    "notes.permission.artifact-write.reason": "将示例结果保存到成果库",
     "notes.permission.storage-private.reason": "在本地保存这个示例插件的计数数据",
     "notes.action.helper-run.title": "请便笺助手撰写便笺",
     "notes.action.helper-run.description": "让示例便笺助手按你的要求撰写一张便笺。",
@@ -99,7 +99,7 @@
     "notes.helper.talk-title": "便笺对话",
     "notes.helper.conversations": "便笺助手的对话",
     "notes.helper.none": "还没有向便笺助手发起对话。",
-    "notes.helper.incomplete": "部分对话未能加载。",
+    "notes.helper.incomplete": "部分对话无法加载。",
     "notes.helper.state.idle": "未开始",
     "notes.helper.state.running": "处理中",
     "notes.helper.state.waiting": "等待结果",
@@ -107,6 +107,14 @@
     "notes.helper.state.ended": "已结束",
     "notes.helper.state.needs-check": "待你确认",
     "notes.helper.state.unreadable": "无法读取",
-    "notes.helper.row": "{title} · {state}"
+    "notes.helper.row": "{title} · {state}",
+    "notes.main.summary": "用于演示动作、视图、设置、提醒与 AI 助理的示例便笺插件。",
+    "notes.connection.title": "便笺",
+    "notes.connection.summary": "本地便笺",
+    "notes.connection.capability.read": "读取已保存的便笺",
+    "notes.artifact.result": "示例结果",
+    "notes.skill.short-note.name": "简短便笺",
+    "notes.skill.short-note.description": "撰写或整理供日后快速查阅的简短便笺。",
+    "notes.action-result.sample-saved": "示例结果已保存"
   }
 }

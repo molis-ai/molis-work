@@ -1,4 +1,4 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatMessage, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagesBody } from "./contract.js";
 import { dataPicture, isPictureRef } from "./picture-refs.js";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
@@ -11,7 +11,7 @@ import type { DOMOutputSpec, Node } from "prosemirror-model";
 export function readPagesText(key: string | undefined, fallback: string, args?: Record<string, string | number>): string {
   const resolved = key ? tryUiText(key, args) : undefined;
   if (resolved !== undefined) return resolved;
-  return args ? fallback.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => (name in args ? String(args[name]) : match)) : fallback;
+  return args ? formatMessage(fallback, textArgs(args)) : fallback;
 }
 
 /** The body of a new, empty document. Kept apart from `document.ts`, which raises errors: the editor's browser bundle imports this one. */
@@ -115,7 +115,7 @@ export function calloutIconFor(icon: unknown, tone: unknown): string {
 
 /** Languages a code block may declare. A curated set keeps the editor bundle honest. */
 export const PAGES_CODE_LANGUAGES = [
-  { id: "", label: "纯文本", textKey: "pages.editor.plain-text" },
+  { id: "", textKey: "pages.editor.plain-text" },
   { id: "bash", label: "Shell" },
   { id: "css", label: "CSS" },
   { id: "go", label: "Go" },
@@ -153,18 +153,18 @@ export function safePagesLanguage(value: unknown): string {
 }
 
 function taskStatusText(status: string): string {
-  if (status === "doing") return readPagesText("pages.editor.doing", "进行中");
-  if (status === "done") return readPagesText("pages.editor.done", "已完成");
-  return readPagesText("pages.editor.todo", "待办");
+  if (status === "doing") return readPagesText("pages.editor.doing", "In progress");
+  if (status === "done") return readPagesText("pages.editor.done", "Done");
+  return readPagesText("pages.editor.todo", "To do");
 }
 
 /** The visible facts of an atomic card also belong in portable text and static HTML. */
 export function cardText(node: Node): string[] {
-  if (node.type.name === "page_ref") return [String(node.attrs.title || readPagesText("pages.editor.page-mention", "文档引用"))];
-  if (node.type.name === "task_card") return [String(node.attrs.title || readPagesText("pages.editor.task", "任务")),
+  if (node.type.name === "page_ref") return [String(node.attrs.title || readPagesText("pages.editor.page-mention", "Document reference"))];
+  if (node.type.name === "task_card") return [String(node.attrs.title || readPagesText("pages.editor.task", "Task")),
     [taskStatusText(String(node.attrs.status)), String(node.attrs.due || "")].filter(Boolean).join(" · "),
     String(node.attrs.description || "")].filter(Boolean);
-  if (node.type.name === "event_card") return [String(node.attrs.title || readPagesText("pages.editor.event", "日程")), String(node.attrs.at || readPagesText("pages.editor.no-date", "没有日期"))];
+  if (node.type.name === "event_card") return [String(node.attrs.title || readPagesText("pages.editor.event", "Event")), String(node.attrs.at || readPagesText("pages.editor.no-date", "No date"))];
   return [];
 }
 
@@ -173,7 +173,7 @@ export function datedCards(doc: Node): string[] {
   const dated: string[] = [];
   doc.descendants(node => {
     const at = node.type.name === "task_card" ? node.attrs.due : node.type.name === "event_card" ? node.attrs.at : "";
-    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || readPagesText("pages.editor.event", "日程"))}`);
+    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || readPagesText("pages.editor.event", "Event"))}`);
   });
   return dated;
 }
@@ -280,22 +280,22 @@ export function safePagesHref(value: unknown): string {
 
 export const PAGES_AI_STYLES = ["concise", "expand", "formal", "casual"] as const;
 export const PAGES_AI_COMMANDS = [
-  { id: "translate", label: "翻译" },
-  { id: "rewrite", label: "改写", styles: PAGES_AI_STYLES },
-  { id: "expand", label: "扩写" },
-  { id: "continue", label: "续写" },
-  { id: "outline", label: "大纲" },
-  { id: "summarize", label: "总结" },
-  { id: "explain", label: "解释" },
-  { id: "bullets", label: "要点" },
-  { id: "actions", label: "行动项" },
-  { id: "reader", label: "读者视角" },
-  { id: "coach", label: "写作教练" },
-  { id: "counter", label: "提出反例与反驳" },
-  { id: "compare", label: "比较异同（相同点、不同点、冲突）" },
-  { id: "merge", label: "合并成一段连贯的文字" },
-  { id: "translate_new", label: "整篇翻译成新文档" },
-  { id: "proofread", label: "全文校对" },
+  { id: "translate" },
+  { id: "rewrite", styles: PAGES_AI_STYLES },
+  { id: "expand" },
+  { id: "continue" },
+  { id: "outline" },
+  { id: "summarize" },
+  { id: "explain" },
+  { id: "bullets" },
+  { id: "actions" },
+  { id: "reader" },
+  { id: "coach" },
+  { id: "counter" },
+  { id: "compare" },
+  { id: "merge" },
+  { id: "translate_new" },
+  { id: "proofread" },
 ] as const;
 
 export interface PagesAiResult {

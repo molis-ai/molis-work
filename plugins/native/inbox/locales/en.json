@@ -21,7 +21,7 @@
     "inbox.error.material-changed": "The material or its source changed. Refresh and try again.",
     "inbox.error.instructions-required": "Choose a preset or describe how to organize the document.",
     "inbox.error.request-changed": "The selected materials, title, or instructions changed. Generate the document again.",
-    "inbox.error.rule-required": "Choose an available rule for suggesting next steps.",
+    "inbox.error.rule-required": "Choose an available judgment rule.",
     "inbox.error.rule-changed": "The rule was disabled or replaced during evaluation, so the result wasn’t used.",
     "inbox.judgment.capability-bound": "Judgment rule set",
     "inbox.judgment.rule-unbound": "No judgment rule set",
@@ -39,13 +39,13 @@
     "inbox.client.resume-materials": {
       "plural_arg": "count",
       "forms": {
-        "one": "Continue editing the draft with {count} source",
-        "other": "Continue editing the draft with {count} sources"
+        "one": "Continue editing the draft with {count} material",
+        "other": "Continue editing the draft with {count} materials"
       }
     },
     "inbox.client.return-material": "Return to material: {title}",
-    "inbox.client.saved-pages-original-inbox-items-still-await-review": "Saved to Pages. The original Inbox items still wait for your decision.",
-    "inbox.client.select-least-one-material": "Select at least one source item",
+    "inbox.client.saved-pages-original-inbox-items-still-await-review": "Saved to Pages. The original Inbox items remain open.",
+    "inbox.client.select-least-one-material": "Select at least one material",
     "inbox.client.suggestions-updated-review-each-item-choose-its-next": "Suggestions updated. Review each item and choose its next step.",
     "inbox.client.working": "Working",
     "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author": "Write a concise synthesis of the selected materials. Separate facts, author claims, inferences, and open questions. Cite material numbers for major conclusions, preserve disagreements, and don’t repeat the title.",
@@ -87,7 +87,7 @@
     "inbox.ui.handling-task-configuration": "Open source settings",
     "inbox.ui.ignore": "Ignore",
     "inbox.ui.instructions": "Instructions",
-    "inbox.ui.judgment-incomplete-review-manually-retry": "Couldn’t finish evaluating. Review manually or try again.",
+    "inbox.ui.judgment-incomplete-review-manually-retry": "Couldn’t finish evaluating. Review manually or evaluate again.",
     "inbox.ui.make-todo": "Create a to-do",
     "inbox.ui.mark-handled": "Mark as handled",
     "inbox.ui.no-rule-selected": "No judgment rule set",
@@ -100,21 +100,21 @@
     "inbox.ui.other-source": "Other source",
     "inbox.ui.processed-result": "Outcome",
     "inbox.ui.reopen": "Reopen",
-    "inbox.ui.select-original-materials-inbox-add-instructions-then-continue": "Select original materials from Inbox, add instructions, then keep editing in Pages.",
+    "inbox.ui.select-original-materials-inbox-add-instructions-then-continue": "Select original materials from Inbox and add instructions. Once generated, you can keep editing in Pages.",
     "inbox.ui.selected-materials": "Selected materials",
     "inbox.ui.source-source-needs-attention": "Source “{source}” needs attention",
     "inbox.ui.suggested-action-choose-whether-proceed": "Suggested: {action}. You choose whether to proceed.",
     "inbox.ui.suggested-next-step": "Suggested next step",
     "inbox.ui.verify-first": "Create verification checklist",
     "inbox.ui.view-original-message": "Open original message",
-    "inbox.ui.write-materials-pages": "Draft in Pages from materials",
+    "inbox.ui.write-materials-pages": "Draft from materials in Pages",
     "inbox.ui.new-from-sentence": "Add a note to Inbox",
     "inbox.presentation.artifact_out_failed": "Failed to save to Artifacts",
     "inbox.presentation.empty": "No pending items",
     "inbox.presentation.goal_decision": "Goal decision pending",
     "inbox.presentation.judgment": "Next step suggested",
     "inbox.presentation.manual": "Added manually",
-    "inbox.presentation.source_fault": "Source problem",
+    "inbox.presentation.source_fault": "Source issue",
     "inbox.presentation.source_rule": "Added by a source rule",
     "inbox.presentation.summary": "Recently updated pending items",
     "inbox.read-group.inbox.description": "Items waiting in Inbox and their contents",
@@ -166,12 +166,12 @@
     "inbox.actions.judgment-read.description": "View the configured rule and other rules you can choose.",
     "inbox.actions.judgment-recommendations.title": "Current next-step suggestions",
     "inbox.actions.judgment-recommendations.description": "Lists a page of suggestions for the current items under the rule in use. Ones based on an earlier version say so. Older records stay in history.",
-    "inbox.actions.judgment-write.title": "Set next-step rule",
+    "inbox.actions.judgment-write.title": "Set next-step judgment rule",
     "inbox.actions.judgment-write.description": "Choose a judgment rule or leave the field blank to remove the current rule from Inbox.",
-    "inbox.actions.judgment-slots.title": "View the current Inbox rule",
+    "inbox.actions.judgment-slots.title": "View current Inbox judgment rule",
     "inbox.actions.judgment-slots.description": "See which judgment rule Inbox uses in this project.",
-    "inbox.actions.judgment-slots-change.title": "Change the Inbox rule",
-    "inbox.actions.judgment-slots-change.description": "Use a rule to recommend Inbox next steps, or stop using one. Existing items aren’t judged again.",
+    "inbox.actions.judgment-slots-change.title": "Change Inbox judgment rule",
+    "inbox.actions.judgment-slots-change.description": "Use a judgment rule to recommend Inbox next steps, or stop using one. Existing items aren’t evaluated again.",
     "inbox.actions.judgment-evaluate.title": "Evaluate next step",
     "inbox.actions.judgment-evaluate.description": "Runs the configured rule on the selected items and saves the suggestions.",
     "inbox.actions.presentation-values.title": "Inbox item display fields",
@@ -263,15 +263,15 @@
     "inbox.batch.select": "Select",
     "inbox.batch.cancel": "Cancel selection",
     "inbox.batch.all": "Select all",
-    "inbox.batch.clear": "Clear",
+    "inbox.batch.clear": "Clear selection",
     "inbox.pager.previous": "Previous item",
     "inbox.pager.next": "Next item",
     "inbox.pager.position": "Item {index} of {total}",
     "inbox.note.partial": {
       "plural_arg": "count",
       "forms": {
-        "one": "{done}. {count} more couldn’t be updated: {reason}",
-        "other": "{done}. {count} more couldn’t be updated: {reason}"
+        "one": "{done}. {count} more item couldn’t be updated: {reason}",
+        "other": "{done}. {count} more items couldn’t be updated: {reason}"
       }
     },
     "inbox.search.item-title": "Inbox item",
@@ -284,6 +284,8 @@
     "inbox.ui.original-actions": "Show original message",
     "inbox.ui.collapse-original": "Hide original message",
     "inbox.ui.open-in-plugin": "Open in {plugin}",
-    "inbox.ui.open-todo": "View created to-do"
+    "inbox.ui.open-todo": "View created to-do",
+    "inbox.client.list-refresh-failed-with-reason": "Couldn’t refresh the list (your input has been kept): {reason}",
+    "inbox.action-result.added": "Added to Inbox"
   }
 }

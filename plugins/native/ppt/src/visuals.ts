@@ -47,6 +47,10 @@ export interface ChartWords {
   readonly blank: string;
   /** What is counted when no column is added up. */
   readonly rows: string;
+  /** Locale-aware list joiner for accessible chart summaries. */
+  list?(items: readonly string[]): string;
+  /** Combines a chart title with its formatted point list. */
+  summary?(title: string, items: string): string;
 }
 
 export const chartFigure = (value: string | null, { locale }: ChartWords): string =>
@@ -56,8 +60,13 @@ export const chartLabel = (point: PptChartPoint, words: ChartWords): string => p
 /** What the bars measure and what they come to: 「人数 · 206」. */
 export const chartMeasure = (chart: PptChart, words: ChartWords): string => [chart.source.value?.title ?? words.rows, chartFigure(chart.total, words)].filter(Boolean).join(" · ");
 /** The whole chart in words, for a reader who does not see it. */
-export const chartSentence = (chart: PptChart, words: ChartWords): string =>
-  `${chart.title.trim() ? `${chart.title}: ` : ""}${chart.points.map(point => `${chartLabel(point, words)} ${chartFigure(point.value, words)}`).join(", ")}`;
+export const chartSentence = (chart: PptChart, words: ChartWords): string => {
+  const parts = chart.points.map(point => `${chartLabel(point, words)} ${chartFigure(point.value, words)}`);
+  const listed = words.list ? words.list(parts) : new Intl.ListFormat(words.locale).format(parts);
+  const title = chart.title.trim();
+  if (!title) return listed;
+  return words.summary ? words.summary(title, listed) : `${title}: ${listed}`;
+};
 
 /** About how wide a text is: a full-width character takes one em, any other a little over half. */
 const widthOf = (text: string, size: number): number => [...text].reduce((sum, character) => sum + (character.codePointAt(0)! >= 0x2e80 ? 1 : .58), 0) * size;

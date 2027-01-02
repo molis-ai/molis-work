@@ -177,7 +177,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       await showEntry(id, entry, latest);
       tell(id, { type: "review-shown", id, nonce: latest.nonce });
     } catch (error) {
-      tell(id, { type: "review-shown", id, nonce: message.nonce, error: error instanceof Error ? error.message : "Review view unavailable" });
+      tell(id, { type: "review-shown", id, nonce: message.nonce, error: molisWorkRequest.text(error, globalThis.t.text("common.error.unavailable")) });
     }
   };
   return Object.assign(receive, { sync, /** The page is up, with the places it keeps from the start. */ ready() { ready = true; void head(); } });

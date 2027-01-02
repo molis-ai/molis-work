@@ -36,7 +36,7 @@
     "proactive-help.skill.simpler-way.name": "改进重复问题",
     "proactive-help.skill.simpler-way.description": "同一类问题反复出现时，找出背后的共同原因，并提出一项可根除它的改进建议。",
     "proactive-help.skill.simpler-way.when-to-use": "进行中的工作里，同一类返工、等待或绕路至少已出现三次时。",
-    "proactive-help.skill.simpler-way.when-not-to-use": "偶发的一次性困难，或纯属个人偏好的做法差异。",
+    "proactive-help.skill.simpler-way.when-not-to-use": "偶发的一次性困难，或纯属个人习惯的做事方式差异。",
     "proactive-help.skill.let-tools-do-it.name": "自动化重复步骤",
     "proactive-help.skill.let-tools-do-it.description": "当你多次手动执行相同步骤时，为你起草可直接启用的工作流、定时任务或技能方案，由你决定是否启用。",
     "proactive-help.skill.let-tools-do-it.when-to-use": "连续多日手动执行相同的几个步骤，或反复用相似的说法提出同一类请求时。",

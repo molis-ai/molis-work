@@ -45,7 +45,12 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
   async function asked<T>(ask: () => Promise<T>, then: (value: T) => void) {
     const mine = ++turn;
     try { const value = await ask(); if (mine === turn) then(value); }
-    catch (error) { if (mine === turn) failed(error instanceof Error && error.message ? error.message : t.text("common.error.unavailable")); }
+    catch (error) {
+      if (mine !== turn) return;
+      const fallback = t.text("common.error.unavailable");
+      const text = (globalThis as { molisWorkRequest?: { text?: (err: unknown, fallback?: string) => string } }).molisWorkRequest?.text?.(error, fallback) || fallback;
+      failed(text);
+    }
   }
   const unavailable = (now: VoiceSettings) => { if (!now.availability.available) card({ kind: "unavailable", problem: now.availability.problem, services: now.services.length, device: now.device }); };
 

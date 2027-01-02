@@ -74,8 +74,8 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
     taxonomy: {
       scenes: { values: scenes.map(id => ({ id, label: id })) },
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
-      lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
-        { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
+      lifecycles: { values: [{ id: "long-term", label: "long-term", retention: "persistent" },
+        { id: "short-term", label: "short-term", retention: "expiry" }, { id: "session", label: "session", retention: "session" }] },
       extra: [MEMORY_MAY_CHANGE, MEMORY_ALWAYS, MEMORY_LAYER],
     },
     // The runtime takes the narrower of the two, and gives a whole round no more than this one.

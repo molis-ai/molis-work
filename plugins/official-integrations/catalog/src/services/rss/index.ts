@@ -19,7 +19,7 @@ export const rssIntegrationManifest = {
   plugin_uuid: "92a2b080-d770-485a-b695-0bac9e9c0c46",
   name: "RSS",
   name_text: { key: "rss.directory.name" },
-  summary: "读取你订阅的公开 RSS 与 Atom 源更新。",
+  summary: "Read updates from public RSS and Atom feeds you subscribe to.",
   summary_text: { key: "rss.directory.summary" },
   publisher: { publisher_id: "io.adeptify" },
   connection_services: [{
@@ -43,9 +43,9 @@ export const rssIntegrationManifest = {
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
-    { permission: "materials:fetch", reason: "读取公开视频字幕和笔记中的图片", reason_text: { key: "rss.permission.pages.reason" } },
-    { permission: "materials:read", reason: "从公开笔记中的图片提取文字", reason_text: { key: "rss.permission.images.reason" } },
-    { permission: "sources:pull_public_feed", reason: "读取你选择的公开 RSS 订阅地址", reason_text: { key: "rss.permission.network.reason" } },
+    { permission: "materials:fetch", reason: "Read public video subtitles and the titles, text, topics, and images of public posts", reason_text: { key: "rss.permission.pages.reason" } },
+    { permission: "materials:read", reason: "Extract text from images in public posts", reason_text: { key: "rss.permission.images.reason" } },
+    { permission: "sources:pull_public_feed", reason: "Read the public RSS and Atom feeds you subscribe to", reason_text: { key: "rss.permission.network.reason" } },
   ],
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },

@@ -23,8 +23,11 @@ export function updateConnectionProgress(progress: HTMLElement, to: { readonly a
     li.classList.toggle("is-done", done || index < at);
     if (!done && index === at) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
   });
-  const values: Record<string, string> = { n: String(at + 1), total: String(steps.length), step: steps[at] ?? "" };
-  line.textContent = (progress.dataset.caption ?? "").replace(/\{(n|total|step)\}/g, (_, key: string) => values[key] ?? "");
+  line.textContent = globalThis.t.text("workbench.service-connection-parts.step-n-total-step", {
+    n: at + 1,
+    total: steps.length,
+    step: steps[at] ?? "",
+  });
   const word = words[to.state];
   if (word) {
     const tag = document.createElement("span");

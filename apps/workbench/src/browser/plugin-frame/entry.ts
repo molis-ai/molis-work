@@ -46,7 +46,7 @@ export function startFrame(ui: FrameUi) {
       if (event.data?.type !== "molis:plugin-connect" || event.data.config?.origin !== parentOrigin || event.ports.length !== 1) return;
       hello.port1.close();
       const port = event.ports[0]!;
-      void startChild(port, event.data.config).catch((error) => port.postMessage({ type: "failed", message: String(error.message) }));
+      void startChild(port, event.data.config).catch((error) => port.postMessage({ type: "failed", message: globalThis.molisWorkRequest?.text(error, globalThis.t?.text("common.error.unavailable")) ?? globalThis.t?.text("common.error.unavailable") ?? "" }));
     };
     hello.port1.addEventListener("message", connect);
     hello.port1.start();

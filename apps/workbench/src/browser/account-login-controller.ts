@@ -256,7 +256,14 @@ export function mountAccount(client: AccountClient, trigger: HTMLElement, onClos
     if (error) message.prepend(mark("circle-alert"));
   };
   const fail = (error: unknown) => {
-    const issue = loginError(error); say(issue.text, true);
+    const issue = loginError(error);
+    const shown = Object.assign(new Error(issue.text), {
+      callId: (error as { callId?: string | null } | null)?.callId ?? null,
+      recovery: (error as { recovery?: unknown } | null)?.recovery ?? null,
+    });
+    message.toggleAttribute("data-error", true);
+    molisWorkRequest.show(message, shown, issue.text);
+    message.prepend(mark("circle-alert"));
     if (issue.wait) state.retryAt = Date.now() + issue.wait * 1000;
     if (issue.code === "INVALID_CREDENTIALS" || issue.code === "INVALID_CODE" || issue.code === "CHALLENGE_EXPIRED") markInvalid(form);
   };

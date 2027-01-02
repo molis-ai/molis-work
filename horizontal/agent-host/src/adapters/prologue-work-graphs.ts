@@ -234,6 +234,19 @@ async function terminalStateOfRun(runtime: Runtime, session: ExactRef<"session">
   return (await opened.replay(terminal)).map(event => event.type).reverse().find(isTerminalEventType);
 }
 
+const TERMINAL_STATE_KEYS: Readonly<Record<TerminalRunState, string>> = {
+  completed: "common.run-state.ended",
+  failed: "common.run-state.failed",
+  cancelled: "common.run-state.stopped",
+  tripped: "common.run-state.stopped",
+};
+
+function turnEndedNote(type: TerminalRunState, reconciled = false): string {
+  const state = tryUiText(TERMINAL_STATE_KEYS[type]) ?? type;
+  const key = reconciled ? "workbench.agent-host.work.turn-ended-reconciled" : "workbench.agent-host.work.turn-ended";
+  return tryUiText(key, { state }) ?? (reconciled ? `This turn ended: ${type} (recorded after restart)` : `This turn ended: ${type}`);
+}
+
 const stoodOn = (step: Node) => step.attempts.some(one => one.state === "running" || one.state === "dispatching");
 
 const nodeIn = (runtime: Runtime, graph: string, id: string) => runtime.boards.get(boardRef(graph)).nodes.find(one => one.id === id);
@@ -294,11 +307,11 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
           // app closed, its project went to sleep, its plugin was updated), it did not get done.
           const stopped = toldToStop((await index.read(last.session.id))?.attempts.find(attempt => attempt.run_id === run.id) ?? {});
           check();
-          await endStep(runtime, { taskboard_id: ref.id, node_id: node.id, note: tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`,
+          await endStep(runtime, { taskboard_id: ref.id, node_id: node.id, note: turnEndedNote(type),
             ...(stopped ? {} : { failed: true as const }) }, now);
           continue;
         }
-        await endStepAs(runtime, ref.id, node.id, node.generation, type, tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: type }) ?? `This turn ended: ${type} (recorded after restart)`, now, check);
+        await endStepAs(runtime, ref.id, node.id, node.generation, type, turnEndedNote(type, true), now, check);
       } catch (error) { failed(error, ref.id, id); }
     }
   }
@@ -328,7 +341,7 @@ async function endCutOffHelpers({ runtime, now, failed }: Pick<ReconcileContext,
     try {
       if (!await cutOffByClosing(runtime, child.runSession ?? child.session, child.run)) continue;
       await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
-        note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now);
+        note: turnEndedNote("cancelled", true) }, now);
     } catch (error) { failed(error, authority.board.id, node.id); }
   }
 }
@@ -500,7 +513,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       waits.look(at.board.id);
       if (at.node === ROOT) return;
       const step = () => runtime.boards.get(boardRef(at.board.id)).nodes.find(node => node.id === at.node);
-      const end = () => void isWorkGraph(at.board.id).then(work => work || isPartStep(at.node) ? endStepAs(runtime, at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, now, assertCurrent) : undefined)
+      const end = () => void isWorkGraph(at.board.id).then(work => work || isPartStep(at.node) ? endStepAs(runtime, at.board.id, at.node, at.generation, type, turnEndedNote(type), now, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
       const decide = () => { if (!waitsOn(type, step())) end(); };
       // The runtime arms the wait for what the round's helpers bring right before it settles the attempt, after a round that failed too: only then is it known.

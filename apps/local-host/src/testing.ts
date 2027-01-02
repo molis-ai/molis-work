@@ -16,6 +16,7 @@ export {
 export { RuntimeProjectConnection } from "./runtime-context.js";
 export { prepareLocalProjectStorage, CATALOG_SCHEMA_VERSION, projectOrNull } from "./catalog-lookup.js";
 export { PluginHostExecutor, runPluginDevelopment } from "./plugin-executor.js";
+export { studioHandbookChapters } from "./plugin-studio/rounds.js";
 export { hostDependencyCheck, isRoutedControl, projectRouteControl } from "./plugin-actions-client.js";
 export { ShelfPart, SHELF_INSTALLATION_GENERATION } from "./shelf-part.js";
 export { handleCharactersHttp, type CharactersInvoke, charactersProvider } from "./characters-host.js";
@@ -247,7 +248,7 @@ export { AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts,
 export {
   agentQuestionHtml, questionErrors, CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard,
 } from "./agent-question-card.js";
-export { pluginInteraction } from "./plugin-agent-service.js";
+export { pluginInteraction, pluginInteractionFor } from "./plugin-agent-service.js";
 export {
   assistantCardHtml, assistantStepRow, drawAssistantReply, assistantOutcomeSteps, deliveryNote, deliveryNoteHtml, deliverySteps, isOpenable,
 } from "./assistant/assistant-view-html.js";

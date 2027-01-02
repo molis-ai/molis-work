@@ -61,7 +61,7 @@ final class Input {
             lock.lock(); running = false; self.validateTarget = {}; lock.unlock()
         }
         do { try validateTarget(); return try body() }
-        catch let error as HelperError { throw HelperError(error.code, error.message, partial: error.partial ?? didChange) }
+        catch let error as HelperError { throw HelperError(error.code, error.message, partial: error.partial ?? didChange, detail: error.detail) }
     }
 
     private func checkLocked() throws {
@@ -237,7 +237,7 @@ final class Input {
             target = try params.originalWindow()
             guard target.pid == pid else { throw HelperError("window.changed", "Target process does not match the observed window") }
         } catch let error as HelperError {
-            throw HelperError(error.code, error.message, partial: false)
+            throw HelperError(error.code, error.message, partial: false, detail: error.detail)
         }
         let read: (pid_t) -> WindowTarget? = { p in
             guard let live = self.readWindow(p) else { return nil }
@@ -255,7 +255,7 @@ final class Input {
         let selfPids = Input.selfPids(from: params)
         let validate: WindowTarget?
         do { validate = try params.originalWindowOrNone() }
-        catch let error as HelperError { throw HelperError(error.code, error.message, partial: false) }
+        catch let error as HelperError { throw HelperError(error.code, error.message, partial: false, detail: error.detail) }
         return try perform(0, validateTarget: { try validate?.check(read: { Observe.windowTarget($0, selfPids: selfPids) }) }) {
             try Observe.openApp(bundleId, params: params)
         }
@@ -512,7 +512,13 @@ final class Input {
             var chosen: AXUIElement?
             for (depth, title) in path.enumerated() {
                 guard let item = items.first(where: { Observe.menuTitle($0) == title }) else {
-                    throw HelperError("menu.missing", "Menu item \"\(title)\" not found at level \(depth + 1); available: \(items.map(Observe.menuTitle).filter { !$0.isEmpty }.prefix(40).joined(separator: ", "))")
+                    let available = Array(items.map(Observe.menuTitle).filter { !$0.isEmpty }.prefix(40))
+                    throw HelperError(
+                        "menu.missing",
+                        "Menu item \"\(title)\" not found at level \(depth + 1); available: \(available.joined(separator: ", "))",
+                        partial: false,
+                        detail: ["title": title, "level": depth + 1, "available": available]
+                    )
                 }
                 chosen = item
                 items = AX.elements(item, kAXChildrenAttribute).flatMap { AX.elements($0, kAXChildrenAttribute) }

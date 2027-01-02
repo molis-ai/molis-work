@@ -279,10 +279,10 @@
     "work-brief.kind.yearly": "Yearly",
     "work-brief.request.period": "Write this edition of the brief ({name}). Cover what changed from {from} to {to}.",
     "work-brief.request.three": "Three sentences at most.",
-    "work-brief.request.page": "Make it one page, in parts.",
+    "work-brief.request.page": "Write about one page, organized into sections.",
     "work-brief.request.behind": "{source} was last read at {since}. Catch up from then.",
-    "work-brief.request.focus": "Watch for: {focus}",
-    "work-brief.request.last": "The edition before: {title}",
+    "work-brief.request.focus": "Focus on: {focus}",
+    "work-brief.request.last": "Previous edition: {title}",
     "work-brief.issue.title": "{name} · {date}",
     "work-brief.problem.no-model": "No model is configured yet.",
     "work-brief.problem.not-begun": "{assistant} couldn’t start generating this brief.",
@@ -379,7 +379,7 @@
       }
     },
     "work-brief.issues.turn-on": "Enable scheduled briefs",
-    "work-brief.issues.try": "Try one issue first",
+    "work-brief.issues.try": "Try one brief first",
     "work-brief.issues.once-on": "Once enabled, the first brief runs {at}",
     "work-brief.issues.first-comes": "The first brief will be generated {at}.",
     "work-brief.issues.write-first": "Generate one now",
@@ -425,8 +425,8 @@
     "work-brief.issues.covers-missed": {
       "plural_arg": "count",
       "forms": {
-        "one": "Covers {from} to {to}, with {count} missed in between. Generated {at}.",
-        "other": "Covers {from} to {to}, with {count} missed in between. Generated {at}."
+        "one": "Covers {from} to {to}, with {count} missed brief in between. Generated {at}.",
+        "other": "Covers {from} to {to}, with {count} missed briefs in between. Generated {at}."
       }
     },
     "work-brief.issues.how": "View progress",
@@ -454,7 +454,7 @@
     "work-brief.issues.use-pattern": "Apply pattern",
     "work-brief.presentation.latest-quiet": "{name}: no changes",
     "work-brief.presentation.summary-latest": "Latest: {title}",
-    "work-brief.request.first": "This is the first edition: say where things stand now, then what changed lately.",
+    "work-brief.request.first": "This is the first edition: start with where things stand now, then cover recent changes.",
     "work-brief.issues.reads-personal": "Content in Personal Space",
     "work-brief.issues.reads-short-personal": {
       "plural_arg": "count",
@@ -475,11 +475,11 @@
     "work-brief.issues.joined-change": "Change projects",
     "work-brief.actions.times-tell.title": "Notify of missed or failed brief",
     "work-brief.actions.times-tell.description": "Notifies you when a scheduled brief couldn’t start or its scheduled time was missed.",
-    "work-brief.request.joined": "Look at the overview of these projects too: {names}.",
+    "work-brief.request.joined": "Also include overviews from these projects: {names}.",
     "work-brief.issues.unsaved": "Not saved",
     "work-brief.error.issue-source": "This brief referenced an unrecognized source and wasn’t saved.",
     "work-brief.error.read-not-held": "This permission is turned off in Settings. Allow it there first.",
-    "work-brief.request.later": "If nothing changed since the edition before, just say so.",
+    "work-brief.request.later": "If nothing changed since the previous edition, say so directly.",
     "work-brief.issues.choose-reads": "Choose sources",
     "work-brief.issues.reads-all": "Applies to all brief schedules in this space. Turned-off categories aren’t read, and each brief notes what was excluded.",
     "work-brief.issues.reads-withheld-personal": {
@@ -501,6 +501,6 @@
     "work-brief.actions.reads-save.title": "Choose what scheduled briefs read",
     "work-brief.actions.reads-save.description": "Controls whether scheduled briefs in this space read a category of your private content. When turned off, any brief currently being generated stops without saving, and later briefs note that it was excluded.",
     "work-brief.issues.reads-records": "When any category is off, work records include only activity summaries, not full text, to avoid including excluded content.",
-    "work-brief.request.without": "Leave {names} out this time: don’t read them and don’t mention them. Not read is not the same as nothing there, so don’t say there is no record anywhere."
+    "work-brief.request.without": "Skip {names} for this edition: don’t read or mention them. Being excluded doesn’t mean nothing exists, so don’t state there are no records."
   }
 }

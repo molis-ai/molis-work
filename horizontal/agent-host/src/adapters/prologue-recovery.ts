@@ -17,7 +17,7 @@ import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { type createPrologueCheckpoints, inspectReviewEffect } from "./prologue-checkpoints.js";
 import { claimsRun, readAsItStands, startedIn, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, format, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -274,7 +274,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     deps.state.sessions.set(id, index.ref);
     return { title: index.title, owner: index.owner, runs, goes_on_runs: index.attempts.flatMap(({ run_id, frozen }) => run_id && frozen.goes_on ? [run_id] : []), ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
-      ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
+      ...(reasons.length ? { recovery: { required: true as const, reason: activeUiIntlLocale() ? format.list.text([...new Set(reasons)]) : [...new Set(reasons)].join(", ") } } : {}) };
   };
 
   /** The recovery port: inspect, and close an interrupted round. A write of it that nobody can vouch for stays unknown, with its card. */

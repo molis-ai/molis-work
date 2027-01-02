@@ -27,7 +27,7 @@ import {
 import { mcpErrors } from "./mcp-authority.js";
 import type { HostHomeParts, HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { actionProviderReaders } from "./ui-text-provider.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { currentLocale, WEB_LOCALES } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -329,7 +329,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
   homeDirectory: string | undefined, host: HostPersonEntry, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/actions") return false;
   if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "MCP settings require Home", { text_key: "common.error.invalid" })); return true; }
-  if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "GET" && request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     control.assertCurrent();

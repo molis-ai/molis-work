@@ -6,7 +6,7 @@
     "plugin-development.directory.name": "Plugin development",
     "plugin-development.directory.summary": "Choose what a plugin should do, then build, test and package it. Covers the Manifest, SDK, external services, interface design and localization.",
     "plugin-development.skill.plugin-overview.name": "Plugin development overview",
-    "plugin-development.skill.plugin-overview.description": "Start with what the person wants to do. Decide whether the plugin needs actions, views, settings or a service connection.",
+    "plugin-development.skill.plugin-overview.description": "Start with what the user wants to do. Decide whether the plugin needs actions, views, settings, or a service connection.",
     "plugin-development.skill.plugin-overview.when-to-use": "You are starting a plugin or deciding which parts of an existing plugin to change.",
     "plugin-development.skill.plugin-overview.when-not-to-use": "You already know which part to change and need instructions for that part alone.",
     "plugin-development.skill.plugin-manifest.name": "Plugin Manifest",

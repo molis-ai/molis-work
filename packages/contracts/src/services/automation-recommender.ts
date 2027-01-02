@@ -180,7 +180,7 @@ export const automationAdoptionActions = {
       authorization_id: { type: "string", format: "uuid" } }, required: ["summary", "enabled", "hidden"] },
     { undo: { capability_id: "automation.adoption.undo", input: { adoption_id: "adoption_id" } },
       result_view: { summary: "Selected suggestions applied", summary_text: { owner: "workbench", key: "workbench.action-result.automation-applied" }, text_pointer: "/summary",
-        link: { label: "View in AI kits", label_text: { owner: "workbench", key: "workbench.automation-adoption.open-kit" }, href_template: "/settings/{/kit_section}?project={project_id}" },
+        link: { label: "View in Settings", label_text: { owner: "workbench", key: "workbench.automation-adoption.open-kit" }, href_template: "/settings/{/kit_section}?project={project_id}" },
         pending_connection: { authorization_pointer: "/authorization_id" } } }) as ActionDefinition<AutomationAdoptInput, AutomationAdoptResult>,
   undo: adoption("automation.adoption.undo", "Undo adopted suggestions",
     "Undo the person's selection by restoring the previous skill settings. Preserve and report later edits by others.",

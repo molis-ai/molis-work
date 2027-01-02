@@ -94,7 +94,7 @@ test("a refusal says in the person's words what is wrong, and changes nothing", 
   const refused = async (body: unknown) => { const { status, body: { error } } = await f.request(f.project, ROUTE, body); return [status, error]; };
   assert.deepEqual(await refused({ save: { ...TYPES, command: "  " }, shared: false }), [400, "请先输入要运行的命令。"]);
   assert.deepEqual(await refused({ save: { ...TYPES, files: ["ts"] }, shared: false }), [400, "「ts」不是有效的文件后缀，请按 .ts 格式填写。"]);
-  assert.deepEqual(await refused({ remove: "no-such-check" }), [400, "此检查已不存在，列表已更新。"]);
+  assert.deepEqual(await refused({ remove: "no-such-check" }), [400, "这条检查已不存在，列表已更新。"]);
   for (const two of [{ remove: "a", decide: [], shown: [] }, {}, { turn: "a" }, { decide: [] }]) assert.equal((await refused(two))[0], 400);
   assert.deepEqual((await f.request<AgentChecksView>(f.project, ROUTE)).body.checks, []);
 });

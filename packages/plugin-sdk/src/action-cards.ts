@@ -1,6 +1,6 @@
 import { isRecord } from "./json-value.js";
 import { actionFieldChild, actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionFieldWords, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, actionResultOwnerScope, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -364,7 +364,7 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
       if (isCancelledOrRevoked(error)) throw error;
       return ports.store.update(claimed, claimed.revision, settled(error, view));
     }
-    const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
+    const presentation = presentActionResult(view.action.result_view, result, ports.projectId, actionResultOwnerScope(view.provider));
     const outcome = presentation?.summary_text
       ? presentation.summary_text
       : presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);

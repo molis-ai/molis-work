@@ -20,24 +20,9 @@ swiftc -O -swift-version 5 -target "$ARCH-apple-macos14.0" \
   -framework Cocoa -framework ApplicationServices -framework ScreenCaptureKit -framework Carbon -framework Vision \
   "$HERE"/Sources/*.swift -o "$APP/Contents/MacOS/computer-helper"
 
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-  <key>CFBundleName</key><string>Molis Work Computer Helper</string>
-  <key>CFBundleDisplayName</key><string>Molis Work Computer Helper</string>
-  <key>CFBundleExecutable</key><string>computer-helper</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
-  <key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-PLIST
+# The system's own Automation prompt names this helper and gives the reason in the person's language,
+# generated directly from the workbench locale SSOT (`apps/workbench/resources/locales/*.json`).
+node "$HERE/plist-strings.mjs" "$APP" "$BUNDLE_ID" "$VERSION"
 
 bash "$HERE/../sign-helper.sh" "$APP" "$BUNDLE_ID"
 echo "$APP"

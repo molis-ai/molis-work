@@ -521,13 +521,17 @@ test("「接着做」 on the task board starts a round that is the page's reques
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f);
   const view = await completed(f, await start(f, id, undefined, { board_go_on: true }));
   assert.equal(view.original_input, undefined);
-  assert.match(view.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"Go on with this conversation's task board/);
+  assert.match(view.turns.find(turn => turn.kind === "user")!.text, /"source":"task-board","written_by":"page"/);
+  assert.ok(view.frozen.text_materials.some(item => item.material_id === "board-go-on"));
+  assert.match(JSON.stringify(f.requests.at(-1)), /Go on with this conversation's task board/);
   const read = await f.call<{ runs: { round?: { request: string } }[] }>(f.project.project_id, `${coding}/sessions/${id}`);
   assert.equal(read.body.runs[0]!.round?.request, "按任务看板继续执行剩余步骤。");
   // Pressed after an unknown write was answered, with nothing on the board: the same press, asked for as what it is.
   const answered = await completed(f, await start(f, id, undefined, { board_go_on: "answered" }));
   assert.equal(answered.original_input, undefined);
-  assert.match(answered.turns.find(turn => turn.kind === "user")!.text, /"written_by":"page","request":"The person has said what became of the change/);
+  assert.match(answered.turns.find(turn => turn.kind === "user")!.text, /"source":"outcome-answer","written_by":"page"/);
+  assert.ok(answered.frozen.text_materials.some(item => item.material_id === "answered-go-on"));
+  assert.match(JSON.stringify(f.requests.at(-1)), /The person has said what became of the change/);
   assert.equal((await f.call<typeof read.body>(f.project.project_id, `${coding}/sessions/${id}`)).body.runs.at(-1)!.round?.request, "已反馈执行结果，请继续。");
 });
 

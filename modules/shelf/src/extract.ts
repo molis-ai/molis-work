@@ -47,7 +47,7 @@ export function ocrMarkdown(pages: readonly { name: string; lines: readonly Shel
   return `${blocks.join("\n\n")}\n`;
 }
 
-export const SAMPLE_PDF_TEXT = "Put materials in. Take results out. The original file is not modified.";
+export const SAMPLE_PDF_TEXT = "Put materials in. Take artifacts out. The original file stays unchanged.";
 
 export function createExtractablePdf(text = SAMPLE_PDF_TEXT): Buffer {
   const escaped = text.replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");

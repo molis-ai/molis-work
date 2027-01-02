@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { actionFieldInput, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, presentActionResult, type ActionResultView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionFieldInput, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, presentActionResult, validActionResultLinkRef, validActionResultSummaryRef, type ActionResultView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TextRef, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
@@ -12,7 +12,7 @@ import { escapeHtml } from "../ui/html.js";
 import { renderPageHead } from "../ui/page-head.js";
 import { renderButton } from "../ui/state-ring.js";
 import { pluginTextOwner, resolveManifestText } from "../ui/text-lookup.js";
-import { t, tryUiText } from "../ui/text.js";
+import { say, t, tryUiText } from "../ui/text.js";
 import { isAbort } from "./content-and-dom.js";
 
 /** The part of a Manifest the page is drawn from. A `manifest.json` brought in as it is fits. */
@@ -172,10 +172,15 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. What was filled in stands in the form and is not said again. */
   function answerView({ action }: Declared, { whole, output, schema, at }: Answer, input: Readonly<Record<string, unknown>>, rows: number): string {
     const view = action!.result_view, first = presentActionResult(view, whole), taken = new Set([view?.title_pointer, view?.text_pointer, view?.truncated_pointer].map(at => at?.slice(1)));
+    const summary = first ? (validActionResultSummaryRef(first.summary_text) ? (say.text({ ...first.summary_text, fallback: first.summary }) || first.summary) : first.summary) : "";
+    const doneNote = renderNote({ icon: "check", text: summary || t.text("common.presentation.done") });
+    const linkHtml = first?.link
+      ? `<p><a class="mw-link" href="${escapeHtml(first.link.href)}">${escapeHtml(validActionResultLinkRef(first.link.label_text) ? (say.text({ ...first.link.label_text, fallback: first.link.label }) || first.link.label) : first.link.label)}</a></p>`
+      : "";
     let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
-    if (Array.isArray(output)) return lead + listView(output, schema?.items, rows);
-    if (isScalar(output)) return lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`;
-    if (!isRecord(output)) return lead || renderNote({ icon: "check", text: t.text("common.presentation.done") });
+    if (Array.isArray(output)) return lead + listView(output, schema?.items, rows) + linkHtml;
+    if (isScalar(output)) return (lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`) + linkHtml;
+    if (!isRecord(output)) return (lead || doneNote) + linkHtml;
     const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(at + key) && input[key] !== value), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
     const word = worded(schema, action!.input_schema?.properties), answer = said.findIndex(([key, value]) => word(key) !== null || typeof value === "number");
     // With nothing named as the answer, the first thing it says that a person can read is taken for it; an id alone only means that it is done.
@@ -192,8 +197,8 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
         + inside.map(([key, value]) => Array.isArray(value) ? `<h3>${escapeHtml(label(key, own[key]))}</h3>${listView(value, own[key]?.items, Infinity)}` : "").join("");
       return body && `<h3>${escapeHtml(label(key, schema))}</h3>${body}`;
     }).join("");
-    return (lead + factsIn(said, word, known) + partsIn(output, known, at)
-      + lists.map(([key, value]) => (lists.length > 1 ? `<h3>${escapeHtml(label(key, known[key]))}</h3>` : "") + listView(value, known[key]?.items, rows)).join("")) || renderNote({ icon: "check", text: t.text("common.presentation.done") });
+    return ((lead + factsIn(said, word, known) + partsIn(output, known, at)
+      + lists.map(([key, value]) => (lists.length > 1 ? `<h3>${escapeHtml(label(key, known[key]))}</h3>` : "") + listView(value, known[key]?.items, rows)).join("")) || doneNote) + linkHtml;
   }
 
   return host => {

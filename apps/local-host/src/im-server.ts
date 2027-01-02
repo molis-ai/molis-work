@@ -25,6 +25,7 @@ import {
 } from "./surface-position-offers.js";
 import { discussionSurfaceRequest } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { continuityLocales } from "./ui-text-provider.js";
 
 export { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
 
@@ -283,7 +284,7 @@ export function createLocalImServer(
         tell();
       });
       tell();
-      return { collab, unlisten, options: collab.serverOptions() };
+      return { collab, unlisten, options: { ...collab.serverOptions(), locales: continuityLocales } };
     } catch (error) { collab.close(); throw error; }
   }
 

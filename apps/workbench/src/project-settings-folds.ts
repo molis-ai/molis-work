@@ -8,41 +8,12 @@ import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-se
  * A project's 「目录」 in its settings (batch 113 D-10, the two-layer directory model): the folders linked to the project, as many as the
  * person likes, each one read-only or read-write by one switch, removable, or made the default working directory; the one default working
  * directory, where a task, a terminal or a write that names no folder goes (the default location until another is chosen, and made only
- * when it is first used); and under a folder, which folder of another device it is read for, to change or unlink. The host writes every
- * sentence here, in the page's language, as `data-say` and as `<template>`s whose `[data-text]` parts the page program
- * (src/browser/project-directories.ts) fills with `textContent`, so a folder's name is never read as markup. The same section draws on
- * its own settings page and in the workbench's settings, which loads it from that page.
+ * when it is first used); and under a folder, which folder of another device it is read for, to change or unlink. The page program
+ * (src/browser/project-directories.ts) reads localized sentences directly from `globalThis.t.text(...)` and fills `<template>` `[data-text]`
+ * parts with `textContent`, so a folder's name is never read as markup. The same section draws on its own settings page and in the
+ * workbench's settings, which loads it from that page.
  */
 export function renderProjectDirectoriesSection(prefix: string): string {
-  const say = escapeHtml(JSON.stringify({
-    loading: uiText.text("workbench.project-directories-section.reading-folders"),
-    failed: uiText.text("workbench.project-directories-section.couldn-t-change-folders"),
-    stale: uiText.text("workbench.project-directories-section.folders-were-just-changed-elsewhere"),
-    added: uiText.text("workbench.project-directories-section.name-added"),
-    removed: uiText.text("workbench.project-directories-section.name-removed-nothing-disk-changes"),
-    read_write: uiText.text("workbench.project-directories-section.name-now-read-write"),
-    read_only: uiText.text("workbench.project-directories-section.name-now-read-only"),
-    default_now: uiText.text("workbench.project-directories-section.default-now-name"),
-    repaired: uiText.text("workbench.project-directories-section.found-name-again"),
-    mapped: uiText.text("workbench.project-directories-section.now-read-name-references-read-there-their-paths"),
-    unmapped: uiText.text("workbench.project-directories-section.unlinked-these-references-back-folder-not-chosen-name"),
-    remove_named: uiText.text("workbench.project-directories-section.remove-name"),
-    access_named: uiText.text("workbench.project-directories-section.read-write-name"),
-    default_named: uiText.text("workbench.project-directories-section.set-default-name"),
-    change_named: uiText.text("workbench.project-directories-section.choose-another-folder-name"),
-    unmap_named: uiText.text("workbench.project-directories-section.unlink-name"),
-    default_name: uiText.text("workbench.project-directories-section.default-location"),
-    source_folder: uiText.text("workbench.project-directories-section.folder-another-device"),
-    source_former_default: uiText.text("workbench.project-directories-section.project-s-earlier-default-location"),
-    stands: uiText.text("workbench.project-directories-section.stands-source"),
-    instructions_on: uiText.text("workbench.project-directories-section.instructions-on"),
-    instructions_off: uiText.text("workbench.project-directories-section.instructions-off"),
-    instructions_default: uiText.text("workbench.project-directories-section.instructions-default"),
-    instructions_unconfirmed: uiText.text("workbench.project-directories-section.instructions-unconfirmed"),
-    confirmed: uiText.text("workbench.project-directories-section.confirmed-name-now-person-linked"),
-    confirm_named: uiText.text("workbench.project-directories-section.confirm-link-name"),
-    undo: uiText.text("workbench.project-directories-section.undo"),
-  }));
   const button = (label: string, act: string, variant: "secondary" | "ghost" = "secondary", extra: Record<string, string | boolean> = {}) =>
     renderButton({ label, variant, size: "sm", attrs: { "data-act": act, ...extra } });
   // One folder: its glyph, name, marks, full path (cut, never wrapped; the whole path is its title), what is true of it now, its read-write
@@ -63,7 +34,7 @@ export function renderProjectDirectoriesSection(prefix: string): string {
       ${icon("link")}<span class="project-directory-link__copy"><span data-text="stands"></span><small>${uiText("workbench.project-directories-section.every-reference-that-folder-read-here-its-path")}</small></span>
       <span class="project-directory-link__acts">${button(uiText.text("workbench.project-directories-section.use-another"), "map")}${button(uiText.text("workbench.project-directories-section.unlink"), "unmap", "ghost")}</span>
     </div></template>`;
-  return `<section class="project-settings-page project-directories" data-project-directories data-directories-prefix="${escapeHtml(prefix)}" data-say="${say}">
+  return `<section class="project-settings-page project-directories" data-project-directories data-directories-prefix="${escapeHtml(prefix)}">
       <header class="settings-page-heading"><h1>${uiText("workbench.project-directories-section.folders")}</h1><p>${uiText("workbench.project-directories-section.folders-intro")}</p></header>
       ${renderSettingsSection({ title: uiText.text("workbench.project-directories-section.linked-folders"), id: "project-directories-list", className: "settings-section", body: `
         <div data-directories-list></div>

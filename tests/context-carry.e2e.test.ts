@@ -267,7 +267,7 @@ test("a whole document goes into the message box by its tab, or by its tab's men
   await evaluate("document.querySelector('[data-tab-menu-action=\"put\"]').click()");
   await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '发送给助理'");
   await evaluate("document.activeElement.click()");
-  await waitFor("[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已添加过此内容'))");
+  await waitFor("[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已添加过这项内容'))");
   assert.equal(await evaluate(taken), 1);
 
   // Open a second time beside itself, a document takes none of its own words from the other half, and says so before they are let go.

@@ -1,7 +1,6 @@
 import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { date, id, idsInput, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
 import { TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { replyFlags, type TodoModelCall } from "./date-reading.js";
@@ -53,7 +52,7 @@ export function nudgePrompt(items: readonly TodoItem[], today: string, keptOf?: 
   const kept = keptOf?.(items.flatMap(item => item.sources.flatMap(({ subject }) => subject ? [subject] : []))) ?? [];
   const given = ({ excerpt, subject }: TodoItem["sources"][number]) => excerpt && !(subject && kept.some(({ kind, id }) => kind === subject.kind && id === subject.id));
   const evidence = planPromptMaterials({
-    source: "todo.nudge", today, app_language: activeUiLocale() ?? "en",
+    source: "todo.nudge", today,
     to: items.find(item => item.waiting?.who)?.waiting?.who ?? "",
     waiting_on: items.map(({ title, waiting, due_date, due_time, sources }) => ({ title, asked_for: waiting!.what, asked_on: waiting!.since, days_waited: days(waiting!.since, today),
       needed_by: due_date ? `${due_date}${due_time ? ` ${due_time}` : ""}` : null, last_nudged: waiting!.nudged_at ? localDate(new Date(waiting!.nudged_at)) : null,

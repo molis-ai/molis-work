@@ -14,6 +14,7 @@ export { ContinuityService, progressInput, CONTINUITY_BASE_ACTIONS } from "./con
 export type { ActionFactory, ProjectScope, ProgressCommand } from "./continuity/service.js";
 export { ImError } from "./errors.js";
 export { forgetProjectDiscussion } from "./forget-project.js";
+export type { ContinuityLocales } from "./continuity/page.js";
 export type { ServerOptions } from "./http.js";
 export { startServer, createServerRequestHandler } from "./http.js";
 

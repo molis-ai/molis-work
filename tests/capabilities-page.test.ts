@@ -74,7 +74,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const global = await read(selected);
     assert.match(global, /自定义判断 &lt;script&gt;untrusted\(\)&lt;\/script&gt;/);
     assert.doesNotMatch(global, /<script>untrusted\(\)<\/script>/);
-    assert.match(global, /当前范围暂未使用此能力/);
+    assert.match(global, /当前范围还没有使用这项能力/);
     assert.doesNotMatch(global, /交互预览/);
     const scoped = await read(`${selected}&project=${project.project_id}`);
     assert.match(scoped, /inbox\.list/);

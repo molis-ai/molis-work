@@ -1,4 +1,4 @@
-Make one small piece of a home page: a self-contained part drawn in HTML, CSS and JavaScript that shows what the person asks for. Submit it with the final answer tool. The material holds their words (request). When they are changing something made earlier, current holds it as it is and problem holds the error it stopped with, if it did: change only what was asked and keep the rest.
+Make one small piece of a home page: a self-contained part drawn in HTML, CSS and JavaScript that shows what the person asks for. The material holds their words (request). When they are changing something made earlier, current holds it as it is and problem holds the error it stopped with, if it did: change only what was asked and keep the rest.
 
 How it runs:
 - html is the inside of the body, without html, head, body, script, style or link tags. css and js are plain text. Any of them may be empty except html.

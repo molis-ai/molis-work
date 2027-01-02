@@ -458,9 +458,18 @@ export function assistantCardView(card: AssistantCard, say: (text: string, value
   const asked = (key: string) => card.missing.find(item => item.field === key)?.question;
   const editable = open ? card.fields.filter(field => field.editable) : [];
   const shown = card.fields.filter(field => !editable.includes(field));
-  const state = STATUS[card.status], outcome = card.outcome ? stored.text(card.outcome) : "";
+  const state = STATUS[card.status];
+  const outcomeRef = card.outcome && validActionResultSummaryRef(card.outcome) && card.outcome.owner !== "workbench"
+    ? { ...card.outcome, fallback: card.presentation?.summary ?? card.summary }
+    : card.outcome;
+  const outcome = outcomeRef ? stored.text(outcomeRef) : "";
   const result = card.status === "done" ? card.presentation : undefined;
-  const resultSummary = result ? (validActionResultSummaryRef(result.summary_text) ? stored.text(result.summary_text) : result.summary) : "";
+  const cardSummary = validActionResultSummaryRef(card.presentation?.summary_text)
+    ? stored.text({ ...card.presentation.summary_text, fallback: card.summary })
+    : card.summary;
+  const resultSummary = result
+    ? (validActionResultSummaryRef(result.summary_text) ? stored.text({ ...result.summary_text, fallback: result.summary }) : result.summary)
+    : "";
   const dismiss = { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") };
   // An unconfirmed outcome is never run again as it stands; once the person has checked at the owner's, they put the card away.
   const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again", { title: card.title }) : card.title, variant: "primary" as const }, dismiss]
@@ -473,7 +482,7 @@ export function assistantCardView(card: AssistantCard, say: (text: string, value
     // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
     // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
     ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
-    target: cardTarget(card, say), ...(origin ? { about: origin } : {}), impact: card.summary,
+    target: cardTarget(card, say), ...(origin ? { about: origin } : {}), impact: cardSummary,
     ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.
     ...(shown.length ? { preview: { title: say("workbench.assistant-card-view.what-will-be-used"), rows: shown.map((field): [string, string] => [asked(field.key) ?? field.label, field.value]), ...(actions.length ? { actions } : {}) } }
@@ -482,7 +491,7 @@ export function assistantCardView(card: AssistantCard, say: (text: string, value
       ...(card.status === "failed" ? { tone: "failed" as const } : ["unknown", "stale", "needs-input"].includes(card.status) ? { tone: "waiting" as const } : {}) } } : {}),
     ...(result ? { result: { title: result.title ?? resultSummary, body: result.text ?? "",
       ...(result.truncated ? { note: say("common.model.answer-truncated") } : {}),
-      ...(result.link ? { actions: [{ id: "result", label: validActionResultLinkRef(result.link.label_text) ? stored.text(result.link.label_text) : adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,
+      ...(result.link ? { actions: [{ id: "result", label: validActionResultLinkRef(result.link.label_text) ? stored.text({ ...result.link.label_text, fallback: result.link.label }) : result.link.label,
         href: result.link.href, variant: "primary" as const, press: CARD_RESULT_OPEN,
         // 继续接入 names what the settings must make true, so the way back waits for it (specs/draft-and-return §4, R4): never read from the address.
         ...(!adoption && result.pending_connection ? { return_setup: result.pending_connection.authorization_id } : {}) }] } : {}) } } : {}),

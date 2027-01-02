@@ -1983,7 +1983,7 @@ test("a suggestion whose moment has passed is not run as it stands (seen with Mi
     clock = Date.parse("2026-10-01T11:00:00+08:00");
     const view = await f.service.read(sent.work.work_id);
     assert.equal(view.cards[0]!.status, "stale");
-    assert.match(outcomeOf(view.cards[0]!) ?? "", /已过，未执行此操作/);
+    assert.match(outcomeOf(view.cards[0]!) ?? "", /已过，操作未执行/);
     const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[0]!.card_id, { revision: view.cards[0]!.revision });
     assert.equal(clicked.status, "stale");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "it did not run");

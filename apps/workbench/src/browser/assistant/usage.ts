@@ -12,7 +12,7 @@ const usageReason = {
 export const createUsagePane = ({
   el, progress, box, current,
 }: { el: typeof element; progress(done: number, total: number, label: string): HTMLElement; box(): HTMLElement | null; current(): View | null }) => {
-  const number = (value: number) => Number(value).toLocaleString(document.documentElement.lang || undefined);
+  const number = (value: number) => globalThis.format.number(value);
   const row = (label: string, value: string, muted?: boolean) => { const line = el("p", "assistant-usage-row" + (muted ? " is-muted" : "")); line.append(el("span", "", label), el("span", "mw-num", value)); return line; };
   const section = (title: string, ...rows: (HTMLElement | null)[]) => { const part = el("div", "assistant-usage-part"); part.append(el("p", "assistant-block-sub", title), ...rows.filter(row => row !== null)); return part; };
   const paint = (work: AssistantWork | null) => {
@@ -49,7 +49,7 @@ export const createUsagePane = ({
       } : null;
       const hasTurnReport = Boolean(report && coverage && (report.coverage || AGENT_USAGE_COVERAGE_FIELDS.some(field => coverage[field] !== "unknown")));
       const used = context && context.coverage !== "unknown" ? context.tokens : null;
-      const where = [model ? (model.now ? model.model_id + " → " + model.now : model.model_id) : "", round.ended_at ? globalThis.t.text("workbench.assistant-side-context.updated") + " " + globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: round.ended_at, style: "time-with-seconds" } }) : globalThis.t.text("workbench.assistant-side-context.progress")].filter(Boolean).join(" · ");
+      const where = [model ? (model.now ? model.model_id + " → " + model.now : model.model_id) : "", round.ended_at ? globalThis.t.text("workbench.assistant-side-context.updated", { time: { kind: "date", at: round.ended_at, style: "time-with-seconds" } }) : globalThis.t.text("workbench.assistant-side-context.progress")].filter(Boolean).join(" · ");
       details.append(section(globalThis.t.text("workbench.assistant-side-context.context-window"), used !== null && windowSize ? progress(Math.min(used, windowSize), windowSize, globalThis.t.text("workbench.assistant-side-context.context-window")) : null,
         row(globalThis.t.text("workbench.assistant-side-context.used"), used === null ? report ? globalThis.t.text("workbench.assistant-side-context.unavailable") : wait : marked(used, context!.coverage) + (windowSize ? " / " + number(windowSize) + " · " + Math.min(100, Math.round(used / windowSize * 100)) + "%" : " · " + globalThis.t.text("workbench.assistant-side-context.window-size-not-available"))),
         where ? el("p", "assistant-material-origin", where) : null));

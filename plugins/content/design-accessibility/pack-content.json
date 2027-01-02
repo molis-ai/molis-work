@@ -1,7 +1,7 @@
 {
   "plugin_uuid": "ab5074d0-0b24-4126-88f0-451866f53709",
   "name": "设计与无障碍",
-  "summary": "包含设计评审、无障碍审查（WCAG 2.1 AA）、设计交付、设计系统与界面文字五个技能，供助理、Coding 界面任务和「文档」使用。",
+  "summary": "包含设计评审、无障碍审查（WCAG 2.1 AA）、设计交付、设计系统与界面文字五个技能，适用于助理、界面开发任务与文档编写。",
   "publisher_id": "molis-work",
   "name_text": {
     "key": "design-accessibility.directory.name"

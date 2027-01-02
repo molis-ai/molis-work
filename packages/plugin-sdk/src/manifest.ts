@@ -8,6 +8,7 @@ import { UI_HOME_VIEW_HEIGHTS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contra
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
+import { draftTextOwner } from "./ui/text-lookup.js";
 import { readManifestRefreshFields } from "./manifest-advisories.js";
 import { withAudiences } from "./open-actions.js";
 import { inspectAgentDeclaration, takesWorkProblems } from "./agent-declarations.js";
@@ -229,7 +230,9 @@ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<strin
 function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): void {
   const problems: Array<string | PluginDeclarationProblem> = [];
   // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
-  problems.push(...inspectActionDeclarations(parsed.actions, parsed.judgment_uses), ...inspectActionCrossReferences(parsed.actions));
+  const textOwner = draftTextOwner(parsed);
+  const resultOwnerScope = textOwner ? { owner: textOwner.owner, prefix: textOwner.prefix } : undefined;
+  problems.push(...inspectActionDeclarations(parsed.actions, parsed.judgment_uses, resultOwnerScope), ...inspectActionCrossReferences(parsed.actions));
   // What is called inside an action for the person alone is left out of the work records as well, which is not for a plugin to ask.
   for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { person_only?: unknown } }[] : []) {
     if (item?.action?.person_only !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare person_only: only the platform does`);

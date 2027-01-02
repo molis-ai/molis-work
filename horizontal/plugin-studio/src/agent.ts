@@ -40,7 +40,7 @@ const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): Promp
 export const PLUGIN_STUDIO_STANDARDS = prompt(PLUGIN_STUDIO_STANDARDS_PROMPT_ID, { class: "internal", layer: "base", body: renderStudioStandardsPrompt() });
 export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
   PLUGIN_STUDIO_STANDARDS,
-  prompt(PLUGIN_STUDIO_BASE_PROMPT_ID),
+  prompt(PLUGIN_STUDIO_BASE_PROMPT_ID, { layer: "base" }),
   prompt(PLUGIN_STUDIO_ROLE_ID),
   ...STUDIO_MEMBERS.map(member => prompt(member.prompt_id)),
   prompt("plugin-studio-compaction", { reply_language: "none", purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),

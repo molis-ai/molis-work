@@ -119,7 +119,7 @@ test("where nobody can say what is under way, one the page saw at work stays ope
   for (const silent of [new Error("offline"), { issues: [{ source: { provider_id: "writer" } }] }]) for (const [told, name] of [[{ tasks: row }, "a"], [{ background_tasks: carried }, "z"], [{ tasks: left }, undefined], [{ tasks: null }, undefined]] as const) {
     const p = page(t, [silent], { told });
     await p.close(["a"]);
-    assert.deepEqual([p.closed(), p.words, p.failed], name ? [0, [`现在查不到「${name}」还在不在进行，先不关。`], []] : [1, [], []]);
+    assert.deepEqual([p.closed(), p.words, p.failed], name ? [0, [`暂时无法确认「${name}」是否仍在进行中，已保持打开。`], []] : [1, [], []]);
   }
   const partly = page(t, [{ tasks: [working("a")], issues: [{ source: { provider_id: "writer" } }] }], { told: { tasks: row } });
   await partly.close(["a"]);
@@ -133,5 +133,5 @@ test("what came into a group while the first was being stopped is asked about be
   let group = ["a"];
   const p = page(t, [{ tasks: [working("a")] }, { tasks: [working("b")] }], { stop: async id => { if (id === "a") group = ["a", "b"]; } });
   await p.close(() => group);
-  assert.deepEqual([p.asked, p.stopped, p.closed()], [["「a」还在进行", "「b」还在进行"], ["a", "b"], 1]);
+  assert.deepEqual([p.asked, p.stopped, p.closed()], [["「a」仍在进行中", "「b」仍在进行中"], ["a", "b"], 1]);
 });

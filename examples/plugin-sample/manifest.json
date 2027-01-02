@@ -4,6 +4,10 @@
   "name_text": {
     "key": "notes.main.title"
   },
+  "summary": "Sample notes plugin demonstrating actions, views, settings, reminders, and AI helpers.",
+  "summary_text": {
+    "key": "notes.main.summary"
+  },
   "market": {
     "category": "write"
   },
@@ -19,16 +23,22 @@
   "connection_services": [
     {
       "service_id": "sample-notes",
-      "title": "Notes",
+      "title": {
+        "key": "notes.connection.title"
+      },
       "group_id": "work",
-      "summary": "Local notes",
+      "summary": {
+        "key": "notes.connection.summary"
+      },
       "auth_kind": "none",
       "auth": {
         "methods": []
       },
       "capabilities": [
         {
-          "label": "Read saved notes",
+          "label": {
+            "key": "notes.connection.capability.read"
+          },
           "fulfillment": "live"
         }
       ]
@@ -106,7 +116,7 @@
       "skill_id": "short-note",
       "name": "Short notes",
       "summary": "How to keep a note short enough to be read at a glance",
-      "description": "Writing or tidying a note the person will read later.",
+      "description": "Writing or tidying a note the user will read later.",
       "applies_to": "both",
       "tools": [],
       "body": "skills/short-note/SKILL.md"
@@ -173,6 +183,9 @@
         "artifact_type_id": "com.example.note",
         "schema_version": 1,
         "title": "Sample result",
+        "title_text": {
+          "key": "notes.artifact.result"
+        },
         "preview": {
           "capability_id": "com.example.notes.results.preview"
         }
@@ -333,7 +346,7 @@
       "action": {
         "owner_only": true,
         "title": "Read my sample results",
-        "description": "Read the startup owner's private count and latest personal Artifact.",
+        "description": "Read your private count and latest personal result.",
         "audiences": [
           "user"
         ],
@@ -419,7 +432,7 @@
         "owner_only": true,
         "scheduling": "concurrent",
         "title": "Save my sample result",
-        "description": "Publish the next personal Artifact version and update the original private counter.",
+        "description": "Save the next personal result version and update the private counter.",
         "audiences": [
           "user",
           "plugin"
@@ -471,6 +484,10 @@
         },
         "result_view": {
           "summary": "Sample result saved",
+          "summary_text": {
+            "owner": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
+            "key": "notes.action-result.sample-saved"
+          },
           "title_pointer": "/payload/title"
         },
         "scope": "project",
@@ -489,7 +506,7 @@
       "operation": "query",
       "action": {
         "title": "Preview a sample result",
-        "description": "Show one saved version of a sample result as readable text; changes nothing.",
+        "description": "Show a saved sample result as readable text without changing anything.",
         "kind": "query",
         "effect": "read",
         "scope": "project",
@@ -1918,7 +1935,7 @@
       "operation": "command",
       "action": {
         "title": "New sample note",
-        "description": "Makes a blank sample note.",
+        "description": "Start a blank note in the sample",
         "invalidates": [
           "view:workbench",
           "view:checklist",
@@ -1998,8 +2015,8 @@
       "capability_id": "com.example.notes.notes.from-file",
       "operation": "command",
       "action": {
-        "title": "Make a note from a file",
-        "description": "Read the text of one file (PDF, Word, Excel, web page, text and other formats the platform reads) and keep it as a sample note. Tells whether only part of it was read.",
+        "title": "Create a note from a file",
+        "description": "Extract text from a PDF, Word, Excel, web page, or text file and save it as a sample note.",
         "invalidates": [
           "view:workbench",
           "view:checklist",
@@ -2077,7 +2094,7 @@
       "operation": "command",
       "action": {
         "title": "Remind me about a note",
-        "description": "Set the time to remind the person about one sample note. Setting it again moves the time.",
+        "description": "Receive a reminder for a sample note at the time you set.",
         "audiences": [
           "user",
           "agent"
@@ -2136,7 +2153,7 @@
       "operation": "command",
       "action": {
         "title": "Attach to a sample note",
-        "description": "Attach an object to a sample note without copying or moving it; attaching again adds no duplicate.",
+        "description": "Attach an object to a sample note without copying or moving it.",
         "kind": "operation",
         "scope": "project",
         "scheduling": "concurrent",
@@ -2377,8 +2394,8 @@
       "capability_id": "com.example.notes.attach.list",
       "operation": "query",
       "action": {
-        "title": "Read what a thing is attached to",
-        "description": "Read which sample notes an object is currently attached to. Read only.",
+        "title": "List attached sample notes",
+        "description": "Show which sample notes an object is attached to.",
         "kind": "query",
         "scope": "project",
         "scheduling": "concurrent",
@@ -2468,8 +2485,8 @@
       "capability_id": "com.example.notes.attach.release",
       "operation": "command",
       "action": {
-        "title": "Take an attachment off",
-        "description": "Detach an object from a sample note without changing the original object.",
+        "title": "Detach from a sample note",
+        "description": "Remove an object’s link to a sample note without changing the object.",
         "kind": "operation",
         "scope": "project",
         "scheduling": "concurrent",
@@ -2570,8 +2587,8 @@
       "capability_id": "com.example.notes.attach.candidates",
       "operation": "query",
       "action": {
-        "title": "List sample notes to attach to",
-        "description": "List sample notes available to attach to, with already attached notes first. Read only.",
+        "title": "List notes to attach to",
+        "description": "List sample notes that an object can be attached to, with attached ones first.",
         "kind": "query",
         "scope": "project",
         "scheduling": "concurrent",
@@ -2683,7 +2700,7 @@
       "capability_id": "com.example.notes.attach.create",
       "operation": "command",
       "action": {
-        "title": "Make a sample note to attach to",
+        "title": "Create a note and attach",
         "description": "Create a new sample note and attach the object to it.",
         "kind": "operation",
         "scope": "project",
@@ -2794,7 +2811,7 @@
       "capability_id": "com.example.notes.resume.summary",
       "operation": "query",
       "action": {
-        "title": "Sample notes: where things stand",
+        "title": "Sample notes resume summary",
         "description": "Read the recorded stopping point and the first item to revisit when another agent continues the session. Do not infer a new state or change data.",
         "kind": "query",
         "effect": "read",
@@ -3044,8 +3061,8 @@
       "capability_id": "com.example.notes.notes.clear.review",
       "operation": "query",
       "action": {
-        "title": "Read the notes to clear",
-        "description": "Reads the notes a clear would remove, for the person to confirm.",
+        "title": "Review notes to clear",
+        "description": "Show the sample notes that clearing will remove before confirming.",
         "scheduling": "concurrent",
         "audiences": [
           "user"
@@ -3095,7 +3112,7 @@
       "operation": "command",
       "action": {
         "title": "Clear sample notes",
-        "description": "Removes every sample note and its attachments; the person confirms it in the platform's decision.",
+        "description": "Remove all sample notes and their attachments after confirmation.",
         "scheduling": "concurrent",
         "audiences": [
           "user"
@@ -3143,8 +3160,8 @@
       "capability_id": "com.example.notes.helper.run",
       "operation": "command",
       "action": {
-        "title": "Ask the note helper",
-        "description": "Have the sample's helper write a note from what you ask for.",
+        "title": "Ask note helper to write a note",
+        "description": "Have the sample’s note helper write a note based on your request.",
         "scheduling": "concurrent",
         "audiences": [
           "user"
@@ -3199,8 +3216,8 @@
       "capability_id": "com.example.notes.helper.read",
       "operation": "query",
       "action": {
-        "title": "Read how the note helper is doing",
-        "description": "Read how a piece of the helper's work stands and what it said.",
+        "title": "Check note helper status",
+        "description": "Read the current status and reply of a note helper task.",
         "audiences": [
           "user"
         ],
@@ -3284,8 +3301,8 @@
       "capability_id": "com.example.notes.helper.stop",
       "operation": "command",
       "action": {
-        "title": "Stop the note helper",
-        "description": "Stop a piece of the helper's work, with everything it left running.",
+        "title": "Stop note helper",
+        "description": "Stop a running note helper task along with any ongoing steps.",
         "audiences": [
           "user"
         ],
@@ -3323,8 +3340,8 @@
       "capability_id": "com.example.notes.helper.say",
       "operation": "command",
       "action": {
-        "title": "Say something to the note helper",
-        "description": "Start the next turn of one of the helper's conversations in the person's own words.",
+        "title": "Send a message to the note helper",
+        "description": "Send the next turn in a note helper conversation.",
         "scheduling": "concurrent",
         "audiences": [
           "user"
@@ -3365,8 +3382,8 @@
       "capability_id": "com.example.notes.helper.questions",
       "operation": "query",
       "action": {
-        "title": "Show the note helper's questions",
-        "description": "Prepare the questions one of the helper's conversations asks for the page.",
+        "title": "Show note helper questions",
+        "description": "Prepare questions from a note helper conversation for display on the page.",
         "audiences": [
           "user"
         ],
@@ -3415,8 +3432,8 @@
       "capability_id": "com.example.notes.notes.write",
       "operation": "command",
       "action": {
-        "title": "Write a note",
-        "description": "Write one sample note: a short title, and its text when there is more to say than the title.",
+        "title": "Create a sample note",
+        "description": "Create one sample note with a short title and optional body text.",
         "invalidates": [
           "view:workbench",
           "view:checklist",
@@ -3651,7 +3668,7 @@
         "scope": "project",
         "effect": "read",
         "title": "Read sample settings",
-        "description": "Reads the sample's settings.",
+        "description": "Read the sample plugin’s settings.",
         "permissions": [
           "storage:private"
         ],
@@ -3966,7 +3983,7 @@
         "scope": "project",
         "effect": "local_write",
         "title": "Change a sample setting",
-        "description": "Changes one of the sample's settings.",
+        "description": "Change one of the sample plugin’s settings.",
         "permissions": [
           "storage:private"
         ],

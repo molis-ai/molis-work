@@ -85,19 +85,19 @@ try {
   };
   const open=async()=>{await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");
   // A fresh Home opens in the personal space. T01-ACCOUNT-READY-01: its first card is put off once the client has shown it.
-  if(await page.evaluate("Boolean(document.querySelector('[data-first-run-later]'))")){await page.wait("document.querySelector('[data-first-run-later]').checkVisibility()");await page.click('[data-first-run-later]');await page.wait("!document.querySelector('[data-first-run]')");await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");}await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("document.querySelector('.account-form')?.textContent.includes('个人空间与租户空间')");await click('个人空间与租户空间');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await ready();};
+  if(await page.evaluate("Boolean(document.querySelector('[data-first-run-later]'))")){await page.wait("document.querySelector('[data-first-run-later]').checkVisibility()");await page.click('[data-first-run-later]');await page.wait("!document.querySelector('[data-first-run]')");await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");}await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("document.querySelector('.account-form')?.textContent.includes('个人空间与团队空间')");await click('个人空间与团队空间');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await ready();};
   const select=async id=>{await ready();await page.evaluate(`{const s=document.querySelector('select[name=accountScope]');s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));}`);await page.wait("!document.querySelector('select[name=accountScope]')");await ready();};
   await open();
   await page.evaluate("globalThis.molisWorkOpenExternalUrl = async url => { globalThis.openedAccountUrl = url; }; void 0");
   await click('前往账号中心管理订阅与席位');
   await page.wait("Boolean(globalThis.openedAccountUrl)");
   assert.equal(await page.evaluate("globalThis.openedAccountUrl"), authOrigin + '/console');
-  await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('创建并分配租户')");await click('创建并分配租户');
-  await page.fill('input[name=tenantName]','Work Alpha');await page.fill('input[name=ownerUserId]',owner.user.userId);await page.fill('input[name=reason]','WUA-22 isolated UI fixture');await click('确认创建');await page.wait("document.querySelector('.account-message').textContent.includes('租户已创建')");
+  await click('平台团队空间管理');await page.wait("document.querySelector('.account-form').textContent.includes('创建并分配团队空间')");await click('创建并分配团队空间');
+  await page.fill('input[name=tenantName]','Work Alpha');await page.fill('input[name=ownerUserId]',owner.user.userId);await page.fill('input[name=reason]','WUA-22 isolated UI fixture');await click('确认创建');await page.wait("document.querySelector('.account-message').textContent.includes('团队空间已创建')");
   const all=await api('/tenants?limit=1');assert.equal(all.items.length,1);assert.ok(all.nextCursor);assert.equal((await api('/tenants?limit=1&cursor='+encodeURIComponent(all.nextCursor))).items.length,1);
   let alpha=(await api('/tenants')).items.find(t=>t.name==='Work Alpha'), root='/tenants/'+alpha.tenantId;
   await click('返回空间选择');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await select(alpha.tenantId);
-  await click('修改租户资料');await page.fill('input[name=tenantName]','Work Alpha renamed');await click('保存租户资料');await page.wait("document.querySelector('.account-message').textContent.includes('租户资料已保存')");
+  await click('修改团队空间资料');await page.fill('input[name=tenantName]','Work Alpha renamed');await click('保存团队空间资料');await page.wait("document.querySelector('.account-message').textContent.includes('团队空间资料已保存')");
   await api(root,{name:'Stale',expectedVersion:alpha.version},409,'PATCH');
   await select(alpha.tenantId);await click('邀请成员');await page.evaluate("{const s=document.querySelector('select[name=inviteKind]');s.value='PHONE';s.dispatchEvent(new Event('change',{bubbles:true}));}");await page.fill('input[name=inviteTarget]',memberPhone);await click('创建邀请');await page.wait("document.querySelector('.account-message').textContent.includes('邀请已创建')");
   assert.equal((await api(root+'/members')).items.length,1);
@@ -106,9 +106,9 @@ try {
   assert.equal(await page.evaluate("document.querySelector('input[name=inviteTarget]').hasAttribute('pattern')"),false);
   await page.fill('input[name=inviteTarget]',owner.user.userId);assert.ok(await page.evaluate("document.querySelector('input[name=inviteTarget]').checkValidity()"));await click('取消');await click('返回空间选择');
 
-  await logout();const member=await login(memberPhone);await open();assert.ok(!(await page.evaluate("document.querySelector('.account-form').textContent.includes('平台租户管理')")));
+  await logout();const member=await login(memberPhone);await open();assert.ok(!(await page.evaluate("document.querySelector('.account-form').textContent.includes('平台团队空间管理')")));
   await api('/platform/tenants',undefined,403);await api('/platform/tenants',{name:'No',ownerUserId:member.user.userId,reason:'No'},403);
-  await click('确认加入');await page.wait("document.querySelector('.account-message').textContent.includes('已加入租户')");await select(alpha.tenantId);
+  await click('确认加入');await page.wait("document.querySelector('.account-message').textContent.includes('已加入团队空间')");await select(alpha.tenantId);
   assert.ok(!(await page.evaluate("document.querySelector('.account-form').textContent.includes('邀请成员')")));await api(root+'/invitations',{target:{kind:'USER',value:owner.user.userId}},403);
   await logout();await login(ownerPhone);await open();await select(alpha.tenantId);await click('设为管理员');await page.wait("document.querySelector('.account-message').textContent.includes('成员角色已更新')");
   let members=(await api(root+'/members')).items, ownerMember=members.find(m=>m.userId===owner.user.userId), memberMembership=members.find(m=>m.userId===member.user.userId);
@@ -124,19 +124,19 @@ try {
   ownerMember=(await api(root+'/members')).items.find(m=>m.userId===owner.user.userId);await api(root+'/members/'+ownerMember.membershipId+'/remove',{expectedVersion:ownerMember.version});
   assert.ok(!(await api(root+'/members')).items.some(m=>m.userId===owner.user.userId && m.status==='ACTIVE'));
 
-  await logout();await login(ownerPhone);await open();await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('Work Alpha renamed')");
+  await logout();await login(ownerPhone);await open();await click('平台团队空间管理');await page.wait("document.querySelector('.account-form').textContent.includes('Work Alpha renamed')");
   // Select exact tenant row, preserving separate Beta status.
-  await page.evaluate("{const row=[...document.querySelectorAll('.account-method')].find(r=>r.textContent.includes('Work Alpha renamed'));row.querySelector('button').click();}");await page.wait("Boolean(document.querySelector('input[name=reason]'))");await page.fill('input[name=reason]','WUA-22 disabled');await click('确认操作');await page.wait("document.querySelector('.account-message').textContent.includes('租户状态已更新')");
+  await page.evaluate("{const row=[...document.querySelectorAll('.account-method')].find(r=>r.textContent.includes('Work Alpha renamed'));row.querySelector('button').click();}");await page.wait("Boolean(document.querySelector('input[name=reason]'))");await page.fill('input[name=reason]','WUA-22 disabled');await click('确认操作');await page.wait("document.querySelector('.account-message').textContent.includes('团队空间状态已更新')");
   const disabled=await api('/platform/tenants/'+alpha.tenantId);assert.equal(disabled.status,'DISABLED');assert.equal((await api('/platform/tenants/'+beta.tenantId)).status,'ACTIVE');
-  await logout();await login(memberPhone);await api(root+'/members');await api(root,undefined,403);await api(root,{name:'Disabled write',expectedVersion:disabled.version},403,'PATCH');await open();await select(alpha.tenantId);await page.wait("document.querySelector('.account-form').textContent.includes('租户已停用')");await click('返回空间选择');assert.equal((await api('/session')).state,'AUTHENTICATED');
-  await logout();await login(ownerPhone);await open();await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('Work Alpha renamed')");
+  await logout();await login(memberPhone);await api(root+'/members');await api(root,undefined,403);await api(root,{name:'Disabled write',expectedVersion:disabled.version},403,'PATCH');await open();await select(alpha.tenantId);await page.wait("document.querySelector('.account-form').textContent.includes('团队空间已停用')");await click('返回空间选择');assert.equal((await api('/session')).state,'AUTHENTICATED');
+  await logout();await login(ownerPhone);await open();await click('平台团队空间管理');await page.wait("document.querySelector('.account-form').textContent.includes('Work Alpha renamed')");
 
-  await page.evaluate("{const row=[...document.querySelectorAll('.account-method')].find(r=>r.textContent.includes('Work Alpha renamed'));row.querySelector('button').click();}");await page.wait("Boolean(document.querySelector('input[name=reason]'))");await page.fill('input[name=reason]','WUA-22 restored');await click('确认操作');await page.wait("document.querySelector('.account-message').textContent.includes('租户状态已更新')");
+  await page.evaluate("{const row=[...document.querySelectorAll('.account-method')].find(r=>r.textContent.includes('Work Alpha renamed'));row.querySelector('button').click();}");await page.wait("Boolean(document.querySelector('input[name=reason]'))");await page.fill('input[name=reason]','WUA-22 restored');await click('确认操作');await page.wait("document.querySelector('.account-message').textContent.includes('团队空间状态已更新')");
   assert.equal((await api('/platform/tenants/'+alpha.tenantId)).status,'ACTIVE');assert.equal((await api('/session')).user.userId,owner.user.userId);
   // V2U-06: an ordinary user can create under the central self-service policy, without paid grants.
-  await logout();await login(memberPhone);await open();await click('创建租户');await page.wait("Boolean(document.querySelector('input[name=name]'))");
+  await logout();await login(memberPhone);await open();await click('创建团队空间');await page.wait("Boolean(document.querySelector('input[name=name]'))");
 
-  await page.fill('input[name=name]','Work self service');await click('创建租户');await page.wait("document.querySelector('.account-message').textContent.includes('租户已创建')");
+  await page.fill('input[name=name]','Work self service');await click('创建团队空间');await page.wait("document.querySelector('.account-message').textContent.includes('团队空间已创建')");
   const own=(await api('/tenants')).items.find(t=>t.name==='Work self service');assert.ok(own);assert.equal(own.myRole,'OWNER');
 
   process.stdout.write('PASS V2U-06 Chrome: ordinary self-service tenant creation through the shared action gateway, owner from session, no billing grants\n');

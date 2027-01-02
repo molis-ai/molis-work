@@ -15,7 +15,7 @@ interface Open { id: string; proposal: ArrangementProposal }
 interface Adoption {
   work_id: string; project: string; title: string; proposal: string; offers: number;
   state: "adopting" | "done" | "undoing" | "retry-undo" | "undone"; adoption_id?: string;
-  names: Map<string, string>; notes?: string[];
+  names: Map<string, string>; notes?: string[]; undoError?: unknown;
 }
 interface Options { thread: HTMLElement; session: Session; readText: ReadText; signal: AbortSignal; api: Api; inPartition(id: string, path: string): string }
 
@@ -33,7 +33,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   // The thread element is shared. Keep only the pending operation or its undo receipt with the work that owns it.
   const receipts = new Map<string, Adoption>();
   let previous: string | null = null, space: string | null = null, offers = 0;
-  let adopted: Adoption | undefined, problem = "", seq = 0;
+  let adopted: Adoption | undefined, problem = "", problemError: unknown = null, seq = 0;
   const node = document.createElement("section");
   node.className = "assistant-setup"; node.dataset.assistantSetup = ""; node.hidden = true;
 
@@ -67,19 +67,27 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     let html = "";
     if (adopted?.adoption_id) {
       const status = adopted.notes?.map(esc).join("<br>") || esc(readText(state === "undone" ? "workbench.assistant-setup.undone" : "workbench.assistant-setup.done", { title: adopted.title }));
-      html = `<p class="assistant-setup__done" role="status">${status}</p>`
+      html = (adopted.undoError ? `<p class="assistant-setup__done" role="alert" data-setup-undo-error></p>` : `<p class="assistant-setup__done" role="status">${status}</p>`)
         + (state === "undone" ? "" : renderButton({ variant: "ghost", label: readText(state === "retry-undo" ? "common.control.retry" : "common.control.undo"), loading: state === "undoing", attrs: { "data-setup-act": "undo" } }));
     } else if (open && !(aside && sameProposal(aside, open))) {
       const { proposal } = open;
       html = `<h3 class="assistant-setup__title">${esc(proposal.title)}</h3><p class="assistant-setup__why">${esc(proposal.understanding)}</p>`
-        + (preview ? `<ul class="assistant-setup__parts" aria-label="${esc(readText("workbench.assistant-setup.parts"))}">${preview.parts.map(row).join("")}</ul>` : problem ? "" : `<p class="assistant-setup__wait" role="status">${esc(readText("workbench.assistant-setup.reading"))}</p>`)
+        + (preview ? `<ul class="assistant-setup__parts" aria-label="${esc(readText("workbench.assistant-setup.parts"))}">${preview.parts.map(row).join("")}</ul>` : (problem || problemError) ? "" : `<p class="assistant-setup__wait" role="status">${esc(readText("workbench.assistant-setup.reading"))}</p>`)
         + (proposal.gaps.length ? `<p class="assistant-setup__gaps">${esc(readText("workbench.assistant-setup.gaps", { list: globalThis.format.list.text(proposal.gaps) }))}</p>` : "")
-        + (problem ? `<p class="assistant-setup__problem" role="alert">${esc(problem)}</p>` : "")
+        + (problemError ? `<p class="assistant-setup__problem" role="alert" data-setup-problem></p>` : problem ? `<p class="assistant-setup__problem" role="alert">${esc(problem)}</p>` : "")
         + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: adoptLabel(), disabled: !preview?.parts.some(chosen), loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
         + `${renderButton({ variant: "ghost", label: readText("workbench.assistant-setup.later"), disabled: state !== "idle", attrs: { "data-setup-act": "later" } })}</div>`;
     }
     node.hidden = !html;
     node.innerHTML = html;
+    if (adopted?.undoError) {
+      const errEl = node.querySelector<HTMLElement>("[data-setup-undo-error]");
+      if (errEl) molisWorkRequest.show(errEl, adopted.undoError);
+    }
+    if (problemError) {
+      const errEl = node.querySelector<HTMLElement>("[data-setup-problem]");
+      if (errEl) molisWorkRequest.show(errEl, problemError);
+    }
     // The conversation places rounds before this card. Moving it past the compact task list on every update loses keyboard focus.
     if (!html) node.remove(); else if (!node.isConnected) thread.append(node);
   }
@@ -97,18 +105,18 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       }
       if (open && sameProposal(open, found) && preview) return;
       if (adopted) receipts.delete(adopted.work_id);
-      adopted = undefined; open = found; preview = null; left = new Set(); problem = ""; paint();
+      adopted = undefined; open = found; preview = null; left = new Set(); problem = ""; problemError = null; paint();
       const { source } = found.proposal;
       const part_ids = source.kind === "draft"
         ? (await molisWorkRequest<Pick<BlueprintDraftResult, "draft">>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id)
         : (await molisWorkRequest<BlueprintLibraryResult>(scenes(here) + "library", { signal })).packs
           .find(pack => pack.source.kind === source.kind && sceneIdOf(pack.source) === sceneIdOf(source))?.part_ids;
       if (mine !== seq) return;
-      if (!part_ids) { problem = readText("workbench.blueprints.error.package-unavailable"); paint(); return; }
+      if (!part_ids) { problem = readText("workbench.blueprints.error.package-unavailable"); problemError = null; paint(); return; }
       const read = await molisWorkRequest<BlueprintAdoptionPreviewResult>(scenes(here) + "preview", { body: { source, target: { kind: "current_project" }, part_ids }, signal });
       if (mine !== seq) return;
       preview = read; paint();
-    } catch (error) { if (mine === seq && !signal.aborted) { problem = molisWorkRequest.text(error); paint(); } }
+    } catch (error) { if (mine === seq && !signal.aborted) { problem = ""; problemError = error; paint(); } }
   }
 
   function changed({ work_id }: Adoption, capability_id: string) {
@@ -144,7 +152,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     const resume = continuesTask(), taken = open, names = new Map(preview.parts.filter(chosen).map(part => [part.part_id, partName(part)]));
     if (!names.size) return;
     const receipt: Adoption = { work_id, project: here, title: taken.proposal.title, proposal: taken.id, offers, names, state: "adopting" };
-    receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; paint();
+    receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; problemError = null; paint();
     try {
       const applied = await molisWorkRequest<BlueprintAdoptionApplyResult>(scenes(here) + "apply", { body: { preview_id: preview.preview_id, part_ids: [...names.keys()], request_id: taken.id + ":adopt" }, signal });
       const journey = await molisWorkRequest<Journey>("/api/onboarding/context/" + encodeURIComponent(taken.id) + "/adopt", { body: { adoption_id: applied.adoption_id }, signal });
@@ -160,15 +168,15 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       receipts.delete(work_id);
       if (adopted !== receipt) return;
       // The preview is short-lived and the space may have moved on: read both again beside what went wrong.
-      adopted = undefined; problem = molisWorkRequest.text(error); preview = null; open = null; paint(); await look();
-      if (session.curId === work_id && project() === here) { problem ||= molisWorkRequest.text(error); paint(); }
+      adopted = undefined; problem = ""; problemError = error; preview = null; open = null; paint(); await look();
+      if (session.curId === work_id && project() === here) { if (!problem && !problemError) problemError = error; paint(); }
     }
   }
 
   async function undo() {
     const receipt = adopted;
     if (!receipt?.adoption_id || (receipt.state !== "done" && receipt.state !== "retry-undo")) return;
-    receipt.state = "undoing"; paint();
+    receipt.state = "undoing"; receipt.undoError = undefined; paint();
     try {
       const { undo } = await molisWorkRequest<BlueprintAdoptionUndoResult>(scenes(receipt.project) + "revert", { body: { adoption_id: receipt.adoption_id, request_id: receipt.adoption_id + ":revert" }, signal });
       if (signal.aborted) return;
@@ -177,7 +185,8 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       changed(receipt, "blueprints.adoption.revert");
     } catch (error) {
       receipt.state = "retry-undo";
-      receipt.notes = [molisWorkRequest.text(error)];
+      receipt.notes = undefined;
+      receipt.undoError = error;
     }
     if (receipt === adopted) paint();
   }

@@ -52,5 +52,5 @@ test("APR-19 Goals renders the resolved approval rule and the link to its platfo
   assert.deepEqual(view, before);
   const english = withGoalLocale("en", () => renderer.renderPolicyEditor(view));
   assert.match(english, /Effective rules now/);
-  assert.match(english, /No final user approval required/i);
+  assert.match(english, /Your final approval isn’t required/i);
 });

@@ -147,6 +147,19 @@ test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through 
   }
 });
 
+test("all 20 built-in native plugins declare canonical English manifest.name matching locales/en.json while localizing via name_text", () => {
+  const nativeEntries = PAGE_REGISTRATIONS.filter(entry => entry.directory.replaceAll("\\", "/").includes("/plugins/native/"));
+  assert.equal(nativeEntries.length, 20);
+  for (const entry of nativeEntries) {
+    const id = entry.manifest.ui.locales!.text_prefix!;
+    const nameRef = entry.manifest.name_text;
+    assert.ok(nameRef && "key" in nameRef, `${id}: expected keyed name_text`);
+    const enName = pagePack(id, "en").messages[nameRef.key];
+    assert.equal(entry.manifest.name, enName, `${id}: raw manifest.name must match locales/en.json ${nameRef.key}`);
+    assert.equal(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(entry.manifest.name), false, `${id}: raw manifest.name must be English`);
+  }
+});
+
 test("RAC-1727 RAC-2732-2 publisher names are escaped in the rail and absent from the placement-only JSON", () => runWithLocale("en", () => {
   const evil = '<img src=x onerror="alert(1)">';
   const manifest = parsePluginManifest(manifestOf(LEDGER, "原名", [view(LEDGER, "nav", "navigator", "导航", { title_text: { literal: evil } })], {}, false));

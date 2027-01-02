@@ -194,7 +194,7 @@ async function saveWorkshop(c: WritingContext, w: Workshop): Promise<void> {
     if (current) { view.workshop = undefined; c.showOwn(w.scope, result.skill_id); draw("detail"); }
     if (w.kind === "own") say(readText("workbench.skill-improve.saved-own", { n: name }));
     else if (turned.failure) c.fail(turned.failure.cause, readText("workbench.skill-improve.saved-copy-original-still-on", { n: name }));
-    else if (turned.missing) say(readText("workbench.skill-improve.saved-copy-original-still-on", { n: name }) + " " + readText("workbench.skill-improve.original-missing"), "danger");
+    else if (turned.missing) say(readText("workbench.skill-improve.saved-copy-original-missing", { n: name }), "danger");
     else say(readText(turned.off ? "workbench.skill-improve.saved-copy" : "workbench.skill-improve.saved-new", { n: name }), "success");
     return;
   } catch (cause) {

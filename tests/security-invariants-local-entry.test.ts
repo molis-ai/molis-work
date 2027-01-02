@@ -161,7 +161,7 @@ async function launcherStartLines(t: TestContext, preload: string[] = []): Promi
   await new Promise(resolve => setTimeout(resolve, 300));
   return { output, errors };
 }
-const SQLITE_NOTICE = `插件语句检查审过的是 ${PLUGIN_STATEMENT_SQLITE_VERSION}`;
+const SQLITE_NOTICE = `while plugin statement checks were reviewed against ${PLUGIN_STATEMENT_SQLITE_VERSION}`;
 const SQLITE_NOTICE_ENTRY = '"event":"sqlite_version_unreviewed"';
 
 test("SQLD-06 the launcher on this Node says at start that its SQLite is not the reviewed one, and says nothing when it is", { timeout: 60_000 }, async t => {
@@ -174,7 +174,7 @@ test("SQLD-06 the launcher on this Node says at start that its SQLite is not the
 
 test("SQLD-06 the launcher says so at start on every machine when the Node's SQLite is another version (a preload makes it 0.0.0)", { timeout: 60_000 }, async t => {
   const { output, errors } = await launcherStartLines(t, ["--import", 'data:text/javascript,Object.defineProperty(process.versions,"sqlite",{value:"0.0.0"})']);
-  assert.ok(output.includes(SQLITE_NOTICE) && output.includes("SQLite 是 0.0.0"), `the start lines: ${output}`);
+  assert.ok(output.includes(SQLITE_NOTICE) && output.includes("bundles SQLite 0.0.0"), `the start lines: ${output}`);
   assert.ok(errors.includes(SQLITE_NOTICE_ENTRY), `the Host log: ${errors}`);
 });
 

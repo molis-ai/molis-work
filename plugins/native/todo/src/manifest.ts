@@ -28,7 +28,7 @@ export const todoPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
-  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "none", person_words: false,
+  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "todo.agent-prompt.todo-nudge-draft.title" }, purpose: { key: "todo.agent-prompt.todo-nudge-draft.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-nudge-draft.used-by-1" }] },
   { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",
@@ -116,7 +116,7 @@ const TODO_BODY_BYTES = 1_000_000;
 export const todoManifest: PluginManifest = {
   prompts: todoPrompts,
   plugin_uuid: TODO_PLUGIN_ID,
-  name: "待办",
+  name: "Todo",
   name_text: { key: "todo.directory.name" },
   summary: "Track to-dos, dates, reminders and who the person is waiting on. Organize source materials into a draft for review.", summary_text: { key: "todo.directory.summary" },
   market: { category: "plan" },

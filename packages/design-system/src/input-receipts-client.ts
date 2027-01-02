@@ -178,7 +178,15 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   const attempt = async (holder: { problem?: string }, work: () => Promise<string | void>) => {
     holder.problem = undefined;
     try { const words = await work(); if (words) say(words); }
-    catch (error) { holder.problem = (error as Error).message; say(holder.problem); } };
+    catch (error) {
+      const request = (globalThis as { molisWorkRequest?: { text?: (err: unknown, fallback?: string) => string } }).molisWorkRequest;
+      const fallback = readText("common.error.unavailable");
+      holder.problem = request?.text
+        ? request.text(error, fallback)
+        : (typeof error === "object" && error !== null && (error as Error).name === "Error" && typeof (error as Error).message === "string" && (error as Error).message ? (error as Error).message : fallback);
+      say(holder.problem);
+    }
+  };
   const settled = press ? press(target => Boolean((target as Element).closest?.(".mw-receipt"))) : (paint: () => void) => paint();
   // What each receipt or tray is to show next, and the one drawing that shows it.
   const next = new WeakMap<HTMLElement, { parts: [summary: HTMLElement, part: HTMLElement, form?: HTMLElement]; paint(): void }>();
@@ -208,9 +216,11 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const fact = readText(waits ? "common.input-receipts.added-turn-question-still-waits-answer" : FACT[steer.state]);
     const ask = asking(steer.questions ?? []);
     const [about, fixed] = ends(entry), made = outcome(entry), added = addedText(made);
-    const link = steer.about ? readText("common.input-receipts.corrects")
-      + (about ? readText("common.punctuation.quoted", { value: about.turn.text }) : readText("common.input-receipts.earlier-one"))
-      : fixed ? readText("common.input-receipts.changed") + readText("common.punctuation.quoted", { value: fixed.turn.text }) : "";
+    const link = steer.about
+      ? readText("common.input-receipts.corrects", {
+        target: about ? readText("common.punctuation.quoted", { value: about.turn.text }) : readText("common.input-receipts.earlier-one"),
+      })
+      : fixed ? readText("common.input-receipts.changed", { text: fixed.turn.text }) : "";
     const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), added, made]), before = entry.said ? JSON.parse(entry.said) as [string, string, unknown, string, boolean, string, { listed: boolean }] : null;
     if (!force && entry.said === key) return;
     const summary = make("summary", ""), head = make("span", "mw-receipt__fact", fact), part = body(entry, made);
@@ -224,8 +234,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     // and focus on what was redrawn moves to its new copy rather than falling back to the page.
     redraw(root, summary, part, entry.form);
     if (before) { const words = turn.text;
-      if (before[0] !== fact) say(readText("common.input-receipts.supplement") + readText("common.punctuation.quoted", { value: words })
-        + readText("common.punctuation.label-separator") + fact);
+      if (before[0] !== fact) say(readText("common.input-receipts.supplement", { text: words, fact }));
       if (ask && before[1] !== ask) say(ask);
       // Once, as the steps come: their states move with the board, which says so itself.
       if (added && !before[5] && before[6].listed) say(added);
@@ -371,8 +380,11 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
         const failure = error as Error & Pick<Correction, "checkSend">;
         if (failure.checkSend) fix.checkSend = failure.checkSend;
         if (entry.form !== form) return;
+        const request = (globalThis as { molisWorkRequest?: { show?: (target: HTMLElement, err: unknown, fallback?: string) => void; text?: (err: unknown, fallback?: string) => string } }).molisWorkRequest;
+        const fallback = readText("common.error.unavailable");
         if (fix.checkSend) pending();
-        else tell(failure.message, true);
+        else if (request?.show) { status.hidden = false; status.className = "mw-receipt__problem"; request.show(status, error, fallback); }
+        else tell(request?.text ? request.text(error, fallback) : (typeof error === "object" && error !== null && (error as Error).name === "Error" && typeof (error as Error).message === "string" && (error as Error).message ? (error as Error).message : fallback), true);
       } finally { send.disabled = false; }
     });
     again(entry);

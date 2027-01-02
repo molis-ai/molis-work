@@ -89,7 +89,7 @@ function renderHandoffForm(task: string): string {
 
 function renderHandoffUnread(error: unknown): string {
   if (!error) return `<p class="sessions-handoff-note" role="status">${uiText("workbench.sessions.handoff.checking")}</p>`;
-  return `<p class="sessions-handoff-note" data-tone="attention" role="status">${uiText("workbench.sessions.handoff.unread")}${escapeHtml(molisWorkRequest.text(error))}</p><div class="sessions-handoff-actions">${button("load", uiText("common.recovery.retry"))}</div>`;
+  return `<p class="sessions-handoff-note" data-tone="attention" role="status">${uiText("workbench.sessions.handoff.unread")}<span data-handoff-unread-error></span></p><div class="sessions-handoff-actions">${button("load", uiText("common.recovery.retry"))}</div>`;
 }
 
 function renderHandoffItems({ draft, whole, dropped, shown, quote, sourceRead }: Pick<HandoffState, "draft" | "whole" | "dropped" | "shown" | "quote" | "sourceRead">): string {
@@ -313,7 +313,13 @@ export function createSessionHandoff(options: Options) {
       const { name, available } = receiver(state.record.to);
       updateHandoffSlot(paneEl, "body", `<p class="sessions-handoff-task">${escapeHtml(state.record.task)}</p><p class="sessions-handoff-note">${escapeHtml(tool())}${name ? ` → ${escapeHtml(name)}` : ""}${state.record.carried.length || state.record.whole ? ` · ${uiText("workbench.sessions.handoff.count", { count: state.record.carried.length + Number(state.record.whole) })}` : ""}</p>`);
       updateHandoffSlot(paneEl, "end", renderHandoffProgress(state.record, control(), { tool: tool(), to: name }, available, state));
-    } else if (!state.known) updateHandoffSlot(paneEl, "body", renderHandoffUnread(state.unread));
+    } else if (!state.known) {
+      updateHandoffSlot(paneEl, "body", renderHandoffUnread(state.unread));
+      if (state.unread) {
+        const errEl = paneEl.querySelector<HTMLElement>("[data-handoff-unread-error]");
+        if (errEl) molisWorkRequest.show(errEl, state.unread);
+      }
+    }
     else {
       const list = destinations();
       updateHandoffSlot(paneEl, "to", renderHandoffReceivers(list, state.chosen));

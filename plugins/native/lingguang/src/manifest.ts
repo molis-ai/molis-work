@@ -166,7 +166,7 @@ export const lingguangManifest: PluginManifest = {
   prompts: lingguangPrompts,
   plugin_uuid: LINGGUANG_PLUGIN_ID,
   sync: lingguangSync,
-  name: "灵光",
+  name: "Lingguang",
   name_text: { key: "lingguang.directory.name" },
   summary: "Capture ideas and discuss the selected ones before deciding which to keep.", summary_text: { key: "lingguang.directory.summary" },
   market: { category: "knowledge" },

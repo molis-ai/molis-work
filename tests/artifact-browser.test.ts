@@ -415,7 +415,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: second.version_uuid, actor_id: "report-owner" });
   const changed = await readGoalDocument(origin, "", "V1");
   assert.match(changed, /固定版本 v1<\/span><small>这个版本暂不可用 · Source disconnected<\/small>/);
-  assert.match(changed, /此版本已归档/);
+  assert.match(changed, /这个版本已归档/);
   ledger.commands.remove(access, "input", "Owner removed the input association");
   const removed = await readGoalDocument(origin, "", "V1");
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
@@ -563,7 +563,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   assert.doesNotMatch(forged, /data-artifact-business-preview|在「Coding」打开原对象/);
   library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});
   const archived = await (await surface(path)).text();
-  assert.match(archived, /此版本已归档/);
+  assert.match(archived, /这个版本已归档/);
   assert.match(archived, /data-artifact-business-preview/, "archiving preserves historical reading");
   library.artifacts.commands.markUnavailable({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner",reason:"正文来源失效"});
   const unavailable = await (await surface(path)).text();

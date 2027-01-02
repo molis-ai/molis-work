@@ -125,7 +125,7 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await carry(refusing, to);
   await waitFor("!document.querySelector('.mw-carry[data-refused]')");
   await mouse("mouseReleased", to.x, to.y);
-  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已添加到此事项')) && ${clean}`);
+  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已添加到这个事项')) && ${clean}`);
   assert.equal(await held(), 1);
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));

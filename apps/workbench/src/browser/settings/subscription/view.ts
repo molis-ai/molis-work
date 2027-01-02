@@ -1,4 +1,4 @@
-import { activeUiIntlLocale, escapeHtml, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, escapeHtml, formatDate, listArg, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { art } from "./art.js";
 import type { BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription } from "./billing.js";
 
@@ -145,12 +145,14 @@ const words = {
   "upgrade": "workbench.subscription.upgrade",
 } as const;
 
-export function t(key: string) {
+export type SubscriptionWordKey = keyof typeof words;
+
+export function t(key: SubscriptionWordKey | (string & {})) {
   const name = key.toLowerCase().replaceAll("_", "-");
-  if (!Object.hasOwn(words, name)) return e(globalThis.t.text("workbench.subscription.offline"));
-  return e(globalThis.t.text(words[name as keyof typeof words]));
+  if (!Object.hasOwn(words, name)) return e(UI_TEXT_UNAVAILABLE);
+  return e(globalThis.t.text(words[name as SubscriptionWordKey]));
 }
-export const btn = (action: string, label: string, primary = false, disabled = false) =>
+export const btn = (action: string, label: SubscriptionWordKey, primary = false, disabled = false) =>
   `<button type="button" data-do="${action}" class="mw-btn mw-btn--${primary ? "primary" : "secondary"}"${disabled ? " disabled" : ""}>${t(label)}</button>`;
 
 export function decimal(value: string, places = 8) {
@@ -204,23 +206,37 @@ export function countNumber(value: string) {
   return e(new Intl.NumberFormat(activeUiIntlLocale()).format(BigInt(value)));
 }
 
-const money = (value: string, currency: string) => (currency === "CNY" ? "¥" : e(currency) + " ") + decimal(value, 2);
+function money(value: string, currency: string) {
+  const formatted = decimal(value, 2);
+  if (formatted === "—") return formatted;
+  const numeric = Number(formatted.replace("−", "-"));
+  if (Number.isFinite(numeric) && Math.abs(numeric) <= Number.MAX_SAFE_INTEGER / 100) {
+    try {
+      return e(new Intl.NumberFormat(activeUiIntlLocale(), {
+        style: "currency",
+        currency,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(numeric));
+    } catch {
+      // Fall back for non-ISO currency codes.
+    }
+  }
+  return e(currency) + " " + formatted;
+}
 const price = (plan: BillingPlan, interval: BillingInterval) =>
   money(interval === "MONTH" ? plan.monthlyPriceMinor : plan.yearlyPriceMinor, plan.currency) + " / " + t(interval);
-export const date = (ms: number, time = false) => e(new Date(ms).toLocaleString(activeUiIntlLocale(), {
-  dateStyle: "medium", ...(time ? { timeStyle: "short" } : {}),
-}));
+export const date = (ms: number, time = false) =>
+  e(formatDate(new Date(ms).toISOString(), time ? "datetime" : "date", activeUiIntlLocale()));
 
 export function shortDate(ms: number) {
   const d = new Date(ms);
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  return e(d.toLocaleString(activeUiIntlLocale(), sameYear
-    ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }
-    : { dateStyle: "medium", timeStyle: "short" }));
+  return e(formatDate(d.toISOString(), sameYear ? "month-day-time" : "datetime", activeUiIntlLocale()));
 }
 
 export function clockTime(ms: number) {
-  return e(new Date(ms).toLocaleTimeString(activeUiIntlLocale(), { hour: "2-digit", minute: "2-digit", hour12: false }));
+  return e(formatDate(new Date(ms).toISOString(), "time", activeUiIntlLocale()));
 }
 
 const storage = (n: string | number) => {
@@ -369,8 +385,8 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
   const cards = plans.map((p, i) => {
     const same = current && isRenewal(current, p);
     const upgrade = Boolean(current && p.tierRank > current.tierRank);
-    const label = same ? (current.interval === interval ? "renew" : annual ? "switchYear" : "switchMonth")
-      : upgrade ? "upgrade" : "choosePlan";
+    const label: SubscriptionWordKey = same ? (current.interval === interval ? "renew" : annual ? "switchyear" : "switchmonth")
+      : upgrade ? "upgrade" : "chooseplan";
     const amount = annual ? p.yearlyPriceMinor : p.monthlyPriceMinor;
     const monthlyMinor = parseBigInt(p.monthlyPriceMinor);
     const yearlyMinor = parseBigInt(p.yearlyPriceMinor);

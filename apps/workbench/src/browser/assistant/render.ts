@@ -222,12 +222,12 @@ function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCand
   };
   async function readOriginal(batch?: typeof originals) {
     const before = card;
-    let old: MemoryItem | undefined, failure = "";
+    let old: MemoryItem | undefined, failureError: unknown = null;
     try {
       const reading = batch?.get(target) ?? molisWorkRequest<{ item: MemoryItem }>(address("/api/memory/items/" + encodeURIComponent(target)), { signal: session.signal });
       batch?.set(target, reading);
       old = (await reading).item;
-    } catch (error) { failure = molisWorkRequest.text(error); }
+    } catch (error) { failureError = error; }
     if (card !== before || !here() || card.dataset.memoryDecision) return;
     const review = old && correctionWords(readText, candidate, old), actions: HTMLElement[] = [];
     if (!old) actions.push(kit.sideAct(readText("workbench.memory-page.read-again"), candidate.text, readOriginal, false, "secondary"));
@@ -235,7 +235,14 @@ function correctionCard(options: SidePathOptions, candidate: AssistantMemoryCand
     else actions.push(kit.sideAct(readText("workbench.memory-page.did-look"), candidate.text, () => openMemory({ view: "one", id: target }), false, "secondary"));
     actions.push(kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, decide(false), false, "secondary"));
     card = kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: review?.title ?? candidate.text, actions,
-      sub: [failure || review?.note, candidate.held ?? candidate.why, memoryPlace(candidate.spaces)].filter(Boolean).join(" · ") });
+      sub: [review?.note, candidate.held ?? candidate.why, memoryPlace(candidate.spaces)].filter(Boolean).join(" · ") });
+    if (failureError) {
+      const errLine = document.createElement("p");
+      errLine.className = "assistant-item-sub";
+      errLine.setAttribute("role", "alert");
+      molisWorkRequest.show(errLine, failureError);
+      (card.querySelector(".assistant-item-body") ?? card).append(errLine);
+    }
     const title = card.querySelector<HTMLElement>(".assistant-item-title");
     if (title) { title.translate = false; title.style.whiteSpace = "pre-wrap"; }
     before.replaceWith(card);

@@ -135,7 +135,7 @@ const SHELF_ERROR_CODES: &[(&str, Word)] = &[
     ),
 ];
 
-/// Map known Shelf HTTP/file errors, in any compiled language, back to their stable `workbench.desktop-shelf.*` code
+/// Map known Shelf HTTP/file errors, in any compiled language, back to their stable `workbench.native-shelf.*` code
 /// so the workbench can render them in any Nth language pack.
 pub(crate) fn notice_code_for_error(message: &str) -> Option<ShelfNoticeCode> {
     SHELF_ERROR_CODES
@@ -871,7 +871,8 @@ fn encode_base64(bytes: &[u8]) -> String {
 mod tests {
     use super::{
         admit_by_name_with, encode_base64, finish_capture, folder_entries, http_payload,
-        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
+        notify_admissions, original_not_registered_message, parse_admit_receipt,
+        percent_encode_path, text, text_with, words, AdmitReceipt, FOLDER_MIME,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -918,13 +919,12 @@ mod tests {
                 ))
             )
         );
-        let (mixed, mixed_code) = finish_capture(1, Some(warning), Some("读取失败".into()));
-        assert_eq!(
-            mixed,
-            Err(format!(
-                "已保存 1 项，部分文件未能添加：读取失败\n{warning}"
-            ))
+        let partial_failed = text_with(
+            words::SHELF_BATCH_PARTIAL_FAILED,
+            &[("count", "1"), ("error", "读取失败")],
         );
+        let (mixed, mixed_code) = finish_capture(1, Some(warning), Some("读取失败".into()));
+        assert_eq!(mixed, Err(format!("{partial_failed}\n{warning}")));
         assert_eq!(
             mixed_code,
             Some(
@@ -936,10 +936,7 @@ mod tests {
             )
         );
         let (partial_err, partial_code) = finish_capture(1, None, Some("读取失败".into()));
-        assert_eq!(
-            partial_err,
-            Err("已保存 1 项，部分文件未能添加：读取失败".into())
-        );
+        assert_eq!(partial_err, Err(partial_failed));
         assert_eq!(
             partial_code,
             Some(crate::native_language::ShelfNoticeCode::key_with_args(
@@ -963,7 +960,11 @@ mod tests {
     // PG-026-S1-S3-6: wheel and clipboard share this exact production notifier, in either result order.
     #[test]
     fn batch_notice_keeps_failure_priority_regardless_of_admission_order() {
-        let warning = "副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。";
+        let warning = original_not_registered_message();
+        let partial_failed = text_with(
+            words::SHELF_BATCH_PARTIAL_FAILED,
+            &[("count", "1"), ("error", "读取失败")],
+        );
         for reversed in [false, true] {
             let mut admissions = vec![
                 parse_admit_receipt(
@@ -987,7 +988,7 @@ mod tests {
             assert_eq!(
                 notices,
                 [(
-                    format!("已保存 1 项，部分文件未能添加：读取失败\n{warning}"),
+                    format!("{partial_failed}\n{warning}"),
                     false,
                     Some(warning.into()),
                     Some(
@@ -1043,12 +1044,13 @@ mod tests {
             },
         );
         assert_eq!(ids, ["first", "second"]);
+        let warning = original_not_registered_message();
         assert_eq!(
             notices,
             [(
-                "副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。".into(),
+                warning.into(),
                 true,
-                Some("副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。".into()),
+                Some(warning.into()),
                 Some(crate::native_language::ShelfNoticeCode::key(
                     super::ORIGINAL_NOT_REGISTERED_CODE
                 ))
@@ -1094,10 +1096,7 @@ mod tests {
             ids.push(receipt.into_item_id(|warning| warnings.push(warning)));
         }
         assert_eq!(ids, ["partial", "registered", "copy-only"]);
-        assert_eq!(
-            warnings,
-            ["副本已保存，但未能登记原件；后续处理将无法核对原件是否变化。"]
-        );
+        assert_eq!(warnings, [original_not_registered_message()]);
     }
 
     // PG-026-S1-S3-1: a rejected or unreadable admission never becomes a warning with a successful id.
@@ -1186,10 +1185,7 @@ mod tests {
         let molis_home = temp.0.join("__unused_molis_home__");
         let error = folder_entries(&temp.0, &molis_home)
             .expect_err("the limit applies to the combined folder size");
-        assert_eq!(
-            error,
-            "此文件夹超过 32 MB 上限，请拆分为较小文件夹后再添加。"
-        );
+        assert_eq!(error, text(words::SHELF_FOLDER_OVER_32_MB_SPLIT));
     }
 
     #[test]

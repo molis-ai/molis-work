@@ -4,7 +4,7 @@ import { givenService } from "./plugin-local-tools-service.js";
 import { pluginEvidenceFor } from "./plugin-attention-service.js";
 import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
-import { pluginInteraction } from "./plugin-agent-service.js";
+import { pluginInteractionFor } from "./plugin-agent-service.js";
 import { pluginWorkAnswers } from "./plugin-work-answers.js";
 import { pluginNotificationsFor } from "./notifications/plugins.js";
 import { pluginInstallationsFor } from "./installed-stage-identity.js";
@@ -716,7 +716,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: platformClient(artifactService.process) } : {}),
       ...(parts.fixedVersions === undefined ? {} : { fixedVersions: platformClient(parts.fixedVersions) }),
       ui: platformClient(ui.client),
-      interaction: pluginInteraction,
+      interaction: pluginInteractionFor(manifest),
       retrieval: pluginRetrieval(assertActive),
       ...(parts.sync === undefined ? {} : { sync: platformClient(parts.sync) }),
       // `database` keeps object identity for `databaseWrites`/`joinPluginTransaction` WeakMaps and executes plugin `transaction` callbacks.

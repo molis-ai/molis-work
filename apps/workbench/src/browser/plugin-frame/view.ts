@@ -189,7 +189,7 @@ export function pageTaskFloat(options: {
       });
       current(); port.postMessage({ type: "task-opened", id: message.id } satisfies FrameDown);
     } catch (error) {
-      if (scope.alive) port.postMessage({ type: "task-opened", id: message.id, error: error instanceof Error ? error.message : "Task view unavailable" } satisfies FrameDown);
+      if (scope.alive) port.postMessage({ type: "task-opened", id: message.id, error: molisWorkRequest.text(error, globalThis.t.text("common.error.unavailable")) } satisfies FrameDown);
     }
   };
 }
@@ -337,7 +337,7 @@ export function validStageInput(input: unknown): input is Readonly<Record<string
     && Object.entries(input).every(([key, value]) => /^[a-z][a-z0-9_]*$/.test(key) && key.length <= 80 && typeof value === "string" && value.length <= 2000));
 }
 
-const viewUnavailable = () => new Error("View unavailable");
+const viewUnavailable = () => new Error(globalThis.t.text("common.error.unavailable"));
 
 async function readStageData<T = { producer: string; page: UiPageData }>(
   path: string, language: string, current: () => void, scope?: FrameScope, signal?: AbortSignal, headers?: Readonly<Record<string, string>>,

@@ -17,7 +17,7 @@
     "google-calendar.event.update.description": "Change the specified fields of an event in the primary Google calendar.",
     "google-calendar.connection.auth-help": "Reading events requires a Google access token with calendar.readonly. You can reuse your Gmail OAuth client but must grant calendar access separately. Creating or editing events also requires calendar.events.owned.",
     "google-calendar.connection.inbound": "Feed reads primary calendar events from the past 24 hours through the next 30 days",
-    "google-calendar.connection.summary": "Schedules and meetings.",
+    "google-calendar.connection.summary": "Events and meetings.",
     "google-calendar.connection.token-label": "Google access token (calendar.readonly)",
     "google-calendar.guide.mcp-connected-note": "Access to the Google Workspace Developer Preview is required.",
     "google-calendar.guide.mcp-link": "View the official Google Calendar MCP (Developer Preview)",

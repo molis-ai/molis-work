@@ -32,7 +32,11 @@ export async function mountTerminalView(element: HTMLElement, options: PageTermi
   const fitAddon = new FitAddon(); term.loadAddon(fitAddon); term.open(wrapper);
   let disposed = false, attached = false;
   const failed = (error: unknown) => {
-    if (!disposed) options.onEvent?.({ type: "error", panelId: options.panelId, message: error instanceof Error ? error.message : String(error) });
+    if (!disposed) {
+      const fallback = (globalThis as { t?: { text(key: string): string } }).t?.text("common.error.unavailable") ?? "";
+      const message = (globalThis as { molisWorkRequest?: { text?: (err: unknown, fb?: string) => string } }).molisWorkRequest?.text?.(error, fallback) ?? fallback;
+      options.onEvent?.({ type: "error", panelId: options.panelId, message });
+    }
   };
   const input = term.onData(data => { void connection.send({ type: "write", panelId: options.panelId, data }).catch(failed); });
   const unlisten = connection.listen(event => {

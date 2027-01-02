@@ -73,7 +73,7 @@ export function renderDiscussionPane(glyph: Glyph): string {
 
 export const DISCUSSION_STYLES = String.raw`
 .mw-disc{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--ink)}
-.mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{flex:0 0 auto;max-width:48%}
+.mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{flex:0 1 auto;max-width:55%}
 .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:0}
 .mw-side-block .mw-btn.mw-disc-now{min-width:0;font-size:var(--type-note-size,12px);font-weight:var(--weight-body);gap:4px;margin-inline-end:auto;border-color:transparent;background:none;box-shadow:none;color:var(--ink-soft)}
 .mw-side-block .mw-btn.mw-disc-now:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
@@ -84,11 +84,11 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-people-key>.mw-avatar+.mw-avatar{margin-inline-start:-6px}
 .mw-disc-people-key>.mw-avatar{width:22px;height:22px;font-size:11px;box-shadow:0 0 0 2px var(--paper)}
 .mw-side-block[data-side-block=discussion]{container:discussion/inline-size}
-@container discussion (width < 308px){
-  .mw-side-block[data-side-block=discussion]>header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:46px;gap:0 4px;height:auto;padding-inline:8px}
-  .mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{max-width:none}
-  .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{grid-area:2/1/3/-1;margin:0;padding-bottom:4px}
-  .mw-side-block .mw-btn.mw-disc-now{flex:1;min-width:0;padding-inline:4px}
+@container discussion (width < 420px){
+  .mw-side-block[data-side-block=discussion]>header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(42px,auto);gap:0 4px;height:auto;padding:2px 10px 4px}
+  .mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{max-width:100%;justify-self:start}
+  .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{grid-area:2/1/3/-1;margin:0;padding-bottom:2px}
+  .mw-side-block .mw-btn.mw-disc-now{flex:0 1 auto;justify-content:flex-start;min-width:0;padding-inline:6px}
 }
 .mw-disc-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;margin:2px 12px 8px;padding:8px;border-radius:var(--r-card,12px);background:var(--control-fill);animation:mw-disc-late var(--dur-move) var(--ease-quint)}
 .mw-disc-finding,.mw-disc-choosing{display:flex;flex-direction:column;gap:6px}

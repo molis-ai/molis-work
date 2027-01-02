@@ -55,7 +55,7 @@ function shelved(entry: Entry | undefined, { id, title }: Thing): OnShelf {
     : kind === "folder" ? text("workbench.carry.whole-folder", { name }) : entry.reference_only ? text("workbench.carry.name-only", { name }) : !entry.relative_path || entry.status === "failed" ? text("workbench.carry.empty-item", { name }) : "";
   const file = once(async () => {
     const response = await molisWorkRequest<Response>(`${SHELF}/items/${encodeURIComponent(id)}/file`, { method: "GET", as: "response" });
-    if (!response.ok) throw new Stays(await response.json().then(({ error }: { error?: string }) => error, () => "") || text("workbench.desktop-shelf.file-read-failed"));
+    if (!response.ok) throw new Stays(await response.json().then(({ error }: { error?: string }) => error, () => "") || text("workbench.native-shelf.couldnt-read-file-check-still"));
     const bytes = await response.blob();
     // The Host sends what it shows in no page as plain bytes: without a type, whoever gets it goes by the name. The same file twice is one.
     return new File([bytes], name, { type: bytes.type === "application/octet-stream" ? "" : bytes.type, lastModified: Date.parse(created_at) || 0 });

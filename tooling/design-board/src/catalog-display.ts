@@ -63,7 +63,7 @@ export function overflowSection(say: CatalogSay): string {
   const chips = [1, 2, 3, 4, 5, 6, 7, 8].map(at => `<span class="mw-badge mw-badge--neutral">${escapeHtml(say("workbench.catalog-board.dp.of-chip", { n: at }))}</span>`).join("");
   const fade = `<div class="mw-display-fit"><div class="mw-display-chips" data-overflow-fade>${chips}</div></div>`;
   const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(at => `<li${at === 7 ? ' data-failed' : ""}>${renderStateRing({ state: at === 7 ? "failed" : "done" })}<span>${escapeHtml(say(at === 7 ? "workbench.catalog-board.dp.of-item-failed" : "workbench.catalog-board.dp.of-item", { n: at }))}</span></li>`).join("");
-  const more = `<ul class="mw-display-rows" data-display-more data-display-more-label="${escapeHtml(say("workbench.catalog-board.dp.of-more-label"))}">${items}</ul>`;
+  const more = `<ul class="mw-display-rows" data-display-more>${items}</ul>`;
   return section("overflow", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-line-caption")), line)}
       ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-two-caption")), clamp)}

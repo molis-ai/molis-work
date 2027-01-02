@@ -277,8 +277,8 @@ export class AssistantRoundMaterials {
     if (this.link.memoryUnread(work)) dynamic.push(unreadMaterial(HOST_MATERIALS.memory, "Memory cards"));
     else if (!work.delegated_by && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
       const quiet = this.link.remembering(work);
-      // Not a switch of theirs (`memoryForRound`): there is nothing to turn on.
-      const why = work.opened_with?.plugins?.length ? { for_other_plugins: "What comes of this conversation goes to other plugins as well, so the person's memory is neither given nor kept in it. No setting changes that; if they ask you to remember something, say they can say it in another conversation." } : {};
+      // Not a switch of theirs (`memoryForRound`): there is nothing to turn on; `assistant-work.md` carries the rule for `for_other_plugins`.
+      const why = work.opened_with?.plugins?.length ? { for_other_plugins: true } : {};
       dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false, ...why, ...(quiet?.incognito ? quiet : {}) }) }, budgets.untrustedChars));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
@@ -417,8 +417,8 @@ export class AssistantRoundMaterials {
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;
     const outcome = await outcomeOf(object.kind, object.id), context = contextOf(outcome);
-    // Said, so that the round neither takes the page for empty nor goes looking for its text another way.
-    if (outcome === "kept") return { kept: JSON.stringify({ kind: object.kind, id: object.id, kept_from_ai: "The person keeps this from AI. Nothing of it is given here, and no action will read it for you." }) };
+    // Structured flag governed by `assistant-round.md`, so the round neither takes the page for empty nor looks for its text another way.
+    if (outcome === "kept") return { kept: JSON.stringify({ kind: object.kind, id: object.id, kept_from_ai: true }) };
     if (isExternalSessionObject(object)) return context ? JSON.stringify({ source: "external-session", content: context.content, truncated: context.truncated }) : null;
     if (!context) {
       const moved = await whereNow(work, actions, object);

@@ -36,11 +36,11 @@ test("SQLD-06 a Host on another SQLite says so once: both versions, what follows
     assert.ok(result.includes("v24.22.2"), "names the Node it is running on");
     assert.ok(result.includes(running), "names the SQLite it has");
     assert.ok(result.includes(PLUGIN_STATEMENT_SQLITE_VERSION), "names the reviewed SQLite");
-    assert.match(result, /项目库里的插件语句都会被拒绝/, "says what follows");
-    assert.match(result, /数据不受影响/, "and that nothing is lost");
-    assert.doesNotMatch(result, /不受影响；|随包/, "not what was true while project libraries had their own SQLite");
+    assert.match(result, /plugin statements on project databases are refused/, "says what follows");
+    assert.match(result, /existing data is unaffected/, "and that nothing is lost");
+    assert.doesNotMatch(result, /own SQLite|comes with the package/i, "not what was true while project libraries had their own SQLite");
     assert.ok(result.includes(`Node ${LOCKED}`), "says which Node to use");
-    assert.doesNotMatch(result, /[!！]|错误|失败|警告/, "calm: a note, not an alarm");
+    assert.doesNotMatch(result, /[!！]|\b(?:error|failed|warning)\b/i, "calm: a note, not an alarm");
     assert.equal(entries.length, 1);
     assert.deepEqual({ ...entries[0], at: undefined }, { at: undefined, level: "warn", area: "host", event: "sqlite_version_unreviewed",
       fields: { sqlite: running, reviewed: PLUGIN_STATEMENT_SQLITE_VERSION, node: "v24.22.2" } });

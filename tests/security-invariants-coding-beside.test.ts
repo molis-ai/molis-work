@@ -196,7 +196,7 @@ test("S-conversation-export a conversation is exported whole, with every key tak
     assert.ok(!file.text.includes("RAWOUTPUT"), "what a step read is not in it");
     assert.equal(file.hidden, 3, "the title's, the person's and the answer's");
     assert.match(file.text, /note\.md/u);
-    assert.match(file.text, /遮住了 3 处密钥/u);
+    assert.match(file.text, /已隐藏 3 处密钥/u);
   }
   const { text: markdown, filename } = await c.ok<AgentConversationExport>(`/${id}/export?format=markdown`), { text: html } = await c.ok<AgentConversationExport>(`/${id}/export?format=html`);
   assert.match(filename, /^报名页 .*\.md$/u);

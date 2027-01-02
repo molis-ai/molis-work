@@ -20,8 +20,8 @@ test("a wait that did not succeed, or needs checking after a restart, is held fo
     assert.match(holdReason(view({ state: "needs-reconciliation" }, { state: "needs-reconciliation" })) ?? "", /重启后结果需要核对/);
     assert.match(holdReason(view({}, { auto: false })) ?? "", /等待你决定/);
     // It may go on by itself, but its start was refused: the person decides, and is told when it stopped for having gone on alone too long.
-    assert.match(holdReason(view({}, { reason: { code: "agent.session_unknown" } })) ?? "", /未能自动开始/);
-    assert.equal(holdReason(view({}, { reason: { code: "agent.model_missing", note: "没有可用的模型" } })), "未能自动开始：没有可用的模型");
+    assert.match(holdReason(view({}, { reason: { code: "agent.session_unknown" } })) ?? "", /无法自动开始/);
+    assert.equal(holdReason(view({}, { reason: { code: "agent.model_missing", note: "没有可用的模型" } })), "无法自动开始：没有可用的模型");
     assert.match(holdReason(view({}, { reason: { code: "agent.auto_round_cap" } })) ?? "", /连续自动执行 50 轮/);
     assert.equal(holdReason(view({}, {})), undefined);
     assert.equal(waitingFor(view({ conditions: [{ ...command, kind: "envelope" }] }).wait), "reply");

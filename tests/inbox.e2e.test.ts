@@ -209,7 +209,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("!document.querySelector('[data-inbox-empty]').hidden");
   assert.equal(await counts(), "待处理0 已处理1 已忽略0 全部1");
   assert.deepEqual(await evaluate("['[data-inbox-empty-title]', '[data-inbox-empty-text]', '[data-inbox-empty-go]'].map(selector => document.querySelector(selector).textContent)"),
-    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "查看「已处理」中的 1 条"]);
+    ["「待处理」中没有匹配「发票」的事项", "「已处理」里有 1 条。", "查看「已处理」中的 1 条"]);
   assert.equal(await evaluate("document.querySelector('[data-inbox-search-clear]').hidden"), false);
   assert.ok(await evaluate("document.querySelector('[data-inbox-empty-go]')?.checkVisibility()"));
   await click("[data-inbox-empty-go]");

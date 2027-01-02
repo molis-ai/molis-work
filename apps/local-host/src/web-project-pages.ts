@@ -45,7 +45,7 @@ import { stageErrorsOf } from "./project-plugin-stages.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { visibleProjects } from "./team-project-scope.js";
-import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { projectSettingForms } from "./web-plugin-settings.js";
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkWebView, WebViewOptions } from "./web-routing.js";
@@ -325,7 +325,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "draft") sendJson(res, 200, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
       else if (req.method === "POST" && match[2] === "adopt") sendJson(res, 200, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
       else if (req.method === "POST" && match[2] === "secret") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
-      else writeLocalJson(res, 405, { error: "Method not allowed" });
+      else sendMethodNotAllowed(res);
     } catch (error) {
       sendLocalWebRefusal(res, error);
     }

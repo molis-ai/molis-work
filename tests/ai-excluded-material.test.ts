@@ -539,7 +539,7 @@ test("the Assistant is not given a document kept from AI, neither as the one ope
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
   await done(opened.body.work!.work_id);
   assert.ok(!said().includes("三个月"), "no request to the model carries a word of it");
-  assert.ok(said().includes("The person keeps this from AI."), "the round is told that it is kept back, not that it is empty");
+  assert.match(said(), /\\*"kept_from_ai\\*":true/, "the round is told via structured flag that it is kept back, not that it is empty");
   assert.equal((await receipts()).total, 0);
   const read = await receipts(other);
   assert.ok(read.total > 0, "what the Assistant did read beside the message is on the record");

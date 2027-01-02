@@ -64,7 +64,7 @@ test("122-3 the person has their matters checked: what two of them say different
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("suggest-0-reading");
     await evaluate(`(window.__check.say(${JSON.stringify({ type: "result", result: { checked: 3, compared: true, found: 0, unread: [{ item_id: remind.id, title: "发送到场提醒" }] } })}), window.__check.end(), window.fetch = window.__check.real, true)`);
-    await waitFor(`${CHECK} === '今天 HH:MM 检查了 3 件事项，「发送到场提醒」的资料未能读取重新检查' && !document.querySelector('[data-mt-read]')`);
+    await waitFor(`${CHECK} === '今天 HH:MM 检查了 3 件事项，「发送到场提醒」的资料无法读取重新检查' && !document.querySelector('[data-mt-read]')`);
   });
 
   await t.test("what it found is said at the end of the later row, as the assistant's, and by the check", async () => {

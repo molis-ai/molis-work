@@ -210,7 +210,7 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   assert.equal(signals.length, 3); assert.ok(signals.every(one => one === signals[0] && one instanceof AbortSignal));
   assert.equal(ready.drafts!.timing.calls, 3, "ONB-LIM-10 each todo batch's call is timed, so the page can say how long the rest may take");
   assert.ok(prompts.some(prompt => prompt.includes("Long · 第 3 / 3 部分")), "the long material goes in parts Todo reads whole");
-  assert.deepEqual(titles, [1, 2, 3].map(k => `开始使用时整理的待办（第 ${k} / 3 批）`));
+  assert.deepEqual(titles, [1, 2, 3].map(k => `开始使用时整理的任务（第 ${k} / 3 批）`));
   assert.deepEqual((await ports.todoBatches()).map(batch => batch.title).sort(), [...titles].sort(), "Todo keeps each batch under the title it was given");
   const snapshots = ready.drafts!.batches.map(batch => batch.snapshot!);
   const kept = snapshots.flatMap(batch => batch.candidates.filter(candidate => candidate.selected).map(candidate => candidate.candidate_id));

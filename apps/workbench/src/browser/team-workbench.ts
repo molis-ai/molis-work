@@ -78,7 +78,8 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
   const current = (turn: number) => panel.open && panel.isConnected && !signal.aborted && epoch===turn;
   const failure = (e: unknown) => {
     const fallback = t("workbench.desk.failed");
-    notice.textContent = typeof molisWorkRequest.text === "function" ? molisWorkRequest.text(e, fallback) : fallback;
+    if (typeof molisWorkRequest.show === "function") molisWorkRequest.show(notice, e, fallback);
+    else notice.textContent = fallback;
   };
   function button(label: string, go: () => void | Promise<void>, primary=false) {
     const el = node("button", label, primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--secondary");

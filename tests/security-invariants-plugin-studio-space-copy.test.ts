@@ -573,7 +573,7 @@ test("S-studio-sandbox-contained: what runs on a copy is at work nowhere else, t
 
 test("S-studio-sandbox-contained: a draft that keeps nothing in the space yet begins with the tables they handed over, and one that does is left with what it keeps", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), fair = await h.f.project("Fair", []), { build_uuid, plugin_uuid } = h.draft;
-  const tables = { place: async (call: (capability_id: string, input: unknown) => Promise<unknown>) => { await call("weekly.note", { text: "From the table" }); return [{ sheet: "Weeks", given: 1, kept: 1 }]; }, oneMore: async () => null };
+  const tables = { place: async (call: (capability_id: string, input: unknown) => Promise<unknown>) => { await call("weekly.note", { text: "From the table" }); return [{ sheet: "Weeks", given: 1, kept: 1 }]; }, had: async () => [], oneMore: async () => [], stand: "" };
   const attempt = (space: string) => h.sandbox.trySpace({ build_uuid, plugin_uuid, build: h.drafts.output(build_uuid, "use").build, locale: "en", tables }, space, false);
   const empty = await attempt(fair.project_id), notes = async (shown: StudioSpacePreview) => (await h.page(shown).call("weekly.notes")).output;
   assert.deepEqual([empty.placed, await notes(empty)], [[{ sheet: "Weeks", given: 1, kept: 1 }], { notes: ["From the table"] }]);

@@ -43,6 +43,40 @@ test("command receipt fields survive restored reads and printed exit text cannot
   } finally { await adapter.close(); }
 });
 
+test("a round read back after a restart takes each receipt once, and tries one it could not read again", async () => {
+  const ids = ["passed", "failed", "late"];
+  const events: PrologueEvent[] = [...ids.flatMap((id): PrologueEvent[] => [
+    { type: "tool-call", call: { id, name: "run-command" } },
+    { type: "command-receipt", callId: id },
+    { type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0\nprinted by the process" },
+  ]), { type: "completed" }];
+  const saved = { ref: { session_id: ref.session_id, run_id: "read-back" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events };
+  let readable = false, asked: string[] = [];
+  const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Read back", owner, runs: [saved] }) },
+    readCommandOutput: async (_session, command) => {
+      asked.push(command.call_id);
+      if (command.call_id === "late" && !readable) throw new Error("unreadable original receipt");
+      return { ref: command, command: "test", exit_code: command.call_id === "passed" ? 0 : 7, timed_out: false, stdout: "", stderr: "", truncated: false };
+    }, startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  const read = async () => { asked = []; const view = await adapter.read(saved.ref); return { view, ends: view.activity.map(item => item.command_end), asked }; };
+  try {
+    const first = await read();
+    assert.deepEqual([first.ends, first.asked], [[0, 7, undefined], ids]);
+    const heard: unknown[][] = [];
+    adapter.observe(saved.ref, view => heard.push(view.activity.map(item => item.command_end)));
+    const second = await read();
+    assert.deepEqual(second.asked, ["late"], "only the one that could not be read is read again");
+    assert.deepEqual(second.view, first.view, "a later read says what the first one did");
+    readable = true;
+    assert.deepEqual((await read()).ends, [0, 7, 7]);
+    const last = await read();
+    assert.deepEqual([last.ends, last.asked], [[0, 7, 7], []]);
+    assert.deepEqual(heard, [[0, 7, undefined], [0, 7, 7]], "who follows the round hears what a read learned, once");
+  } finally { await adapter.close(); }
+});
+
 test("what a check came to while its round was being read back is on what the reader gets, and stands over nothing written later", async () => {
   type Listener = Parameters<NonNullable<PrologueRuntimePort["listenChecks"]>>[0];
   const saved = { ref: { session_id: ref.session_id, run_id: "checked-run" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events: [{ type: "completed" }] as PrologueEvent[] };
@@ -108,6 +142,46 @@ test("who follows a round hears how each command ended while the round goes on, 
     assert.equal((await adapter.read(run)).phase, "running", "the round has not ended");
     assert.deepEqual(ends.at(-1), [7, undefined]);
   } finally { await adapter.close(); }
+});
+
+test("a command that ends under an id already used, while the first one's receipt is being read, is not given the first one's end", async () => {
+  let emit: (event: PrologueEvent) => void = () => {}, unreadable = true;
+  const slow = Promise.withResolvers<void>();
+  const adapter = new PrologueAgentAdapter({
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
+    runtime: {
+      sessions: { create: async () => ({ ref: { id: "reused" } }) },
+      readCommandOutput: async (_session, command) => {
+        if (unreadable) throw new Error("unreadable original receipt");
+        if (command.call_id === "slow") await slow.promise;
+        return { ref: command, command: "test", exit_code: 0, timed_out: false, stdout: "", stderr: "", truncated: false };
+      },
+      startAgentRun: async () => ({
+        run: { ref: { id: "reused-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
+      }),
+      shutdown: async () => {},
+    },
+  });
+  try {
+    const session = await adapter.createSession({ ...owner, title: "Reused" });
+    const { ref: run } = await adapter.start({ ...owner, session, directory: { canonical_path: "/tmp/reused", realpath_verified: true }, task: "Check", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] }, text_materials: [] });
+    const ran = (id: string, receipt = true) => {
+      emit({ type: "tool-call", call: { id, name: "run-command" } });
+      if (receipt) emit({ type: "command-receipt", callId: id });
+      emit({ type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0" });
+    };
+    ran("slow"); ran("call_0");
+    await adapter.read(run);
+    unreadable = false;
+    const reading = adapter.read(run);
+    await new Promise(resolve => setImmediate(resolve));
+    ran("call_0", false);
+    slow.resolve();
+    assert.deepEqual((await reading).activity.map(item => item.command_end), [0, 0], "the read says what it read");
+    unreadable = true;
+    assert.deepEqual((await adapter.read(run)).activity.map(item => item.command_end), [0, undefined, undefined]);
+  } finally { slow.resolve(); await adapter.close(); }
 });
 
 test("a pending step board read leaves controls available and status reports the latest phase", async () => {

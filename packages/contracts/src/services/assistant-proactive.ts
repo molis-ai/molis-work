@@ -3,7 +3,7 @@ import { isPositiveSafeInteger, isRecord, type JsonSchema } from "../platform/js
 import type { SkillSelection } from "./agent-definitions.js";
 
 /**
- * Proactive help (117-5, decision 141; 117-7, decision 159): the Assistant looks a project over when the person opens it and again once changes there settle, reads only, and says at most a few things.
+ * Proactive help (117-5, decision 141; 117-7, decision 161): the Assistant looks a project over when the person opens it and again once changes there settle, reads only, and says at most a few things.
  * What the person chose about it. What it said and when it looked are the Assistant's own records.
  */
 export interface AssistantProactive {
@@ -42,7 +42,7 @@ export type ProactiveHold = (typeof PROACTIVE_HOLDS)[number];
 /** What the page is told when it asks whether the project is looked over now. `again_at`: it may be then, if nothing else changes; the page asks once more. */
 export interface ProactiveArrival { readonly look: boolean; readonly hold?: ProactiveHold; readonly again_at?: string }
 
-/** Why a look had nothing to say: what tells rightly quiet from missed (decision 159). The model picks one when it hands in an empty list. */
+/** Why a look had nothing to say: what tells rightly quiet from missed (decision 161). The model picks one when it hands in an empty list. */
 export const PROACTIVE_QUIET = {
   nothing_new: "Nothing that changed or is under way needs a word now.",
   in_hand: "Something would be worth saying, but the person is already on it or has it arranged.",

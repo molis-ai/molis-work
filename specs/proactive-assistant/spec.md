@@ -117,7 +117,7 @@
 
 判断必须同时考虑：与用户当前工作的关系、材料是否新鲜可靠、现在采取行动的价值、是否已有等价处理、所需能力与授权是否具备，以及注意力和用量是否值得。具备数据或到了检查时间，不自动意味着必须提示或启动任务。
 
-助理主动查看项目时，近期变化和重复操作都遵守 §3.1 的本人回看范围。再次查看只取上次查看该项目以来的变化，不含助理自己改出来的；同一次查询既判断改动停没停，也给出明细（[决定 159](../post-anticorruption-roadmap/reference/decisions.md#decision-159)）。没打开的项目不看。点过「开始处理」的，按那段对话现在的状态告诉下一次查看。用 `tests/assistant-proactive-page.test.ts` 和 `tests/security-invariants-proactive-look.test.ts` 核对。
+助理主动查看项目时，近期变化和重复操作都遵守 §3.1 的本人回看范围。再次查看只取上次查看该项目以来的变化，不含助理自己改出来的；同一次查询既判断改动停没停，也给出明细（[决定 161](../post-anticorruption-roadmap/reference/decisions.md#decision-161)）。没打开的项目不看。点过「开始处理」的，按那段对话现在的状态告诉下一次查看。用 `tests/assistant-proactive-page.test.ts` 和 `tests/security-invariants-proactive-look.test.ts` 核对。
 
 重复变化应合并理解；助理自己产生的内容不应无条件成为再次发起同一工作的理由。已经处理、失去时效、被用户排除或仍在等待同一条件的事项，不反复提出。
 

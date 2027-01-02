@@ -40,7 +40,7 @@ function renderLimit({ daily_tokens }: AssistantProactive, { today, per_look }: 
         renderButton({ variant: "secondary", size: "sm", type: "submit", label: t.text("workbench.proactive.keep-limit") })}</form></div>` } });
 }
 
-/** What came of the last time it looked at one project today, or why it said nothing there (decision 159). */
+/** What came of the last time it looked at one project today, or why it said nothing there (decision 161). */
 function placeWords({ at, said, quiet, outcome }: ProactivePlaceToday): string {
   const time = dateArg(at, "time");
   if (outcome === "running") return t.text("workbench.proactive.place-running");

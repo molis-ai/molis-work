@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseExactActionReferences, setOffByItself, type ActionSkillRound, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseExactActionReferences, askingNobody, setOffByItself, type ActionSkillRound, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { joinMaterialText, type MaterialText, type OwnedPrompt, type PromptDefinition, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SUBMIT_RESULT_TOOL, type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentGoalCheckInput, AgentGoalCheckResult, AgentRoundMaterialsInput, AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -76,7 +76,8 @@ import {
   type AgentProjectGuidance,
 } from "./run-start.js";
 import { freezeRoundSkills, goneSources, skillSource, stoppedRoundMaterial, withPickedMaterials } from "./start-materials.js";
-import { freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
+import { lookRole, secondLooker } from "./second-look-round.js";
+import { changesFiles, freezeExecutionPlan, handsOut, STEP_TOOLS } from "./tool-catalog.js";
 import { turnContext } from "./turn-context.js";
 import { within } from "./within.js";
 
@@ -424,6 +425,9 @@ export async function launchAgentRun(
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("Imported skill selection requires a character with imported skills", { key: "workbench.agent-host.error.import-required" });
     const prompts = composeRoundPrompts(ctx.prompts, request, role, character, authority, prep, caps);
     const images = await attachedImages(request, authority);
+    // Each conversation's own work, a part it was handed included: whoever handed it out does not see what it changed. A round of one call is no conversation's.
+    const looks = !authority.one_call && hostTools.some(changesFiles) ? lookRole(authority.manifest, { host_tools: hostTools, execution }) : undefined;
+    const secondLook = looks && secondLooker(ctx.host, runtimeId, session.owner, session.session, given, authority.manifest, looks, askingNobody(setOffByItself(pieces_of_work)));
     const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(source, request, rules.done.done_action);
     // Whoever the round needs is up until it is over, and one that is off lets no round of its part begin (C-09).
     if (ctx.parts) kept = await keptFor(adapter.collaboration?.boards, ctx.parts.keepUp, session_id, { space: request.project_id, plugin_id: request.plugin_id, part });
@@ -478,7 +482,7 @@ export async function launchAgentRun(
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work, session_id: session.session.session_id }, request, context, source.round.memory, lookups).subagentGateway } : {}),
       ...(work ? { work: structuredClone(work) } : {}),
-      ...(checkGoal ? { checkGoal } : {}),
+      ...(checkGoal ? { checkGoal } : {}), ...(secondLook ? { secondLook } : {}), ...(authority.refuseResult ? { refuseResult: authority.refuseResult } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
     if (widensFrozen(handle, { request, role, execution, actionRefs, gateway, character, characterSkillIds, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
       await adapter.control(handle.ref, { kind: "cancel" });

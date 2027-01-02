@@ -480,6 +480,21 @@ export class PrologueRunStore {
   }
 
   /**
+   * What a read of the round took from its receipts stays with the round: a receipt never changes once written, and a round read back after a
+   * restart has heard none of them (`#commandEnded`). One that could not be read is not among them, so the next read tries it again.
+   * Nor is an id the round used for two calls: what was read may be the other one's.
+   */
+  keepCommandEnds(record: RunRecord, ends: ReadonlyMap<string, CommandEnd>): void {
+    const { view: { ref: { run_id } }, state: { activity } } = record;
+    const learned = activity.filter(item => item.activity_kind === "command" && item.state === "completed" && item.command_end === undefined && ends.has(item.call_id)
+      && activity.filter(other => other.call_id === item.call_id).length === 1);
+    // Let go of or read back again meanwhile: the record held now reads for itself.
+    if (!learned.length || this.#runs.get(run_id) !== record) return;
+    for (const item of learned) replaceActivity(activity, item, { command_end: ends.get(item.call_id)! });
+    this.publish(run_id, false);
+  }
+
+  /**
    * Control owns pause/stop intent. A terminal event is published only after
    * Prologue has committed the session ledger. Never expose a terminal control
    * state before that event: the next Run would read incomplete history.

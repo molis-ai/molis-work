@@ -7,7 +7,7 @@ import { homeTransaction, type openHomeSqliteDatabase } from "@molis-ai/molis-wo
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
 /**
- * Decision 159 ①: a project is looked over when it is first opened in a day. After that it is looked at again once what changed there has rested this long,
+ * Decision 161 ①: a project is looked over when it is first opened in a day. After that it is looked at again once what changed there has rested this long,
  * or has gone on for so long, and never sooner than an hour after the look before.
  */
 const SETTLED_MS = 10 * 60_000, SETTLES_AT_MOST_MS = 30 * 60_000, AGAIN_AFTER_MS = 3_600_000;
@@ -76,7 +76,7 @@ export function forgetProactiveProject(db: DatabaseSync, project: string): void 
 }
 
 /**
- * The one gate for work the Assistant begins with nobody asking (decisions 141 and 159): whether it may look now, and what
+ * The one gate for work the Assistant begins with nobody asking (decisions 141 and 161): whether it may look now, and what
  * it may still say today. What the person asked for goes on once what it waits for is here, and is none of this (decision 153). Asked again inside the write that begins a look, so two windows or two projects at once never begin one too many.
  */
 export class ProactiveGate {

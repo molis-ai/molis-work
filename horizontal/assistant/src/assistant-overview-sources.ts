@@ -2,7 +2,7 @@ import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewIndexRow, type O
 import type { LookReads } from "./assistant-proactive-looks.js";
 
 /**
- * What a suggestion in the personal space may rest on besides what is kept there (decision 159 ②): rows of the overviews, its own and the joined
+ * What a suggestion in the personal space may rest on besides what is kept there (decision 161 ②): rows of the overviews, its own and the joined
  * projects', as far as whoever reads may see them now. No project is opened for it, and a row says no more than its overview does.
  */
 export interface OverviewThing { readonly row: OverviewIndexRow; readonly title: string; /** The name of the project it is in. */ readonly space: string }

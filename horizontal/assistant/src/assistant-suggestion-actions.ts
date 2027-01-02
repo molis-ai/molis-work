@@ -8,7 +8,7 @@ import type { KeptSuggestion, ProactiveLooks } from "./assistant-proactive-looks
 
 const time = { type: "string", minLength: 1, description: "An ISO 8601 date and time" } as const;
 const input = { type: "object", properties: { since: time, until: time } } as const;
-/** What the Assistant suggested by itself, for whoever reports on a period (decision 159 ④). */
+/** What the Assistant suggested by itself, for whoever reports on a period (decision 161 ④). */
 export interface SuggestionListed {
   readonly suggestion_id: string; readonly said_at: string; readonly words: string;
   readonly answer: "started" | "dismissed" | "tomorrow" | "unanswered";

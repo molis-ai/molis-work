@@ -300,7 +300,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   };
 
   /**
-   * One short judgment of whether what changed is worth a look (decision 159 ①): by name, state and the beginning of what it says now, beside the names of what the person has
+   * One short judgment of whether what changed is worth a look (decision 161 ①): by name, state and the beginning of what it says now, beside the names of what the person has
    * open, all read as the Assistant may read it now. Null where it cannot be asked: the project is looked at then.
    */
   const glance = async (project: LocalHostProjectReference, { changed, elsewhere }: LookChanges, signal?: AbortSignal): Promise<ProactiveGlance | null> => {

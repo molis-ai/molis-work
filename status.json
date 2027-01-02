@@ -1,31 +1,30 @@
 {
-  "revision": "14bd07883b84bad48a2789d56b0c722e425eaa4d",
-  "generatedAt": "2027-01-02T15:17:22Z",
+  "revision": "c9029cc63bfc39030ee3ca3cf050f3315aefad71",
+  "generatedAt": "2027-01-02T15:32:51Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
-    "next": 5,
-    "ready": 2,
+    "active": 3,
+    "next": 2,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "114-4",
       "117-8",
       "118-6",
       "120-4"
     ],
     "next": [
-      "73-B",
-      "114-5",
-      "114-6",
       "117-9",
       "118-7"
     ],
     "ready": [
       "57",
+      "73-B",
+      "114-5",
+      "114-6",
       "115-8"
     ],
     "design": [],
@@ -4606,6 +4605,28 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "73-B": {
+      "code": "73-B",
+      "anchor": "batch-73-item-3",
+      "batch": "73",
+      "title": "整份工作数据换机后可打开并继续",
+      "kind": "实现",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
+      "prs": [
+        "2150",
+        "2171"
+      ],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "前置切片 #2150 知识卡恢复、#2171 umask 已合入；U7 整份 Home 导出导入与回读未做",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "74-1": {
       "code": "74-1",
       "anchor": "batch-74-item-1",
@@ -6606,10 +6627,10 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4781",
         "4786",
@@ -6622,12 +6643,48 @@
         "5168",
         "5174"
       ],
-      "openPrs": [
-        "5174"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#5174 lane/114-4-data-out。此前只交了 PR ⓪（手册的抄法和 SDK 的 moveRows）；114-4 其余各步未做；只交定案、方案和样稿（文档）；①谁在用它、②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做，⓪ 在 4781；只交第 ① 步（谁在用它的查询，没有界面）；②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；定案在 4786，⓪ 在 4781；只交第 ② 步（副本试换和抄数据，没有新画面）；③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；① 已由 4797 合入；只补一句安全条款；⓪、①、② 已合入，③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；只对齐文字；⓪、①、② 已合入，③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；只交第 ③ 步（换上、换回、补给权限、清掉旧的，没有新画面）；④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；①② 已由 4797、4840 合入；只交第 ④ 步（各个界面）；⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做；①②③ 已由 4797、4840、5024 合入；⓪ 手册抄法、① 谁在用它、② 副本试换、③ 换上换回、④ 各屏都已合入（4781、4797、4840、5024、5148）；剩 ⑤ 导出数据和自己做的插件装回。「参考它做一个」不做，操作面存成一页改归 121-4A（决定 162）",
+      "who": "",
+      "note": "⑤ 导出数据（官方和自己做的一样）和自己做的插件装回。「参考它做一个」不做，操作面存成一页归 121-4A（决定 162）。打包桌面版和触屏没验",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "114-5": {
+      "code": "114-5",
+      "anchor": "batch-114-item-5",
+      "batch": "114",
+      "title": "样例与分享",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "114-6": {
+      "code": "114-6",
+      "anchor": "batch-114-item-6",
+      "batch": "114",
+      "title": "组装可用的场景",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6833,12 +6890,13 @@
         "5014",
         "5063",
         "5119",
-        "5150"
+        "5150",
+        "5166"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "三步都齐：收工前核对、改完后的代码错误、一轮的结果和步骤记录里验收；#5119 合入后的第一次审阅：后台测试、子任务、修了还没过、只跑测试的一步，四种情况按整段对话判断；#5150 合入后的第二次审阅：代码错误不被盖掉、不漏记、只说一次；追问过的子任务和同步副本的结果不再说错",
+      "note": "三步都齐：收工前核对、改完后的代码错误、一轮的结果和步骤记录里验收；#5119 合入后的第一次审阅：后台测试、子任务、修了还没过、只跑测试的一步，四种情况按整段对话判断；#5150 合入后的第二次审阅：代码错误不被盖掉、不漏记、只说一次；追问过的子任务和同步副本的结果不再说错；#5166 合入后的第二次审阅：页面、报告和步骤记录说得和实际一样；给 AI 的提示原文不再随同步副本离开设备",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8961,68 +9019,24 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "73-B": {
-      "code": "73-B",
-      "anchor": "batch-73-item-3",
-      "batch": "73",
-      "title": "整份工作数据换机后可打开并继续",
-      "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "等 114-4",
-      "group": "next",
-      "prs": [
-        "2150",
-        "2171"
-      ],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "前置切片 #2150 知识卡恢复、#2171 umask 已合入；U7 整份 Home 导出导入与回读未做",
-      "waiting": [
-        "114-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "114-5": {
-      "code": "114-5",
-      "anchor": "batch-114-item-5",
+    "114-7": {
+      "code": "114-7",
+      "anchor": "batch-114-item-7",
       "batch": "114",
-      "title": "样例与分享",
+      "title": "Alchemist 和 CGS 标杆场景",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4",
-      "group": "next",
+      "condition": "等 114-5、114-6",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "114-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "114-6": {
-      "code": "114-6",
-      "anchor": "batch-114-item-6",
-      "batch": "114",
-      "title": "组装可用的场景",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-4",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "114-4"
+        "114-5",
+        "114-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9153,94 +9167,6 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "114-7": {
-      "code": "114-7",
-      "anchor": "batch-114-item-7",
-      "batch": "114",
-      "title": "Alchemist 和 CGS 标杆场景",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 114-5、114-6",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "114-5",
-        "114-6"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "115-11": {
-      "code": "115-11",
-      "anchor": "batch-115-item-11",
-      "batch": "115",
-      "title": "用真实老项目走通现代化改造",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 115-10",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "115-10"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "119-7": {
-      "code": "119-7",
-      "anchor": "batch-119-item-7",
-      "batch": "119",
-      "title": "情境操作与置物架整合",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 119-6",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "119-6"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "REL-2-FINAL": {
-      "code": "REL-2-FINAL",
-      "anchor": "rel-2-item-1",
-      "batch": "REL-2",
-      "title": "逐件签名、公证及安装后首次自检",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 REL-2-PREP、119-6",
-      "group": "release",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "REL-2-PREP",
-        "119-6"
-      ],
-      "partial": [
-        "REL-1-1"
-      ],
-      "externalPrereqs": []
-    },
     "REL-4-B": {
       "code": "REL-4-B",
       "anchor": "rel-4-item-2",
@@ -9287,19 +9213,19 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/14bd07883b84bad48a2789d56b0c722e425eaa4d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c9029cc63bfc39030ee3ca3cf050f3315aefad71/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
-    "115-13": {
-      "code": "115-13",
-      "anchor": "batch-115-item-13",
+    "115-11": {
+      "code": "115-11",
+      "anchor": "batch-115-item-11",
       "batch": "115",
-      "title": "公开基准和项目真实端到端基线",
+      "title": "用真实老项目走通现代化改造",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-8、115-10 等 3 项",
+      "condition": "等 115-10",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9307,22 +9233,20 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-8",
-        "115-10",
-        "115-11"
+        "115-10"
       ],
       "partial": [],
       "externalPrereqs": []
     },
-    "119-8": {
-      "code": "119-8",
-      "anchor": "batch-119-item-8",
+    "119-7": {
+      "code": "119-7",
+      "anchor": "batch-119-item-7",
       "batch": "119",
-      "title": "情境整体验收",
-      "kind": "验收运维",
+      "title": "情境操作与置物架整合",
+      "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-7",
+      "condition": "等 119-6",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9330,7 +9254,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "119-7"
+        "119-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9343,7 +9267,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 120-4、114-4 等 3 项",
+      "condition": "等 120-4、114-7",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9352,33 +9276,33 @@
       "note": "",
       "waiting": [
         "120-4",
-        "114-4",
         "114-7"
       ],
       "partial": [],
       "externalPrereqs": []
     },
-    "76": {
-      "code": "76",
-      "anchor": "batch-76-item-1",
-      "batch": "76",
-      "title": "主动助理和记忆跨周依然有用",
-      "kind": "验收运维",
+    "REL-2-FINAL": {
+      "code": "REL-2-FINAL",
+      "anchor": "rel-2-item-1",
+      "batch": "REL-2",
+      "title": "逐件签名、公证及安装后首次自检",
+      "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-8、120-4 等 3 项",
-      "group": "proactive",
+      "condition": "等 REL-2-PREP、119-6",
+      "group": "release",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-8",
-        "120-4",
-        "115-13"
+        "REL-2-PREP",
+        "119-6"
       ],
-      "partial": [],
+      "partial": [
+        "REL-1-1"
+      ],
       "externalPrereqs": []
     },
     "89-C": {
@@ -9424,15 +9348,38 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "115-14": {
-      "code": "115-14",
-      "anchor": "batch-115-item-14",
+    "115-13": {
+      "code": "115-13",
+      "anchor": "batch-115-item-13",
       "batch": "115",
-      "title": "Coding 效率对照",
+      "title": "公开基准和项目真实端到端基线",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-13",
+      "condition": "等 115-8、115-10 等 3 项",
+      "group": "proactive",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "115-8",
+        "115-10",
+        "115-11"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "119-8": {
+      "code": "119-8",
+      "anchor": "batch-119-item-8",
+      "batch": "119",
+      "title": "情境整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 119-7",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9440,7 +9387,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-13"
+        "119-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9490,15 +9437,38 @@
       ],
       "externalPrereqs": []
     },
-    "115-15": {
-      "code": "115-15",
-      "anchor": "batch-115-item-15",
-      "batch": "115",
-      "title": "Coding 整体验收",
+    "76": {
+      "code": "76",
+      "anchor": "batch-76-item-1",
+      "batch": "76",
+      "title": "主动助理和记忆跨周依然有用",
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-14",
+      "condition": "等 117-8、120-4 等 3 项",
+      "group": "proactive",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "117-8",
+        "120-4",
+        "115-13"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "115-14": {
+      "code": "115-14",
+      "anchor": "batch-115-item-14",
+      "batch": "115",
+      "title": "Coding 效率对照",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 115-13",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9506,7 +9476,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-14"
+        "115-13"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9532,6 +9502,27 @@
       "partial": [],
       "externalPrereqs": [],
       "scope": "插件注册一次卡片、图表和交互组件，项目首页、Work Brief、助理对话和其他插件共用。助理拼好的卡能存成单独一页、交给简报或创作台、导出给别人用。"
+    },
+    "115-15": {
+      "code": "115-15",
+      "anchor": "batch-115-item-15",
+      "batch": "115",
+      "title": "Coding 整体验收",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 115-14",
+      "group": "local",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "115-14"
+      ],
+      "partial": [],
+      "externalPrereqs": []
     },
     "121-5": {
       "code": "121-5",
@@ -9562,7 +9553,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、115-15 等 7 项",
+      "condition": "等 115-15、117-9 等 6 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9570,7 +9561,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-4",
         "115-15",
         "117-9",
         "118-7",
@@ -9589,7 +9579,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 30 项",
+      "condition": "等 57、73-B 等 29 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9601,7 +9591,6 @@
         "73-B",
         "76",
         "89-C",
-        "114-4",
         "114-5",
         "114-6",
         "114-7",
@@ -10193,10 +10182,6 @@
     {
       "number": 5143,
       "title": "逐项审阅时，切换要求也能保留写到一半的反馈"
-    },
-    {
-      "number": 5166,
-      "title": "115-7 · 页面、报告和步骤记录说得和实际一样；给 AI 的提示原文不再随副本同步"
     },
     {
       "number": 5176,

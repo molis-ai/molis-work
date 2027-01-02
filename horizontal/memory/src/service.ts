@@ -205,15 +205,23 @@ export class MemoryService {
   withoutKeys<Source extends { readonly text: string }>(caller: MemoryCaller, sources: readonly Source[]): Promise<Source[]> { return withoutKeys(this.ports.backend, caller, sources); }
   /**
    * Whether an AI in another conversation may be shown these words of an earlier one: not what was said while that was in 无痕, or before it was
-   * turned off, or before they had what was learned there forgotten, and not a message of theirs a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.
+   * turned off, or before they had what was learned there forgotten, and not a message of theirs a memory they forgot rests on, or one they keep out of the conversation it is for (本次对话不用). `inputs`: which message it is, or for an AI's answer
+   * each one it answers. `asking`: the conversation it is for.
    */
-  mayBeShownLater(said: { actor_id: string; session_id: string; at: string; inputs: readonly Omit<MemoryInputIdentity, "actor_id">[] }): boolean {
-    const { actor_id, session_id, at, inputs } = said;
-    return this.conversations.keeps({ actor_id, session_id, said_at: at }) && this.conversations.clearedAt(actor_id, session_id) < Date.parse(at) && (!inputs.length || this.promotions.sourceAllowed(actor_id, inputs.map(input => memoryInputSource({ actor_id, ...input }))));
+  mayBeShownLater(said: { actor_id: string; session_id: string; at: string; inputs: readonly Omit<MemoryInputIdentity, "actor_id">[]; asking?: string }): boolean {
+    const { actor_id, session_id, at, inputs, asking } = said, out = this.keptOutOf(actor_id, asking);
+    return !(out.size && inputs.some(input => out.has(memoryInputSource({ actor_id, ...input }).event_id))) && this.conversations.keeps({ actor_id, session_id, said_at: at }) && this.conversations.clearedAt(actor_id, session_id) < Date.parse(at) && (!inputs.length || this.promotions.sourceAllowed(actor_id, inputs.map(input => memoryInputSource({ actor_id, ...input }))));
   }
-  /** Whether the person forgot what one of these sessions told, or a memory that rests on something said there: what was drawn from the whole of it, as a title is, may tell it. */
-  forgottenFrom(actorId: string, sessionIds: readonly string[]): boolean {
-    return sessionIds.some(id => this.conversations.clearedAt(actorId, id) > 0) || this.promotions.forgottenSources(actorId).some(event_id => sessionIds.includes(readMemoryInputSource({ event_id, version: "1" })?.session_id ?? ""));
+  /** The messages behind the memories the person keeps out of this conversation. */
+  private keptOutOf(actorId: string, sessionId: string | undefined): ReadonlySet<string> {
+    return new Set(sessionId === undefined ? [] : this.conversations.skipped(actorId, sessionId).flatMap(id => this.ports.ledger.sources(actorId, id).map(source => source.event_id)));
+  }
+  /**
+   * Whether the person forgot what one of these sessions told, or a memory that rests on something said there, or keeps such a one out of the conversation
+   * asking: what was drawn from the whole of it, as a title is, may tell it.
+   */
+  forgottenFrom(actorId: string, sessionIds: readonly string[], asking?: string): boolean {
+    return sessionIds.some(id => this.conversations.clearedAt(actorId, id) > 0) || [...this.promotions.forgottenSources(actorId), ...this.keptOutOf(actorId, asking)].some(event_id => sessionIds.includes(readMemoryInputSource({ event_id, version: "1" })?.session_id ?? ""));
   }
   /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
   bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id"> & { person?: boolean }, automatic = false): string[] {

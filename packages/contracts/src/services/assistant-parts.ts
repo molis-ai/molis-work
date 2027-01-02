@@ -219,7 +219,6 @@ export interface AssistantMemory {
 export interface AssistantMemoryCandidate {
   candidate_id: string;
   work_id: string;
-  work_title: string;
   spaces: MemorySpaces;
   text: string;
   /** What in the work it rests on. */

@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { memoryInputSource, MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { openAccess, memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate, scriptedMemoryExtraction, storedText } from "./fixtures/memory-service-home.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
 
@@ -432,4 +432,22 @@ test("MEM-40: first selection includes a real cleared SDK candidate whose source
   assert.equal((await service.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version })).memory, null);
   assert.deepEqual(f.ledger().forgetting.read().decisions[0]?.candidates, [{ candidate_id: candidate.candidate_id, version: candidate.version }]);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);
+});
+
+test("116-5: one thing forgotten closes nothing else said in the same conversation, and no title stays behind in the records", async t => {
+  const sources = originalMemorySources(["project-a"]), f = await memoryServiceHome(t, { projects: ["project-a"], sources: { resolve: sources.port.resolve, check: async (who, request) => service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, request.identities) && sources.port.check(who, request) } });
+  const service: MemoryService = await f.open(), say = (input_id: string, text: string) => sources.add(memoryInputSource({ actor_id: LOCAL_PERSON_ACTOR_ID, session_id: "talk", kind: "original", input_id }).event_id, text);
+  const door = say("1", "记住：家里门禁密码是 48210937"), release = say("2", "发布前一定要先跑一遍完整测试"), report = say("3", "周报请用表格来写");
+  const ai = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", session_id: "talk", spaces: ["project-a"], operation_id, source_use: "explicit",
+    // Until it is named, a conversation goes by its whole first message.
+    work: { work_id: "work", title: door.text } });
+  const refs = (...all: typeof door[]) => ({ sources: all.map(({ event_id, version }) => ({ event_id, version })) });
+  const kept = (await service.write(ai("keep"), { text: door.text, said: door.text }, { originals: [door.text], ...refs(door) })).memory!;
+  await service.propose(ai("wide"), { text: "写东西时先给结论", kind: "preference", basis: "inferred", why: "多次这样要求", from: "work" }, refs(door, release, report));
+  const other = await service.propose(ai("other"), { text: "发布前跑一遍完整测试", kind: "convention", basis: "explicit", why: "说过", from: "work" }, refs(release));
+  assert.doesNotMatch(storedText(f.home, ["memory_events", "memory_pending"]), /48210937/u, "the records name the conversation by its id alone");
+  await service.change({ ...caller("forget"), project_id: "project-a" }, { action: "remove", memory_id: kept.memory_id });
+  const shown = (input_id: string) => service.mayBeShownLater({ actor_id: LOCAL_PERSON_ACTOR_ID, session_id: "talk", at: new Date().toISOString(), inputs: [{ session_id: "talk", kind: "original", input_id }] });
+  assert.deepEqual(["1", "2", "3"].map(shown), [false, true, true]);
+  assert.equal((await service.accept({ ...caller("accept"), project_id: "project-a" }, other.candidate_id)).candidate.state, "accepted");
 });

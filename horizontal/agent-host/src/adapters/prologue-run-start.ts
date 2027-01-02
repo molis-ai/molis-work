@@ -8,7 +8,8 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { STEP_TOOLS } from "../tool-catalog.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
+import { effectiveContextWindow, freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
+import { withRoomForMemories } from "./prologue-memory-values.js";
 import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-node-kit.js";
 import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
 import { createRunMemoryBinding } from "./prologue-memory.js";
@@ -184,8 +185,9 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const { runtime, store } = context;
   if ((asked.original_input || asked.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("Original input reader unavailable", { key: "common.error.invalid" });
   const original = await runtime.sessions.originalInput?.(asked.session.session_id, asked);
-  const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, asked);
-  const request = withPreferred(asked, role, model);
+  const { textMaterials: selected, imageMaterials, taskMaterialId, model, role: asRole, mode } = await checkRoundStartable(context, asked);
+  const request = withPreferred(asked, asRole, model);
+  const { role, materials: textMaterials } = withRoomForMemories(asRole, selected, effectiveContextWindow(model.context_tokens, runtime.defaultContextWindowTokens, request.budget?.context_window_tokens)?.window_tokens);
   const at = store.now().toISOString();
   const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}), ...(execution?.goes_on ? { goes_on: execution.goes_on } : {}) };

@@ -8,7 +8,7 @@ import {
   type MemorySource, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/services/memory-erase";
-import { changeView, disableEarlierContentUndo, evidenceAfter, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
+import { changeView, disableEarlierContentUndo, evidenceAfter, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta, workOf } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
 import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways, isMatter } from "./policy.js";
@@ -277,7 +277,7 @@ export function createMemoryErase(ports: {
     const source: MemoryPurgeTarget = located ?? operations.purgeRecovery(caller, memory_id, `change:${memory_id}`, "erase");
     if (located) ports.bindTarget?.({ spaces: located.meta.spaces });
     const stamp = located ? operations.begin(caller, `change:${memory_id}`, { kind: "erase",
-      memory_id, expected_version: located.entry.version, original_state: located.meta.state, by: memoryActor(caller), ...(caller.work ? { work: caller.work } : {}) })
+      memory_id, expected_version: located.entry.version, original_state: located.meta.state, by: memoryActor(caller), ...(caller.work ? { work: workOf(caller)! } : {}) })
       : operations.find(caller, `change:${memory_id}`)!;
     operations.flush();
     if (located && located.entry.version !== stamp.expected_version)

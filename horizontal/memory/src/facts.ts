@@ -183,12 +183,15 @@ export function memoryActor(caller: MemoryCaller): MemoryActor {
 /** What a work's memory use is called in 最近用于: the work, the caller's own label, or the consumer. */
 export function useTitle(caller: MemoryCaller, usedFor?: string): string {
   const label = typeof usedFor === "string" ? usedFor.trim() : "";
-  if (caller.work) return tryUiText("workbench.memory.use-title.work", { title: caller.work.title }) ?? `Work "${caller.work.title}"`;
+  if (caller.work?.title) return tryUiText("workbench.memory.use-title.work", { title: caller.work.title }) ?? `Work "${caller.work.title}"`;
   if (label) return label;
   return caller.consumer === "plugin" && caller.plugin_id
     ? tryUiText("workbench.memory.use-title.plugin", { plugin: caller.plugin_id }) ?? `Plugin ${caller.plugin_id}`
     : consumerLabel(caller.consumer);
 }
+
+/** As the log and a suggestion name the work: not by its title, which may be the person's own first words. */
+export const workOf = ({ work }: Pick<MemoryCaller, "work">): { work_id: string } | null => work ? { work_id: work.work_id } : null;
 
 /** The work it was said in, by its identity only: the person's way back to that conversation. */
 export function saidInWork(caller: Pick<MemoryCaller, "work" | "project_id">): Pick<MemoryEvidenceInput, "ref"> {

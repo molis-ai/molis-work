@@ -1369,3 +1369,42 @@ test('BL-mr21-personal-purge-finalize: deferred recycle replayed after serverPur
     db.close();
   }
 });
+
+test('history uses the owner preview, refuses bad deadlines and reports concurrent or expired selections', async t => {
+  const f=fixture(t), ns=syncNamespace(selection);
+  const key='record', preview={kind:'document' as const,title:'周报',content:'line one\nline two'};
+  let reads=0, expired=false;
+  const registration:SyncRegistration & {historyPreview(key:string,value:unknown):typeof preview}={
+    selection,title:'collection',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,run),
+    historyPreview(id,value){ assert.equal(id,key);assert.deepEqual(value,{text:'old'});reads++;return preview; },
+  };
+  const version={event:{key,base:0,operationId:'initial',revision:1,value:{text:'old'}},currentRevision:2,
+    createdAt:1700000000000,retained:true,pinned:false,retainedUntil:1702592000000 as number|null};
+  const client=new PersonalSync({home:f.homes[0],spaceId:f.space.spaceId,endpoint:'https://sync.example.test',
+    authority:{assertCurrent(){},signal:new AbortController().signal,accessToken:async()=>'isolated'},
+    registrations:[registration],fetch:async(input,init)=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/v1/history/version')return expired
+        ? Response.json({error:'SYNC_RECOVERY_MISSING'},{status:404}) : Response.json(version);
+      if(url.pathname==='/v1/history/restore'){
+        const body=JSON.parse(String(init?.body));
+        assert.deepEqual([body.sourceRevision,body.revision],[1,2]);
+        return Response.json({error:'SYNC_CONFLICT'},{status:409});
+      }
+      return f.transport(input,init);
+    }});
+  t.after(()=>client.close());
+  await client.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});
+  const inspect=()=>client.history.inspect(ns,key,1);
+  const view=await inspect();
+  assert.deepEqual(view.preview,{title:preview.title,content:preview.content});
+  assert.equal(view.retainedUntil,version.retainedUntil);
+  await assert.rejects(client.history.restore(ns,key,1,view.currentRevision,randomUUID()),syncRefusal('sync.recovery_pending_changes'));
+  version.pinned=true;
+  await assert.rejects(inspect(),syncRefusal('sync.history_response_invalid'));
+  version.retainedUntil=null;
+  assert.equal((await inspect()).pinned,true);
+  expired=true;
+  await assert.rejects(inspect(),syncRefusal('sync.history_changed'));
+  assert.equal(reads,2);
+});

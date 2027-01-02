@@ -3,7 +3,7 @@ import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, UNSETTLED, hostNote } from
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createPrologueError, isPrologueError, type Runtime, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerPlanKept, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
@@ -26,7 +26,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
-import { gatewayAnswers } from "./prologue-gateway-answers.js";
+import { gatewayAnswers, gatewayStreamErrors } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
 import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
@@ -108,9 +108,10 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const parent = child && await index.read(child.parentSession.id).catch(() => undefined);
       return parent ? { project: parent.owner.project_id } : undefined;
     },
-    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with.
+    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with, and does
+    // where the project's board cannot be read: a name holds up no message.
     async title(project, sessionId) {
-      return await boards.project.title(project, sessionId) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
+      return await boards.project.title(project, sessionId).catch(() => undefined) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
     },
     steer: (sessionId, text, from) => steer(sessionId, text, SESSION_HANDOFF, { note: { notice: "session-message", ...(from ? { other_session: { title: from } } : {}) } }),
     async overlapping(sessionId) {
@@ -393,7 +394,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     cancelCommand: commandId => folderChecks ? folderChecks.host.cancelCommand(commandId) : node.cancelCommand(commandId),
     async prepareModelNetwork(asked) {
       if (asked.channel !== "model" || asked.imageDownloadOf) return node.prepareModelNetwork(asked);
-      const request = asked.answerFields ? billedFor(asked) : asked;
+      const request = asked.answerFields ? billedFor({
+        ...asked, extraHeaders: { ...asked.extraHeaders, "X-Request-Id": randomUUID() },
+      }) : asked;
       const idleTimeoutMs = request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs);
       // The runtime counts silence from the moment the request is out, and its limit for a connection runs until the answer begins. So connecting may be silent for
       // as long again: a model that answers in time is never cut short by the way there.
@@ -404,7 +407,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     },
     async executeModelNetwork(request) {
       const idleMs = modelCalls.get(request.handle), notify = modelCalls.has(request.handle) ? dispatchGuards.getStore()?.bindModelDispatch?.(request.handle.id) : undefined;
-      if (!notify && idleMs === undefined) return node.executeModelNetwork(request);
+      const streamErrors = gatewayCalls.has(request.handle) ? gatewayStreamErrors() : undefined;
+      if (!notify && idleMs === undefined && !streamErrors) return node.executeModelNetwork(request);
       let recorded = false, answered = false, over = false;
       // Set before the runtime sets its own for the connection, so it is over whenever that one is.
       const limit = idleMs === undefined ? undefined : setTimeout(() => { over = true; }, Math.min(2 * idleMs, MAX_TIMER_MS)), recordSent = () => { if (!recorded) { recorded = true; notify?.(); } }, recordAnswer = () => { answered = true; recordSent(); };
@@ -414,7 +418,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
           onDispatched: () => { recordSent(); request.onDispatched?.(); },
           // Supplying an onResponse callback opts the SDK into raw HTTP errors. Preserve the caller's mode.
           ...(request.onResponse ? { onResponse: info => { recordAnswer(); request.onResponse!(info); } } : {}),
-          onFrame: chunk => { recordAnswer(); request.onFrame(chunk); },
+          onFrame: chunk => { recordAnswer(); streamErrors?.(chunk); request.onFrame(chunk); },
           ...(request.onBytes ? { onBytes: bytes => { recordAnswer(); request.onBytes!(bytes); } } : {}),
         });
       } catch (error) {

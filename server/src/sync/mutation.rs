@@ -81,20 +81,20 @@ impl<'a> Mutation<'a> {
         &self,
         db: &D1Database,
         space: &str,
-        limit: i64,
+        grant: super::billing::Grant,
         team: Option<&super::Team>,
     ) -> ApiResult<Value> {
         if team.is_some() {
             let mut result =
-                commit_batch(db, space, std::slice::from_ref(self), limit, team).await?;
+                commit_batch(db, space, std::slice::from_ref(self), grant, team).await?;
             return Ok(result["receipts"][0].take());
         }
         // A new event returns its revision from the guarded insert. Only replays
         // need to load and verify the original fingerprint, even after pruning.
         let inserted = db
             .batch(vec![
-                quota::prepare_publish(db, space, limit)?,
-                change_store::prepare_insert(db, space, self)?,
+                quota::prepare_publish(db, space, grant.limit)?,
+                change_store::prepare_insert(db, space, self, grant, false)?,
             ])
             .await
             .and_then(|results| match results.get(1) {
@@ -125,7 +125,7 @@ pub(super) async fn commit_batch(
     db: &D1Database,
     space: &str,
     mutations: &[Mutation<'_>],
-    limit: i64,
+    grant: super::billing::Grant,
     team: Option<&super::Team>,
 ) -> ApiResult<Value> {
     let mut statements = Vec::with_capacity(1 + 2 * mutations.len());
@@ -140,7 +140,7 @@ pub(super) async fn commit_batch(
         }
         statements.push(team.access.guard(db)?);
     }
-    statements.push(quota::prepare_publish(db, space, limit)?);
+    statements.push(quota::prepare_publish(db, space, grant.limit)?);
     let mut receipt_indices = Vec::with_capacity(mutations.len());
     for m in mutations {
         // Check each owner in batch order, including duplicate operation IDs.
@@ -165,7 +165,13 @@ pub(super) async fn commit_batch(
                   OR EXISTS(SELECT 1 FROM sync_receipts WHERE space=?1 AND namespace=?3 AND operation=?4 AND fingerprint=?5)")
                   .bind(&[space.into(),m.payload.as_str().into(),m.namespace.into(),m.operation.into(),m.fingerprint.as_str().into()])?);
         }
-        statements.push(change_store::prepare_insert(db, space, m)?);
+        statements.push(change_store::prepare_insert(
+            db,
+            space,
+            m,
+            grant,
+            team.is_some(),
+        )?);
         if let Some(team) = team
             && m.namespace == super::team_assets::CATALOG
             && m.base == 0
@@ -267,7 +273,7 @@ pub(super) async fn restore(
     request: &Value,
     row: &Value,
     source: Option<i64>,
-    limit: i64,
+    grant: super::billing::Grant,
     team: Option<&super::team::Team>,
 ) -> ApiResult<Value> {
     let base = integer(request, "revision")?;
@@ -285,7 +291,7 @@ pub(super) async fn restore(
     }
     Mutation::parse(&input, "restore", source)
         .await?
-        .commit(db, space, limit, team)
+        .commit(db, space, grant, team)
         .await
 }
 

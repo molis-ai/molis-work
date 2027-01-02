@@ -17,7 +17,7 @@ test("B112-06 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers renamed Je
   openJellyStore(f.home, projectId).close();
   const file = partitionLibraryFile(f.home, projectId, JELLY_PLUGIN_ID);
   const db = new DatabaseSync(file);
-  try { db.exec("DROP TABLE jelly_notes"); } finally { db.close(); }
+  try { db.exec("DROP TABLE jelly_items"); } finally { db.close(); }
 
   const pagePath = `/projects/${encodeURIComponent(projectId)}/?openPlugin=${JELLY_PLUGIN_ID}`;
   const response = await f.request(pagePath, { headers: { accept: "text/html" } });
@@ -25,8 +25,8 @@ test("B112-06 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers renamed Je
   const html = await response.text();
   assert.doesNotMatch(html, /data-owner-unavailable="structure_mismatch"/u);
   const client = bindActionClient(f.host.actionClient(project.reference), () => person(JELLY_ACTION_PERMISSIONS, projectId));
-  const result = await client.invoke(jellyActions.notes, {});
-  assert.deepEqual(result, { items: [], next_cursor: null });
+  const range = { start: "2026-09-01", end: "2026-09-30" };
+  assert.deepEqual((await client.invoke(jellyActions.calendar, range)).items, []);
 
   // C-11: replacing Jelly's partition library with a foreign storage space refuses Jelly with zero byte mutations.
   await f.host.closeProject(project.reference);
@@ -37,6 +37,6 @@ test("B112-06 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers renamed Je
     foreign.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } finally { foreign.close(); }
   const before = readFileSync(file);
-  await assert.rejects(client.invoke(jellyActions.notes, {}), { code: "actions.missing" });
+  await assert.rejects(client.invoke(jellyActions.calendar, range), { code: "actions.missing" });
   assert.deepEqual(readFileSync(file), before, "foreign-space Jelly library is left byte-identical");
 });

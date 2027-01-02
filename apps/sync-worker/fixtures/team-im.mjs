@@ -31,7 +31,7 @@ export function discussionAuthority({storageLimitBytes = 100000} = {}) {
       assert.deepEqual(Object.fromEntries(url.searchParams),{product:'WORK',ownerKind:'TENANT',ownerId:'team1'});
       assert.equal(req.method,'POST');
       return Response.json({data:{active:state.active,seatAssigned:state.active&&state.seat,mySeatAssigned:state.seat,
-        entitlements:state.active&&state.seat?{syncEnabled:true,storageLimitBytes:String(storageLimitBytes)}:null}});
+        entitlements:state.active&&state.seat?{syncEnabled:true,historyRetentionDays:'180',storageLimitBytes:String(storageLimitBytes)}:null}});
     }
   }};
 }

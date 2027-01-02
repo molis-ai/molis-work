@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { saidReason } from "./change-content.js";
-import { carriesVendorKey, createMemoryChanges, type MemoryWritesPorts } from "./changes.js";
+import { createMemoryChanges, type MemoryWritesPorts } from "./changes.js";
 import { candidateView, disableEarlierContentUndo, evidenceAfter, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, saidInWork, toEntryMeta } from "./facts.js";
 import { createMemoryDuplicates } from "./mutations.js";
 import type { MemoryOperations } from "./operations.js";
@@ -19,7 +19,7 @@ import { viewedSpaces, type Located } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
 import { cardMemorySpaces, newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
 import { signalSpacePrefix } from "./storage/memory-ledger.js";
-import { memoryErrors, optSignal, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
+import { carriesVendorKey, memoryErrors, optSignal, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { looksLikeInstruction } from "./text.js";
 
 export type { MemoryWritesPorts } from "./changes.js";
@@ -261,7 +261,7 @@ async function saveMemory(
     return refused(tryUiText("workbench.memory.refused.form-off") ?? "Saving memories is turned off, so this was not saved or suggested");
   const screened = await ports.backend.withCaller(caller).screen?.(text) ?? null;
   const screenedSaid = input.said ? await ports.backend.withCaller(caller).screen?.(input.said) ?? null : null;
-  const storedKey = await carriesVendorKey(ports, caller, [input.origin, input.applies.task, ...input.evidence.map(item => item.text)]);
+  const storedKey = await carriesVendorKey(ports.backend, caller, [input.origin, input.applies.task, ...input.evidence.map(item => item.text)]);
   if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey)
     return refused(tryUiText("workbench.memory.refused.vendor-key") ?? "This content matches a secret key or token format and was not saved to memory");
   if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("Plugin memory write lacks a verified plugin identity", { key: "common.error.forbidden" });

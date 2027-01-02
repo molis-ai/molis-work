@@ -2,7 +2,8 @@ import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/bro
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Room } from "./room.js";
-import { conversationKey, el, errorText, imApi, showError, type DiscussionState } from "./room-state.js";
+import { conversationKey, el, imApi, showError, type DiscussionState } from "./room-state.js";
+import { toastFailure } from "../../browser-utils.js";
 import { focusBox, pane } from "./steps.js";
 
 /** The person's own messages after they were sent: their words can be changed where they stand, and one taken back can come again. */
@@ -109,7 +110,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
       state.messages = at < 0 ? [...state.messages, back] : [...state.messages.slice(0, at), back, ...state.messages.slice(at)];
       settled();
     } catch (error) {
-      window.molisToast?.(errorText(error), { tone: "error" });
+      toastFailure(error, globalThis.t.text("workbench.discussion.request-failed"));
     }
   };
   const remove = async (msg: ImMessage) => {
@@ -119,7 +120,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     try {
       await ask(roomId, msg.id, "delete");
     } catch (error) {
-      window.molisToast?.(errorText(error), { tone: "error" });
+      toastFailure(error, globalThis.t.text("workbench.discussion.request-failed"));
       return;
     }
     window.molisToast?.(t.text("workbench.discussion.deleted"), { duration: "long", undo: () => void bringBack(msg, from, roomId) });

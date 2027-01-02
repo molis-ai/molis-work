@@ -1,6 +1,7 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, get, readPages, spec } from "../../catalog-entry.js";
+import { calendarThings } from "./changes.js";
 
 const DAY_MS = 86_400_000;
 // Only the fields an item is made of: a full page of whole events would pass the 1 MiB a source request may answer with.
@@ -37,4 +38,5 @@ export default spec("google-calendar", "Google Calendar", "mail", { key: "google
       }));
     },
   },
+  things: calendarThings,
 });

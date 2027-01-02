@@ -48,6 +48,7 @@ import { restoreShellSession } from "./system-tabs.js";
 import { createTabWorkspace } from "./tab-workspace.js";
 import { createSuggestions } from "../suggestions/loader.js";
 import { bindSetupSave } from "./setup-save.js";
+import { toastFailure } from "../browser-utils.js";
 
 export interface Shell {
   readonly navigation: ReturnType<typeof createNavigation>;
@@ -333,7 +334,7 @@ function mountHomeAndDeferred(
           ),
         )
         .catch((error) => {
-          if (!isAbortError(error)) showToast(error, true);
+          if (!isAbortError(error)) toastFailure(error);
         });
   });
   return { interaction, receipts };
@@ -797,7 +798,7 @@ export function mountShell(ui: ShellUi) {
     state: () => tw?.state?.() ?? null,
     titleOf: (plugin) => tw?.pluginTitle?.(plugin) ?? "",
     close: () => barMenus.close(false),
-    failed: (problem) => editing.showToast(molisWorkRequest.text(problem), true),
+    failed: (problem) => toastFailure(problem),
   });
   bindProjectReferenceDialog(route, pageLifetime);
   bindPluginRestart(route, pluginMembership);

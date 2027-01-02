@@ -19,6 +19,7 @@ import { placeOfObject, requestTransfer } from "./shell/spatial-transfer.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
 import { keepNote } from "./decision-note.js";
 import type { WorkTasks } from "./work-tasks.js";
+import { toastFailure } from "./browser-utils.js";
 
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }
@@ -273,7 +274,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     const target = (event as CustomEvent<{ subject?: AcceptanceTarget }>).detail?.subject;
     if (!target || typeof target.provider_id !== "string" || typeof target.subject?.kind !== "string" || typeof target.subject.id !== "string") return;
     const turn = ++reviewSeq;
-    void read(target).then(() => { if (turn === reviewSeq) show(acceptanceKey(target)); }, error => { if (turn === reviewSeq) request.toast?.(document.querySelector("[data-toast]") as never, error); });
+    void read(target).then(() => { if (turn === reviewSeq) show(acceptanceKey(target)); }, error => { if (turn === reviewSeq) toastFailure(error); });
   });
   return {
     overview(slot, targets) {
@@ -399,7 +400,7 @@ function mountEventCard(
           shelf = "done"; placed = place;
           const went = place === PLATFORM_RECEIVE_STATION ? { kind: "shelf" as const } : placeOfObject((answer as { open?: { surface?: string; project_id?: string } } | null)?.open, document.body.dataset.projectId ?? null);
           if (went) requestTransfer({ to: went });
-        }, (error: unknown) => { shelf = ""; request.toast?.(document.querySelector("[data-toast]") as never, error); }).finally(paint);
+        }, (error: unknown) => { shelf = ""; toastFailure(error); }).finally(paint);
     }
   }, { signal: gone.signal });
   if (!parked && !page) slot.addEventListener("click", event => { if (event.target instanceof Element && event.target.closest("[data-event-park]")) { park(card); host.parked?.(card.subject); } }, { signal: gone.signal });

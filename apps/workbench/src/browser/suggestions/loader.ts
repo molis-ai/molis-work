@@ -5,6 +5,7 @@ import { settingsPath } from "../settings/assets.js";
 import { renderStackItem } from "../../work-line-parts.js";
 import type { StackItem, StackObject } from "../work-line-layout.js";
 import type { SuggestionProgram } from "./entry.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** What the rows are to the list of the circle, whose card stands in the open one. */
 export const SUGGESTION = "proactive-suggestion";
@@ -25,9 +26,9 @@ export interface SuggestionsHost {
   surface(): string | null;
   openObject(subject: ActionSubject): Promise<boolean>;
   openWork(work_id: string): void;
+  toast(message: string, error?: boolean): void;
   /** Something changed in another project, for a page that shows theirs too. */
   heardElsewhere?(run: () => void): void;
-  toast(message: unknown, error?: boolean): void;
 }
 /** Where a new one speaks up: the circle it comes out of and goes back into, and what the person may be in the middle of. */
 export interface SuggestionStage {
@@ -67,7 +68,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
 
   const settle = (one: ProactiveSuggestion, now: Settled) => { settled.set(one.suggestion_id, now); told(); };
   const act = async (one: ProactiveSuggestion, body: ProactiveChange, now: Settled): Promise<void> => {
-    try { await change(body); settle(one, now); } catch (error) { host.toast(error, true); void read(); }
+    try { await change(body); settle(one, now); } catch (error) { toastFailure(error); void read(); }
   };
   const suggestion = (id: string) => list.find(one => one.suggestion_id === id);
   const program = () => loading ??= (import(settingsPath("suggestions")) as Promise<typeof import("./entry.js")>).then(entry => entry.createSuggestionProgram({
@@ -83,7 +84,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
           : list.map(item => item.suggestion_id === one.suggestion_id ? { ...item, resume: "unconfirmed", unspoken: false, sources: [], occasions: [] } : item);
         stage?.close(); host.openWork(answer.work_id);
         if (answer.state === "unconfirmed") host.toast(t.text("workbench.assistant.error.pending-request"), true);
-      } catch (error) { host.toast(error, true); }
+      } catch (error) { toastFailure(error); }
     },
     skip: one => act(one, { do: "decline", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.skipped"), undo: { do: "reopen", suggestion_id: one.suggestion_id }, later: one }),
     mute: one => act(one, { do: "mute", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.muted", { kind: one.kind.name }), undo: { do: "unmute", suggestion_id: one.suggestion_id } }),
@@ -91,7 +92,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       try {
         await molisWorkRequest(host.route(`/api/assistant/works/${encodeURIComponent(work_id)}/cards/${encodeURIComponent(card_id)}/dismiss`), { method: "POST", body: {} });
         settled.set(card_id, { words: t.text("workbench.suggestions.project-skipped") }); told();
-      } catch (error) { host.toast(error, true); }
+      } catch (error) { toastFailure(error); }
     },
     openProject({ work_id }) { stage?.close(); host.openWork(work_id); },
     speak: lines => speak(lines),
@@ -183,7 +184,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     if (!undo) return;
     pressed.ariaDisabled = "true";
     // Read before its row takes the place of what was said, so that it is there as that goes.
-    void change(undo).then(async () => { await read(); settled.delete(id); told(); }, error => { pressed.ariaDisabled = null; host.toast(error, true); });
+    void change(undo).then(async () => { await read(); settled.delete(id); told(); }, error => { pressed.ariaDisabled = null; toastFailure(error); });
   });
   const note = (id: string, words: string, button = "", mark: "check" | "info" = "check"): StackItem => ({ id, title: words, note: true,
     draw: () => `<p class="work-stack-done" data-suggestion-done data-work-stack-note="${escapeHtml(id)}">${icon(mark)}<span id="${escapeHtml(`note-${id}`)}" title="${escapeHtml(words)}">${escapeHtml(words)}</span>${button}</p>` });
@@ -206,7 +207,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
         if (over) return;
         const one = suggestion(id) ?? (project?.card_id === id ? project : undefined);
         if (one) { card = now.mount(slot, one); listeners.add(update); }
-      }).catch(error => host.toast(error, true));
+      }).catch(error => toastFailure(error));
       return { update, destroy() { over = true; listeners.delete(update); card?.destroy(); } };
     },
     stand(now) { stage = now; speakUp(); },

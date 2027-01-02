@@ -44,7 +44,6 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, listArg, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantNameable, AssistantSendInput, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { announceSessionWrite, formatActivityTime, lookedAt } from "./changes.js";
@@ -513,7 +512,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
     }</div>`
     : "";
   const body = state.error
-    ? `<div class="mw-alert" data-tone="danger"><span data-session-failure></span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-retry>${uiText("common.control.retry")}</button></div>`
+    ? `<div class="mw-alert" data-tone="danger"><span data-session-failure></span></div>`
     : renderTranscript({
       label: title,
       you: { name: uiText.text("workbench.sessions.who-you"), mark: uiText.text("workbench.sessions.who-you-mark"), label: uiText.text("workbench.sessions.who-you") },
@@ -567,8 +566,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
   if (!state.error) prepareTranscript(container, state);
   if (state.error) {
     const note = container.querySelector<HTMLElement>("[data-session-failure]")!;
-    note.parentElement!.querySelector<HTMLButtonElement>("[data-detail-retry]")!.hidden = Boolean(stepOf(state.error));
-    molisWorkRequest.show(note, state.error, uiText.text("workbench.sessions.read-failed"), { retry: state.retry });
+    molisWorkRequest.show(note, state.error, uiText.text("workbench.sessions.read-failed"), { ...(state.retry ? { read_again: state.retry } : {}) });
   }
 }
 

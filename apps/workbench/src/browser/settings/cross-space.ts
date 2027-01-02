@@ -1,4 +1,3 @@
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 interface CrossSpace {
   enabled: boolean;
@@ -38,15 +37,7 @@ function showCrossSpaceError(errorEl: HTMLElement, failure: unknown, retry?: () 
     errorEl.replaceChildren();
     return;
   }
-  molisWorkRequest.show(errorEl, failure, undefined, retry ? { retry } : undefined);
-  if (retry && !stepOf(failure)) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
-    btn.textContent = globalThis.t.text("common.control.retry");
-    btn.addEventListener("click", retry);
-    errorEl.append(" ", btn);
-  }
+  molisWorkRequest.show(errorEl, failure, undefined, retry ? { read_again: retry } : undefined);
   errorEl.hidden = false;
 }
 

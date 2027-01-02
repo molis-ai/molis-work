@@ -1,9 +1,9 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { workItemTargets } from "./work-item-targets.js";
 import { toggleMatterFolder } from "./matter-folders.js";
-import { runBusy } from "./browser-utils.js";
+import { runBusy, toastFailure } from "./browser-utils.js";
 import {
   escapeHtml as e, icon, renderButton, t as uiText,
   type MainlineContentEntryView, type WorkItemChangedDetail, type WorkItemSummary,
@@ -21,7 +21,7 @@ type PlacementToastGlobal = {
 
 export interface WorkItemContentsHost {
   route(path: string): string;
-  showToast(message: string | unknown, isError?: boolean): void;
+  showToast(message: string, isError?: boolean): void;
   openItem(surface: string, id: string, title: string): void;
   openBeside(surface: string, id?: string, title?: string): void;
   openObject(subject: ActionSubject): Promise<boolean>;
@@ -69,8 +69,7 @@ function paintWorkItemContents(
   let bodyHtml = "";
   if (phase === "loading" && entries.length === 0) bodyHtml = `<p class="side-ic-empty" role="status" data-side-ic-loading>${e(uiText.text("workbench.assistant-tabs.loading"))}</p>`;
   else if (phase === "error") {
-    const retryHtml = stepOf(loadError) ? "" : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-ic-retry>${e(uiText.text("common.control.retry"))}</button>`;
-    bodyHtml = `<div class="side-ic-error" role="alert"><p data-ic-error></p>${retryHtml}</div>` + (entries.length > 0 ? renderContentsEntries(entries) : "");
+    bodyHtml = `<div class="side-ic-error" role="alert"><p data-ic-error></p></div>` + (entries.length > 0 ? renderContentsEntries(entries) : "");
   } else bodyHtml = renderContentsEntries(entries);
   const name = e(currentItemName || uiText.text("workbench.mainline.contents-title"));
   const add = uiText.text("workbench.mainline.add-things");
@@ -83,7 +82,7 @@ function paintWorkItemContents(
     + `<div class="side-ic-body">${bodyHtml}${empty ? action : ""}</div>`;
   if (phase === "error") {
     const errEl = root.querySelector<HTMLElement>("[data-ic-error]");
-    if (errEl) request.show(errEl, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { retry });
+    if (errEl) request.show(errEl, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { read_again: retry });
   }
 }
 
@@ -121,7 +120,7 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
         if (add) bound.add(box.value); else bound.delete(box.value);
         host.showToast(uiText.text("workbench.mainline.hold-saved-toast"));
         void host.refreshMainline();
-      }, err => { box.checked = !add; host.showToast(err, true); }).finally(() => { box.disabled = false; });
+      }, err => { box.checked = !add; toastFailure(err); }).finally(() => { box.disabled = false; });
     });
     let creatingHold = false;
     dlg.addEventListener("submit", (ev) => {
@@ -134,11 +133,11 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
       creatingHold = true;
       void runBusy(form.querySelector<HTMLButtonElement>("[data-hold-create-submit]"), async () => {
         try { await api("/api/mainline/holds/create", { subject, name }); dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline(); }
-        catch (err) { host.showToast(err, true); } finally { creatingHold = false; }
+        catch (err) { toastFailure(err); } finally { creatingHold = false; }
       });
     });
     dlg.showModal();
-  } catch (error) { host.showToast(error, true); }
+  } catch (error) { toastFailure(error); }
 }
 
 async function openWorkItemPickObjectDialog(
@@ -203,7 +202,7 @@ async function openWorkItemPickObjectDialog(
           initial.splice(0, initial.length, ...objects);
         } else objects.splice(0, objects.length, ...initial);
         repaint();
-      } catch (err) { if (turn === requestNumber && dlg.open) host.showToast(err, true); }
+      } catch (err) { if (turn === requestNumber && dlg.open) toastFailure(err); }
       finally { if (turn === requestNumber) more.disabled = false; }
     }
     repaint();
@@ -213,7 +212,7 @@ async function openWorkItemPickObjectDialog(
       void runBusy(button, async () => {
         await api("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id: itemId } });
         dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline();
-      }).catch((err) => host.showToast(err, true));
+      }).catch((err) => toastFailure(err));
     };
     dlg.addEventListener("click", (ev) => {
       const el = ev.target instanceof Element ? ev.target : null;
@@ -230,17 +229,16 @@ async function openWorkItemPickObjectDialog(
   } catch (error) {
     if (!dlg.open) return;
     dlg.close();
-    host.showToast(error, true);
+    toastFailure(error);
   }
 }
 
 function handleContentsClick(
   event: MouseEvent, entries: readonly MainlineContentEntryView[], currentItemId: string | null,
-  api: MainlineApi, host: WorkItemContentsHost, load: () => Promise<void>, openPickObject: (itemId: string) => Promise<void>,
+  api: MainlineApi, host: WorkItemContentsHost, openPickObject: (itemId: string) => Promise<void>,
 ): void {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
-  if (target.closest("[data-ic-retry]")) { void load(); return; }
   const addBtn = target.closest<HTMLElement>("[data-ic-add]");
   if (addBtn?.dataset.icAdd) { void openPickObject(addBtn.dataset.icAdd); return; }
   const openBtn = target.closest<HTMLElement>("[data-ic-open]");
@@ -267,9 +265,9 @@ function handleContentsClick(
       await host.refreshMainline();
       showUndoOrToast(uiText.text("workbench.mainline.taken-out-toast"), () => {
         void api("/api/mainline/holds/bind", { subject: entry.subject, target: { kind: "work_item", id: itemId } })
-          .then(() => host.refreshMainline()).catch((err) => host.showToast(err, true));
+          .then(() => host.refreshMainline()).catch((err) => toastFailure(err));
       }, host.showToast);
-    }).catch((err) => host.showToast(err, true));
+    }).catch((err) => toastFailure(err));
   }
 }
 
@@ -309,7 +307,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
       held ?? (itemId === entriesItemId && phase === "ready" ? entries : undefined),
       allItems.find(item => item.item_id === itemId && item.state === "ok")?.name);
 
-  root.addEventListener("click", (event) => handleContentsClick(event, entries, currentItemId, api, host, load, openPickObject));
+  root.addEventListener("click", (event) => handleContentsClick(event, entries, currentItemId, api, host, openPickObject));
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
     if (currentItemId !== detail.item_id) { entries = []; entriesItemId = null; phase = detail.item_id && visible() ? "loading" : "idle"; loadError = null; ++readGeneration; }
@@ -329,7 +327,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
           const itemId = res.item.item_id;
           card(msg, "", [{ label: uiText.text("workbench.mainline.switch-to"), primary: true, run: () => document.dispatchEvent(new CustomEvent("molis-work:work-item-switch", { detail: { item_id: itemId } })) }], "done");
         } else host.showToast(msg);
-      }).catch((err) => host.showToast(err, true));
+      }).catch((err) => toastFailure(err));
       return;
     }
     void openHoldDialog(detail.subject, detail.title);

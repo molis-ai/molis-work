@@ -320,7 +320,8 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * addresses are written here because the body cannot import: tests/ui-request-client.test.ts holds them to `ACTION_RECOVERY_SETTINGS`. A toast with a
  * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. Pressing a step the
  * page carries out takes the toast away first: it said what is now being done again, and would lie over the page while pointed at;
- * a step that fails shows its own. (No comments inside: the body ships as page script.)
+ * a step that fails shows its own. `molisToast` says its words on the same node and tells it so (`molis:toast-taken`): from then on the
+ * node is the later one's, and nothing of the earlier one (its time, a hold, its controls) touches it. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -335,7 +336,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
   const stepControl = (step: string, surface: "page" | "toast", steps?: UiFailureSteps): UiViewElement | null => {
     const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connections" : "";
-    const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
+    const run = step === "retry" ? steps?.retry ?? steps?.read_again : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
       : step === "adjust_materials" ? steps?.adjust_materials : undefined;
     if (href === "" && !run) return null;
     const words = step === "open_model_settings" ? ports.readText("common.recovery.open-model-settings")
@@ -352,7 +353,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const place = (target: UiFailureTarget, surface: "page" | "toast", error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
     const message = text(error, fallback);
     const id = idOf(error);
-    const step = message === "" ? null : stepControl(stepOf(error), surface, steps);
+    const step = message === "" ? null : stepControl(stepOf(error) || (steps?.read_again ? "retry" : ""), surface, steps);
     target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
     // Keep a page's recovery and copy action together below the explanation. A toast
     // already lays out its controls and removes them individually when it expires.
@@ -399,6 +400,10 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     track("mouseleave", () => { state.pointed = false; });
     track("focusin", () => { state.focused = true; });
     track("focusout", () => { state.focused = false; });
+    target.addEventListener("molis:toast-taken", () => {
+      if (state.timer !== null) ports.clearTimeout(state.timer);
+      state.timer = null; state.live = state.pointed = state.focused = false; state.controls = [];
+    });
     toasts.set(target, state);
     return state;
   };

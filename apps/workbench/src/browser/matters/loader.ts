@@ -4,6 +4,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { itemDisplayTitle } from "../mainline-names.js";
 import type { Matters } from "./entry.js";
 import type { MattersHost } from "./ports.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** Whose tab the matters page is among the workbench's own views (shell/system-tabs.ts), and its one id there. */
 export const MATTERS_OWNER = "matters", MATTERS_VIEW = "line";
@@ -39,7 +40,6 @@ export function installMatters(host: MattersHost) {
   let loading: Promise<Matters> | undefined;
   let loaded: Matters | undefined;
   const program = () => loading ??= (import(settingsPath("matters")) as Promise<typeof import("./entry.js")>).then(entry => loaded = entry.createMatters(host), error => { loading = undefined; throw error; });
-  const failed = (error: unknown) => host.toast(error, true);
   let seen: HTMLElement | undefined;
   document.addEventListener("molis-work:system-view-changed", event => {
     const detail = (event as CustomEvent<{ active: { owner: string } | null; open: { owner: string; tab_id: string }[] }>).detail, tab = detail.open.find(one => one.owner === MATTERS_OWNER);
@@ -49,7 +49,7 @@ export function installMatters(host: MattersHost) {
     if (!root?.isConnected) return;
     seen = root;
     // A tab behind another in its pane is open and not in view.
-    void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
+    void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(error => toastFailure(error));
   });
   let opening = 0, ready: Matters | undefined;
   const relationListeners = new Set<() => void>(), told = () => { for (const run of relationListeners) run(); };
@@ -59,26 +59,26 @@ export function installMatters(host: MattersHost) {
   globalThis.molisWorkMatters = {
     relations: {
       next: () => ready?.relations.next(),
-      read() { void (host.view.state() === "ready" ? Promise.resolve() : host.view.refresh()).then(() => several() ? relating().then(relations => relations.read()) : undefined).catch(failed); },
+      read() { void (host.view.state() === "ready" ? Promise.resolve() : host.view.refresh()).then(() => several() ? relating().then(relations => relations.read()) : undefined).catch(error => toastFailure(error)); },
       changed(run) { relationListeners.add(run); return () => { relationListeners.delete(run); }; },
       mount(slot, id, place) {
         let card: { update(): void; destroy(): void } | undefined, over = false;
-        void relating().then(relations => { if (over) return; card = relations.mount(slot, id, place); void relations.read(); }).catch(failed);
+        void relating().then(relations => { if (over) return; card = relations.mount(slot, id, place); void relations.read(); }).catch(error => toastFailure(error));
         return { update: () => card?.update(), destroy: () => { over = true; card?.destroy(); } };
       },
     },
     of(subject) { const { subject_items, mainline, resolved } = host.view.read(), id = subject_items[`${subject.kind}:${subject.id}`]; return id ? { id, name: itemDisplayTitle(resolved[id], mainline.items.find(item => item.item_id === id)?.name) } : undefined; },
     ready() { if (host.view.state() === "idle") void host.view.refresh(); },
     changed: host.view.changed,
-    choose(subject, from) { void program().then(matters => matters.choose(subject, from)).catch(failed); },
+    choose(subject, from) { void program().then(matters => matters.choose(subject, from)).catch(error => toastFailure(error)); },
     open(id, face = "all") {
       const request = ++opening;
       if (openMatters()) void program().then(matters => {
         if (request === opening && (face === "all" || host.view.read().mainline.current === id)) matters.openItem(id, face);
-      }).catch(failed);
+      }).catch(error => toastFailure(error));
     },
   };
-  try { if (sessionStorage.getItem(`molis.matters.beside:${host.projectId}`)) void program().then(matters => matters.beside()).catch(failed); } catch { /* this window only */ }
+  try { if (sessionStorage.getItem(`molis.matters.beside:${host.projectId}`)) void program().then(matters => matters.beside()).catch(error => toastFailure(error)); } catch { /* this window only */ }
   let menu: HTMLElement | null = null;
   return {
     menu(root: HTMLElement | null) {
@@ -88,11 +88,11 @@ export function installMatters(host: MattersHost) {
       host.line.whole(Boolean(root));
       if (root) void program().then(matters => { if (menu === root) matters.menu(root); }).catch(error => {
         if (menu === root) host.line.whole(false);
-        failed(error);
+        toastFailure(error);
       });
     },
     /** The line of matters is before the person now, on its page or in the project's panel. */
     showing: () => menu !== null || Boolean(!document.hidden && seen?.isConnected && seen.checkVisibility()),
-    expand(face: "line" | "all") { void program().then(matters => matters.wide(face)).catch(failed); },
+    expand(face: "line" | "all") { void program().then(matters => matters.wide(face)).catch(error => toastFailure(error)); },
   };
 }

@@ -1,6 +1,7 @@
 import { ASSISTANT_PROACTIVE_SETTING, type AssistantProactive, type ProactiveChange, type ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import type { EffectiveSetting } from "@molis-ai/molis-work-contracts/platform/settings";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { toastFailure } from "../../browser-utils.js";
 import { renderProactiveBody } from "../../../settings-proactive.js";
 import { PROACTIVE_SETTINGS_STYLES } from "../../../styles/proactive-settings.js";
 
@@ -30,9 +31,9 @@ export function mount(root: HTMLElement): void {
     preference = found; status = now; draw();
   };
   const failed = (failure: unknown) => {
-    if (preference && status) { draw(); window.molisToast?.((failure as Error).message, true); return; }
+    if (preference && status) { draw(); toastFailure(failure); return; }
     const said = document.createElement("p"); said.className = "settings-form-error"; said.setAttribute("role", "alert");
-    body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { retry: () => void read().catch(failed) });
+    body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { read_again: () => void read().catch(failed) });
   };
   /** One after another: each is told from what the one before left. `done`: what is said once it was kept. */
   const then = (run: () => Promise<unknown>, done?: () => void) => { busy = busy.then(run).then(read).then(() => { done?.(); document.dispatchEvent(new CustomEvent("molis-work:proactive-changed")); }).catch(async failure => { await read().catch(() => {}); failed(failure); }); };

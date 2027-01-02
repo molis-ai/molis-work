@@ -10,6 +10,7 @@ import { BUILDER_PLUGIN_ID, forgetStudioInstalls, madeInStudio, recordStudioInst
 import { mayKnow, onSpacesChanged } from "./team-project-scope.js";
 import { replaceEffects } from "./plugin-replace-effects.js";
 import { pluginUsedBy } from "./plugin-studio/installed.js";
+import { putsBack } from "./plugin-studio/put-back.js";
 import { installIdentity, offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
@@ -213,6 +214,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     installInProject: (projectId, release, check, complete, beforeInstall, trial, undoes) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial, undoes),
     trials: trialConsent(permissions),
     madeHere: pluginId => madeInStudio(home, pluginId) ? { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}&openRecord=${pluginId}` } : undefined,
+    putsBack: record => putsBack(home, record),
     settled: (pluginId, digest) => { if (digest === null) forgetStudioInstalls(home, pluginId); else recordStudioInstall(home, pluginId, digest); },
     effects: async (next, call) => source.localHost ? replaceEffects(home, next, call, () => pluginUsedBy(source.localHost!, next.plugin_uuid, call)) : undefined,
     access: { may: projectId => mayKnow(home, projectId), changed: look => heldLook(home, look) },

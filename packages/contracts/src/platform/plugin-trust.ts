@@ -202,6 +202,8 @@ export interface PluginInstalledView {
   readonly made_here?: { readonly href: string };
   /** A package of the kind they make, by nobody it names, and not made on this computer: it is changed where it was made. */
   readonly made_elsewhere?: true;
+  /** Its package cannot be read, and one press puts the same one back (`plugins.installed.repair`) without a file to choose: what is kept of it, or the Studio's build of the person's own. */
+  readonly puts_back?: true;
   /** The person is still trying it (batch 114-2); absent once they keep it. */
   readonly trial?: { readonly since: string };
 }

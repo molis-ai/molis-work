@@ -13,7 +13,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./periodic-tasks.js";
 import { currentInstalledPluginHost, ensureInstalledPlugins, runningInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
-import { installedPluginEntries, installedPluginManifest } from "./installed-stage-identity.js";
+import { installedPluginEntries, installedPluginManifest, isPackageReadFailure } from "./installed-stage-identity.js";
+import { packageToPutBack } from "./plugin-studio/put-back.js";
 import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { assertTrialMayJoin } from "./plugin-trial.js";
@@ -336,12 +337,12 @@ export async function trialOverInProjects(source: ProjectPluginHost, pluginId: s
 }
 
 /** Reloads a newly installed package in an already-open project runtime so its live activation picks up post-commit grants (e.g. `services.predecessor`). */
-export async function reloadInstalledPackageInProject(source: ProjectPluginHost, projectId: string, pluginId: string): Promise<void> {
+export async function reloadInstalledPackageInProject(source: ProjectPluginHost, projectId: string, pluginId: string, unreadableOnly = false): Promise<void> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) return;
   await source.host.withExistingRuntime(reference, async runtime => {
     const installed = await runningInstalledPlugins(runtime.store, runtime.project_id);
-    await installed?.reload(pluginId);
+    if (!unreadableOnly || isPackageReadFailure(installed?.recoveryErrors.code(pluginId))) await installed?.reload(pluginId);
   });
 }
 
@@ -444,11 +445,18 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
   return source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime);
+    const record = installed.records().find(row => row.plugin_id === input.plugin_id);
+    const bundle = input.bundle ?? (record && await packageToPutBack(source.options.homeDirectory!, record));
     await caller.beforeEffect();
-    return installed.recovery.repair(input, () => {
+    const repaired = await installed.recovery.repair({ ...input, bundle }, () => {
       check();
       if (!projectScopeOpen(source, reference.project_id)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
     });
+    // The package is one for all spaces: each open one in which it could not be read either starts it again. One that cannot does not undo this.
+    for (const { project_id } of source.host.projects()) if (project_id !== reference.project_id) {
+      await reloadInstalledPackageInProject(source, project_id, input.plugin_id, true).catch((error: unknown) => hostLog.warn("plugins", "package_repair_reload_failed", error, { project_id, plugin_id: input.plugin_id }));
+    }
+    return repaired;
   });
 }
 

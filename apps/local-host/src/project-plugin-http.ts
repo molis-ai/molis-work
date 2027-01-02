@@ -33,6 +33,7 @@ import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import { hasPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedWithdrawnStage } from "./installed-release.js";
+import { studioPackageOf } from "./plugin-studio/put-back.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { versionStaysOpen, wayBackFrom } from "./plugin-version-open.js";
 import { installedPluginManifest } from "./installed-stage-identity.js";
@@ -254,15 +255,23 @@ function installedPluginPage(input: {
   return { authorization, page };
 }
 
+/** The card in place of a plugin whose package cannot be read; the person's own is put back from what the Studio keeps of it. */
+async function repairStageOf(home: string, damaged: { record: PluginInstanceRecord; manifest?: PluginManifest } | undefined, prefix: string) {
+  if (!damaged) return undefined;
+  const kept = damaged.manifest ? undefined : (await studioPackageOf(home, damaged.record))?.manifest;
+  return installedRepairStage({ ...damaged, ...(kept ? { kept } : {}) }, "project", prefix);
+}
+
 export async function installedPluginEntries(options: InstalledPluginHttpOptions): Promise<InstalledPluginEntry[]> {
   if (!options.homeDirectory) return [];
   const home = options.homeDirectory;
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
   const catalog = projectPluginCatalog(home);
   // The installed-package host owns every installation with a package (129-6 ⑤a), and each one's page comes from its package (④a).
-  return installed.records().filter(hasPackage).flatMap((item): InstalledPluginEntry[] => {
-    const damaged = installed.recovery.damaged(item);
-    const repair = damaged && installedRepairStage(damaged, "project", prefix);
+  const records = installed.records().filter(hasPackage), stages = new Map<string, NonNullable<ReturnType<typeof installedRepairStage>>>();
+  for (const item of records) { const stage = await repairStageOf(home, installed.recovery.damaged(item), prefix); if (stage) stages.set(item.plugin_id, stage); }
+  return records.flatMap((item): InstalledPluginEntry[] => {
+    const repair = stages.get(item.plugin_id);
     if (repair) return [repair];
     const release = installed.releaseFor(item.plugin_id);
     if (!release) {
@@ -392,7 +401,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (!record) return false;
     if (!installedPage || method !== "GET") return false;
     const damage = !framed && installed.recovery.damaged(record);
-    const repair = damage && installedRepairStage(damage, "project", prefix);
+    const repair = damage && await repairStageOf(options.homeDirectory, damage, prefix);
     if (repair) {
       response.writeHead(302, { location: prefix + "/?openSurface=" + encodeURIComponent(repair.unavailable.surface), "cache-control": "no-store" });
       response.end();

@@ -20,7 +20,7 @@ import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { PluginClearEarlierInput, PluginEarlierInput, PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput, PluginInstallWaitInput } from "./installed-plugin-consent-actions.js";
 import { agreedToHere, hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
-import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
+import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, isPackageReadFailure, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
 import { assertSafeManifestPatterns, type KeptPackage, readKeptPackage } from "./plugin-package.js";
@@ -104,6 +104,8 @@ export interface PluginInstallPorts {
   trials?: TrialConsent;
   /** Where the person has a plugin changed that they made on this computer. */
   madeHere?(pluginId: string): PluginInstalledView["made_here"];
+  /** Whether a package that cannot be read comes back without a file the person would have to find. */
+  putsBack?(record: PluginInstanceRecord): Promise<boolean>;
   /** Told of each package that was installed, and of a plugin that went with its data (`plugin_studio_installs`). */
   settled?(pluginId: string, packageDigest: string | null): void;
   /** What the package changes besides, for the person who is about to let it take the installed one's place (`plugin-replace-effects.ts`). */
@@ -895,16 +897,21 @@ export class PluginInstallService {
   /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */
   async homeInstalled(locale?: string): Promise<PluginInstalledView[]> {
     const entries = await (this.ports.personalSpaceInstalled?.() ?? this.ports.homeInstalled?.() ?? []);
-    return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => ({ ...view, ...this.closedOf(entries[index]!, PERSONAL_SPACE_PROJECT_ID) }));
+    const back = await this.backOf(entries);
+    return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => ({ ...view, ...this.closedOf(entries[index]!, PERSONAL_SPACE_PROJECT_ID), ...back[index] }));
   }
 
   /** The project's installed plugins as their detail page shows them: permissions, jobs and the person's agreements. */
   async installed(projectId: string, locale?: string): Promise<ProjectPluginInstalledView[]> {
-    const entries = await this.ports.installed(projectId);
+    const entries = await this.ports.installed(projectId), back = await this.backOf(entries);
     return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => {
       const { installation_generation, manifest_digest } = entries[index]!.record;
-      return { ...view, ...this.closedOf(entries[index]!, projectId), installation_generation, manifest_digest };
+      return { ...view, ...this.closedOf(entries[index]!, projectId), ...back[index], installation_generation, manifest_digest };
     });
+  }
+
+  private backOf(entries: readonly InstalledPluginEntry[]): Promise<Pick<PluginInstalledView, "puts_back">[]> {
+    return Promise.all(entries.map(async ({ record, recoveryCode }) => isPackageReadFailure(recoveryCode) && record.state !== "uninstalled" && await this.ports.putsBack?.(record) ? { puts_back: true as const } : {}));
   }
 
   private closedOf({ record, manifest }: InstalledPluginEntry, projectId: string): Pick<PluginInstalledView, "closed_permissions" | "unagreed_permissions" | "previous" | "made_here" | "made_elsewhere"> {

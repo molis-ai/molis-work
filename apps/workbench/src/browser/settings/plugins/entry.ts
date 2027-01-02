@@ -10,7 +10,7 @@ import { closedPermissions, unagreedPermissions } from "../../closed-permissions
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { bindInstall } from "./install.js";
-import { changeIt, usedBy, versionBefore } from "./version.js";
+import { changeIt, putBack, usedBy, versionBefore } from "./version.js";
 import { pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
 interface Outcome {
   name: string;
@@ -344,6 +344,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
       ),
     );
   }
+  if (plugin.puts_back && plugin.uninstall_target && !pending && act !== homeApi) body.append(putBack(ctx.page, plugin, host.changed));
   if (plugin.manifest_available) body.append(permissions(plugin.permissions, plugin.closed_permissions, "workbench.closed-permissions.off"), artifactReads(plugin.artifact_reads), jobs(plugin.jobs));
   else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
   body.append(buildConsentsGroup(ctx, plugin, plugin.consents));

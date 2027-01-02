@@ -62,7 +62,7 @@ const installedView = {
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
       properties: { port: text, source_plugin_id: text, source_name: text, source_port: text } } },
     recovery_error: { type: ["string", "null"] }, recovery_holder: { type: "string" }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" },
-    local_reason: text, made_here: { type: "object", required: ["href"], properties: { href: text } }, made_elsewhere: { const: true }, trial: { type: "object", required: ["since"], properties: { since: text } } },
+    local_reason: text, made_here: { type: "object", required: ["href"], properties: { href: text } }, made_elsewhere: { const: true }, puts_back: { const: true }, trial: { type: "object", required: ["since"], properties: { since: text } } },
 };
 
 export const pluginInstallActions = {

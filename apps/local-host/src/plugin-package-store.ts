@@ -320,6 +320,11 @@ export class PluginPackageStore {
     return this.installedDeclaration(record)?.manifest;
   }
 
+  /** What this package declares, where it is the very one the installation runs. */
+  declaredBy({ plugin_id, package_digest }: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'>, bundle: unknown): PluginManifest | undefined {
+    try { return package_digest ? this.envelope(bundle, plugin_id, package_digest).pkg.manifest : undefined; } catch { return undefined; }
+  }
+
   repair(record: PluginInstanceRecord, replacement?: unknown): void {
     const { plugin_id: id, package_digest: digest } = record;
     if (!digest) throw pluginErrors.package_invalid('Installation has no stored package', { key: 'workbench.plugin-package.error.missing' });

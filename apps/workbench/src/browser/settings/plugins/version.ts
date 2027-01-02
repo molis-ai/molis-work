@@ -25,6 +25,23 @@ export function changeIt(page: PluginPage, plugin: Plugin): HTMLElement | null {
   return link;
 }
 
+/** Its package cannot be read, and the same one is at hand: one press, and nothing of the person's is touched. */
+export function putBack(page: PluginPage, plugin: Plugin, changed: () => unknown): HTMLElement {
+  const read = globalThis.t.text, { el, api, button, error, fail, toast } = page, box = el("div", "plugin-trust-actions");
+  const press = button(read("workbench.unavailable-plugin-stage.restore-version"), "primary");
+  press.dataset.putBack = plugin.plugin_id;
+  press.addEventListener("click", async () => {
+    error.hidden = true; press.disabled = true; press.setAttribute("aria-busy", "true");
+    try {
+      await api("/installed/repair", { plugin_id: plugin.plugin_id, target: plugin.uninstall_target });
+      toast(read("workbench.unavailable-plugin-stage.put-back-done", { plugin: plugin.manifest_available ? plugin.name : read("workbench.immersive-shell.plugin") }));
+      await changed();
+    } catch (failure) { press.disabled = false; press.removeAttribute("aria-busy"); fail(failure); }
+  });
+  box.append(press);
+  return box;
+}
+
 /** Who uses it, right above the presses that turn it off or take it off: neither asks first, so this is where it is said. */
 export function usedBy(page: PluginPage, plugin: Plugin): HTMLElement {
   const read = globalThis.t.text, { el, api } = page, box = el("div", "plugin-trust-group");

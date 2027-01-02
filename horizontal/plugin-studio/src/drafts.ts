@@ -294,7 +294,22 @@ export class StudioDrafts {
    * Manifest and an entry; `build_ok` says so, and the install sheet, not the Studio, decides what installing it means.
    */
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean; version: string | null }> {
-    const draft = this.get(buildUuid), { build } = this.output(draft.build_uuid, "use");
+    const draft = this.get(buildUuid);
+    return this.packed(this.output(draft.build_uuid, "use").build, draft);
+  }
+
+  /**
+   * The package the person's own plugin was installed from, packed again from the build it came from; undefined where that build is kept no longer
+   * (its draft was deleted). Nothing is built anew: after an update of Molis Work that would be another package. The Host compares the whole of it.
+   */
+  async installedFrom(pluginUuid: string, packageDigest: string): Promise<PluginPackageBundle | undefined> {
+    const row = withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT build_uuid, version FROM plugin_studio_installs WHERE plugin_uuid = ? AND package_digest = ?").get(pluginUuid, packageDigest)) as { build_uuid: string; version: string | null } | undefined;
+    if (!row?.version) return undefined;
+    const build = join(this.folders(row.build_uuid).kept, row.version, "build");
+    return lstatSync(build, { throwIfNoEntry: false })?.isDirectory() ? (await this.packed(build, { build_uuid: row.build_uuid, plugin_uuid: pluginUuid })).bundle : undefined;
+  }
+
+  private async packed(build: string, draft: Pick<StudioDraft, "build_uuid" | "plugin_uuid">): Promise<{ bundle: PluginPackageBundle; build_ok: boolean; version: string | null }> {
     const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
     // Publishing moves the old directory aside before renaming the staged one. The path can briefly be absent.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });

@@ -146,13 +146,17 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       const request = globalThis.molisWorkRequest;
       globalThis.reads = { status: 0, history: 0 };
       globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+        if (path === "/api/sync/policy") {
+          globalThis.savedSync = options.body.selections;
+          return { ...await globalThis.molisWorkRequest("/api/sync", {}), policy: { ...options.body, revision: 2 } };
+        }
         if (path === "/api/sync") {
           if (globalThis.syncUnavailable) return globalThis.syncUnavailable;
           if (globalThis.recoveryRequests) recoveryRequests.push([path, options.method]);
           if (++reads.status === 1) throw Error("status offline");
           return { available: true, device: { automatic: false }, policy: { spaceId: "s", revision: 1, selections: [selection] },
             progress: { selected: 1 }, unavailable: [], collections: [{ selection, title: "Notes", group: "plugins",
-              pending: 0, decisionCount: 0, waitingCount: 0, conflicts: [] }] };
+              pending: 0, decisionCount: 0, waitingCount: 0, conflicts: [], partitions: [{ id: "a", title: "A" }, { id: "b", title: "B" }] }] };
         }
         if (path.startsWith("/api/sync/history/keys?")) {
           if (++reads.history === 1) throw Object.assign(Error("history offline"), { recovery: "retry" });
@@ -203,6 +207,23 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     await page.wait("!document.querySelector('[data-sync-form]').hidden && document.querySelector('[data-sync-retry]').hidden");
     assert.deepEqual(await page.evaluate("recoveryRequests"), [["/api/sync", "GET"]]);
     assert.equal(await page.evaluate("document.querySelector('[data-sync-fields] [data-collection]').checkVisibility()"), true);
+
+    assert.deepEqual(await page.evaluate(`[
+      document.querySelector('[data-sync-count]').textContent,
+      document.querySelector('[data-sync-conflicts]').offsetHeight,
+      document.querySelector('[data-sync-draft]').checkVisibility(),
+      document.querySelector('[data-sync-copy-row]').checkVisibility(),
+      document.querySelectorAll('[data-sync-settings] .mw-btn--primary').length
+    ]`), ["", 0, false, false, 1]);
+    const toggle = "[data-sync-fields] label";
+    await page.click(toggle);
+    await page.wait("document.querySelector('[data-sync-draft] button').checkVisibility()");
+    await page.click(toggle);
+    assert.equal(await page.evaluate("document.querySelector('[data-sync-draft]').hidden"), true);
+    await page.click(toggle);
+    await page.click("[data-sync-draft] button");
+    await page.wait("globalThis.savedSync && document.querySelector('[data-sync-draft]').hidden");
+    assert.deepEqual(await page.evaluate("savedSync"), []);
 
     await go("/settings/authorizations");
     await page.wait(

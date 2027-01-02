@@ -53,7 +53,6 @@
     "ppt.error.move-changed": "このプレゼンテーションは更新されました。再読み込みしてから移動してください。",
     "ppt.error.no-project": "プロジェクトが指定されていません",
     "ppt.error.not-found": "このプレゼンテーションが見つかりません。",
-    "ppt.error.request": "プレゼンテーションの処理を完了できませんでした。少し待ってからもう一度お試しください。",
     "ppt.export.json": "データのみ（JSON）",
     "ppt.export.json-format": "データファイル（スライドファイルではありません）",
     "ppt.export.menu": "エクスポート",
@@ -85,7 +84,6 @@
     "ppt.list.more": "さらに表示",
     "ppt.more.aria": "その他の操作",
     "ppt.outline.close": "閉じる",
-    "ppt.outline.docs-failed": "文書を読み込めませんでした",
     "ppt.outline.done": {
       "plural_arg": "count",
       "forms": {
@@ -221,7 +219,6 @@
     "ppt.image.no-documents": "画像を取り出せる文書がありません。アクセス権を確認するか、このコンピューターから選択してください。",
     "ppt.image.unsupported": "このファイルは画像として開けません。PNG、JPEG、GIF、WebP を使ってください。",
     "ppt.image.gone": "この画像はもうプレゼンテーションにありません。",
-    "ppt.image.unreadable": "画像を読み込めませんでした",
     "ppt.chart.insert": "グラフを挿入",
     "ppt.chart.replace": "グラフのデータを変更",
     "ppt.chart.remove": "グラフを取り外す",

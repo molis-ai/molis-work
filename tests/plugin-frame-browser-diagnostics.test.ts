@@ -2442,8 +2442,9 @@ test("plugin-frame child marks failure toasts with data-mw-state=failed and pres
   await new Promise<void>(resolve => setImmediate(resolve));
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(posted.some(m => (m as { type?: string; name?: string }).type === "ui" && (m as { name?: string }).name === "showToast"), false, "onRefresh errors are no longer flattened to string showToast");
-  const failureToast = root.querySelector("[data-failure-toast]");
-  assert.ok(failureToast, "createFailureToast mounted in root");
+  const failureToast = body.querySelector("[data-failure-toast]");
+  assert.ok(failureToast, "the failure toast is on the page");
+  assert.equal(root.contains(failureToast), false, "outside the plugin's own root, which the plugin may draw again");
   assert.equal(failureToast.getAttribute("data-mw-state"), "failed");
   const callBtn = failureToast.querySelector("[data-molis-call-id]");
   assert.equal(callBtn?.getAttribute("data-molis-call-id"), CALL_ID);

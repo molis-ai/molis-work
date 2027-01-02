@@ -419,7 +419,7 @@ export function taskBoard(options: TaskBoardOptions) {
   };
   const taskOf = (id: string) => boardOf(session.board)?.tasks.find(task => task.id === id);
   const works = (path: string) => "/works/" + encodeURIComponent(session.curId ?? "") + path;
-  const changes = () => boardHand(rows, state.hand, { redraw: draw, explain: error => globalThis.molisWorkRequest.text(error),
+  const changes = () => boardHand(rows, state.hand, { redraw: draw,
     change: change => api<AgentBoardChangeResult>(works("/steps"), "POST", { change }),
     goOn: () => api("/send", "POST", goOnRequest(session)) });
   // A step's choices are menus anchored under their words.

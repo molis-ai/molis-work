@@ -2,7 +2,6 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { linkedKinds, type RiskPage } from "./views.js";
-import { failureWords } from "./failures.js";
 
 type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
 
@@ -53,7 +52,7 @@ export function searchLinks(page: RiskPage, search: string, filter = false): voi
     } catch (error) {
       if (!current() || isAbort(error)) return;
       const target = button?.parentElement ?? list;
-      molisWorkRequest.show(target, error, failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
+      molisWorkRequest.show(target, error, undefined, { retry: () => {
         if (!current()) return;
         target.replaceChildren(...(button ? [button] : []));
         page.run(() => read(cursor, button));

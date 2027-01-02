@@ -402,6 +402,6 @@ const paintList = (page: PagesPage) => {
 
 /** The list could not be read: an error box with a retry in its place. */
 export const listFailed = (page: PagesPage, error: unknown, load: () => Promise<void>): void => showListFailure(page.rowsEl, error, {
-  empty: page.empty, title: uiText.text("pages.list.unreadable"), hint: uiText.text("pages.list.try-later"), retryLabel: uiText.text("pages.action.retry"),
+  empty: page.empty, title: uiText.text("pages.list.unreadable"), hint: uiText.text("pages.list.try-later"),
   signal: page.lifetime?.signal, load,
 });

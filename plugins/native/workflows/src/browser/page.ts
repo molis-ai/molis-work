@@ -129,7 +129,7 @@ export interface WorkflowsPage {
 export const required = requiredQuery(selector => `Workflows page: ${selector} is missing`);
 
 export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPage {
-  const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
+  const request = pluginRequest(host, { readRefusal: true });
   const listEl = required(root, "[data-wf-list]"), view = required(root, "[data-wf-view]");
   return { host, root, listEl, yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view, pop: required(root, "[data-wf-pop]"),
     settled: afterPress(target => listEl.contains(target) || view.contains(target), host.scope.signal),

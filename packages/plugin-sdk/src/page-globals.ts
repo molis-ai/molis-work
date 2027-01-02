@@ -389,13 +389,14 @@ export interface ComposerSubmission {
  * `recovery` is the next step the failure names (`UiRequestFailure.recovery`, an `ActionError`'s): the input offers it instead of
  * another send when it is not safe or not useful to send the same again (the outcome is not known, the materials are too large) or
  * when the fix is elsewhere (the model settings, the service connections).
+ * `call_id` is the failure's diagnostic ID (`UiRequestFailure.callId`): the input shows it beside the message, to copy.
  * `feedback: "page"` means the calling page already shows this failure and its recovery actions. The input keeps the unsent
  * draft and materials, including unreadable rows, but does not repeat the error or offer a generic retry. Never use it for an
  * unknown outcome or a failure the page has not explained.
  */
 export type ComposerOutcome =
   | { state: "sent"; receipt?: AgentSteerReceipt }
-  | { state: "failed"; message: string; feedback?: "page"; unreadable?: readonly { index: number; reason: string }[]; recovery?: ActionRecovery }
+  | { state: "failed"; message: string; feedback?: "page"; unreadable?: readonly { index: number; reason: string }[]; recovery?: ActionRecovery; call_id?: string }
   | { state: "unknown"; check(): Promise<"sent" | "not-sent" | "unknown"> };
 
 /**

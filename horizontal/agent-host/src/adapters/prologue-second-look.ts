@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { AgentRunRef, AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLooker, AgentLookWish, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
-import { deeperLook, movedSince, reviewedBy, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts } from "../checks/second-look.js";
+import { deeperLook, movedSince, reviewedBy, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts, type ReadPrinted } from "../checks/second-look.js";
 import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
 import { agentErrors } from "../errors.js";
 import { hostNote, SECOND_LOOK_FOUND } from "../run-prompts.js";
@@ -16,12 +16,14 @@ interface LookDeskDeps {
   readonly rounds: WorkPorts;
   readonly reviews: PrologueNodeAdapterOptions["reviewQueue"];
   readonly state: Pick<RoundState, "activeRuns" | "liveSessions" | "lookListeners">;
+  /** What a command of a round printed, whole. */
+  readonly printed: (run: AgentRunRef, call_id: string) => ReturnType<ReadPrinted>;
   /** Runs what outlives the call it was asked in apart from that call, whose leave to write ends with it. */
   readonly detach: <T>(work: () => T) => T;
 }
 
 /** Where the looks at the conversations' work are made and kept (115-8): before a round ends, and as the person asks once it is over. */
-export function createLookDesk({ index, rounds, reviews, state, detach }: LookDeskDeps) {
+export function createLookDesk({ index, rounds, reviews, state, printed, detach }: LookDeskDeps) {
   /** The looks going on right now: with which round each is kept, and for one the person asked for, how it is ended. It may go on beside a later round's own. */
   interface Going { readonly session_id: string; run_id: string; readonly stop?: AbortController; readonly over?: Promise<void> }
   const going = new Set<Going>(), asksIn = (session_id: string) => [...going].find(one => one.session_id === session_id && one.stop);
@@ -76,7 +78,7 @@ export function createLookDesk({ index, rounds, reviews, state, detach }: LookDe
     async reviewed(run: AgentRunRef, result: AgentReviewResult): Promise<string | { keep(): Promise<void> }> {
       const [view, saved] = await Promise.all([rounds.read(run), index.read(run.session_id)]), folder = saved?.attempts.find(one => one.run_id === run.run_id)?.frozen.directory?.canonical_path;
       if (!folder) return "This conversation works in no folder, so nothing can be handed in. Say what you found in your answer.";
-      const came = await reviewedBy(folder, result, view, new Date().toISOString());
+      const came = await reviewedBy(folder, result, view, call_id => printed(run, call_id), new Date().toISOString());
       if ("problem" in came) return came.problem;
       return { keep: async () => {
         await index.update(run.session_id, kept => { const attempt = kept.attempts.find(one => one.run_id === run.run_id); if (attempt) attempt.second_look = came.look; });

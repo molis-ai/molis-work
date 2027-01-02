@@ -62,7 +62,6 @@
     "work-brief.empty.body": "从各来源汇总当前状态，不调用模型。需要文字总结时，可请{assistant}撰写。",
     "work-brief.empty.refresh": "汇总并保存简报",
     "work-brief.empty.title": "还没有简报",
-    "work-brief.error.failed": "操作未能完成，请重试。",
     "work-brief.error.not-found": "这份简报已不存在。",
     "work-brief.error.version-not-found": "找不到此版本的简报。",
     "work-brief.error.proposal-not-found": "这份提案已不存在，请刷新简报查看最新内容。",

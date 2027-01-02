@@ -90,6 +90,9 @@ test("UIC-13: unavailable says why; sending and unknown lock send", () => {
   assert.match(unknown, /data-state="unknown"/);
   assert.match(unknown, /disabled aria-label="发送"/);
   assert.match(unknown, /mw-status--attention.*mw-btn--link[^>]*><span data-slot="button-label">查看<\/span>/s);
+  assert.doesNotMatch(unknown, /data-molis-call-id/u);
+  const failed = withPageText("zh", [], () => renderComposer({ kind: "plain", labels: PLAIN_LABELS, state: "failed", status: { caption: "没发出去", text: "被拒绝", callId: "call-id-12345678" } }));
+  assert.match(failed, /data-molis-call-id="call-id-12345678"[^>]*>.*?call-id-/su, "the whole ID to copy, its first eight characters to read");
 });
 
 test("UIC-13: every word, the text and the root's attributes are escaped", () => {

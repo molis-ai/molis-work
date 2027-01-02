@@ -6,7 +6,6 @@
     "diff.board.files": "单轮改动文件列表 · 增删行数与长路径",
     "diff.directory.name": "差异对比",
     "diff.directory.summary": "逐行对比文件版本、Coding 提出的改动或 Git 中选中的改动。",
-    "diff.error.unreadable": "无法加载差异内容",
     "diff.error.choose-change": "无法读取这项差异，请重新选择要对比的改动。",
     "diff.error.keep-conversation": "暂时无法读取本轮改动，请保留原对话并稍后重试。",
     "diff.fold.reveal": "展开 {count} 行未改动的内容",

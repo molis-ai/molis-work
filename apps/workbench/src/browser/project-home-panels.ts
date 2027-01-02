@@ -2,6 +2,7 @@ import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeNamedWord, homeWord, type HomeControl } from "./project-home-render.js";
+import { toastFailure } from "./browser-utils.js";
 import { readClientPluginDirectory, readClientPluginTitles } from "../client-directory.js";
 import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -139,8 +140,7 @@ interface StartHost {
   root: HTMLElement;
   read<Output>(suffix: string, body: unknown, signal?: AbortSignal, readOnly?: boolean): Promise<Output>;
   navigationFrom(): (result: unknown) => boolean;
-  /** A word, or with `failed` the failure itself, which says what happened. */
-  receipt(message: unknown, failed?: boolean): void;
+  receipt(message: string): void;
   close(): void;
 }
 type StartResult = { kind: "stage" | "settings" | "peek" | "enabled" } | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] };
@@ -199,7 +199,7 @@ export function mountStartEntries(host: StartHost) {
       const result = await host.read<StartResult>("/click", control, request.signal, control.target.kind === "form");
       if (result.kind === "stage" && !navigate(result)) host.receipt(homeWord("workbench.home.navigation-failed"));
       else if (result.kind === "invoked" && !(result.stage && navigate(result.stage))) host.receipt(homeWord(result.retry_open ? "workbench.home.open-failed" : "workbench.home.created"));
-    } catch (error) { host.receipt(error, true); }
+    } catch (error) { toastFailure(error); }
     finally { if (clicking === request) clicking = null; }
   }
   root.addEventListener("click", event => {

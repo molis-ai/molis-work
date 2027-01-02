@@ -99,7 +99,7 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     paintSource(page);
   } catch (error) {
     if (!active(page, epoch)) return false;
-    sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }));
+    sayFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => void refresh(page) }));
     paintSource(page);
   }
   return true;
@@ -178,7 +178,7 @@ function fail(page: GitPage, title: string, why: (target: HTMLElement) => void):
 }
 
 export function refusedElsewhere(page: GitPage, title: string, error: unknown): void {
-  fail(page, uiText.text("git.op.failed", { op: title }), target => molisWorkRequest.show(target, error, uiText.text("git.error.command-failed")));
+  fail(page, uiText.text("git.op.failed", { op: title }), target => molisWorkRequest.show(target, error));
 }
 
 export function clearOutcome(page: GitPage): void {
@@ -209,7 +209,7 @@ export async function openReview(page: GitPage, source?: HTMLElement | null, bac
     await showReviews(page);
     if (currentResult(page, selection) && page.lastPrepared) await refreshPrepared(page);
   } catch (error) {
-    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed"), { retry: () => void openReview(page, source, back) }));
+    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => void openReview(page, source, back) }));
   }
 }
 

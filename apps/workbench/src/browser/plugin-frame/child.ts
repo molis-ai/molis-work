@@ -410,7 +410,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     if (undos.size > 20) { const oldest = undos.keys().next().value; if (oldest !== undefined) undos.delete(oldest); }
     return Object.fromEntries([...fields, ["undo", token]]);
   };
-  const refreshFailure = createFailureToast(root, scope);
+  // Outside the plugin's own root, which it may draw again.
+  const refreshFailure = createFailureToast(document.body, scope);
   const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => refreshFailure(error, undefined, { retry: () => refresh.receive({ trigger: "manual" }) }));
   refresh.setVisible(scope.visible);
   const records = childOpenRecords(port, scope, select, root), toolbarActions = childToolbarActions(scope);

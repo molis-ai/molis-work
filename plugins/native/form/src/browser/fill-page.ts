@@ -113,7 +113,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
         edited = await response.submit(answers);
       } catch (failure) {
         if (!closed && page.host.scope.alive && !isAbort(failure)) {
-          molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
+          molisWorkRequest.show(error, failure);
           error.scrollIntoView({ block: "nearest" });
         }
         return;

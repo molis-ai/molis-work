@@ -77,11 +77,9 @@ export function showListFailure(rows: HTMLElement, error: unknown, options: {
   readonly title: string;
   readonly hint: string;
   readonly signal?: AbortSignal;
-  /** Names the box's own button for a failure that names no next step. */
-  readonly retryLabel?: string;
   load(): Promise<unknown>;
 }): void {
-  const { empty, title, hint, signal, retryLabel } = options;
+  const { empty, title, hint, signal } = options;
   if (signal?.aborted || isAbort(error)) return;
   if (empty) empty.hidden = true;
   const box = document.createElement("div");
@@ -90,28 +88,15 @@ export function showListFailure(rows: HTMLElement, error: unknown, options: {
   box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
   box.querySelector("strong")!.textContent = title;
   const words = box.querySelector("p")!;
-  let own: HTMLButtonElement | undefined;
-  const show = (failure: unknown) => {
-    molisWorkRequest.show(words, failure, hint, { retry });
-    if (!own) return;
-    own.hidden = stepOf(failure) !== null;
-    own.disabled = false;
-  };
+  const show = (failure: unknown) => molisWorkRequest.show(words, failure, hint, { read_again: retry });
   const retry = () => {
     if (signal?.aborted || !box.isConnected) return;
-    for (const button of [own, words.querySelector<HTMLButtonElement>("[data-molis-failure-step]")]) if (button) button.disabled = true;
+    const button = words.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
+    if (button) button.disabled = true;
     void options.load().then(() => { if (!signal?.aborted) box.remove(); }, (next: unknown) => {
       if (!signal?.aborted && box.isConnected && !isAbort(next)) show(next);
     });
   };
-  if (retryLabel !== undefined) {
-    own = document.createElement("button");
-    own.type = "button";
-    own.className = "mw-btn mw-btn--secondary";
-    own.textContent = retryLabel;
-    own.addEventListener("click", retry);
-    box.append(own);
-  }
   show(error);
   rows.replaceChildren(box);
 }

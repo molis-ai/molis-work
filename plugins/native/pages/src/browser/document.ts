@@ -220,12 +220,12 @@ function ensureEditor(page: PagesPage, body: unknown) {
     pictures: { ...page.pictures,
       leftBehind: count => showNote(page, uiText.text("pages.editor.pictures-left-behind", { count }), true),
       refused: name => showNote(page, uiText.text("pages.error.picture-refused", { name: name || uiText.text("pages.editor.image") }), true),
-      failed: error => noteFailure(page, error, uiText.text("pages.error.save")),
+      failed: error => noteFailure(page, error),
     },
     pages: () => page.records.map((item) => ({ id: item.id, title: item.title })),
     onOpenPage: (id) => {
       const record = page.records.find((item) => item.id === id);
-      if (record) void openDocument(page, record).catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
+      if (record) void openDocument(page, record).catch((error) => noteFailure(page, error));
     },
     runAi: async (input, signal) => {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
@@ -454,7 +454,7 @@ export function saveQuietly(page: PagesPage) {
 }
 
 export function noteSaveFailure(page: PagesPage, error: unknown) {
-  const note = noteFailure(page, error, uiText.text("pages.error.save"));
+  const note = noteFailure(page, error);
   if (note) note.dataset.autosaveFailure = "true";
 }
 
@@ -560,14 +560,14 @@ export async function exportDocument(page: PagesPage, wanted: string) {
     if (!written) return;
     const { blob, name, format } = fileOf(written);
     if (await page.host.download(blob, name)) placed({ verb: "exported", title: written.title, file: { name, format }, ...leftOut(written.missing) });
-  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
+  } catch (error) { noteFailure(page, error); }
 }
 
 export async function printDocument(page: PagesPage) {
   try {
     const written = await writtenDocument(page, "html");
     if (written && await page.host.printDocument(written.html)) placed({ verb: "printed", title: written.title, ...leftOut(written.missing) });
-  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
+  } catch (error) { noteFailure(page, error); }
 }
 
 /** Makes a document (blank, from a template, in a folder, from a text) and opens it with its title selected. */
@@ -591,7 +591,7 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
     }
     page.titleInput.focus();
     page.titleInput.select();
-  } catch (error) { noteFailure(page, error, uiText.text("pages.error.request")); }
+  } catch (error) { noteFailure(page, error); }
 }
 
 export async function toggleStar(page: PagesPage, id: string) {
@@ -640,7 +640,7 @@ export async function publishPage(page: PagesPage, id: string) {
 /** Listeners that keep the open document and the list in step with the workbench: opening an item, a placement, a flush before a move. */
 export function bindDocument(page: PagesPage) {
   const { bench, host, readText } = page;
-  page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showFailure: error => noteFailure(page, error, uiText.text("pages.error.save")), translate: readText,
+  page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showFailure: error => noteFailure(page, error), translate: readText,
     get selected() { return page.sel; }, get editor() { return page.editor; }, get unshowable() { return page.unshowable; }, get dirty() { return page.dirty || Boolean(page.saveTimer); } });
   bench.addEventListener("molis-work:select-item", (event) => {
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; directory?: DirectoryPageQuery } | undefined>).detail;
@@ -656,7 +656,7 @@ export function bindDocument(page: PagesPage) {
         page.query = directory.search ?? "";
         if (page.searchInput) page.searchInput.value = page.query;
         renderList(page);
-      }).catch(error => noteFailure(page, error, uiText.text("pages.error.save")));
+      }).catch(error => noteFailure(page, error));
       return;
     }
     if (page.sel?.id === id) {
@@ -681,7 +681,7 @@ export function bindDocument(page: PagesPage) {
       const status = statusOf(error);
       if (status === 404 || status === 403) bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       if (!page.sel && (!detail?.quiet || status === 403)) { bench.setAttribute("data-expanded", "true"); page.workspace.hidden = false; page.workspace.dataset.missing = ""; page.titleEl.textContent = uiText.text("pages.doc.name"); }
-      noteFailure(page, error, uiText.text("pages.error.save"));
+      noteFailure(page, error);
     }).finally(() => { if (seq === page.selectionSeq) page.openingId = null; });
   });
   window.addEventListener?.("molis:placement-flush", (event) => {

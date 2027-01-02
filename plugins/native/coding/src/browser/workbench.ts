@@ -88,7 +88,7 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
   const { root, scope, messages } = host;
   root.innerHTML = `<div class="coding-tasks" data-coding-tasks></div>`;
   const place = root.querySelector<HTMLElement>("[data-coding-tasks]")!, opened: OpenedStages = {};
-  const request = pluginRequest({ pluginRoute: path => host.pluginRoute(path) }, { scope, fallback: () => t.text("coding.error.request") });
+  const request = pluginRequest({ pluginRoute: path => host.pluginRoute(path) }, { scope });
   let hand: BoardHand = {};
   let context: UiSideContext | null = null, epoch = -1, answer: BoardAnswer | null = null, asked = "", shown = false, opening: { readonly request: string; readonly kind: "open" | "source"; readonly task: string; readonly asks?: string } | undefined;
   let board: ReturnType<typeof followConversationBoard> | undefined, state: Parameters<typeof drawTasks>[1] = { kind: "loading" };

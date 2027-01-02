@@ -322,8 +322,8 @@ async function runSlotOp<Op extends keyof ComposerCalls>(
       try { outcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge); }
       catch (error) {
         if (!slot.active) slot.failedAway = true;
-        const recovery = (error as { recovery?: unknown } | null)?.recovery;
-        return { state: "failed", message: errorMessage(error), ...(isActionRecovery(recovery) ? { recovery } : {}) } as ComposerCalls[Op][1];
+        const { recovery, callId } = (error ?? {}) as { recovery?: unknown; callId?: unknown };
+        return { state: "failed", message: errorMessage(error), ...(isActionRecovery(recovery) ? { recovery } : {}), ...(typeof callId === "string" ? { call_id: callId } : {}) } as ComposerCalls[Op][1];
       }
       if (outcome.state === "sent") slot.failedAway = false;
       else if (outcome.state === "failed" && !slot.active) slot.failedAway = true;

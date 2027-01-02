@@ -390,7 +390,7 @@ for (const source of ["preview", "fill"] as const) test(`Form ${source}: a recei
     assert.equal(unsaved(), undefined);
     assert.equal(sheet.querySelector("textarea"), null);
     assert.equal(note()?.textContent, words("form.result.submitted"));
-    assert.equal(bench.querySelector("[data-form-results-retry]")?.hidden, false);
+    assert.equal(bench.querySelector("[data-form-results-error]")?.hidden, false);
     await click("[data-form-tab=preview]");
   } else {
     assert.equal(sheet.querySelector("h1")?.textContent, words("form.fill.done-title"));

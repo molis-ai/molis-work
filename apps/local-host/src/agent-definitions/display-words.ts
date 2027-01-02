@@ -4,7 +4,7 @@ import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { listArg, createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fixedUiText, listArg, createTextReader, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { displayPacks, workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
 export type SkillDisplayWords = Pick<PluginMethodDeclaration, (typeof SKILL_DISPLAY_FIELDS)[number]>;
@@ -16,8 +16,8 @@ const sources = new WeakMap<object, DisplaySource>();
 
 /** Lookup a zero-argument localized string from selected/fallback packs. */
 function plainMessage(selected: ReturnType<PluginTextReader["pack"]> | null, fallback: ReturnType<PluginTextReader["pack"]>, key: string): string | undefined {
-  const message = selected?.messages[key] ?? fallback?.messages[key];
-  return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : undefined;
+  const pack = selected?.messages[key] === undefined ? fallback : selected;
+  return pack ? fixedUiText(pack.messages[key], pack.locale) ?? undefined : undefined;
 }
 
 /**

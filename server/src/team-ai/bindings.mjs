@@ -62,7 +62,7 @@ function normalizeManagedRun(value, startedAt) {
   };
 }
 
-async function localRun(env, payload, signal) {
+async function localRun(env, payload, signal, transport) {
   if (typeof payload?.prompt !== 'string' || !payload.prompt.trim()) throw unavailable();
   if (typeof env.DEEPSEEK_API_KEY !== 'string' || !env.DEEPSEEK_API_KEY.trim()) throw unavailable();
   const {promptId} = validateTaskMetadata({
@@ -82,9 +82,9 @@ async function localRun(env, payload, signal) {
   messages.push({role: 'user', content: payload.prompt});
   const upstreamBody = buildUpstreamBody({messages, stream: false}, pricing, maxOutput);
   const startedAt = Date.now();
-  const response = await callDeepSeek(env, {pricing, upstreamBody, signal});
+  const response = await callDeepSeek(env, {pricing, upstreamBody, signal, fetchImpl:transport.fetchImpl});
   let json;
-  try { json = JSON.parse(await response.text()); } catch { throw unavailable(); }
+  try { json = await transport.readJson(response); } catch { throw unavailable(); }
   if (json && typeof json === 'object' && json.error) throw unavailable();
   const choice = json?.choices?.[0];
   const message = choice?.message;
@@ -106,12 +106,12 @@ async function localRun(env, payload, signal) {
  * model text, whether it stopped at the output limit (`truncated`), and body-free official usage
  * evidence for the shared Work metering contract.
  */
-export async function inference(env, action, payload, reference, signal) {
+export async function inference(env, action, payload, reference, signal, transport) {
   if (!env.ManagedInference && env.DEEPSEEK_API_KEY) {
     try {
       return action === 'quote'
         ? await internalQuote(env, payload, reference)
-        : await localRun(env, payload, signal);
+        : await localRun(env, payload, signal, transport);
     } catch {
       throw unavailable();
     }

@@ -64,6 +64,27 @@ async function askTonight<T>({ step: { ports }, caller, options }: UpkeepRunCont
   try { return await ask(); } catch (error) { caller.signal?.throwIfAborted(); ports.nightly.failed(caller.actor_id, error as { code?: unknown }); throw error; }
 }
 
+/** One as it was compared with the others. */
+const mark = (one: Located): string => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`;
+/** How much of what is kept goes into one question to the model, in characters, as when learning. */
+const TIDY_CHARS = 32_768;
+/** How far comparing has come: every one `settled` was compared with all the others, and those of `part` with those of `with`. `through`: settled just now, beside all there are. */
+export interface TidyProgress { settled: ReadonlySet<string>; part?: readonly string[]; with?: readonly string[]; through?: ReadonlySet<string> }
+/**
+ * What one question compares next: all of them while they fit. Of more, some of those that are new or changed go beside some of the others, new ones
+ * too, until each pair stood in one question. `with`: what those of `part` are compared with after it, from nothing again once one of them changed.
+ * `last`: with this one they are settled. Undefined: nothing new.
+ */
+export function tidyPortion<One extends Located>(all: readonly One[], { settled, part: open, with: done, through }: TidyProgress): { part: One[]; beside: One[]; with: string[]; last: boolean } | undefined {
+  const size = (some: readonly One[]) => some.reduce((sum, { entry }) => sum + entry.text.length, 0), fresh = all.filter(one => !settled.has(mark(one)));
+  if (!fresh.length) return undefined;
+  if (size(all) <= TIDY_CHARS) return { part: fresh, beside: all.filter(one => settled.has(mark(one))), with: [], last: true };
+  const first = (some: readonly One[]) => { const out: One[] = []; for (const one of some) { if (out.length && size(out) + one.entry.text.length > TIDY_CHARS / 2) break; out.push(one); } return out; };
+  const goesOn = open?.length && open.every(one => fresh.some(item => mark(item) === one)), part = goesOn ? fresh.filter(one => open.includes(mark(one))) : first(fresh);
+  const others = all.filter(one => !part.includes(one) && !through?.has(mark(one)) && !(goesOn && done?.includes(mark(one)))), beside = first(others);
+  return { part, beside, with: [...goesOn ? done ?? [] : [], ...beside.map(mark)], last: beside.length === others.length };
+}
+
 async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
   const { ports } = run.step, { caller, options, at, report, failures, aside } = run;
   const mergedAway = new Map<string, Located>();
@@ -103,34 +124,49 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   /** When it got the words it has: it may have been written anew since it was first noted. */
   const wordedAt = (one: Located) => ports.ledger.changesOf(one.entry.memory_id).reduce((last, { kind, at: then }) => WORDED.has(kind) && then > last ? then : last, one.meta.created_at ?? "");
   const active = located.filter(one => one.meta.state === "active");
-  const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
-  if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
+  const before = readTask(ports.ledger, "tidy", caller.actor_id, tidyId), tidy = options.tidy;
+  if (!tidy || !on() || active.length < 2 || before?.fingerprint === located.map(mark).sort().join("|")) return;
   const byId = new Map(active.map(one => [one.entry.memory_id, one]));
-  const tidy = options.tidy, found = await askTonight(run, "tidy", () => tidy(active.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
-    .catch(error => { if (caller.signal?.aborted) throw error; return null; });
-  caller.signal?.throwIfAborted();
-  if (!found || !on()) return;
-  report.tidied = true;
-  const before = failures.length;
-  for (const [x, y] of found.duplicates) {
-    await run.attempt(async () => { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); });
+  const take = async (found: NonNullable<Awaited<ReturnType<typeof tidy>>>): Promise<void> => {
+    for (const [x, y] of found.duplicates) {
+      await run.attempt(async () => { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); });
+    }
+    for (const conflict of found.conflicts) {
+      const a = standing(byId.get(conflict.a)), b = standing(byId.get(conflict.b));
+      if (!a || !b || a === b) continue;
+      const why = conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"), [earlier, later] = wordedAt(a) <= wordedAt(b) ? [a, b] : [b, a];
+      // What was found out later stands, where both were noted by the AI: the earlier is only switched off, and once the person put it back they are asked.
+      if ([a, b].every(lesson) && !putBack(run, earlier) && on() && left(a, b) && !run.waiting(earlier) && !raised(a, b, "conflict")) await run.attempt(async () => {
+        if (await setUpkeepMemoryState(run.step, caller, aside, earlier, "overturned", "disable", tryUiText("workbench.memory.upkeep.overturned") ?? "A later lesson says otherwise", "auto_disabled", { action: "enable" }, later.entry.memory_id)) report.overturned += 1;
+      }); else raise(a, b, "conflict", why);
+    }
+  };
+  const progress: { settled: Set<string>; part?: string[]; with?: string[] } = { settled: new Set(before?.fingerprint.split("|")), ...(before?.part ? { part: before.part, with: before.with ?? [] } : {}) };
+  // Compared in this run already with all there are: the ones after them need not be beside them again.
+  const through = new Set<string>();
+  const save = () => saveTask(ports.ledger, "tidy", caller.actor_id, tidyId, {
+    fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id) && (!active.includes(one) || progress.settled.has(mark(one)))).map(mark).sort().join("|"),
+    ...(progress.part ? { part: progress.part, with: progress.with ?? [] } : {}) }, at);
+  for (;;) {
+    const next = tidyPortion(active.filter(one => !mergedAway.has(one.entry.memory_id)), { ...progress, through });
+    if (!next) break;
+    const compared = new Set([...next.part, ...next.beside]), told = compared.size < 2 ? { duplicates: [], conflicts: [] } : await askTonight(run, "tidy", () => tidy(active.filter(one => compared.has(one)).map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
+      .catch(error => { if (caller.signal?.aborted) throw error; return null; });
+    caller.signal?.throwIfAborted();
+    // What was compared before this stays so: the next night goes on from there.
+    if (!told || !on()) return;
+    report.tidied = true;
+    const failed = failures.length;
+    await take(told);
+    caller.signal?.throwIfAborted();
+    // What could not be settled is asked about again next time.
+    if (!on() || failures.length !== failed) return;
+    const part = next.part.map(mark);
+    if (next.last) { for (const one of part) { progress.settled.add(one); through.add(one); } delete progress.part; delete progress.with; }
+    else { progress.part = part; progress.with = next.with; }
+    save();
   }
-  for (const conflict of found.conflicts) {
-    const a = standing(byId.get(conflict.a)), b = standing(byId.get(conflict.b));
-    if (!a || !b || a === b) continue;
-    const why = conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"), [earlier, later] = wordedAt(a) <= wordedAt(b) ? [a, b] : [b, a];
-    // What was found out later stands, where both were noted by the AI: the earlier is only switched off, and once the person put it back they are asked.
-    if ([a, b].every(lesson) && !putBack(run, earlier) && on() && left(a, b) && !run.waiting(earlier) && !raised(a, b, "conflict")) await run.attempt(async () => {
-      if (await setUpkeepMemoryState(run.step, caller, aside, earlier, "overturned", "disable", tryUiText("workbench.memory.upkeep.overturned") ?? "A later lesson says otherwise", "auto_disabled", { action: "enable" }, later.entry.memory_id)) report.overturned += 1;
-    }); else raise(a, b, "conflict", why);
-  }
-  caller.signal?.throwIfAborted();
-  // What could not be settled is asked about again next time.
-  if (on() && failures.length === before) {
-    saveTask(ports.ledger, "tidy", caller.actor_id, tidyId, {
-      fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|"),
-    }, at);
-  }
+  save();
 }
 
 const WORDED: ReadonlySet<MemoryChangeKind> = new Set(["kept", "auto_kept", "replaced", "auto_replaced", "edited", "restored", "accepted", "imported"]);
@@ -169,14 +205,14 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
       }
     });
   }
-  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces);
+  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces), given = (one: Located) => ports.givenAtNight(caller.actor_id)(one);
   // What sums up others says the same as they do, and is looked after below.
-  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta)), allowed);
+  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta) && given(one)), allowed);
   if (!ask || !allowed()) return;
-  // As it stands once the duplicates are merged.
-  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place));
+  // As it stands once the duplicates are merged. An earlier pattern's words go into no question, so it is there for what it rests on, also while that holds it back.
+  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place)), shown = (one: Located) => isPattern(one.entry.meta) || given(one);
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
-  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
+  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there.filter(shown), closed: now_there.filter(one => !shown(one)), ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
     keeps: () => spaces.every(space => ports.preferences.formAllowed(caller.actor_id, space) && ports.preferences.prefsIn(caller.actor_id, space).auto) },
     { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
   report.patterns += patterns; report.filed += filed; report.new_cards += cards;

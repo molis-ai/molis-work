@@ -1,21 +1,36 @@
 import { posix } from "node:path";
 import { randomUUID } from "node:crypto";
 import { AGENT_CHECK_LIMITS, type AgentCheckRun, type AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { CodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import type { CodeIntelligence, LeftErrors } from "@molis-ai/molis-work-service-code-intelligence";
 
 /**
  * The look after a reply's changes (115-7): once all of them are on disk, the language server the round already has looks again at what the round
  * wrote. While each was being written it could not know of the others, so what it said then is settled only now. The model goes on meanwhile; it is
- * told once of each error that is there and was not before the round, and the round does not end before it has been. Nothing is run that the person
+ * told once of each error its work has brought about, in this round or left standing by it before, and the round does not end before it has been. Nothing is run that the person
  * would have to allow, and a round without a server for its files has no such look.
  */
 export interface LandedLookDeps {
   /** The look of the round now running in a session; none where it has no language server. */
   readonly lookOf: (session: string) => CodeIntelligence["checkLanded"] | undefined;
+  /** What the work before this round left standing, by the last look at each file (`keep`). */
+  readonly left: () => Promise<LeftErrors>;
+  /** What the files it looked at have standing now, for the round that goes on from here. */
+  readonly keep: (now: LookedAt) => Promise<void>;
   readonly record: (run: AgentCheckRun) => Promise<void>;
   readonly tell: (facts: { readonly language_server: string; readonly errors: readonly StandingError[]; readonly more?: number }) => Promise<void>;
 }
 export interface StandingError extends AgentWriteCheckError { readonly path: string }
+/** The files of a round's last look and the errors its work has in them, first to last as far as they are kept. */
+export interface LookedAt { readonly files: readonly string[]; readonly errors: readonly StandingError[] }
+/** What each file was left with, by the last of these to have looked at it; oldest first. */
+export function leftStanding(looks: readonly LookedAt[]): LeftErrors {
+  const left = new Map<string, StandingError[]>();
+  for (const { files, errors } of looks) {
+    for (const file of files) left.delete(file);
+    for (const one of errors) left.set(one.path, [...left.get(one.path) ?? [], one]);
+  }
+  return left;
+}
 
 export const LANGUAGE_SERVER_CHECK = "language-server";
 /** How many of the files it looked at its record names, as for any check. */
@@ -31,19 +46,21 @@ function listed(errors: readonly StandingError[]): readonly StandingError[] {
 
 export function createLandedLook(deps: LandedLookDeps, session: string) {
   /** `replies`: how many have changed something, and `seen`, how many of them have been looked at to the end; `shown`: the record has a result, which each later one replaces. */
-  let going: Promise<void> | undefined, replies = 0, seen = 0, shown = false, over = false, call: string | undefined, tells = 0;
+  let before: Promise<LeftErrors> | undefined, going: Promise<void> | undefined, replies = 0, seen = 0, shown = false, over = false, call: string | undefined, tells = 0;
   const told = new Set<string>();
   const start = () => {
     const look = deps.lookOf(session);
     if (!look || over) return;
     const at = new Date().toISOString(), from = Date.now(), of = replies;
-    const mine: Promise<void> = going = look().then(async found => {
+    const mine: Promise<void> = going = (before ??= deps.left()).then(look).then(async found => {
       // What a later reply has changed since is not in it.
       if (!found || over || going !== mine || replies !== of) return;
       seen = of;
       const errors = found.flatMap(({ path, diagnostics }) => diagnostics.state === "errors" ? diagnostics.errors.map(one => ({ path, ...one })) : []);
+      const looked = found.flatMap(({ path, diagnostics }) => diagnostics.state === "unchecked" ? [] : [path]), was = await before!, mended = looked.some(path => was.has(path));
+      if (errors.length || shown || mended) await deps.keep({ files: looked, errors: listed(errors) });
       // A server that says nothing of a file is no news to a round it has found nothing wrong in so far: the card of that change says so already.
-      if (!errors.length && !shown) return;
+      if (!errors.length && !shown && !mended) return;
       shown = true;
       const silent = found.some(({ diagnostics }) => diagnostics.state === "unchecked"), kept = listed(errors);
       const more = errors.length - kept.length + found.reduce((sum, { diagnostics }) => sum + (diagnostics.state === "errors" ? diagnostics.more : 0), 0);

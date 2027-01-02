@@ -18,6 +18,9 @@ export const settingsEntries = {
   subscription: "subscription/entry",
   notifications: "notifications/entry",
   checks: "checks/entry",
+  names: "names/entry",
+  // The first meeting (117-6): over the first run's page, and again from Settings › Names.
+  meet: "../meet/entry",
   proactive: "proactive/entry",
   // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
   notices: "../notifications/entry",

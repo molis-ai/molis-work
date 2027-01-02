@@ -36,7 +36,7 @@ import { currentLocale, htmlLang, webLanguage } from "../web-locale.js";
  * - `POST /api/plugin-studio/sandbox-preview/<build_uuid>/{invoke,stage}?i=<instance>&k=<hmac>`:
  *   Already behind `authorizeLocalWebRequest` (C-01 loopback Origin + session + idempotency key) + HMAC + live `instance_id`;
  *   routes action calls and `stage_data` reads EXCLUSIVELY into the sandbox instance, never into the real `ActionService` (C-10, C-11).
- * - A sandbox on a copy of the person's own data (`lookAtCopy`) is shown by the same routes where `copies` says so: on the person's own
+ * - A sandbox on a copy of the person's own data (`lookAtCopy`, `trySpace`) is shown by the same routes where `copies` says so: on the person's own
  *   listener, never on the one QA's browser looks at.
  * - Resetting the sandbox or deleting the draft immediately invalidates `instance_id`, turning every route into 404 (C-09).
  */

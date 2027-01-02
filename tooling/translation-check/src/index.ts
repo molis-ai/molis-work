@@ -1,4 +1,5 @@
 import ts from "typescript";
+import type { UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   inspectLocaleSet, pluginLocaleFilePath, pluginLocaleReader, SHARED_OWNER, STABLE_KEY,
@@ -91,6 +92,23 @@ export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest:
 type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader | null };
 
 const CATALOG_ROOT = "plugins/official-integrations/catalog/";
+/**
+ * The person's own Assistant goes by the name they gave it (117-6, decision 157 ⑤), so a sentence about it has the platform fill the name in:
+ * `{assistant}`. The sentences about AI assistants in general, a role's example or somebody else's are listed with why; nothing else says the word.
+ */
+export const ASSISTANT_GENERIC_WORDS_FILE = "tooling/gates/assistant-generic-words.json";
+const ASSISTANT_WORD = /助理|アシスタント|\bassistants?\b/iu;
+function unnamedAssistants(snapshot: TranslationSnapshot, packs: readonly { file: string; messages: Readonly<Record<string, UiMessage>> }[]): string[] {
+  const generic = JSON.parse(snapshot.read(ASSISTANT_GENERIC_WORDS_FILE) ?? "{}") as Record<string, string>, said = new Set<string>(), problems: string[] = [];
+  for (const { file, messages } of packs) for (const [key, message] of Object.entries(messages)) {
+    if (!(typeof message === "string" ? [message] : Object.values(message.forms)).some(text => ASSISTANT_WORD.test(text.replace(/\{[^{}]*\}/gu, "")))) continue;
+    said.add(key);
+    if (!generic[key]) problems.push(`${file}: ${key}: the person's own Assistant goes by the name they gave it: write {assistant}, or list the key in ${ASSISTANT_GENERIC_WORDS_FILE} with whom else it means`);
+  }
+  for (const key of Object.keys(generic)) if (!said.has(key)) problems.push(`${ASSISTANT_GENERIC_WORDS_FILE}: ${key} says no such word any more; delete it`);
+  return problems;
+}
+
 export const TRANSLATION_CROSS_OWNER_FILE = "tooling/gates/translation-cross-owner.json";
 // Generic SDK helpers whose key comes from a caller's const generic table, never a hardcoded foreign key.
 const GENERIC_SDK_HELPERS = new Set([
@@ -217,7 +235,7 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
     directory: "locales", prefix: reader.textOwner.prefix, languages: reader.available, default: reader.default,
     contentPack: declaresOnly(plugin.manifest),
   });
-  const words = new Map<string, string>(), packFiles = new Set<string>();
+  const words = new Map<string, string>(), packFiles = new Set<string>(), shown: { file: string; messages: Readonly<Record<string, UiMessage>> }[] = [];
   const issues: TranslationIssue[] = [];
   for (const [name, definition] of owners) {
     const packs = definition.languages.flatMap(tag => {
@@ -233,6 +251,8 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
       else if (blocking) problems.push(`${issue.file}: ${issue.code}${issue.key ? " " + issue.key : ""}: ${issue.reason}`);
     }
     if (!plugin && !packs.some(pack => pack.locale === "en")) problems.push(`${definition.directory}/en.json: no declared English pack`);
+    // The component board is for whoever builds the product, and shows it as it is before anybody has met their Assistant.
+    if (!definition.directory.endsWith("/catalog")) shown.push(...packs.map(pack => ({ file: `${definition.directory}/${pack.locale}.json`, messages: pack.messages })));
     const baseline = packs.find(pack => pack.locale === definition.default);
     for (const key of Object.keys(baseline?.messages ?? {})) {
       if (name === "workbench" && /^workbench\.catalog[.-]/u.test(key)) problems.push(`${definition.directory}: component board key ${key} belongs in locales/catalog`);
@@ -240,6 +260,8 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
       words.set(key, definition.prefix);
     }
   }
+
+  if (!plugin) problems.push(...unnamedAssistants(snapshot, shown));
 
   const files = scanSources(snapshot, isSource, !!plugin, plugin ? undefined : declarationReader(snapshot, owners, mentions));
   const calls = files.flatMap(file => file.calls), dynamicCalls = files.flatMap(file => file.dynamic);

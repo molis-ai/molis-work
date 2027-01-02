@@ -15,7 +15,7 @@ function team(t, limit = 100_000) {
   sql.prepare("INSERT INTO sync_quota VALUES('s',?)").run(limit);
   // The statements of `commit_batch` for one team catalog or guidance write.
   const write = async (namespace, itemKey, base, value, operation) => {
-    const statements = [db.prepare(insert).bind('s', namespace, operation, itemKey, base, JSON.stringify(value), '[]', 1, operation, 'write', null)];
+    const statements = [db.prepare(insert).bind('s', namespace, operation, itemKey, base, JSON.stringify(value), '[]', 1, operation, 'write', null, namespace === catalog ? 180 : null)];
     if (namespace === catalog && base > 0 && value !== null) statements.push(db.prepare(restored).bind('s', guidance, catalog, itemKey, base));
     await db.batch(statements);
     return sql.prepare('SELECT revision FROM sync_receipts WHERE operation=?').get(operation).revision;

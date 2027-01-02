@@ -52,6 +52,10 @@ function bindChecks(container: SettingsContainer = document) {
   const root = findPage(container, "[data-checks]");
   if (root) load("checks", root, (client) => client.mount(root));
 }
+function bindNames(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-names-settings]");
+  if (root) load("names", root, (client) => client.mount(root));
+}
 function bindProactive(container: SettingsContainer = document) {
   const root = findPage(container, "[data-proactive-settings]");
   if (root) load("proactive", root, (client) => client.mount(root));
@@ -101,6 +105,7 @@ document.addEventListener("molis-work:settings-embed", event => {
   bindUsage(root);
   bindNotifications(root);
   bindChecks(root);
+  bindNames(root);
   bindProactive(root);
 });
 const start = () => {
@@ -110,6 +115,7 @@ const start = () => {
   bindUsage();
   bindNotifications();
   bindChecks();
+  bindNames();
   bindProactive();
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

@@ -6,6 +6,7 @@ import { ALL_PLUGINS_SUBJECT_KEY, capability, type UnifiedPermissionService } fr
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { installedPluginDeclarations, partitionReachesPlugin } from "./effective-plugin-manifests.js";
+import { preinstalledEntryOf } from "./preinstalled-packages.js";
 import { readPartitionReachesSync } from "./partition-plugin-scope.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
@@ -19,7 +20,7 @@ const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "
 const HOME = { kind: "home" } as const;
 
 /** A plugin the switches may name. `in_use`: some space of this Home has it on, so the person meets it. `side_panel`: it asks for that permission. */
-interface SwitchedPlugin { readonly plugin_uuid: string; readonly title: string; readonly in_use: boolean; readonly side_panel?: boolean }
+interface SwitchedPlugin { readonly plugin_uuid: string; readonly title: string; readonly in_use: boolean; readonly side_panel?: boolean; readonly history_preview?: PluginContextSettings["plugins"][number]["history_preview"] }
 
 /** This Home's plugins and Home platform components (such as Shelf), by the names the person knows them by. */
 export function switchedPlugins(home: string): SwitchedPlugin[] {
@@ -29,8 +30,12 @@ export function switchedPlugins(home: string): SwitchedPlugin[] {
     if (!manifest || record?.state === "uninstalled") return [];
     const text = declarationText(entry, home);
     const title = text ? pluginNameWords(manifest, directoryWordResolver(text)).name : manifest.name;
+    // Only the installed release can identify products covered by the subscription.
+    // Other installations can declare a preview without claiming a plan benefit.
+    const preview = preinstalledEntryOf(record)?.manifest.sync?.collections.find(row => row.history_preview)?.history_preview;
     return [{
       plugin_uuid: plugin_id,
+      ...(preview ? { history_preview: preview } : {}),
       title,
       in_use: source === "platform" || spaces.some(({ reachable, disabled }) => partitionReachesPlugin(plugin_id, manifest, reachable, disabled)),
       side_panel: manifest.permissions.some(item => item.permission === AGENT_SIDE_PANEL_PERMISSION),
@@ -46,10 +51,10 @@ const turnedOff = async (service: UnifiedPermissionService) => (await Promise.al
 export async function readPluginContextSettings(service: UnifiedPermissionService, plugins: readonly SwitchedPlugin[]): Promise<PluginContextSettings> {
   const off = new Set((await turnedOff(service)).map(row => JSON.stringify([row.subjectKey, row.capability])));
   const isOff = (subject: string, name: string) => off.has(JSON.stringify([subject, name]));
-  return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.flatMap(({ plugin_uuid, title, in_use, side_panel }) => {
+  return { enabled: !isOff(ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext), plugins: plugins.flatMap(({ plugin_uuid, title, in_use, side_panel, history_preview }) => {
     const subject = pluginSubjectKey(plugin_uuid), enabled = !isOff(subject, capability.pluginContext);
     const panel = side_panel ? { side_panel: !isOff(subject, capability.sidePanel) } : {};
-    return in_use || !enabled || panel.side_panel === false ? [{ plugin_uuid, title, enabled, ...panel }] : [];
+    return in_use || !enabled || panel.side_panel === false ? [{ plugin_uuid, title, enabled, ...panel, ...(history_preview ? { history_preview } : {}) }] : [];
   }) };
 }
 

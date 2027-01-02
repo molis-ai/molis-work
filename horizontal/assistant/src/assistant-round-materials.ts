@@ -1,6 +1,7 @@
 import { catalogueRoles, outsideRole, toolOfRole, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { ChangeWaits } from "./assistant-change-waits.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { YOU_AND_THE_PERSON } from "./assistant-agent.js";
 import { type AssistantServicePorts, conversationOf, givenWith, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
@@ -198,6 +199,11 @@ export class AssistantRoundMaterials {
         ...(folder.before && { before: folder.before }) } }),
       previous_images: pictured };
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
+    // A part of other work answers to that work, and a reply in comments is read by others: neither speaks as the person's own.
+    // What comes of a conversation opened for other plugins goes to them too (decision 137): it is not told the person's name there.
+    const acquaintance = work.delegated_by || work.reply_target ? null : this.ports.acquaintance?.();
+    if (acquaintance) semiStatic.push(planTextMaterial({ material_id: "you-two", title: "You and the person",
+      text: JSON.stringify(work.opened_with?.plugins?.length ? { ...acquaintance, call_the_person: undefined } : acquaintance) }, budgets.untrustedChars));
     // Listed by title, to be read again once the conversation was compacted: an old attachment is not given a second time.
     const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, history, zone);
     if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));
@@ -327,7 +333,7 @@ export class AssistantRoundMaterials {
       }
       const chosenRoles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       // What holds for every round stands with the role (assistant-round.md). Only what this one round needs is said here.
-      const instructions = needsBindings || bindings ? [SKILL_BINDINGS] : [];
+      const instructions = [...(acquaintance ? [YOU_AND_THE_PERSON] : []), ...(needsBindings || bindings ? [SKILL_BINDINGS] : [])];
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       return { instructions, receipts, handedBack, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), sourceStands: this.stands(work), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets, stood), ...chosenRoles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };

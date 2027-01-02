@@ -153,8 +153,8 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
     if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
     if(url.pathname==='/v1/changes')return Response.json({events:[],more:false});
     if(url.pathname==='/v1/history/keys')return Response.json({items:[{key:historyKey,currentRevision:1,versions:1,retainedAt:1000}],more:false,next:null});
-    if(url.pathname==='/v1/history')return Response.json({items:[{revision:2,createdAt:1000,current:false,retained:true,action:'archive'}],more:false,next:null,currentRevision:1});
-    if(url.pathname==='/v1/history/version')return Response.json({event:{key:historyKey,revision:2,base:1,operationId:'archive',value:null,attachments:[]},createdAt:1000,currentRevision:1,retained:true});
+    if(url.pathname==='/v1/history')return Response.json({items:[{revision:2,createdAt:1000,current:false,retained:true,pinned:true,retainedUntil:null,action:'archive'}],more:false,next:null,currentRevision:1});
+    if(url.pathname==='/v1/history/version')return Response.json({event:{key:historyKey,revision:2,base:1,operationId:'archive',value:null,attachments:[]},createdAt:1000,currentRevision:1,retained:true,pinned:true,retainedUntil:null});
     if(url.pathname==='/v1/history/restore'||url.pathname==='/v1/history/purge'){historyWrites.push(JSON.parse(String(init?.body)));return Response.json({accepted:true,revision:3});}
     return Response.json({spaceId,revision:1,selections:syncSelections});
   }) as typeof fetch);

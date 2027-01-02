@@ -12,9 +12,9 @@ const assertDecimalAmount = value => {
   assert.match(value,/^(?:0|[1-9][0-9]*)$/u);
   return BigInt(value);
 };
-function fixture(t = null, {managed = true} = {}) {
+function fixture(t = null, {managed = true, streaks = new Map(), userId = 'alice'} = {}) {
   const {db,sql}=openD1();
-  const proof={space:'s',userId:'alice',versions:{membership:0,write:0}};
+  const proof={space:'s',userId,versions:{membership:0,write:0}};
   const kv = new Map(), requests = [], receipts = new Map();
   let wake, alarmTime;
   const entered = new Promise(resolve => { wake = resolve; });
@@ -24,12 +24,12 @@ function fixture(t = null, {managed = true} = {}) {
     delete:async key => kv.delete(key),setAlarm:async time => { alarmTime = time; }};
   const authority = async request => {
     state.accesses++;
-    assert.equal(request.headers.get('Authorization'),'Bearer alice');
+    assert.equal(request.headers.get('Authorization'),'Bearer '+userId);
     assert.equal(new URL(request.url).pathname,'/internal/team/ai/access');
     if (state.unanswered?.(state)) return Response.json({error:'SYNC_RATE_LIMITED'}, {status:state.unansweredStatus ?? 429});
     if (state.accesses === state.unauthorizedAt) return Response.json({error:'UNAUTHORIZED'}, {status:401});
     return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403})
-      : ok({...actor,proof:state.proof ?? proof});
+      : ok({...actor,userId,proof:state.proof ?? proof});
   };
   const ctx = {storage,waitUntil() {},exports:{RealtimeAuthority:{fetch:authority}}};
   const env = {
@@ -51,7 +51,7 @@ function fixture(t = null, {managed = true} = {}) {
       assert.equal(req.headers.get('Authorization'),null);
       assert.equal(body.product,'WORK');
       assert.deepEqual(body.owner,{kind:'TENANT',id:'t'});
-      assert.equal(body.actorUserId,'alice');
+      assert.equal(body.actorUserId,userId);
       assert.ok(body.occurredAt <= Date.now());
       const usage = ['callingService','actorUserId','product','owner','referenceId','occurredAt'];
       const extra = action === 'holds' ? ['amount','expiresAt','task']
@@ -67,13 +67,15 @@ function fixture(t = null, {managed = true} = {}) {
       if (state.insufficient === action) {
         return Response.json({error:{code:'INSUFFICIENT_CREDITS'}},{status:402});
       }
+      const scope = JSON.stringify([body.owner.kind,body.owner.id,body.actorUserId]);
+      const count = streaks.get(scope) ?? 0;
       let value, status;
       if (action === 'holds') {
         assertDecimalAmount(body.amount);
         if (state.captureAmounts) state.reserve = body.amount;
         else assert.equal(body.amount,state.reserve);
         const expiresAt = Number.isSafeInteger(body.expiresAt) ? body.expiresAt : body.occurredAt + 180000;
-        value = {data:{hold:{id:'hold',referenceId:body.referenceId,reserved:state.reserve,
+        value = {data:{abusePolicy:count >= 3 ? 'FORCE_NON_STREAM_AND_CAP_INPUT' : state.abusePolicy,hold:{id:'hold',referenceId:body.referenceId,reserved:state.reserve,
           expiresAt,renewCount:0,settled:'0',released:'0'}}};
         status = 201;
       } else if (action === 'renew') {
@@ -90,6 +92,10 @@ function fixture(t = null, {managed = true} = {}) {
         assert.equal(body.mode,'CAP_TO_HOLD');
         assertDecimalAmount(body.requestedUnits);
         assert.ok(body.procurement && typeof body.procurement === 'object');
+        const fact = body.procurement;
+        if (fact.terminationReason === 'USER_ABORT' && fact.usageSource !== 'OFFICIAL' && fact.attribution !== 'PLATFORM_FAULT') {
+          streaks.set(scope,count + 1);
+        }
         const requested = BigInt(body.requestedUnits), reserved = BigInt(state.reserve);
         const billed = requested < reserved ? requested : reserved;
         const released = reserved - billed;
@@ -131,7 +137,7 @@ function fixture(t = null, {managed = true} = {}) {
   env.TEAM_AI_INVOCATIONS = {idFromName:key => key, get:() => object};
   const send = (body = {requestId:'one',prompt:'p'}, path = 'invoke') => teamAI(
     new Request('https://example.test/v1/team/ai/' + path,{method:'POST',
-      headers:{Authorization:'Bearer alice','X-Molis-Team-Id':'t'},body:JSON.stringify(body)}),env,authority);
+      headers:{Authorization:'Bearer '+userId,'X-Molis-Team-Id':'t'},body:JSON.stringify(body)}),env,authority);
   return {send,state,requests,entered,db,sql,billing:env.BillingInternal,kv,env,
     object:() => object,
     alarm:() => { alarmTime = undefined; return object.alarm(); }, alarmTime:() => alarmTime,
@@ -209,6 +215,7 @@ test('T6 alarm recovers an ambiguous reserve zero-fee; settle refusal never resu
   assert.equal(orphan.requests[2].body.mode,'CAP_TO_HOLD');
   assert.equal(orphan.requests[2].body.requestedUnits,'0');
   assert.equal(orphan.requests[2].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(orphan.requests[2].body.procurement.terminationReason,'UNKNOWN');
   assert.equal(orphan.requests[2].body.procurement.usageSource,'ZERO');
   assert.equal(orphan.state.runs,0);
   assert.equal(orphan.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
@@ -231,12 +238,14 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   assert.equal((await failed.send()).status,503);
   assert.equal(failed.state.runs,1);
   assert.deepEqual(failed.requests.map(r => r.action),['holds','settle']);
+  assert.equal(failed.requests[1].body.procurement.terminationReason,'UPSTREAM_ERROR');
   assert.equal(failed.requests[1].body.requestedUnits,'0');
-  assert.equal(failed.requests[1].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(failed.requests[1].body.procurement.attribution,'ZERO_COST');
   assert.equal(failed.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   const funds = fixture();
   funds.state.insufficient = 'holds';
   assert.equal((await funds.send()).status,402);
+  assert.deepEqual(funds.requests.map(r => r.body.owner), [{kind:'TENANT', id:'t'}]);
   assert.equal(funds.state.runs,0);
   const cancel = fixture();
   cancel.state.pause = true;
@@ -245,8 +254,9 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   await Promise.all([cancel.send({requestId:'one'},'cancel').then(res => assert.equal(res.status,200)),
     pending.then(res => assert.equal(res.status,409))]);
   assert.deepEqual(cancel.requests.map(r => r.action),['holds','settle']);
+  assert.equal(cancel.requests[1].body.procurement.terminationReason,'USER_ABORT');
   assert.equal(cancel.requests[1].body.requestedUnits,'0');
-  assert.equal(cancel.requests[1].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(cancel.requests[1].body.procurement.attribution,'ZERO_COST');
   assert.equal(cancel.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
   assert.equal(cancel.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   for (const key of ['actorUserId','displayName','apiKey','tools','remoteDeviceId','amount','segments',
@@ -362,9 +372,8 @@ test('a revocation at the result transaction rolls back every chunk and settles 
 test('T7 non-ManagedInference team path shares metering and CAP_TO_HOLD with decimal string amounts', async t => {
   const f = fixture(t, {managed:false});
   f.state.captureAmounts = true;
-  const realFetch = globalThis.fetch;
   const deepseekCalls = [];
-  globalThis.fetch = async (input, init) => {
+  f.env.fetchImpl = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
     if (url.startsWith('https://api.deepseek.com')) {
       const headers = new Headers(init?.headers);
@@ -376,9 +385,8 @@ test('T7 non-ManagedInference team path shares metering and CAP_TO_HOLD with dec
         usage: {prompt_tokens:1000, prompt_cache_hit_tokens:0, prompt_cache_miss_tokens:1000, completion_tokens:100},
       });
     }
-    return realFetch(input, init);
+    throw new Error('unexpected external request');
   };
-  t.after(() => { globalThis.fetch = realFetch; });
   const response = await f.send();
   assert.equal(response.status, 200, await response.clone().text());
   const payload = await response.json();
@@ -467,7 +475,7 @@ test('an access check that cannot be made after the answer keeps the paid answer
   });
 });
 
-test('an answer cut at the output limit says so, and a blank one fails without a charge', async t => {
+test('an answer cut at the output limit says so, and a blank failure preserves official usage', async t => {
   const f = fixture();
   f.state.truncated = true;
   const cut = await f.send();
@@ -476,17 +484,54 @@ test('an answer cut at the output limit says so, and a blank one fails without a
   const whole = fixture();
   assert.equal('truncated' in await (await whole.send()).json(), false);
 
-  const realFetch = globalThis.fetch;
-  t.after(() => { globalThis.fetch = realFetch; });
   const usage = {prompt_tokens:1000, prompt_cache_hit_tokens:0, prompt_cache_miss_tokens:1000, completion_tokens:100};
   const direct = message => {
     const d = fixture(null, {managed:false});
     d.state.captureAmounts = true;
-    globalThis.fetch = async () => Response.json({id:'x', choices:[{message, finish_reason:'length'}], usage});
+    d.env.fetchImpl = async () => Response.json({id:'x', choices:[{message, finish_reason:'length'}], usage});
     return d;
   };
   assert.equal((await (await direct({content:'half an ans'}).send()).json()).truncated, true);
   const blank = direct({content:'', reasoning_content:'thinking'});
   assert.equal((await blank.send()).status, 503);
-  assert.equal(blank.requests.find(request => request.action === 'settle').body.requestedUnits, '0');
+  const settlement = blank.requests.find(request => request.action === 'settle').body;
+  assert.equal(settlement.requestedUnits, '3220000');
+  assert.equal(settlement.procurement.terminationReason, 'UPSTREAM_ERROR');
+  assert.equal(settlement.procurement.attribution, 'USER');
+});
+
+test('team managed inference respects the hold input cap before dispatch', async () => {
+  const f = fixture();
+  f.state.abusePolicy = 'FORCE_NON_STREAM_AND_CAP_INPUT';
+  const response = await f.send({requestId:'limited', prompt:'x'.repeat(50_000)});
+  assert.equal(response.status, 413);
+  assert.equal(f.state.runs, 0);
+  assert.deepEqual(f.requests.map(r => r.action), ['holds','settle']);
+  assert.equal(f.requests[1].body.procurement.terminationReason, 'UNKNOWN');
+  assert.equal(f.requests[1].body.requestedUnits, '0');
+});
+
+test('three dispatched team cancellations cap only the initiating member', async () => {
+  const streaks = new Map();
+  for (let i = 0; i < 3; i++) {
+    const f = fixture(null,{streaks});
+    f.state.pause = true;
+    const requestId = 'stop_' + i;
+    const pending = f.send({requestId,prompt:'hello'});
+    await f.entered;
+    assert.equal((await f.send({requestId},'cancel')).status,200);
+    assert.equal((await pending).status,409);
+    const fact = f.requests.at(-1).body.procurement;
+    assert.equal(fact.terminationReason,'USER_ABORT');
+    assert.equal(fact.attribution,'ZERO_COST');
+    assert.equal(fact.faultReason,null);
+    assert.equal(f.sql.prepare('SELECT status FROM ai_usage_ledger').get().status,'cancelled');
+  }
+  const large = {requestId:'large',prompt:'x'.repeat(50_000)};
+  const limited = fixture(null,{streaks});
+  assert.equal((await limited.send(large)).status,413);
+  assert.equal(limited.state.runs,0);
+  const other = fixture(null,{streaks,userId:'bob'});
+  assert.equal((await other.send(large)).status,200);
+  assert.equal(other.state.runs,1);
 });

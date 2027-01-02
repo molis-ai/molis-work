@@ -75,9 +75,9 @@ export interface PlatformSyncCollection {
   readonly title: string;
   readonly title_key: string;
   readonly owner: "artifacts" | "publishing" | "characters" | "project-approvals" | "project-guidance" | "acceptance"
-    | "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
+    | "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "assistant-identity" | "attention";
   readonly store: "library" | "publishing" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
-    | "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "attention";
+    | "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "assistant-identity" | "attention";
 }
 
 /**
@@ -97,7 +97,7 @@ export const homeLayoutsSyncSelection = { plugin_uuid: "system.home-layouts", co
 export const homePiecesSyncSelection = { plugin_uuid: "system.home-pieces", collection_id: "home_pieces" } satisfies SyncSelection;
 
 function personalConfiguration(
-  owner: "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings",
+  owner: "appearance" | "surfaces" | "home-layouts" | "home-pieces" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "assistant-identity",
   id: string, title: string, title_key: string,
 ): PlatformSyncCollection {
   return { owner, store: owner, title, title_key, selection: { plugin_uuid: "system." + owner, collection_id: id } };
@@ -124,6 +124,7 @@ export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
   personalConfiguration("blueprints", "blueprints", "My saved setups and scene drafts", "workbench.settings-sync.collection.blueprints"),
   personalConfiguration("judgment-rules", "judgment_rules", "Personal judgment rules", "workbench.settings-sync.collection.judgment-rules"),
   personalConfiguration("person-settings", "person_settings", "Portable plugin preferences", "workbench.settings-sync.collection.person-settings"),
+  personalConfiguration("assistant-identity", "assistant_identity", "The Assistant's name and look", "workbench.settings-sync.collection.assistant-identity"),
   { owner: "attention", store: "attention", title: "Attention items and history", title_key: "workbench.settings-sync.collection.attention", selection: attentionSyncSelection },
 ];
 

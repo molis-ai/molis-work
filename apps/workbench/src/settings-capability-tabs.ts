@@ -40,7 +40,7 @@ export function renderMemorySettings({ scope, projectId, projects }: { scope: "p
       <div data-memory-unfinished hidden>${renderSettingRow({ name: text("workbench.settings-memory.unfinished"), hint: "", hintAttrs: { "data-memory-unfinished-count": true }, control: button(text("workbench.settings-memory.unfinished-go-on"), { "data-memory-go-on": "" }) })}</div>
       ${renderSettingRow({ name: text("workbench.settings-memory.export"), hint: text("workbench.settings-memory.export-hint"), control: button(text("workbench.settings-memory.export"), { "data-memory-export": "" }) })}
       ${renderSettingRow({ name: text("workbench.settings-memory.import"), hint: text("workbench.settings-memory.import-hint"),
-        control: `<label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.settings-memory.import-choose")}<input type="file" accept="application/json,.json" data-memory-import hidden></label>` })}
+        control: `${button(text("workbench.settings-memory.import-choose"), { "data-memory-import-choose": "" })}<input type="file" accept="application/json,.json" data-memory-import hidden>` })}
       <div class="memory-settings-more" data-memory-import-to hidden></div>
       ${renderSettingRow({ name: text(personal ? "workbench.settings-memory.forget-all" : "workbench.settings-memory.forget-project"), hint: text(personal ? "workbench.settings-memory.forget-all-hint" : "workbench.settings-memory.forget-project-hint"),
         control: button(text("workbench.settings-memory.forget-do"), { "data-memory-forget": "", "aria-expanded": "false" }, "danger-outline") })}

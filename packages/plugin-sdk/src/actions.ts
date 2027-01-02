@@ -113,10 +113,11 @@ function refuse(reason: Failure, details?: Record<string, unknown>): never {
   throw errors[reason]("Service request refused: " + reason, { key: SERVICE_REFUSAL_KEYS[reason] }, details);
 }
 
-/** What the service itself calls its refusal, where it does so in a word or by a number. */
+/** What the service itself calls its refusal, where it does so in a word or by a number: `error` or `code`, or the first reason of Google's `error.errors`. */
 function saidOf(body: string): { provider_code?: string } {
   try {
-    const said: unknown = JSON.parse(body), code = isRecord(said) ? typeof said.error === "string" ? said.error : said.code : undefined;
+    const said: unknown = JSON.parse(body), { error, code: number } = isRecord(said) ? said : {}, [first] = isRecord(error) && Array.isArray(error.errors) ? error.errors as unknown[] : [];
+    const code = typeof error === "string" ? error : isRecord(first) ? first.reason : number;
     return typeof code === "number" || typeof code === "string" && /^[\w.-]{1,64}$/u.test(code) ? { provider_code: String(code) } : {};
   } catch { return {}; }
 }

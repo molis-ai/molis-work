@@ -325,7 +325,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const { codingProductHost } = await import("./fixtures/coding-product-host.js");
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { untilSetup } = await import("./fixtures/connector-assistant-model.js");
-  const { ALT_CODER_ACTIONS, ALT_CODER_NAME, ALT_CODER_PLUGIN_ID, createSharedScenePlugin } = await import("./fixtures/shared-scene-plugin.js");
+  const { ALT_CODER_NAME, ALT_CODER_PLUGIN_ID, createSharedScenePlugin } = await import("./fixtures/shared-scene-plugin.js");
   const { ensureSystemAgentService, memoryRuntimePolicy, runningPluginPlatform } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
 
@@ -397,9 +397,9 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const codingTask = await untilSetup(async () => schedule.list("memory.learn").find(task => task.session_id === codingRun.body.run.ref.session_id), "Coding learning task queued");
   assert.equal((await waitTask(codingTask.key)).state, "done");
 
+  const learnedFrom = ({ session_id, run_id }: { session_id: string; run_id: string }) => "memory-learn:plugin:" + JSON.stringify([session_id, run_id]);
   const altWish = "本项目以后单测统一使用 node:test";
   const altPrefix = `/api/plugins/${ALT_CODER_PLUGIN_ID}`;
-  const caller = await f.host.localPersonContext(projectRef);
   const altRunRes = await f.call<{ session_id: string; runtime_session_id: string; run: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef }>(
     project, `${altPrefix}/sessions/${encodeURIComponent(sharedBusinessId)}/runs`,
     { task: altWish, directory: f.directory, original_input: { input_id: randomUUID(), text: altWish } },
@@ -408,15 +408,11 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const altRun = altRunRes.body;
   assert.equal((await f.ended(altRun.run)).phase, "completed");
   assert.notEqual(altRun.runtime_session_id, codingRun.body.run.ref.session_id, "same business id maps to independent runtime sessions");
-  const altQueued = await f.host.actionClient(projectRef).invoke(caller,
-    { capability_id: ALT_CODER_ACTIONS.learn.capability_id, provider_id: altProviderId },
-    { session_id: altRun.run.session_id, run_id: altRun.run.run_id }) as { outcome: string; task_key: string | null };
-  assert.equal(altQueued.outcome, "queued", JSON.stringify(altQueued));
-  assert.ok(altQueued.task_key);
-  assert.equal((await waitTask(altQueued.task_key)).state, "done");
-  assert.equal(extractions, 2, "both plugins formed memories through real durable learning");
+  // This plugin knows nothing of memory: no action of its own, nothing declared. The platform learns from its conversation as from any.
+  assert.equal((await waitTask(learnedFrom(altRun.run))).state, "done");
+  assert.equal(extractions, 2, "both plugins' conversations are learned from");
 
-  // 2. Cross-plugin isolation: Alt Coder repeating what was said to Coding is drawn out of its own message alone, and NEVER receives Coding's runtime session_id in its callback.
+  // 2. Cross-plugin isolation: Alt Coder repeating what was said to Coding is drawn out of its own message alone.
   const altSameRes = await f.call<{ session_id: string; runtime_session_id: string; run: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef }>(
     project, `${altPrefix}/sessions/alt-cross-check/runs`,
     { task: codingWish, directory: f.directory, original_input: { input_id: randomUUID(), text: codingWish } },
@@ -424,13 +420,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(altSameRes.status, 200, JSON.stringify(altSameRes.body));
   const altSameText = altSameRes.body;
   assert.equal((await f.ended(altSameText.run)).phase, "completed");
-  const altCrossQueued = await f.host.actionClient(projectRef).invoke(caller,
-    { capability_id: ALT_CODER_ACTIONS.learn.capability_id, provider_id: altProviderId },
-    { session_id: altSameText.run.session_id, run_id: altSameText.run.run_id }) as { outcome: string; task_key: string | null };
-  assert.equal(altCrossQueued.outcome, "queued");
-  assert.equal((await waitTask(altCrossQueued.task_key!)).state, "done");
+  assert.equal((await waitTask(learnedFrom(altSameText.run))).state, "done");
   assert.equal(extractions, 3, "what waits from Coding is not part of it");
-  assert.equal(alt.checkedSourceSessions.includes(codingRun.body.run.ref.session_id), false, "Alt Coder callback never sees Coding's runtime session_id");
 
   // 3. Exact provider disambiguation on protected session memory HTTP routes (even with identical scene and identical business session_id!).
   const codingBase = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${encodeURIComponent(sharedBusinessId)}`;

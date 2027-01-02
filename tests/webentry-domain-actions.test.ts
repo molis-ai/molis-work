@@ -447,8 +447,8 @@ test("prompts + models + connectors non-secret writes log to ActionCallLog while
     source: { kind: "system", module: "test:prompts-owner", title: "Test" },
     roles: [],
     prompts: [
-      { prompt_id: "editable", kind: "instruction", class: "editable", reply_language: "none", title: { literal: "Editable" }, purpose: { literal: "Editable test prompt" }, body: "Default body" },
-      { prompt_id: "secret-gate", kind: "instruction", class: "internal", reply_language: "none", title: { literal: "Internal" }, purpose: { literal: "Internal test gate" }, body: "Internal gate" },
+      { prompt_id: "editable", kind: "instruction", class: "editable", reply_language: "none", person_words: false, title: { literal: "Editable" }, purpose: { literal: "Editable test prompt" }, body: "Default body" },
+      { prompt_id: "secret-gate", kind: "instruction", class: "internal", reply_language: "none", person_words: false, title: { literal: "Internal" }, purpose: { literal: "Internal test gate" }, body: "Internal gate" },
     ],
   });
   let accountCurrent = true;

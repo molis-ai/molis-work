@@ -19,7 +19,7 @@ import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTab
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
 import { overviewRemindersRead, ownReminderMoved } from "./notifications/person-notices.js";
-import { namedThingGone } from "./memory/named-things.js";
+import { namedThingGone, namedThingSynced } from "./memory/named-things.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
@@ -206,6 +206,7 @@ export function partitionObjectsChanged(home: string, partitionId: string, owner
 /** As `partitionObjectsChanged`, for what another device did, as it came in: only the platform's own subscriptions hear of it. Nobody here did it, and nothing else follows from it. */
 export function partitionObjectsSynced(home: string, partitionId: string, ownerId: string, changes: readonly SyncedChange[]): void {
   runningPartitionPlatformServices(home)?.objectsSynced(partitionId, ownerId, changes);
+  for (const { kind, id, gone } of changes) (gone ? namedThingGone : namedThingSynced)(home, { by: ownerId, project_id: partitionId, kind, id });
 }
 
 /** As `registerPartitionDue`, for an entry that waits for an object to change. */

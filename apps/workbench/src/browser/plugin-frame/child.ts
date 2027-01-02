@@ -1,7 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { UI_HOST_CLIENT_CODES, type UiPluginClientHost, type UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PAGE_PRESS_HEADER, UI_HOST_CLIENT_CODES, type UiPluginClientHost, type UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
@@ -316,8 +316,8 @@ function createChildHost(ctx: {
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
-    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"), {
-      body: { reference, input }, scope, readOnly: options?.readOnly ?? ((!reference.provider_id || reference.provider_id === config.pluginId) && config.readActions?.includes(reference.capability_id)),
+    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean; readonly pressed?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"), {
+      body: { reference, input }, scope, ...(options?.pressed ? { headers: { [PAGE_PRESS_HEADER]: "1" } } : {}), readOnly: options?.readOnly ?? ((!reference.provider_id || reference.provider_id === config.pluginId) && config.readActions?.includes(reference.capability_id)),
     }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, readOnly: true, scope }),
     surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),

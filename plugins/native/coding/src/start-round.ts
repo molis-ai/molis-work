@@ -1,7 +1,6 @@
 import { type CodingRound, goneOn, readRoundStand, saveRoundStand, saveRound, saveRoundCommits, withRound, readRound, roundTask } from "./rounds.js";
 import { tellSessionChanged, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { sessionState } from "./projection.js";
-import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers, type GitCommitsRead } from "./git-actions.js";
@@ -81,13 +80,8 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
       }
-      try {
-        if (round.receipted) await learnFrom(a, execution, codingJobWrite(control), view);
-      } finally {
-        // Last, since Git can be slow and the next send ends this job: what is lost then is one line of the report, never the notice or the
-        // learning. A learning that could not be handed on does not cost the round its commits either.
-        if (round.receipted && !control.signal.aborted && await keepRoundCommits(a, codingJobWrite(control), workspaceId, view)) tellSessionChanged(context, sessionId);
-      }
+      // Last, since Git can be slow and the next send ends this job: what is lost then is one line of the report, never the notice.
+      if (round.receipted && !control.signal.aborted && await keepRoundCommits(a, codingJobWrite(control), workspaceId, view)) tellSessionChanged(context, sessionId);
       return;
     }
   }
@@ -103,12 +97,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
     cancel() { begin(null); job.cancel(); },
   };
 };
-
-/** What was said in a round that did what it was asked may be worth remembering. */
-async function learnFrom({ context, projectId }: CodingActivation, execution: CodingExecution, beforeWrite: CodingBeforeWrite, { ref, phase }: AgentRunView): Promise<void> {
-  if (phase === "completed") await codingActions(context, beforeWrite).invoke(memoryLearningActions.enqueue, ref,
-    { ...codingActionControl(beforeWrite), assert_memory_sources_current: codingMemorySources(execution, projectId, beforeWrite) });
-}
 
 /** The rounds of this session the platform started (`frozen.goes_on`), oldest first. Each is taken in after those before it, so the newest one kept says that all are. */
 export async function takeInRounds(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, run_ids: readonly string[],
@@ -155,11 +143,7 @@ async function takeInRound(a: CodingActivation, execution: CodingExecution, reco
     record = started;
   }
   a.takingIn.delete(ref.session_id);
-  if (!latest) {
-    await keepRoundCommits(a, beforeWrite, workspace, run);
-    // Nothing is learnt from it then, and the ones after it are taken in all the same.
-    await learnFrom(a, execution, beforeWrite, run).catch(rethrowIfCancelledOrDenied);
-  }
+  if (!latest) await keepRoundCommits(a, beforeWrite, workspace, run);
   return record;
 }
 
@@ -475,35 +459,6 @@ export async function nameUntitledSession(a: CodingActivation, execution: Coding
   }
   const title = (drafted.value as { title: string }).title.trim();
   await execution.sessions.rename(beforeWrite, a.projectId, sessionId, title, new Date().toISOString(), { onlyIfUntitled: true });
-}
-
-// Merged from memory-learning.ts
-/** Coding alone owns business archival and the current mapping to a Runtime Session. The platform learns only from the Runtime that
- * ran the round, so the session id it names is matched to Coding's own record; Coding never spells a Runtime's id (RAC-453). */
-export function codingMemorySources(execution: CodingExecution, projectId: string, beforeWrite: CodingBeforeWrite) {
-  return (sources: readonly MemoryLearningOwnedSource[]): void => {
-    beforeWrite.assert_current();
-    for (const sessionId of new Set(sources.map(source => source.session_id))) {
-      const record = execution.sessions.byRuntimeSession(projectId, sessionId);
-      if (!record || record.archived || record.project_id !== projectId || record.runtime_session_id !== sessionId)
-        throw new ActionError("actions.forbidden", "Memory source session is archived or outside this project", { text_key: "coding.error.memory-source-gone" });
-    }
-    beforeWrite.assert_current();
-  };
-}
-
-/** This Action remains open until formation, promotion and ledger settlement have all returned. */
-export function codingMemoryLearning(activation: CodingActivation): void {
-  activation.route.action(memoryLearningActions.run, async (input, call) => {
-    const check = codingMemorySources(call.execution, activation.projectId, call.beforeWrite);
-    check([{ event_id: "", version: "1", session_id: input.session_id }]);
-    const formed = await call.api.invoke(memoryLearningActions.form, input, { assert_memory_sources_current: check,
-      beforeEffect: call.beforeWrite, assert_authority_current: call.beforeWrite.assert_current, signal: call.beforeWrite.signal });
-    // The answer is on show by now: what was kept from it is said under it.
-    const session = formed.outcome === "completed" && call.execution.sessions.byRuntimeSession(activation.projectId, input.session_id);
-    if (session) tellSessionChanged(activation.context, session.session_id);
-    return formed;
-  });
 }
 
 // Merged from knowledge-tools.ts

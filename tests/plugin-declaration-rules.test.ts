@@ -419,9 +419,10 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }
   { rule: "a prompt with a bad id", agent: agentOf({ prompts: [readerPrompt, promptOf("Bad")] }), expected: "Prompt Bad: prompt_id must be lower-case letters, digits, dots and dashes" },
   { rule: "a prompt without a class", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { class: undefined })] }), expected: "Prompt other: class must be editable or internal" },
   { rule: "a prompt said to be the person's own", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { class: "user-owned" })] }), expected: "Prompt other: a plugin cannot declare a user-owned prompt" },
-  { rule: "an instruction without a purpose", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction" })] }), expected: "Prompt other: purpose must be a text key or a literal" },
-  { rule: "an instruction for a role that is not declared", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction", purpose: { literal: "x" }, role_id: "nobody" })] }), expected: "Prompt other: role nobody is not declared" },
-  { rule: "a role naming an instruction", agent: agentOf({ roles: [{ ...reader, prompts: ["other"] }], prompts: [promptOf("other", { kind: "instruction", purpose: { literal: "x" } })] }), expected: "Agent role reader names prompt other, which is not declared as an agent prompt" },
+  { rule: "an instruction without a purpose", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction", person_words: false })] }), expected: "Prompt other: purpose must be a text key or a literal" },
+  { rule: "an instruction that does not say whether it sends the person's words", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction", purpose: { literal: "x" } })] }), expected: "Prompt other: person_words is required of a plugin's instruction: true when its calls send what the person wrote for the AI, false when they send none" },
+  { rule: "an instruction for a role that is not declared", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { kind: "instruction", person_words: false, purpose: { literal: "x" }, role_id: "nobody" })] }), expected: "Prompt other: role nobody is not declared" },
+  { rule: "a role naming an instruction", agent: agentOf({ roles: [{ ...reader, prompts: ["other"] }], prompts: [promptOf("other", { kind: "instruction", person_words: false, purpose: { literal: "x" } })] }), expected: "Agent role reader names prompt other, which is not declared as an agent prompt" },
   { rule: "a prompt twice", agent: agentOf({ prompts: [readerPrompt, readerPrompt] }), expected: "Prompt reader: declared twice" },
   { rule: "a prompt in an unknown layer", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { layer: "system" })] }), expected: "Prompt other: layer system cannot be declared" },
   { rule: "a prompt in the task layer", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { layer: "task" })] }), expected: "Prompt other: layer task cannot be declared" },
@@ -520,7 +521,7 @@ test("Agent declarations: a conversation takes work by saying so, and what the p
 // ---- (c) several violations at once, across the whole Manifest ---------------------------------------------------------
 
 test("Agent declarations: without an Agent block, an instruction for a role is refused and a plain one is not", () => {
-  const instruction = (extra: Part) => declarationManifest({ prompts: [promptOf("other", { kind: "instruction", purpose: { literal: "x" }, ...extra })] });
+  const instruction = (extra: Part) => declarationManifest({ prompts: [promptOf("other", { kind: "instruction", person_words: false, purpose: { literal: "x" }, ...extra })] });
   assert.equal(manifestProblems(instruction({ role_id: "ghost" })), "Prompt other: role ghost is not declared");
   assert.equal(manifestProblems(instruction({})), "");
 });

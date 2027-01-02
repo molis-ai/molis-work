@@ -65,6 +65,12 @@ export interface PromptDeclaration {
    * (`PromptCall.names`).
    */
   readonly memory_cards?: readonly MemoryCardRead[];
+  /**
+   * Required of a plugin's `instruction`: whether a call sends what the person wrote for the AI, such as what they ask for or how they want it.
+   * `true`: every call names those words (`PromptCall.person_words`), and the platform learns from them as it does from a conversation (decision 164).
+   * `false`: it sends none: the material to work on, a choice from a list, or a round of a conversation the platform learns from already.
+   */
+  readonly person_words?: boolean;
 }
 
 /** A declaration with its one body, as an owner hands it to the register. */
@@ -137,6 +143,9 @@ export function promptDeclarationProblems(value: unknown, owner: "platform" | "p
     || new Set(prompt.memory_cards.map(cardOf)).size !== prompt.memory_cards.length)) {
     say(`memory_cards names up to ${MOST_MEMORY_CARDS} cards an instruction goes by, each once, by its plugin (a UUID or system.<name>), category and card, with a reason on one line`);
   }
+  if (prompt.kind === "instruction" && (owner === "plugin" || prompt.person_words !== undefined) ? typeof prompt.person_words !== "boolean" : prompt.kind !== "instruction" && prompt.person_words !== undefined) {
+    say("person_words is required of a plugin's instruction: true when its calls send what the person wrote for the AI, false when they send none");
+  }
   return problems;
 }
 
@@ -154,7 +163,7 @@ export function definePlatformPrompt(prompt: OwnedPrompt): OwnedPrompt {
 export function judgmentRulePrompt(functionKey: string, instructions: string): PromptDefinition {
   const prompt_id = `judgment.${functionKey.replaceAll("_", "-")}`;
   const label = { literal: prompt_id };
-  return { prompt_id, kind: "instruction", class: "internal", reply_language: "none", title: label, purpose: label, body: instructions };
+  return { prompt_id, kind: "instruction", class: "internal", reply_language: "none", person_words: false, title: label, purpose: label, body: instructions };
 }
 
 /** A fixed clause owned by a platform module. Include it in the Host's registrations before resolving it. */
@@ -172,6 +181,11 @@ export interface PromptCall {
   readonly materials?: unknown;
   /** What the call finds a name for, by its kind and id, also one not saved yet under the id it will have. Without it the person's own habits (`memory_cards`) are not given. */
   readonly names?: PromptNamed | undefined;
+  /**
+   * What the person wrote for the AI in this call, each piece whole and as they wrote it; empty when there is none this time. Required when the prompt
+   * declares `person_words: true`, refused otherwise. It only tells the platform which words are theirs: what the model is to read stays in `data`.
+   */
+  readonly person_words?: readonly string[];
 }
 
 /**

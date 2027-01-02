@@ -1,5 +1,4 @@
 import { fencedMaterialText, joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
@@ -35,9 +34,6 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "Collaboration", kind: "system" },
     definitions: [collaboration.read], handlers: [{ ...collaboration.read, handle: () => ({ sessions: [] }) }],
   });
-  let learningAdmissions = 0;
-  const stopLearning = pluginActions(store, DEMO_PROJECT_ID).registry.registerProvider({ provider: { provider_id: "system.memory", title: "Memory admission fixture", kind: "system" },
-    definitions: [memoryLearningActions.enqueue], handlers: [{ ...memoryLearningActions.enqueue, handle: () => { learningAdmissions++; return { outcome: "skipped", task_key: null }; } }] });
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "s", "sdk", new Date().toISOString());
   const finalPhase = mode === "reconcile-required" ? "reconcile-required" : "completed";
@@ -123,7 +119,6 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
       await platform.events.drain(); await git.events.drain();
       assert.equal(await count("920e5488-c8d1-41dc-a336-5bcfd3581a69"), beforeGit, "A2 C-09: no Git refresh triggered by aborted follower");
       assert.equal(platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated").length, 0);
-      assert.equal(learningAdmissions, 0, "A2 C-09: no learning admission from aborted follower");
       assert.deepEqual(acceptedTasks, [incoming.text]);
       const retry = await platform.router().dispatch({ method: "POST", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs",
         actor_id: "web-user", body: { ...body, task: incoming.text, repeat_run_id: "r1" },
@@ -160,11 +155,6 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     }
     assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", ...(mode === "normal" ? Array(4).fill("waiting-answer") : []), "waiting-approval"], "the session follows the round through review to its final observed state");
     const settled = waits;
-    // The session is done before the follower has checked for open waits and requested learning.
-    while (mode === "normal" && learningAdmissions === 0) {
-      if (Date.now() > deadline) throw new Error("Completed round did not request learning");
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(waits, settled, "a settled round is no longer followed");
     await platform.events.drain(); await git.events.drain();
@@ -172,8 +162,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     const events = platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated");
     assert.equal(events.length, 1);
     assert.deepEqual(events[0]!.payload, { workspace_id: "work", session_id: "sdk", run_id: "r1", phase: finalPhase });
-    assert.equal(learningAdmissions, interruptedReceipt || mode === "reconcile-required" ? 0 : 1, "MEM-V0-C2 only a receipted, completed round admits learning");
-  } finally { observationHeld.resolve(); stopWaits(); stopLearning(); await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { observationHeld.resolve(); stopWaits(); await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 /**

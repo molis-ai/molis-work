@@ -3,8 +3,8 @@ import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent
 import { saidAnswersIn } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { theirMessage } from "./spoken.js";
 
-/** An original's identity never changes with its consuming Run, Work, queue job or retry. */
-export interface MemoryInputIdentity { actor_id: string; session_id: string; kind: "original" | "supplement" | "answer"; input_id: string }
+/** An original's identity never changes with its consuming Run, Work, queue job or retry. A `call` has no conversation (`calls.ts`): in place of one it has the space it was made in. */
+export interface MemoryInputIdentity { actor_id: string; session_id: string; kind: "original" | "supplement" | "answer" | "call"; input_id: string }
 const INPUT_SOURCE_PREFIX = "molis-input:1:";
 
 export function memoryInputSource(identity: MemoryInputIdentity): AgentMemorySourceRef {
@@ -16,7 +16,7 @@ export function readMemoryInputSource(ref: AgentMemorySourceRef): MemoryInputIde
   let fields: unknown;
   try { fields = JSON.parse(ref.event_id.slice(INPUT_SOURCE_PREFIX.length)); } catch { return undefined; }
   if (!Array.isArray(fields) || fields.length !== 4 || !fields.every(value => typeof value === "string" && value.length > 0 && value.length <= 200)
-    || !["original", "supplement", "answer"].includes(fields[2])) return undefined;
+    || !["original", "supplement", "answer", "call"].includes(fields[2])) return undefined;
   const identity: MemoryInputIdentity = { actor_id: fields[0], session_id: fields[1], kind: fields[2], input_id: fields[3] };
   return memoryInputSource(identity).event_id === ref.event_id ? identity : undefined;
 }

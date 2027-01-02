@@ -12,7 +12,7 @@ import { WORKFLOWS_DATABASE } from "./store.js";
 /** Everything Workflows tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const workflowsPrompts: readonly PromptDeclaration[] = [
   // What an AI step of a workflow writes. The person's own request and what earlier steps handed on are the data.
-  { prompt_id: "workflows.write", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "workflows.write", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "workflows.agent-prompt.workflows-write.title" }, purpose: { key: "workflows.agent-prompt.workflows-write.purpose" },
     used_by: [{ key: "workflows.agent-prompt.workflows-write.used-by-1" }] },
 ];

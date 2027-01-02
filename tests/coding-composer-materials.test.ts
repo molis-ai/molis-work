@@ -52,7 +52,7 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
     if (turn === 1) { await release.promise; return codingToolResponse("read", { path: "notes.md" }); }
     if (!read && namedTool(request, "read-capability")) { read = true; return readKnowledge(picked.ref.subject); }
     return cogniaModelResponse("已采用所选材料。");
-  });
+  }, { memoryExtractAside: true });
   await writeFile(join(f.directory, "notes.md"), "这一轮读取的工作区文件");
   const body = `实际 ${mode} 材料正文`;
   picked = await material(f, body);
@@ -85,7 +85,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
       return readKnowledge(picked.ref.subject);
     }
     return cogniaModelResponse("已核对。");
-  });
+  }, { memoryExtractAside: true });
   picked = await material(f, "共享来源的固定正文：青松与白鹭。");
   const s = await session(f);
   const first = await f.ended(await s.start({ materials: [picked] }));
@@ -157,7 +157,7 @@ test("Decision 91: a selected document keeps its full title when it is too long 
 
 test("QEA-44: a real overlapping round refuses unreadable materials before queue writes and rereads admitted materials when the wait ends", { timeout: 60_000 }, async t => {
   const release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  const f = await codingProductHost(t, async (_request, turn) => { if (turn === 1) await release.promise; return cogniaModelResponse("完成 src/label.ts 核对。"); });
+  const f = await codingProductHost(t, async (_request, turn) => { if (turn === 1) await release.promise; return cogniaModelResponse("完成 src/label.ts 核对。"); }, { memoryExtractAside: true });
   const picked = await material(f, "等待时仍须有读取权限的材料。"), first = await session(f), waiting = await session(f, null);
   const active = await first.start({ task: "核对 src/label.ts 的格式" });
   await untilSetup(async () => f.requests.length ? true : undefined, "first real SDK round is waiting for its provider");
@@ -214,7 +214,7 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
       if (typeof next === "number") return codingToolResponse(tool, { id: `send.${id}`, offset: next });
     }
     return cogniaModelResponse("已核对。");
-  });
+  }, { memoryExtractAside: true });
   const picked = await material(f, "正文已被本人从 Agent 可读范围排除。"), s = await session(f);
   const first = await f.ended(await s.start());
   const calls = f.requests.length, before = (await s.view()).body;

@@ -10,6 +10,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
+import { pluginAskedLearners } from "../apps/local-host/dist/memory/plugin-asked.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
@@ -195,7 +196,11 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   assert.match(resultText,/原始问题/);assert.doesNotMatch(resultText,/后来改题/);assert.match(resultText,/这份答案需要保留/);
   await click('[data-form-tab=editor]');await idle();
   await input('[data-form-ai-prompt]','本地问题');await click('[data-form-generate]');await idle();assert.equal(modelCalls,0);
+  // What the person typed and pressed for reaches the Host as their words; picking an option says nothing in words of their own (decision 164).
+  const theirs: string[][] = [];
+  t.after(pluginAskedLearners.bind(homeDirectory, ({ words, origin }) => { theirs.push(words.filter(text => origin.sent_by_page?.(text))); }));
   await input('[data-form-ai-prompt]','常用工具');await click('[data-form-generate-ai]');await idle();assert.equal(modelCalls,1);
+  assert.deepEqual(theirs, [['常用工具']]);
   await waitFor("document.querySelector('[data-form-draft-ask] [data-ix-question]') && !document.querySelector('[data-form-draft-ask]').hidden");
   assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*提交回答后将继续生成题目/);
   await waitFor("document.activeElement?.closest('[data-form-draft-ask]')");
@@ -204,6 +209,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await waitFor("/请回答此题/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
   await click('[data-form-draft-ask] [data-ix-option="0"]');await click('[data-form-draft-ask] [data-ix-action=answer]');
   await waitFor("document.querySelector('[data-form-draft-ask]').hidden");await idle();assert.equal(modelCalls,2);
+  assert.deepEqual(theirs.flat(), ['常用工具']);
   assert.equal(read().forms[0]!.questions.at(-1)!.title,'你最常用的工具是什么？');
   await click('[data-form-publish]');await idle();const share=read().forms[0]!.share_id;assert.ok(share);
   // A stale editor's save lands on the latest form (decision 70): another writer's title and added question stay, the

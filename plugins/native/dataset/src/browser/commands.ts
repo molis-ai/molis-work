@@ -115,7 +115,7 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
   const ask = JSON.stringify([table.id, withModel, prompt]), key = s.columnAsks.get(ask) ?? crypto.randomUUID();
   s.columnAsks.set(ask, key);
   let payload: Reply;
-  try { payload = await page.request<Reply>("POST", datasetUrl(page, table.id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt }, undefined, key); }
+  try { payload = await page.request<Reply>("POST", datasetUrl(page, table.id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt }, undefined, key, true); }
   catch (error) {
     if (s.selected?.id === table.id || isAbort(error)) throw error;
     page.host.showToast(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), true);

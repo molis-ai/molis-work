@@ -117,9 +117,12 @@ function recordedProviders(capabilities: readonly EvaluationRecordedCapability[]
   });
 }
 
+/** A card as the person reads it: what it opens with, and each of its questions with what it offers. */
+export const cardOf = ({ prompt, options, questions }: Pick<AgentPendingQuestion, "prompt" | "options" | "questions">): string => [prompt, ...(questions?.length ? questions : [{ prompt, options }])
+  .flatMap(one => [...(one.prompt === prompt ? [] : [one.prompt]), ...one.options.map(option => `- ${option.label}`)])].join("\n");
 const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["delegated_questions"] = []): string => round ? [
   ...round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).map(turn => turn.text.trim()),
-  ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
+  ...[...round.awaiting_input, ...below].map(cardOf),
 ].join("\n\n") : "";
 
 /** What the person says to a question asked back in an earlier conversation, and how often before the question being evaluated is given up. */

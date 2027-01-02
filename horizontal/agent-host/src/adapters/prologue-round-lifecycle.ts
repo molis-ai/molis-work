@@ -197,6 +197,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   void deps.folderChecks?.roundEnded(started.run.ref.id).catch(() => undefined);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   // While the Host closes nothing more is settled: it is as it starts again.
+  if (type === "completed" && current) deps.options.roundCompleted?.({ session_id: session.ref.id, run_id: started.run.ref.id });
   if (type === "failed") void settleOnBoard(deps, deps.workGraphs.port, started.run.ref.id).catch(() => undefined);
   // A step's end is reported, and the work that delegated it woken, only while the caller is still authorized (`C-09`, `ai-05`).
   // The one exception (S-subtask-stop-record, user 2026-12-09): a round that ended stopped because the person ended its work

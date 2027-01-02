@@ -332,8 +332,8 @@ function resultSubjectProblems(source: Declared): string[] {
   if (declared.kind !== undefined && (!isText(declared.kind) || !Array.isArray(source.action.subject_kinds) || !source.action.subject_kinds.includes(declared.kind))) {
     return [`Action ${source.key}: result subject kind must be one of the action's subject_kinds`];
   }
-  if (declared.made !== undefined && declared.made !== true) return [`Action ${source.key}: result subject made must be true or left out`];
-  const positions = [declared.id, ...[declared.revision, declared.state].filter(position => position !== undefined)];
+  if (declared.made !== undefined && declared.made !== true && !isRecord(declared.made)) return [`Action ${source.key}: result subject made must be true, { unless } or left out`];
+  const positions = [declared.id, ...[declared.revision, declared.state].filter(position => position !== undefined), ...(isRecord(declared.made) ? [declared.made.unless] : [])];
   return positions.flatMap(position => {
     if (typeof position !== "string") return [`Action ${source.key}: result subject positions must be written as paths in the output`];
     return schemaPathExists(source.action.output_schema, position) ? [] : [`Action ${source.key}: result subject position ${position} is not in the output contract`];

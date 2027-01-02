@@ -206,8 +206,9 @@ export interface UiPageActions {
    * An own action whose declared effect is `read` is sent as a read: with no answer the person is told that it can be tried again. Any
    * other call may have done something, so its lost answer is an unknown outcome. The page does not hold another provider's declaration:
    * say `readOnly` when what is called there only reads. It changes what a lost answer means, never what is allowed.
+   * `pressed`: the person has just pressed for this. The workbench checks that they did; only then are words of theirs in it known as theirs.
    */
-  invokeAction<Output = unknown>(reference: ActionReference, input: unknown, options?: Pick<UiRequestInit, "readOnly">): Promise<Output>;
+  invokeAction<Output = unknown>(reference: ActionReference, input: unknown, options?: Pick<UiRequestInit, "readOnly"> & { readonly pressed?: boolean }): Promise<Output>;
   /** Metadata under this page's actual caller, grants and provider; no action is executed. */
   actionAvailability(reference: ActionReference): Promise<ActionAvailability>;
 }

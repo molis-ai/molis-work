@@ -1,7 +1,7 @@
 import { arraySchema, type InferActionInput, objectSchema, serviceAction, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { cursor, str, stringSchema } from "../action-helpers.js";
-import { called, inLine, latestThatFit, parts, quoted } from "../thing-text.js";
+import { BEFORE_THESE, called, inLine, latestThatFit, parts, quoted } from "../thing-text.js";
 import { isSaid, placeOf, SLACK_CHANNEL, SLACK_MESSAGE, SLACK_THREAD } from "./things.js";
 
 const sent = objectSchema({ channel: str, ts: str });
@@ -87,23 +87,26 @@ async function asked(method: "history" | "replies", query: Readonly<Record<strin
   const { data } = await request(`/api/conversations.${method}?${new URLSearchParams(query)}`, { response: lines });
   return data.ok ? { rows: data.messages ?? [], next: data.has_more ? data.response_metadata?.next_cursor ?? "" : "" } : refuse(data.error === "thread_not_found" ? "not_found" : failures.get(data.error ?? "") ?? "upstream");
 }
-/** What it says, and what came with it. */
-const wordsOf = ({ text = "", files = [], attachments = [] }: Line): string => [text, ...attachments.flatMap(one => {
+/** What it says, set in, and what came with it, said less far in: nobody can write that somebody else said something. */
+const saidIn = ({ text = "", files = [], attachments = [] }: Line): string => [text.trim() && quoted(text), ...attachments.flatMap(one => {
   // Somebody else's message that is shared, a link's preview, or what an app says: not the sender's own words.
   const words = [one.pretext, one.title, one.text].filter(Boolean).join("\n") || one.fallback || "";
-  return words.trim() ? [`[attached${one.author_name ? `, by ${called(one.author_name)}` : ""}:]\n${quoted(words)}`] : [];
-}), ...files.map(one => `[file: ${inLine(one.title || one.name || "no name")}]`)].filter(part => part.trim()).join("\n");
+  return words.trim() ? [`  [attached${one.author_name ? `, by ${called(one.author_name)}` : ""}:]\n${quoted(quoted(words))}`] : [];
+}), ...files.map(one => `  [file: ${inLine(one.title || one.name || "no name")}]`)].filter(Boolean).join("\n");
 /** The messages as a model reads them, oldest first, as many of the latest as fit, and the latest of all that the account did not write: what it says itself is no news to who waits. */
-async function told(all: readonly Line[], { request }: Pick<ServiceCall, "request">) {
-  const { data: { user_id: me } } = await request("/api/auth.test", { response: objectSchema({ user_id: str }, []) }), names = new Map<string, string>();
+async function told(all: readonly Line[], me: string | undefined, { request }: Pick<ServiceCall, "request">) {
+  const names = new Map<string, string>();
   for (const user of [...new Set([...all].reverse().flatMap(({ user }) => user ?? []))].slice(0, PEOPLE)) {
     const { data } = await request(`/api/users.info?user=${encodeURIComponent(user)}`, { response: objectSchema({ user: objectSchema({ name: str, real_name: stringSchema }, []) }, []) });
     names.set(user, data.user?.real_name || data.user?.name || "");
   }
   const who = ({ user, username, bot_id }: Line) => user ? `${called(names.get(user))} (<@${user}>${user === me ? ", this account" : ""}${bot_id ? ", an app" : ""})` : `an app that calls itself ${called(username)}${bot_id ? ` (${bot_id})` : ""}`;
-  const { shown, earlier } = latestThatFit(all.map(one => { const words = wordsOf(one); return `- ${new Date(Number(one.ts) * 1_000).toISOString()} ${who(one)}${one.reply_count ? ` (${one.reply_count} replies in its thread, ${one.ts})` : ""}: ${words ? `\n${quoted(words)}` : "(no words)"}`; }));
-  return { shown, earlier, latest: all.filter(({ user }) => !me || user !== me).at(-1)?.ts ?? "none" };
+  const lines = all.map(one => { const words = saidIn(one); return `- ${new Date(Number(one.ts) * 1_000).toISOString()} ${who(one)}${one.reply_count ? ` (${one.reply_count} replies in its thread, ${one.ts})` : ""}: ${words ? `\n${words}` : "(no words)"}`; }), { shown, earlier } = latestThatFit(lines), somebody = all.filter(one => !isOf(me)(one)).at(-1), at = somebody ? all.indexOf(somebody) : earlier;
+  return { shown, earlier, latest: somebody?.ts ?? "none", before: at < earlier ? `${BEFORE_THESE}\n${lines[at]!}` : null };
 }
+/** Who the account is there, which is the bot where a bot signed in. */
+const ownId = async ({ request }: Pick<ServiceCall, "request">): Promise<string | undefined> => (await request("/api/auth.test", { response: objectSchema({ user_id: str }, []) })).data.user_id;
+const isOf = (me: string | undefined) => ({ user }: Line): boolean => !!me && user === me;
 const NOT_HERE = "Earlier ones are not here.";
 
 const readNames = ["users:read"];
@@ -111,8 +114,16 @@ const inChannel = serviceSubject("slack.channel.context", SLACK_CHANNEL, {
   title: "Slack · Read a channel as text", description: "Read the latest messages of one Slack channel or private group: who wrote each, when and what. Replies in a thread are not among them, only how many there are: wait for slack_thread where the answer may come in a thread. Its subject id is <account>:<channel ID>, with the connection id of the Slack account; a bot has to be in the channel, and takes the person's own messages for somebody's.",
   title_text: { key: "slack.channel.context" }, description_text: { key: "slack.channel.context.help" }, account: { ...account, scopes: [...historyScopes, ...readNames] },
 }, async (name, call) => {
-  const { channel } = placeOf(SLACK_CHANNEL, name) ?? call.refuse("not_found"), { rows, next } = await asked("history", { channel, limit: String(PAGE) }, call), { shown, earlier, latest } = await told(rows.filter(isSaid).reverse(), call);
-  return { title: channel, revision: latest, content: parts(`The latest messages in the Slack channel ${channel}:`, next || earlier ? NOT_HERE : null, shown || "Nobody has written anything yet.") };
+  const { channel } = placeOf(SLACK_CHANNEL, name) ?? call.refuse("not_found"), me = await ownId(call), rows: Line[] = [];
+  let position = "";
+  // What somebody else said last may be behind a lot that the account wrote, or that says who came and went.
+  for (let page = 0; page < PAGES && rows.every(isOf(me)); page += 1) {
+    const one = await asked("history", { channel, limit: String(PAGE), ...(position ? { cursor: position } : {}) }, call);
+    rows.push(...one.rows.filter(isSaid));
+    if (!(position = one.next)) break;
+  }
+  const { shown, earlier, latest, before } = await told(rows.reverse(), me, call);
+  return { title: channel, revision: latest, content: parts(`The latest messages in the Slack channel ${channel}:`, position || earlier ? NOT_HERE : null, before, shown || "Nobody has written anything yet.") };
 });
 const inThread = serviceSubject("slack.thread.context", SLACK_THREAD, {
   title: "Slack · Read a thread as text", description: "Read one Slack thread: the message it began with and its latest replies. Its subject id is <account>:<channel ID>/<ts of the message it began with>, with the connection id of the Slack account; a bot has to be in the channel.",
@@ -127,8 +138,8 @@ const inThread = serviceSubject("slack.thread.context", SLACK_THREAD, {
   // Named by one of its replies it is the same thread.
   const root = rows.find(row => row.ts === ts)?.thread_ts ?? ts, first = rows.find(row => row.ts === root), replies = rows.filter(row => row.ts !== root && isSaid(row)), deleted = !first || first.subtype === "tombstone", began = first && !deleted ? [first] : [];
   if (!rows.length) return call.refuse("not_found");
-  const { shown, earlier, latest } = await told([...began, ...replies], call);
-  return { title: inLine(first ? wordsOf(first) : "").slice(0, 80) || ts, revision: latest, content: parts(`A Slack thread in ${channel} with ${replies.length} replies.`, began.length ? earlier ? `It began with:\n${quoted(wordsOf(first!))}` : "The first message is the one it began with." : "The message it began with was deleted.", earlier ? NOT_HERE : null, shown) };
+  const { shown, earlier, latest, before } = await told([...began, ...replies], await ownId(call), call);
+  return { title: inLine(first ? saidIn(first) : "").slice(0, 80) || ts, revision: latest, content: parts(`A Slack thread in ${channel} with ${replies.length} replies.`, began.length ? earlier ? `It began with:\n${saidIn(first!)}` : "The first message is the one it began with." : "The message it began with was deleted.", earlier ? NOT_HERE : null, before, shown) };
 });
 const toThePerson = serviceSubject("slack.message.context", SLACK_MESSAGE, {
   title: "Slack · Read a message as text", description: "Read one Slack message that was written to the person, directly or by mentioning them: who wrote it, when and what, and what its thread began with. Wait for this kind without an id for anything that is written to the person. Its subject id is <account>:<channel ID>/<ts>, with the connection id of a Slack account with a user token.",
@@ -136,8 +147,8 @@ const toThePerson = serviceSubject("slack.message.context", SLACK_MESSAGE, {
 }, async (name, call) => {
   const { channel, ts } = placeOf(SLACK_MESSAGE, name) ?? call.refuse("not_found"), at = async (of: string) => (await asked("replies", { channel, ts: of, oldest: of, latest: of, inclusive: "true", limit: "2" }, call)).rows.find(row => row.ts === of);
   // By itself: it may be deep in a long thread.
-  const one = await at(ts) ?? call.refuse("not_found"), began = one.thread_ts && one.thread_ts !== ts ? await at(one.thread_ts) : undefined, { shown } = await told([...(began ? [began] : []), one], call);
-  return { title: inLine(wordsOf(one)).slice(0, 80) || ts, revision: ts, content: parts(channel.startsWith("D") ? "A direct message on Slack:" : `A message in the Slack conversation ${channel}${began ? `, in the thread ${one.thread_ts}, which began with the first of these` : ""}:`, shown) };
+  const one = await at(ts) ?? call.refuse("not_found"), began = one.thread_ts && one.thread_ts !== ts ? await at(one.thread_ts) : undefined, { shown } = await told([...(began ? [began] : []), one], await ownId(call), call);
+  return { title: inLine(saidIn(one)).slice(0, 80) || ts, revision: ts, content: parts(channel.startsWith("D") ? "A direct message on Slack:" : `A message in the Slack conversation ${channel}${began ? `, in the thread ${one.thread_ts}, which began with the first of these` : ""}:`, shown) };
 });
 
 const send = { method: "POST", path: "/api/chat.postMessage", definite_failures: {

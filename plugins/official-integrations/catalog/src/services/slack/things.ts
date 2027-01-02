@@ -89,7 +89,8 @@ export const slackThings: CatalogThings = {
  */
 async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, { own, ts, left }: Cursor, now: Date): ReturnType<CatalogThings["read"]> {
   const found = new Map<string, Row>(), back_to = Number(ts) - LATE_S, searches = ["to:me", `<@${own}>`];
-  let { search, page, asked } = left && "search" in left ? left : { search: 0, page: 1, asked: stampOf(now.getTime()) };
+  // Begun too long ago, what came since would be heard of only after all of it, and too late to count: it begins anew.
+  let { search, page, asked } = left && "search" in left && now.getTime() / 1_000 - Number(left.asked) < LATE_S ? left : { search: 0, page: 1, asked: stampOf(now.getTime()) };
   for (let times = 0; times < SEARCHES_MOST && search < searches.length; times += 1) {
     const { json } = await http.json(get(`${API}search.messages?${new URLSearchParams({ query: searches[search]!, sort: "timestamp", sort_dir: "desc", count: PAGE, page: String(page) })}`, bearer(ctx)));
     const messages = asRecord(asRecord(json)?.messages), rows = asList(messages?.matches).filter(isRecord);

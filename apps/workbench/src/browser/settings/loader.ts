@@ -36,6 +36,20 @@ globalThis.molisWorkBindSubscriptionSettings = Object.assign((container: Setting
   const root = findPage(container, "[data-subscription-settings]");
   if (root) load("subscription", root, (client) => client.mount(root));
 }, { prepare: () => prepare("subscription") });
+// Without this enhancement both titled lists remain readable.
+function bindHistory(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-history-views]");
+  if (!root || root.dataset.bound) return;
+  root.dataset.bound = "true";
+  const buttons = root.querySelectorAll<HTMLButtonElement>("[data-history-view]");
+  const choose = (id: string) => {
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.historyView === id));
+    for (const list of root.querySelectorAll<HTMLElement>("[data-history-list]")) list.hidden = list.dataset.historyList !== id;
+  };
+  for (const button of buttons) button.addEventListener("click", () => choose(button.dataset.historyView!));
+  choose("actions");
+  root.querySelector<HTMLElement>("[data-view-switch]")!.hidden = false;
+}
 function bindDeleted(container: SettingsContainer = document) {
   const root = findPage(container, "[data-deleted-settings]");
   if (root) load("deleted", root, (client) => client.mount(root));
@@ -101,6 +115,7 @@ document.addEventListener("molis-work:settings-embed", (event) =>
 document.addEventListener("molis-work:settings-embed", event => {
   const root = (event as CustomEvent<{ root?: HTMLElement }>).detail?.root;
   globalThis.molisWorkBindSubscriptionSettings(root);
+  bindHistory(root);
   bindDeleted(root);
   bindUsage(root);
   bindNotifications(root);
@@ -111,6 +126,7 @@ document.addEventListener("molis-work:settings-embed", event => {
 const start = () => {
   globalThis.molisWorkBindPluginTrustSettings();
   globalThis.molisWorkBindSubscriptionSettings();
+  bindHistory();
   bindDeleted();
   bindUsage();
   bindNotifications();

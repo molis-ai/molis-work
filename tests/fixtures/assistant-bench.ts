@@ -37,17 +37,18 @@ export async function until<T>(read: () => T | Promise<T>, what: string): Promis
 }
 
 /** One Home with the Assistant and a plugin that takes work, which the person lets it hand work to. `assistant` and `maker` answer the model calls of each. */
-export async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[] }, { skill, role, handedSession, due }: { /** The clock its timed rounds come due by. */ due?: ConstructorParameters<typeof AssistantService>[1]["due"]; /** What a session the person handed over says, by its owner. */ handedSession?: ConstructorParameters<typeof AssistantService>[1]["handedSession"]; /** The one Skill there is, which only the person can name. */ skill?: object; /** The role its rounds work as changes nothing. */ role?: { looks: boolean } } = {}) {
+export async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[] }, { skill, role, handedSession, due, reviews }: { /** What the plugin is handed it reviews. */ reviews?: true; /** The clock its timed rounds come due by. */ due?: ConstructorParameters<typeof AssistantService>[1]["due"]; /** What a session the person handed over says, by its owner. */ handedSession?: ConstructorParameters<typeof AssistantService>[1]["handedSession"]; /** The one Skill there is, which only the person can name. */ skill?: object; /** The role its rounds work as changes nothing. */ role?: { looks: boolean } } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-handover-")));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const endpoint = await loopbackModel(t, answeringTitles(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools?: { name: string }[]; messages: unknown[] };
     const next = await (script[body.tools?.some(tool => tool.name === "check-delegated-work") ? "assistant" : "maker"].shift() ?? (() => "好的。"))((skill ? JSON.stringify((body as { system?: unknown }).system ?? "") : "") + JSON.stringify(body.messages));
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
-  }));
+  }), undefined, reviews ? { looks: "scripted" } : {});
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), store = new AssistantStore(new DatabaseSync(":memory:")), opened: Array<{ service: AssistantService; adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> }> = [];
   let host!: AgentHost;
   const at = () => ({ host, adapter: opened.at(-1)!.adapter }), { takers, client, taker, goOn, parts: kept } = workTaker(at, home, { project_id: PROJECT.project_id, actor_id: "web-user" });
+  taker.reviews = Boolean(reviews);
   const roles = { in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" }, originals: [{ ref: { kind: "personal", character_id: "editor", version_id: "1" }, title: "编辑", availability: { available: true } }], plugin_roles: [] } as unknown as CharacterRoleCatalog;
   const kept_from_ai = { on: false };
   const open = async () => {
@@ -57,7 +58,7 @@ export async function bench(t: TestContext, script: { assistant: Reply[]; maker:
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
     agentContinuationStarts(host).servePlugins(goOn, () => {});
-    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, characters: async () => roles, 
+    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, ...(reviews ? { pluginTitle: () => "Workshop" } : {}), characters: async () => roles,
       // As the platform hands it over: who tells the person what goes with the call that starts the round, not in what is asked of the plugin.
       personActions: async (_work, _use, handed) => ({ ...client, invoke: (async (action: { capability_id: string }, input: object, ...during: never[]) =>
         client.invoke(action as never, (action.capability_id.endsWith("run.start") ? { ...input, caller_tells: handed?.tells, ...(handed?.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}) } : action.capability_id.endsWith("run.control") ? { ...input, relayed: handed?.relayed } : input) as never, ...during)) as typeof client.invoke }), projectTitle: async () => "项目", keptFromAi: () => kept_from_ai.on, attachments: assistantAttachments(home), ...(handedSession ? { handedSession } : {}), ...(due ? { due } : {}), scopeActions: async () => ({ discover: async () => [], invoke: async (_action: unknown, input: unknown) => allStand(input) }) as never,

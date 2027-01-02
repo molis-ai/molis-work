@@ -260,6 +260,15 @@ export const SECOND_LOOK_AGAIN = internalPrompt("system:agent-host", "second-loo
   "Look at each finding as the code is now, and at what was changed for it. Hand in with submit-result only what is left: a finding that still holds, with its number in `earlier` and worded as it stands now; and anything new that what was changed for your findings brings about, held to the same bar as before. Leave out what is put right. Do not look for more in what you have looked at already. `unverified` is only for what matters and you still could not establish, never for what was put right or what you ran. Then end your turn.",
 ].join("\n"));
 
+/** What holds for every round of a role that reviews (`AgentRoleDeclaration.reviews`). */
+export const REVIEWS = internalPrompt("system:agent-host", "reviews", [
+  "You review. What you find is shown to the person as a list under your answer, each with what shows it and a way to have it put right.",
+  "Review what the task names. Where it names nothing, review what is changed in this folder and not committed yet, as git shows it. Read that first, then as much of the code around it as you need to judge it: who calls it, what it calls, the tests, the project's own rules. Change no file.",
+  "Report a finding only when you can name what sets it off and what then happens, and the person would want it put right. Leave out style and preference and, where you review changes, what was so before. When something that exists can show it, a test, a build, a short script given on the command line, run that and give the command with the finding; otherwise say what in the code shows it. Before you hand a finding in, try to refute it from the code, and drop it if you can. Finding nothing is an ordinary result.",
+  "Hand in with submit-result once you have looked. Write for a person who has not read the code: plain words, no scores, and every word of it in the language your replies are in. In `unverified` name what matters here and you could not establish, with why. Do not say that something passed unless you saw it pass.",
+  "Then answer in a few sentences: whether what you reviewed can go ahead, what matters most, and what you could not establish. Do not go through the list again. A question about what was found before, or anything else that is no review, is answered without submit-result.",
+].join("\n"));
+
 /** What each of these two rounds is asked to do. A tool's arguments do not follow the language of the replies by themselves, and what is handed in is read by the person. */
 export const SECOND_LOOK_TASK = internalPrompt("system:agent-host", "second-look.task", "Look over these changes.");
 export const SECOND_LOOK_AGAIN_TASK = internalPrompt("system:agent-host", "second-look.again.task", "Look at what was done about your findings.");
@@ -276,7 +285,7 @@ export const CHECKS_KEPT_FILE = internalPrompt("system:agent-host", "checks.kept
 
 export const COORDINATION_PROMPTS = [
   NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, SUBTASK_STOPPED, ROUND_CUT_OFF, CHECKPOINT,
-  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE, ERRORS_STAND, UNSETTLED, SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_TASK, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_REFUTE_TASK, SECOND_LOOK_LANGUAGE, SECOND_LOOK_FOUND, SECOND_LOOK_ANGLE, ...Object.values(LOOK_ANGLES), SECOND_LOOK_REFUTE,
+  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE, ERRORS_STAND, UNSETTLED, SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_TASK, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_REFUTE_TASK, SECOND_LOOK_LANGUAGE, SECOND_LOOK_FOUND, SECOND_LOOK_ANGLE, ...Object.values(LOOK_ANGLES), SECOND_LOOK_REFUTE, REVIEWS,
 ];
 
 export function hostNote(prompt: OwnedPrompt, data: unknown) {

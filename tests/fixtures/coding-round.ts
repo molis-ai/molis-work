@@ -25,7 +25,7 @@ export const drawRound = (run: RunView, context: Partial<ReadContext> = {}, loca
 /** How the round came out, as the page says it: what is left, the one thing to press for it, and the words of its line. */
 export const ending = (run: RunView, context: Partial<ReadContext> = {}, locale: "zh" | "en" | "ja" = "zh") => {
   const html = drawRound(run, context, locale).after, part = (pattern: RegExp) => [...html.matchAll(pattern)].map(([, found]) => text(found!));
-  return { left: part(/<li class="mw-turn-end__item"[^>]*>([^]*?)<\/(?:button|span)>/gu), act: part(/<div class="mw-turn-end__act">([^]*?)<\/div>/gu), line: part(/class="mw-turn-end__fact"[^>]*>((?:<span[^>]*>[^<]*<\/span>)*)/gu), html };
+  return { left: part(/<li class="mw-turn-end__item"[^>]*>([^]*?)<\/(?:button|span)>/gu), act: part(/<div class="mw-turn-end__act"[^>]*>([^]*?)<\/div>/gu), line: part(/class="mw-turn-end__fact"[^>]*>((?:<span[^>]*>[^<]*<\/span>)*)/gu), html };
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 /** The line in words, with what already did not come out beside them. */

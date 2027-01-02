@@ -199,6 +199,10 @@ function hostToolProblems(who: string, { host_tools: tools, execution = "read-on
 /** One role that passed the identity check: its execution, tools and prompts. */
 function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
+  if (role.reviews !== undefined && (role.reviews as unknown) !== true) problems.push(`Agent role ${role.role_id}: reviews is true or left out`);
+  // The form of a review and the tool it is handed in with are the Host's, and nobody reviews what they cannot read.
+  if (role.reviews && (role.result_schema !== undefined || role.host_tools?.includes(SUBMIT_RESULT_TOOL))) problems.push(`Agent role ${role.role_id}: a role that reviews declares neither submit-result nor a result_schema: the Host gives it both`);
+  else if (role.reviews && !role.host_tools?.includes("read-file")) problems.push(`Agent role ${role.role_id}: a role that reviews names read-file among its host_tools`);
   if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema !== undefined)
     || (role.result_schema !== undefined && role.result_schema?.type !== "object")) {
     problems.push(`Agent role ${role.role_id}: submit-result and a result_schema of an object are declared together`);

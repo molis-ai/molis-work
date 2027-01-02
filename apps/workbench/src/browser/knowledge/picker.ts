@@ -619,11 +619,11 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const address = $<HTMLInputElement>("[data-knowledge-import-url]");
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
   function controls() {
-    submit.disabled = !!active || (kind() === "online" ? !accounts.selection() : !picked.length);
-    address.disabled = active?.kind === "online";
-    // A local batch can keep importing while the person looks at the online sources.
-    dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => { input.disabled = address.disabled; });
-    accounts.lock(address.disabled);
+    const busy = active !== null;
+    submit.disabled = busy || (kind() === "online" ? !accounts.selection() : !picked.length);
+    address.disabled = busy;
+    dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => { input.disabled = busy; });
+    accounts.lock(busy);
     cancel.disabled = active?.phase === "stopping";
     cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");
     if (active) dialog.setAttribute("aria-busy", "true"); else dialog.removeAttribute("aria-busy");

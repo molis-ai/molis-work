@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { type ActionCallContext, type ActionDefinition, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, bindActionHandler, type InferActionInput, objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { declaresOnly, pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
@@ -215,7 +215,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete, beforeInstall, trial, undoes) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial, undoes),
     trials: trialConsent(permissions),
-    madeHere: pluginId => madeInStudio(home, pluginId) ? { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}&openRecord=${pluginId}` } : undefined,
+    madeHere: pluginId => madeInStudio(home, pluginId) ? { href: objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: BUILDER_PLUGIN_ID, params: { openRecord: pluginId } }) } : undefined,
     putsBack: async (record, locale) => {
       const manifest = await putsBack(home, record);
       return manifest && { name: projectDirectoryWords(manifest, directoryWordResolver(null, locale)).name };

@@ -20,22 +20,22 @@ const senderOf = (row: unknown) => asRecord(asRecord(row)?.sender);
 export const isFromOthers = (row: unknown, me: string): boolean => { const sender = senderOf(row), type = text(sender?.sender_type); return asRecord(row)?.deleted !== true && text(asRecord(row)?.msg_type) !== "system" && (me ? text(sender?.id) !== me : type !== "app"); };
 
 const named = (mentions: unknown): ReadonlyMap<string, string> => new Map(asList(mentions).filter(isRecord).map(one => [text(one.key), `@${inLine(text(one.name)) || "somebody"}`]));
-/** One message as its words: what is not text is named by what it is, and by its title where it has one. */
-export function wordsOf(row: unknown): string {
+/** One message as its words; what is not text is named by what it is, and by its title where it has one (`no_words`), which nobody wrote. */
+export function saidIn(row: unknown): { readonly words: string; readonly no_words?: true } {
   const of = asRecord(row), type = text(of?.msg_type), names = named(of?.mentions), raw = nestedText(of, ["body", "content"]);
   let content: Row | null;
-  try { content = asRecord(JSON.parse(raw)); } catch { return raw; }
+  try { content = asRecord(JSON.parse(raw)); } catch { return { words: raw }; }
   const put = (words: unknown) => typeof words === "string" ? words.replace(/@_user_\d+/gu, key => names.get(key) ?? key) : "";
   const part = (one: Row): string => one.tag === "at" ? names.get(text(one.user_id)) ?? `@${text(one.user_name) || "somebody"}` : one.tag === "img" ? "[image]"
     : one.tag === "a" && text(one.href) && text(one.href) !== text(one.text) ? `${put(one.text)} (${text(one.href)})` : put(one.text);
   const rich = (title: unknown, body: unknown): string => [put(title), ...(Array.isArray(body) ? body.map(line => asList(line).filter(isRecord).map(part).join("")) : [])].filter(Boolean).join("\n");
-  if (type === "text") return put(content?.text);
+  if (type === "text") return { words: put(content?.text) };
   // A card is listed the way a rich text is.
   const words = rich(content?.title, content?.content ?? content?.elements);
-  if (words) return words;
+  if (words) return { words };
   // A file, a place, a vote, an event, and a task, whose title is a rich text.
   const task = asRecord(content?.summary), name = inLine(text(content?.file_name, content?.name, content?.topic, content?.summary) || rich(task?.title, task?.content));
-  return `[${inLine(type) || "message"}${name ? `: ${name}` : ""}]`;
+  return { words: `[${inLine(type) || "message"}${name ? `: ${name}` : ""}]`, no_words: true };
 }
 
 /** A message may be found by search only a while after it was written. */
@@ -45,7 +45,7 @@ const SEARCHES_MOST = 4;
 const SEARCH = (service: Service) => `${originOf(service)}/open-apis/im/v1/messages/search`;
 const time_range = closed({ start_time: { type: "string" }, end_time: { type: "string" } });
 /** There is such a group and the account is not shown it, such as an app that is not in it; or the account was not let read messages. */
-const NOT_SHOWN = new Set(["230002", "230006", "230013", "230027", "230050", "230073", "231203", "99991672", "99991679"]), NO_SUCH = "230001";
+const NOT_SHOWN = new Set(["230002", "230006", "230013", "230027", "230050", "230073", "231203", "231204", "99991672", "99991679"]), NO_SUCH = "230001";
 
 /** What is searched for: direct messages to the person, or messages that mention them or everybody; from when until when, in seconds. */
 type Search = readonly [whose: "direct" | "mentions", from: number, until: number];
@@ -66,7 +66,8 @@ const madeAt = (row: Row): number => Number(text(row.create_time)) || 0;
  */
 async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, service: Service, { me, at, left }: Cursor, now: number): ReturnType<CatalogThings["read"]> {
   const from = Math.floor((at - LATE_MS) / 1_000), until = Math.ceil(now / 1_000) + 60, found = new Map<string, Row>(), iso = (seconds: number) => new Date(seconds * 1_000).toISOString().replace(".000Z", "Z");
-  const { searches, asked } = left && "searches" in left ? left : { searches: [["direct", from, until], ["mentions", from, until]] as const, asked: now }, rest: Search[] = [...searches];
+  // Begun too long ago, what came since would be heard of only after all of it, and too late to count: it begins anew.
+  const { searches, asked } = left && "searches" in left && now - left.asked < LATE_MS ? left : { searches: [["direct", from, until], ["mentions", from, until]] as const, asked: now }, rest: Search[] = [...searches];
   for (let times = 0; times < SEARCHES_MOST && rest.length; times += 1) {
     const [whose, start, end] = rest.shift()!, filter = { ...(whose === "direct" ? { chat_type: "p2p" } : { is_at_me: true }), time_range: { start_time: iso(start), end_time: iso(end) } };
     const data = asRecord(asRecord((await http.json(post(SEARCH(service), bearer(ctx), { filter }))).json)?.data), rows = asList(data?.items).filter(isRecord), middle = Math.floor((start + end) / 2);

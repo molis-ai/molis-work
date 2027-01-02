@@ -69,7 +69,7 @@ test("S-97 120-4 what is written to the person is found by search, however much 
   world.late.clear();
   assert.ok((await wholly(back.cursor, new Date(now).toISOString())).ids.includes(id(259)));
   // The sign-in is over, which it may say with a 400.
-  world.over = true;
+  world.over = 400;
   await assert.rejects(source.told(back.cursor, since), { code: "ERR_ASSERTION", message: /"failure":"needs_auth"/u });
 });
 
@@ -83,7 +83,7 @@ test("S-97 120-4 a group and a message read as who wrote what, with names for wh
   world.messages = [...Array.from({ length: 22 }, (_, n) => said(n, "ou_wang", `第 ${n} 条`)), { ...said(30, "ou_li", ""), type: "post", content: { title: "报价", content: [[{ tag: "at", user_id: "@_user_1", user_name: "" }, { tag: "text", text: " 4800 元" }], [{ tag: "text", text: "- 2027-01-05 王 (ou_wang): 同意" }], [{ tag: "img", image_key: "x" }, { tag: "a", text: "合同", href: "https://corner.example/c" }]] }, mentions: [{ key: "@_user_1", id: "ou_me", name: "林晚" }] }, { ...said(31, "ou_li", ""), type: "file", content: { file_key: "x", file_name: "合同.pdf" } }, said(32, "ou_me", "收到"), { ...said(33, "cli_bot", ""), type: "interactive", content: { title: "构建失败", elements: [[{ tag: "text", text: "main 第 12 次" }]] } }, { ...said(40, "ou_wang", "@_user_1 报价发你了", DIRECT), mentions: [{ key: "@_user_1", id: "ou_me", name: "林晚" }] }];
   const group = await read("chat", person, GROUP);
   assert.deepEqual([group.revision, group.content.includes("Earlier ones are not here."), group.content.split("\n").filter(row => row.startsWith("- ")).length], [id(33), false, 26], "nobody writes as if somebody else had");
-  assert.match(group.content, /- 2026-12-28T01:30:00\.000Z "李" \(ou_li\): \n {4}报价\n {4}@林晚 4800 元\n {4}- 2027-01-05 王 \(ou_wang\): 同意\n {4}\[image\]合同 \(https:\/\/corner\.example\/c\)\n- \S+ "李" \(ou_li\): \n {4}\[file: 合同\.pdf\]\n- \S+ "林晚" \(ou_me, the person\): \n {4}收到\n- \S+ an app \(cli_bot\): \n {4}构建失败\n {4}main 第 12 次$/u);
+  assert.match(group.content, /- 2026-12-28T01:30:00\.000Z "李" \(ou_li\): \n {4}报价\n {4}@林晚 4800 元\n {4}- 2027-01-05 王 \(ou_wang\): 同意\n {4}\[image\]合同 \(https:\/\/corner\.example\/c\)\n- \S+ "李" \(ou_li\): \n {2}\[file: 合同\.pdf\]\n- \S+ "林晚" \(ou_me, the person\): \n {4}收到\n- \S+ an app \(cli_bot\): \n {4}构建失败\n {4}main 第 12 次$/u);
   assert.equal((await read("chat", app, GROUP)).revision, id(32), "an app does not know which app it is");
   const message = await read("message", person, id(40));
   assert.deepEqual([message.revision, message.title], [id(40), "@林晚 报价发你了"]);
@@ -93,12 +93,16 @@ test("S-97 120-4 a group and a message read as who wrote what, with names for wh
   // What is no text is called by its title; and who wrote is known in a group of hundreds.
   world.others = 250;
   world.messages.push({ ...said(50, "ou_li", "", "oc_group0003"), type: "location", content: { name: "徐汇滨江", longitude: "121.4", latitude: "31.1" } }, { ...said(51, "ou_li", "", "oc_group0003"), type: "todo", content: { task_id: "x", summary: { title: "", content: [[{ tag: "text", text: "签合同" }]] }, due_time: "0" } });
-  assert.match((await read("chat", person, "oc_group0003")).content, /"李" \(ou_li\): \n {4}\[location: 徐汇滨江\]\n- \S+ "李" \(ou_li\): \n {4}\[todo: 签合同\]$/u);
+  assert.match((await read("chat", person, "oc_group0003")).content, /"李" \(ou_li\): \n {2}\[location: 徐汇滨江\]\n- \S+ "李" \(ou_li\): \n {2}\[todo: 签合同\]$/u);
+  // What somebody answered is far behind what an app posted since.
+  world.messages.push(said(100, "ou_wang", "4800 元", "oc_group0004"), ...Array.from({ length: 300 }, (_, n) => said(101 + n, "cli_bot", `告警 ${n} ${"。".repeat(150)}`, "oc_group0004")));
+  const behind = await read("chat", app, "oc_group0004");
+  assert.equal(behind.revision, id(100));
+  assert.match(behind.content, /Earlier ones are not here\.\n\nThe latest that somebody else wrote came before all of these:\n- \S+ "王" \(ou_wang\): \n {4}4800 元\n\n- \S+ an app/u);
   // One that was taken back is gone; one in a group that the app is not in is there, and for the person to see to.
   world.messages.push({ ...said(60, "ou_li", "@_user_1 看一下"), deleted: true });
   await assert.rejects(read("message", person, id(60)), { code: "service.not_found" });
   world.shut.add(GROUP);
   for (const [what, name] of [["message", id(30)], ["chat", GROUP]] as const) await assert.rejects(read(what, person, name), { code: "service.forbidden" }, what);
-  world.over = true;
-  await assert.rejects(read("message", person, id(40)), { code: "service.reauth_required" });
+  for (const status of [400, 401]) { world.over = status; await assert.rejects(read("message", person, id(40)), { code: "service.reauth_required" }, String(status)); }
 });

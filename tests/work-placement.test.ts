@@ -618,7 +618,7 @@ test("a form collects on this computer and through answer files, honestly", asyn
   assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-stopped" });
   const submissions = forms.listSubmissions(form.id);
   assert.deepEqual(submissions.map(item => item.source).sort(), ["file", "fill"]);
-  const csv = formResultsCsv(form, submissions);
+  const csv = withPageText("zh", ["form"], () => formResultsCsv(form, submissions));
   assert.ok(csv.startsWith("﻿request_id,提交时间,来源,最常用的功能,最希望改进的地方"));
   assert.match(csv, /答卷文件,移动端/);
   const page = withPageText("zh", ["form"], () => formFillPageHtml(form));

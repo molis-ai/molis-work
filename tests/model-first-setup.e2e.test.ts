@@ -190,7 +190,7 @@ test("no model → settings → template → a failing check saves nothing → a
   // The status line says nothing was saved; why is said under the key itself (plan A, ASC-62).
   assert.match(failure.text, /还未保存，已输入的内容仍保留/);
   const refusal = await evaluate<string>("document.querySelector('[data-model-key-field] [data-model-key-error]')?.textContent || ''");
-  assert.match(refusal, /DeepSeek 拒绝了此密钥/);
+  assert.match(refusal, /DeepSeek 拒绝了这个密钥/);
   assert.equal(`${failure.text}${refusal}`.includes(wrongKey), false, "the reason never quotes the key");
   assert.equal(failure.live, "assertive");
   assert.equal(failure.visible, true, "the reason is on screen where the person is looking");

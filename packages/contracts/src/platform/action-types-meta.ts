@@ -365,7 +365,7 @@ function validResultRef(value: unknown, allowed: ReadonlySet<string>, scope?: Ac
   if (!isUuid && !isSystem) return false;
   if (!RESULT_STABLE_KEY.test(value.key)) return false;
   const prefix = value.key.slice(0, value.key.indexOf("."));
-  if (prefix === "common" || prefix === "workbench") return false;
+  if (scope?.prefix !== prefix && (prefix === "common" || prefix === "workbench")) return false;
   if (isSystem && scope?.prefix === undefined && prefix !== value.owner.slice("system.".length)) return false;
   if (scope?.owner !== undefined && value.owner !== scope.owner) return false;
   if (scope?.prefix !== undefined && prefix !== scope.prefix) return false;

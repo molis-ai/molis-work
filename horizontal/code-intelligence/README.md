@@ -13,7 +13,7 @@ Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an interna
 | File | Purpose |
 | --- | --- |
 | [src/code-intelligence.ts](src/code-intelligence.ts) | `createCodeIntelligence`, built-in servers, `language-servers.json` validation, lookup paging, and caller-supplied refusal words |
-| [src/lsp-client.ts](src/lsp-client.ts) | One server over stdio (framing, handshake, deadlines, shutdown), `CheckCauseError`, `documentSymbols`, and pre-review write checks |
+| [src/lsp-client.ts](src/lsp-client.ts) | One server over stdio (framing, handshake, deadlines, shutdown), `CheckCauseError`, `documentSymbols`, pre-review write checks, and the look at written files once they are on disk |
 | [src/tool-fetcher.ts](src/tool-fetcher.ts) | Which languages a folder uses, installed server discovery, and isolated download of a server the person allowed |
 
 ## Local development
@@ -27,7 +27,7 @@ pnpm --filter @molis-ai/molis-work-service-code-intelligence build
 
 ## Development requirements
 
-- Owns: language server processes for one folder, symbol lookups, the check of a proposed write, what is installed, and the isolated download of a missing server.
+- Owns: language server processes for one folder, symbol lookups, the check of a proposed write, the look at what a round wrote once it is on disk, what is installed, and the isolated download of a missing server.
 - Does not own: which tool a model sees and its words (Agent Host), the person's `language-servers.json` file, finding a program on this machine, and the operating-system sandbox of a one-off server (all `apps/local-host`), the review card (Coding).
 - Public entry: `@molis-ai/molis-work-service-code-intelligence` (`src/index.ts`, exported through `dist`); `./testing` is for tests only.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base` (starting and stopping local programs), `@molis-ai/molis-work-plugin-sdk`. Direction: it does not depend on the Agent Host, the Prologue SDK, the Host, Modules or plugins ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).

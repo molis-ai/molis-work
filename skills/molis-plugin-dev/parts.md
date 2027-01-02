@@ -23,7 +23,7 @@ export default toolPage(manifest);
 It draws each action a person may call (`audiences` has `user`) from the Manifest: its title and description, a field for each input, a button and the answer. Write no code for it, declare well:
 
 - `title_text` on the action, on each input and on each property of `output_schema`, and choices as `oneOf` with `const` and `title_text`. These are the only words on the page.
-- `result_view` with `title_pointer` at the answer itself, such as `/sentence`, "5 km = 3.1 mi", in a property that says it whole in the reader's language, and `text_pointer` at a second line. The rest of the answer stands under it as rows, a list as a table. An action card in a conversation shows the same.
+- `result_view` with `title_pointer` at the answer itself, such as `/sentence`, "5 km = 3.1 mi", in a property that says it whole in the reader's language, and `text_pointer` at a second line. The rest of the answer stands under it as rows, a list as a table, in which an object inside a row has a column for each of its values ("Customer · Name"). So an object or a list inside a row needs its own `title_text` too. Point `truncated_pointer` at what says that a model's answer was cut short, and the page says so. An action card in a conversation shows the same.
 - A query without required input is read when the page opens, and again when it changed.
 
 Keep it for a tool that takes something and answers, and for one that only the assistant uses. Write a page of its own when the person works in the tool: things that stay there, are gone through, moved or compared.

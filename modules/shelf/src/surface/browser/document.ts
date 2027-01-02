@@ -1,11 +1,10 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SHELF_PLUGIN_ID } from "../../contract.js";
-import { admitFiles, copySelection, shelveClipboard, showAdmissionError } from "./admit.js";
+import { admitFiles, copySelection, shelveClipboard } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
-import { isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { showProblem, stopEdit, turnSlide } from "./preview.js";
+import { isConcealed, matchesPanelKey, renderBar, showHintFailure, stageBusy, type ShelfPage, type Snapshot, type SnapshotAnswer } from "./model.js";
+import { stopEdit, turnSlide } from "./preview.js";
 import { applySnapshot, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -38,7 +37,7 @@ async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
     const admitted = await post<SnapshotAnswer>(page, "/items", { text }, "text");
     applySnapshot(page, admitted.snapshot, admitted.item?.item_id);
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
+    showHintFailure(page, error);
   }
 }
 
@@ -65,17 +64,18 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
     if (page.clipSelection.size) {
       const ids = [...page.clipSelection];
       if (!await page.host.confirm({ title: uiText.text("shelf.rows.delete-clips", { count: ids.length }), tone: "danger", confirmLabel: uiText.text("shelf.rows.delete-entry") })) return;
-      let next = page.snapshot;
-      for (const id of ids) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot;
-      page.selClip = null;
-      page.clipSelection = new Set();
-      applySnapshot(page, next);
+      page.stickyHint = "";
+      let next: Snapshot | undefined;
+      // The ones already gone leave the list, also when a later one could not be deleted.
+      try { for (const id of ids) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot; }
+      finally { if (next) applySnapshot(page, next); }
     } else if (page.selected) {
       if (stageBusy(page)) return;
+      page.stickyHint = "";
       applySnapshot(page, (await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/hide")).snapshot);
     }
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
+    showHintFailure(page, error);
   }
 }
 
@@ -106,9 +106,7 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     try {
       await copySelection(page);
     } catch (error) {
-      if (!page.lifetime.alive) return;
-      if (!isAbort(error)) page.stickyHint = { error };
-      renderBar(page, page.lastBarKind);
+      showHintFailure(page, error);
     }
     return;
   }
@@ -117,7 +115,7 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     if (event.code === "KeyV" && event.metaKey) return;
     event.preventDefault();
     try { await shelveClipboard(page); }
-    catch (error) { showAdmissionError(page, error); }
+    catch (error) { showHintFailure(page, error); }
     return;
   }
   if (!matchesPanelKey(page, event, "delete")) return;
@@ -174,9 +172,7 @@ export function installPageEvents(page: ShelfPage): void {
       await load(page, id);
       if (lifetime.alive) renderBar(page, page.lastBarKind);
     } catch (error) {
-      if (!lifetime.alive) return;
-      if (!isAbort(error)) page.stickyHint = { error };
-      renderBar(page, page.lastBarKind);
+      showHintFailure(page, error);
     }
   });
   lifetime.listen(window, "molis:shelf-notice", (event) => {
@@ -202,9 +198,7 @@ export function installPageEvents(page: ShelfPage): void {
     try {
       await load(page, landed);
     } catch (error) {
-      if (!lifetime.alive) return;
-      if (!isAbort(error)) page.stickyHint = { error };
-      renderBar(page, page.lastBarKind);
+      showHintFailure(page, error);
     }
   });
 }

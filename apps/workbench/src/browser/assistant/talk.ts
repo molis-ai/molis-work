@@ -93,6 +93,29 @@ export function createTalk({ island, panel, workspace, session, signal, starters
     const mine = moving;
     void Promise.allSettled(mine.map(animation => animation.finished)).then(() => { if (moving === mine) { moving = []; fit(); } });
   };
+  /** The ground the conversation is read on as it is seen now: the floating sheet, or the page it fills. */
+  const seeGround = () => ({ box: (on ? panel : main).getBoundingClientRect(), page: on, corner: on ? "0px" : getComputedStyle(main).borderTopLeftRadius });
+  let carried: Animation[] = [];
+  /**
+   * The sheet becomes the page, and the page the sheet again. Its ground goes from where it was seen to where it stands now as
+   * one surface, while the words are already in their place: growing, it thins into the page; coming back, it gathers into
+   * the sheet, and the sheet shows on it. Only a stand-in moves, so nothing that is read is laid out twice.
+   */
+  const carryGround = (seen: ReturnType<typeof seeGround>) => {
+    for (const animation of carried) animation.cancel();
+    carried = [];
+    const next = seeGround();
+    if (seen.page === next.page || panel.hidden || !panel.animate || isCraftStill() || seen.box.width < 1 || next.box.width < 1) return;
+    const sheet = el("span", "talk-ground"); sheet.setAttribute("aria-hidden", "true");
+    const at = ({ box, page, corner }: typeof seen) => ({ left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: corner, opacity: page ? 0 : 1 });
+    island.insertBefore(sheet, panel);
+    const duration = motionDuration("--dur-arrive", 420);
+    const ground = sheet.animate([at(seen), at(next)], { duration, easing: motionCurve(), fill: "both" });
+    // The words come in on their new ground: at once over the page, and on the sheet once it has gathered.
+    const words = panel.animate(next.page ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0, offset: .45 }, { opacity: 1 }], { duration: next.page ? motionDuration() : duration, easing: "linear" });
+    carried = [ground, words];
+    void ground.finished.catch(() => undefined).then(() => sheet.remove());
+  };
   const paintOffers = () => {
     const rows = start && !shownProblem && !input.value ? starters.startersFor().slice(0, 3) : [];
     const signature = JSON.stringify(rows);
@@ -167,5 +190,5 @@ export function createTalk({ island, panel, workspace, session, signal, starters
   input.addEventListener("input", () => { if (start) paintOffers(); }, { signal });
   window.addEventListener("resize", fit, { passive: true, signal });
   signal.addEventListener("abort", () => { watcher.disconnect(); rows.disconnect(); sending.disconnect(); document.body.removeAttribute("data-assistant-attention"); }, { once: true });
-  return { set, paint: () => paint(), move, problem, fit, get start() { return start; } };
+  return { set, paint: () => paint(), move, seeGround, carryGround, problem, fit, get start() { return start; } };
 }

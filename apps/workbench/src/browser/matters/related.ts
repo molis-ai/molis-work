@@ -1,8 +1,31 @@
+import type { ActionSubject, PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { escapeHtml as e, icon, renderButton, renderSkeleton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MainlineContentEntryView } from "../mainline-ui.js";
 import { toggleMatterFolder } from "../matter-folders.js";
 import { itemName, matterThings, placeName, subjectId } from "./model.js";
 import type { MattersHost } from "./ports.js";
+
+/** Only this write's receipt can say whether the link was new. */
+export async function changeMatterContents(host: MattersHost, subject: ActionSubject, to: { item_id: string; remove?: boolean } | { name: string }) {
+  try {
+    const made = "name" in to, remove = !made && to.remove;
+    const result = await host.call<PlacementRelationResult & Pick<MainlineResult, "undo">>(
+      made ? "/api/mainline/holds/create" : remove ? "/api/mainline/holds/release" : "/api/mainline/holds/bind",
+      made ? { subject, name: to.name } : { subject, target: { kind: "work_item", id: to.item_id } });
+    const target = made ? result.targets[0]! : { kind: "work_item", id: to.item_id };
+    await host.view.refresh();
+    const name = itemName(host.view.read(), target.id);
+    if (!result.undo?.length) {
+      if (!remove) host.toast(t.text("workbench.discussion.in-matter", { name }));
+      return;
+    }
+    host.undoable(remove ? t.text("workbench.mainline.taken-out-toast") : t.text("workbench.discussion.put-in-named", { name }), () => {
+      void host.call(made ? "/api/mainline/items/remove" : remove ? "/api/mainline/holds/bind" : "/api/mainline/holds/release",
+        made ? { item_id: target.id } : { subject, target }).then(() => host.view.refresh(), error => host.toast(error, true));
+    });
+  } catch (error) { host.toast(error, true); }
+}
 
 type Suggestion = MainlineContentEntryView & { readonly reason: "material" | "updated" };
 interface Contents { entries: MainlineContentEntryView[]; suggestions?: Suggestion[] }
@@ -137,15 +160,8 @@ export function createMatterContents(host: MattersHost) {
     if (id && !pinned) leave = window.setTimeout(() => { if (!panel.matches(":hover,:focus-within")) close(); }, 360);
   };
   const changeLink = async (entry: MainlineContentEntryView, button: HTMLButtonElement, remove: boolean) => {
-    const link = { subject: entry.subject, target: { kind: "work_item", id } };
     button.disabled = true;
-    try {
-      await host.call(remove ? "/api/mainline/holds/release" : "/api/mainline/holds/bind", link);
-      await host.view.refresh();
-      host.undoable(t.text(remove ? "workbench.mainline.taken-out-toast" : "workbench.mainline.put-in-toast"), () => {
-        void host.call(remove ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", link).then(() => host.view.refresh(), error => host.toast(error, true));
-      });
-    } catch (error) { host.toast(error, true); }
+    try { await changeMatterContents(host, entry.subject, { item_id: id, remove }); }
     finally { button.disabled = false; }
   };
   panel.addEventListener("pointerenter", cancel);

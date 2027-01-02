@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { sqliteErrorName } from "@molis-ai/molis-work-storage";
@@ -58,8 +59,16 @@ const debugging = (area: string): boolean => {
   return listed.includes("*") || listed.includes(area);
 };
 
+const bare = new AsyncLocalStorage<true>();
+/**
+ * Runs `work` on a copy of what the person keeps (S-studio-sandbox-contained): a line written in it names its area and its event and nothing
+ * else. What the code there throws it throws with what it read, and an error's name or code, or an id, has a key's shape all the same.
+ */
+export const withBareLog = <T>(work: () => T): T => bare.run(true, work);
+
 function write(level: HostLogLevel, area: string, event: string, error?: unknown, fields?: Record<string, unknown>): void {
   if (level === "debug" && !debugging(area)) return;
+  if (bare.getStore()) error = fields = undefined;
   const callId = currentCallId();
   const kept = fields ? Object.fromEntries(Object.entries(fields).filter(([name]) => KEY.test(name)).map(([name, value]) => [name, keyed(value)])) : {};
   // A name that is not a stable key is a mistake at the call site; the line is still written, never thrown from a catch.

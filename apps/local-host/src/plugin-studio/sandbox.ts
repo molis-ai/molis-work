@@ -15,7 +15,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, isPluginRaised, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isDifference, isNote, mayNotStart, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, isNote, mayNotStart, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSpace, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
@@ -30,10 +30,12 @@ import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
+import { onSpacesChanged } from "../team-project-scope.js";
 import { reachesComputer, rehearseOn, startOn, type StartOnCopy, wantedMore } from "./rehearsal.js";
-import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
+import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
+import { mayOpen, nameOf, type OpenSpace, openSpaces, SpaceCopy } from "./space-copy.js";
 
 /**
  * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio/sandbox.ts`). It is inside the
@@ -109,6 +111,8 @@ export interface StudioSandboxPreviewHandle {
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null>;
   /** What the last try of the draft's build in the installed one's place told, as the person may read it; null when there is none. */
   readRehearsal(buildUuid: string): StudioRehearsalView | null;
+  /** What the installed version was found to say otherwise from one time to the next on the copy of this space (`RehearsedSpace.otherwise`). */
+  saidOtherwise(buildUuid: string, partitionId: string): ReadonlySet<string>;
   /** Shows that build on a copy of one of the spaces, made for it: only the person's own page asks for it (`copy-http.ts`). */
   lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null>;
   /** The projects, by name, that have a plugin on trial again once it is kept and hold something of it that it does not start on: for the sheet that asks the person whether to keep it. */
@@ -122,12 +126,12 @@ interface DraftQueue { tail: Promise<unknown> }
 /** A try under way and how many wait for it. */
 interface Rehearsing { readonly versions: string; readonly stand: string; readonly control: AbortController; readonly tried: Promise<StudioRehearsalView>; waiting: number }
 /** What the last try of a draft told, until it is tried again. */
-interface Rehearsed { readonly draft: SandboxDraftRef; readonly versions: string; readonly view: StudioRehearsalView }
+interface Rehearsed { readonly draft: SandboxDraftRef; readonly versions: string; readonly view: StudioRehearsalView; readonly otherwise: ReadonlyMap<string, ReadonlySet<string>> }
 
 interface Running {
   /** Which sandbox this is (`sandboxKey`); of one on a copy, the draft and the space. */
   readonly key: string;
-  /** It runs on a copy of the person's data: no action knows of it, and only their own page is given its address. */
+  /** It runs on a copy of the person's data: no action but those of a copy of a space (`trySpace`) knows of it, and only their own page is given its address. */
   readonly copy?: true;
   readonly buildUuid: string;
   readonly instanceId: string;
@@ -144,7 +148,7 @@ interface Running {
   plugin?: SandboxPlugin;
   /** The plugins it works with, each in this sandbox's own project of the room; and how that project is left. */
   beside: readonly RoomPlugin[];
-  leaveRoom?: () => void;
+  leaveRoom?: () => void | Promise<void>;
   readonly followers: Set<(frame: ShellEventFrame) => void>;
   readonly ended: AbortController;
   /** The preview page whose call is under way; one draft's calls run one at a time. */
@@ -153,6 +157,24 @@ interface Running {
   observed?: (action: string) => void;
   active: boolean;
 }
+
+/** The one line on which a copy of a space is made, used and gone. */
+const SPACE = "space";
+/** The copy of one of the person's spaces that stands for them to try a draft on, or is being made (`space-copy.ts`). `work`: what is being done to it now. */
+interface SpaceHeld {
+  readonly buildUuid: string;
+  readonly space: OpenSpace;
+  readonly copy: SpaceCopy;
+  /** Ends whatever is being done to it, once it is to go. */
+  readonly control: AbortController;
+  running: Running;
+  /** Each takes one of the plugins beside the draft out of its reach again. */
+  readonly offered: (() => void)[];
+  work: Promise<void>;
+}
+/** What is said where a copy of a space, or the draft's build on it, came no further than this. */
+const SPACE_STEPS = { copy: "workbench.plugin-studio.error.copy-failed", stage: "workbench.plugin-studio.error.stage-failed", start: "workbench.plugin-studio.error.start-failed" } as const;
+type SpaceStep = keyof typeof SPACE_STEPS;
 
 /** Tell the open previews what went stale, in the frame an installed page's shell gets. */
 function announceChange(running: Running, plugin_uuid: string, { topics, subjects, revision }: InvalidateTarget): void {
@@ -257,7 +279,7 @@ function discardSandboxDirs({ code, data }: Pick<Running, "code" | "data">): voi
 async function stopRunningSandbox(running: Running): Promise<void> {
   running.active = false;
   running.ended.abort();
-  try { await running.space.close(); } finally { running.leaveRoom?.(); }
+  try { await running.space.close(); } finally { await running.leaveRoom?.(); }
 }
 
 function parseDraftBuildManifest(draft: SandboxDraftRef): { ok: true; manifest: PluginManifest; version: string } | { ok: false; report: StudioSandboxReport } {
@@ -285,6 +307,8 @@ function parseDraftBuildManifest(draft: SandboxDraftRef): { ok: true; manifest: 
   if (manifest.plugin_uuid !== draft.plugin_uuid) return failed(problemOf("plugin-uuid-changed", "workbench.plugin-studio.error.wrong-draft", draft.locale));
   return { ok: true, manifest, version: String(result.version) };
 }
+
+type ParsedBuild = Extract<ReturnType<typeof parseDraftBuildManifest>, { readonly ok: true }>;
 
 function stageDraftDefinition(draftBuild: string, code: string, manifest: PluginManifest, ports: CodeDefinitionPorts): { definition: PluginDefinition; files: SandboxPageFiles } {
   stageStudioBuild(draftBuild, code);
@@ -346,6 +370,8 @@ const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSc
 /** `from`: the draft's page, which reaches what its plugin may; whoever tests the draft may also call a plugin beside it, to give it something to work with. */
 async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, from: "page" | "tester", signal?: AbortSignal): Promise<StudioSandboxCall> {
   const { space } = running, draft = running.plugin!, asked = call.provider_id ?? draft.context.provider_id;
+  // What a call asked for elsewhere, of a model above all, is called off as the sandbox goes.
+  const until = signal ? AbortSignal.any([signal, running.ended.signal]) : running.ended.signal;
   const owner = asked === draft.context.provider_id ? draft.definition : undefined, manifest = owner?.manifest ?? running.beside.find(plugin => plugin.manifest.plugin_uuid === asked && plugin.problem === undefined)?.manifest;
   const refused = (code: string, key: string, error?: unknown, owner?: PluginDefinition, by: Pick<StudioSandboxProblem, "refused_by" | "fields"> = {}): StudioSandboxCall => ({ ok: false, error: { ...problemOf(code, key, locale, error, owner, owner && running.code), ...by }, invalidated: [], ...keptOf() });
   const keptOf = () => { const kept = space.kept(locale); return kept.length ? { kept } : {}; };
@@ -359,7 +385,7 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   const observed = from === "page" && owner ? running.observed : undefined;
   running.page = call.page;
   try {
-    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, signal) : space.call(manifest, { capability_id: call.capability_id, input }, locale, signal), signal);
+    const output = await raced(from === "page" ? space.pageCall(draft, { ...call, provider_id: asked, input }, locale, until) : space.call(manifest, { capability_id: call.capability_id, input }, locale, until), until);
     if (running.active && observed && running.observed === observed) observed(call.capability_id);
     const settled = settledInvalidation(manifest, call.capability_id, input, output);
     if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
@@ -399,10 +425,17 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #told = new Map<string, Rehearsed>();
   /** What looks where a plugin would not start, each until it has let go of its copies. */
   readonly #shutOuts = new Map<AbortController, Promise<void>>();
+  #space: SpaceHeld | undefined;
+  /** Who still waits for a copy of a space that has not been begun: leaving or deleting the draft takes it out. */
+  readonly #asked = new Set<{ readonly buildUuid: string; readonly partitionId: string }>();
+  /** The copies of spaces that are on their way out. */
+  #leaving: Promise<void> = Promise.resolve();
+  readonly #stopLooking: () => void;
   #held = 0;
   readonly #stopping = new Set<Promise<void>>();
   readonly #queues = new Map<string, DraftQueue>();
   #closed = false;
+  #closing: Promise<void> | undefined;
 
   constructor(home: string, private readonly options: StudioSandboxOptions) {
     this.#home = realpathSync(home);
@@ -410,6 +443,7 @@ class StudioSandbox implements StudioSandboxPort {
     this.#tempParent = realpathSync(options.dataRoot ?? tmpdir());
     this.#prefix = `${DATA_PREFIX}${homeKey(this.#home)}-`;
     this.#room = new SandboxRoom(pluginHomeFor(this.#home), () => this.#data());
+    this.#stopLooking = onSpacesChanged(this.#home, () => { this.#spaceOpen(); });
   }
 
   #data(): string {
@@ -487,7 +521,7 @@ class StudioSandbox implements StudioSandboxPort {
     if (!installed) return { ok: false, alike: false, problems: [problemOf("not-installed", "common.error.not-found", draft.locale)], spaces: [] };
     if (!parsed.ok) return { ok: false, alike: false, problems: parsed.report.problems, spaces: [] };
     const versions = `${parsed.version} ${installed.digest}`;
-    // Kept while one is under way, it runs where it was held back (`spacesKept`).
+    // Kept while one is under way, it runs where it was held back (`spacesCopied`).
     const stand = `${Boolean(homeInstallationDirectory(this.#home).get(draft.plugin_uuid)?.record?.trial)} ${draft.tables?.stand ?? ""}`;
     let going: Rehearsing | undefined;
     while (!going) {
@@ -519,12 +553,14 @@ class StudioSandbox implements StudioSandboxPort {
     const ports = this.#onCopies, letGo = this.#holdCopies();
     try {
       const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports);
-      const spaces: StudioRehearsalView["spaces"][number][] = [];
-      for (const [index, space] of spacesKept(this.#home, plugin).entries()) {
+      const spaces: StudioRehearsalView["spaces"][number][] = [], otherwise = new Map<string, ReadonlySet<string>>();
+      for (const [index, space] of spacesCopied(this.#home, plugin).entries()) {
         const into = folder(), told = { place: index + 1, ...space };
         try {
           const copy = await copyPlugin(this.#home, plugin, space, into, signal);
-          spaces.push({ ...told, ...await rehearseOn(copy, { installed, next, install_id: plugin.install_id, buildUuid: build_uuid, locale, folder, discard, ...(draft.tables ? { tables: draft.tables } : {}), signal }) });
+          const { otherwise: unsteady, ...said } = await rehearseOn(copy, { installed, next, install_id: plugin.install_id, buildUuid: build_uuid, locale, folder, discard, ...(draft.tables ? { tables: draft.tables } : {}), signal });
+          if (unsteady) otherwise.set(space.partition_id, unsteady);
+          spaces.push({ ...told, ...said });
         } catch (error) {
           signal.throwIfAborted();
           // What the person's own library cannot be read for is so with either version.
@@ -532,12 +568,14 @@ class StudioSandbox implements StudioSandboxPort {
         } finally { discard(into); }
       }
       const view: StudioRehearsalView = { spaces };
-      this.#told.set(build_uuid, { draft, versions, view });
+      this.#told.set(build_uuid, { draft, versions, view, otherwise });
       return view;
     } finally { discardSandboxDirs(own); await letGo(); }
   }
 
   readRehearsal(buildUuid: string): StudioRehearsalView | null { return this.#told.get(buildUuid)?.view ?? null; }
+
+  saidOtherwise(buildUuid: string, partitionId: string): ReadonlySet<string> { return this.#told.get(buildUuid)?.otherwise.get(partitionId) ?? new Set(); }
 
   /** The build that was tried, on a copy made now of one of the spaces, for the person to use and look at. Null once another build stands there. */
   async lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null> {
@@ -581,7 +619,7 @@ class StudioSandbox implements StudioSandboxPort {
    */
   async shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]> {
     const release = installedCopy(this.#home, pluginUuid), plugin = { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }, names: string[] = [];
-    const spaces = !release || this.#closed ? [] : spacesKept(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
+    const spaces = !release || this.#closed ? [] : spacesCopied(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
     if (!release || !spaces.length) return names;
     const definition = codePackageDefinition(release, this.#onCopies);
     if (reachesComputer(definition.manifest)) return names;
@@ -618,9 +656,166 @@ class StudioSandbox implements StudioSandboxPort {
     } finally { await letGo(); }
   }
 
+  /** The spaces the person may pick, and in which of them each of the plugins the draft declares it works with is used. */
+  async spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]> {
+    const parsed = parseDraftBuildManifest(draft), beside = parsed.ok ? this.#declared(parsed.manifest).map(({ manifest }) => manifest) : [], own = parsed.ok ? [parsed.manifest] : [];
+    return (await openSpaces(this.#home, draft.locale, [...own, ...beside])).map(({ partition_id, name, uses }) => ({ space: partition_id, name, uses: beside.map(manifest => ({ name: nameOf(this.#home, manifest, draft.locale), used: uses.has(manifest.plugin_uuid) })),
+      ...(uses.has(draft.plugin_uuid) ? { has: true as const } : {}), ...(this.#space?.buildUuid === draft.build_uuid && this.#space.space.partition_id === partition_id ? { stands: true as const } : {}) }));
+  }
+
+  /** What is installed of the plugins the draft's Manifest declares it calls. A plan is no declaration: what the team only thought of gets nothing of the person's. */
+  #declared(manifest: PluginManifest): InstalledPackageRef[] {
+    return installedPackages(this.#home, new Set((manifest.requires ?? []).map(({ capability_id }) => capability_id))).filter(({ manifest: { plugin_uuid } }) => plugin_uuid !== manifest.plugin_uuid);
+  }
+
+  /**
+   * The draft's build on a copy of that space: the one that stands, with all that was tried on it, or a new one, for which another has to go. Whoever
+   * asks may leave: what is under way comes to its end, and goes like any copy that nobody looks at.
+   */
+  trySpace(draft: SandboxDraftRef, partitionId: string, again: boolean, signal?: AbortSignal): Promise<StudioSpacePreview> {
+    checkSandboxBuildUuid(draft.build_uuid);
+    const same = () => this.#space?.buildUuid === draft.build_uuid && this.#space.space.partition_id === partitionId, asked = { buildUuid: draft.build_uuid, partitionId };
+    // One stands at a time: what was asked for before it is not begun any more.
+    for (const other of this.#asked) if (other.buildUuid !== asked.buildUuid || other.partitionId !== partitionId) this.#asked.delete(other);
+    this.#asked.add(asked);
+    if (again || !same()) void this.#dropSpace();
+    return raced(this.#onQueue(SPACE, async () => {
+      if (!same()) await this.#dropSpace();
+      const parsed = parseDraftBuildManifest(draft);
+      if (!parsed.ok) return this.#spaceNot(draft, parsed.report.problems);
+      const packages = this.#declared(parsed.manifest), space = (await openSpaces(this.#home, draft.locale, packages.map(({ manifest }) => manifest))).find(one => one.partition_id === partitionId);
+      if (this.#closed || !this.#asked.has(asked)) throw stopped();
+      if (!space) { await this.#dropSpace(); throw new ActionError("actions.missing", "The person has no such space", { text_key: "common.error.not-found" }); }
+      const held = this.#space, work = held ? this.#renewSpace(held, draft, parsed, packages) : this.#makeSpace(draft, parsed, packages, space);
+      if (this.#space) this.#space.work = work.then(() => undefined, () => undefined);
+      return work;
+    }).finally(() => { this.#asked.delete(asked); }), signal);
+  }
+
+  /** `partitionId`: the draft's copy of that space alone; without it, whichever it has. */
+  async leaveSpace(buildUuid: string, partitionId?: string): Promise<void> {
+    const left = (build: string, space: string) => build === buildUuid && (partitionId === undefined || space === partitionId), held = this.#space;
+    for (const asked of this.#asked) if (left(asked.buildUuid, asked.partitionId)) this.#asked.delete(asked);
+    if (held && left(held.buildUuid, held.space.partition_id)) await this.#dropSpace();
+  }
+
+  /** From here on it is gone for whoever asks; its files and its processes go as soon as what runs on it has stopped. */
+  #dropSpace(): Promise<void> {
+    const held = this.#space;
+    if (!held) return this.#leaving;
+    this.#space = undefined;
+    held.control.abort(stopped());
+    held.running.active = false;
+    held.running.ended.abort();
+    const gone = held.work.then(() => this.#remove(held.running)).catch(() => hostLog.warn("plugin-studio", "space_copy_close_failed"));
+    return this.#leaving = Promise.all([this.#leaving, gone]).then(() => undefined);
+  }
+
+  /** The copy of a space goes as soon as the person may no longer open the space. */
+  #spaceOpen(): boolean {
+    if (!this.#space) return false;
+    if (mayOpen(this.#home, this.#space.space.partition_id)) return true;
+    void this.#dropSpace();
+    return false;
+  }
+
+  async #makeSpace(draft: SandboxDraftRef, { manifest, version }: ParsedBuild, packages: readonly InstalledPackageRef[], space: OpenSpace): Promise<StudioSpacePreview> {
+    const { build_uuid, plugin_uuid, locale } = draft, plugin = { plugin_uuid, install_id: installIdentity(draft) }, person = pluginHomeFor(this.#home);
+    try { SpaceCopy.assertFits(this.#home, space, plugin, packages.map(one => one.manifest), this.#tempParent); }
+    catch (error) { return this.#spaceFailed(draft, error, "copy"); }
+    const own = this.#folders(build_uuid);
+    let staged: ReturnType<typeof stageDraftDefinition>;
+    try { staged = stageDraftDefinition(draft.build, own.code, manifest, this.#onCopies); }
+    catch (error) { discardSandboxDirs(own); return this.#spaceFailed(draft, error, "stage"); }
+    const copy = new SpaceCopy(person, space, own.data), letGo = this.#holdCopies(), control = new AbortController(), { signal } = control;
+    const running: Running = { key: SPACE, copy: true, buildUuid: build_uuid, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest: stagedBuildDigest(draft.build), version, title: manifest.name || plugin_uuid, ...own, ...staged,
+      beside: [], followers: new Set(), ended: new AbortController(), active: true,
+      leaveRoom: async () => { await copy.close(); await letGo().catch(() => hostLog.warn("plugin-studio", "sandbox_copies_end_failed")); },
+      space: new SandboxSpace({ data: copy.home, buildUuid: build_uuid, home: person, copyOf: { partition_id: space.partition_id, install_id: plugin.install_id }, changed: (pluginUuid, target) => announceChange(held.running, pluginUuid, target) }) };
+    const held: SpaceHeld = { buildUuid: build_uuid, space, copy, control, running, offered: [], work: Promise.resolve() };
+    this.#space = held;
+    let step: SpaceStep = "copy";
+    try {
+      await copy.take(plugin, signal);
+      await this.#besideOn(held, packages);
+      // Gone from them while it was copied, it is nothing they may try on.
+      if (!this.#spaceOpen()) throw stopped();
+      step = "start";
+      running.plugin = await raced(running.space.start(staged.definition), signal);
+      // Where the plugin keeps nothing yet, it starts with the tables they handed over, as any sandbox of the draft does.
+      const placed = copy.empty ? await draft.tables?.place((capability_id, input) => invokeRunningSandbox(running, locale, { capability_id, input }, "tester", signal), signal) ?? [] : [];
+      if (!this.#spaceOpen()) throw stopped();
+      this.#unseen(running);
+      return this.#spacePreview(held, draft, placed);
+    } catch (error) {
+      if (this.#space === held) this.#space = undefined;
+      await this.#remove(running);
+      if (signal.aborted) throw stopped();
+      return this.#spaceFailed(draft, error, step, staged.definition, own.code);
+    }
+  }
+
+  /** The draft's build now on the copy that stands. One that does not start leaves it standing, and the one before it goes on there. */
+  async #renewSpace(held: SpaceHeld, draft: SandboxDraftRef, { manifest, version }: ParsedBuild, packages: readonly InstalledPackageRef[]): Promise<StudioSpacePreview> {
+    const { running, control: { signal } } = held, { space, definition, plugin: previous } = running, buildDigest = stagedBuildDigest(draft.build);
+    if (previous && running.buildDigest === buildDigest) return this.#spacePreview(held, draft);
+    const code = mkdtempSync(join(dirname(running.code), "s-")), discard = (folder: string) => rmSync(folder, { recursive: true, force: true });
+    let staged: ReturnType<typeof stageDraftDefinition>;
+    try { staged = stageDraftDefinition(draft.build, code, manifest, this.#onCopies); }
+    catch (error) { discard(code); return this.#spaceFailed(draft, error, "stage"); }
+    let step: SpaceStep = "copy";
+    try {
+      await this.#besideOn(held, packages);
+      step = "start";
+      delete running.plugin;
+      const plugin = await raced(previous ? space.replace(previous, staged.definition) : space.start(staged.definition), signal);
+      signal.throwIfAborted();
+      held.running = { ...running, ...staged, code, instanceId: `${COPY_INSTANCE}${randomUUID()}`, buildDigest, version, title: manifest.name || draft.plugin_uuid, plugin, followers: new Set(), ended: new AbortController() };
+      running.active = false;
+      running.ended.abort();
+      discard(running.code);
+      this.#unseen(held.running);
+      return this.#spacePreview(held, draft);
+    } catch (error) {
+      if (!signal.aborted && !running.plugin) {
+        const back = await raced(space.start(definition), signal).catch(() => undefined);
+        if (back) running.plugin = back;
+      }
+      const failed = this.#spaceFailed(draft, error, step, staged.definition, code);
+      discard(code);
+      if (signal.aborted) throw stopped();
+      return failed;
+    }
+  }
+
+  /** Has the plugins the draft declares beside it, and those alone, each with what it keeps in the space where the space uses it. */
+  async #besideOn(held: SpaceHeld, packages: readonly InstalledPackageRef[]): Promise<void> {
+    const { copy, running } = held;
+    await copy.bring(packages, held.control.signal);
+    for (const withdraw of held.offered.splice(0)) withdraw();
+    for (const plugin of copy.beside) if (plugin.problem === undefined) held.offered.push(running.space.offer(plugin));
+    running.beside = copy.beside;
+  }
+
+  #spacePreview({ running, space, copy }: SpaceHeld, draft: SandboxDraftRef, placed: readonly StudioSandboxPlaced[] = []): StudioSpacePreview {
+    const { locale } = draft;
+    return { ...this.#previewOf(running, draft), space_name: space.name, ...(placed.length ? { placed } : {}), beside: copy.beside.map(({ manifest, problem }) => ({
+      name: nameOf(this.#home, manifest, locale), state: problem !== undefined ? "stopped" : space.uses.has(manifest.plugin_uuid) ? "brought" : "empty",
+      ...(problem === undefined ? {} : { problem: problemOf("start-failed", "workbench.plugin-studio.error.start-failed", locale, problem) }) })) };
+  }
+
+  /** Why there is none, or not with this build: at which step, and for the person's own page what was said there. */
+  #spaceFailed(draft: SandboxDraftRef, error: unknown, step: SpaceStep, owner?: PluginDefinition, staged?: string): StudioSpacePreview {
+    const { locale } = draft, short = error instanceof NoRoomForCopy ? error.short : undefined;
+    return this.#spaceNot(draft, [short !== undefined ? rehearsalProblem({ code: "no-room", count: short }, locale) : problemOf(`${step}-failed`, SPACE_STEPS[step], locale, error, step === "start" ? owner : undefined, staged)], short);
+  }
+  #spaceNot(draft: SandboxDraftRef, problems: readonly StudioSandboxProblem[], short?: number): StudioSpacePreview {
+    return { ...failedSandboxPreview(draft, problems), beside: [], ...(short === undefined ? {} : { short }), ...(this.#space ? { space_name: this.#space.space.name, stands: true } : {}) };
+  }
+
   /** A copy goes once nobody looks at it; a page that is loaded again is back before then. */
   #unseen(running: Running): void {
-    setTimeout(() => { if (running.active && !running.followers.size) void this.#remove(running).catch(error => hostLog.warn("plugin-studio", "sandbox_copy_close_failed", error)); }, COPY_UNSEEN_MS).unref();
+    setTimeout(() => { if (running.active && !running.followers.size) void (running === this.#space?.running ? this.#dropSpace() : this.#remove(running)).catch(error => hostLog.warn("plugin-studio", "sandbox_copy_close_failed", error)); }, COPY_UNSEEN_MS).unref();
   }
 
   async #dropCopies(buildUuid: string): Promise<void> {
@@ -640,13 +835,14 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** An address names a draft and one instance of it, whichever of the draft's sandboxes that runs in. */
   #instance(buildUuid: string, instanceId: string): Running | undefined {
-    return [...this.#running.values(), ...this.#copies.values()].find(running => running.buildUuid === buildUuid && running.instanceId === instanceId);
+    return [...this.#running.values(), ...this.#copies.values(), ...this.#space ? [this.#space.running] : []].find(running => running.buildUuid === buildUuid && running.instanceId === instanceId);
   }
 
   /** The running instance a preview address was signed for; a reset or a new start leaves none (C-09). */
   #previewed(buildUuid: string, instanceId: string | null, key: string | null): Running | null {
     if (!isUuid(buildUuid) || !instanceId || !key || !secretMatches(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
     const running = this.#instance(buildUuid, instanceId);
+    if (running && running === this.#space?.running && !this.#spaceOpen()) return null;
     return running?.active && running.plugin ? running : null;
   }
 
@@ -748,7 +944,7 @@ class StudioSandbox implements StudioSandboxPort {
     this.#told.delete(buildUuid);
     const going = this.#rehearsals.get(buildUuid);
     going?.control.abort(stopped());
-    await Promise.all([going?.tried.catch(() => undefined), this.#dropCopies(buildUuid)]);
+    await Promise.all([going?.tried.catch(() => undefined), this.#dropCopies(buildUuid), this.leaveSpace(buildUuid)]);
     const ofDraft = (key: string) => key === buildUuid || key.startsWith(`${buildUuid}/`);
     await Promise.all([...new Set([...this.#running.keys(), ...this.#queues.keys()])].filter(ofDraft).map(key => this.#drop(key)));
   }
@@ -768,12 +964,15 @@ class StudioSandbox implements StudioSandboxPort {
     discardSandboxDirs(running);
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> { return this.#closing ??= this.#close(); }
+
+  async #close(): Promise<void> {
     this.#closed = true;
     this.#queues.clear();
     this.#told.clear();
+    this.#stopLooking();
     for (const control of [...Array.from(this.#rehearsals.values(), one => one.control), ...this.#shutOuts.keys()]) control.abort(stopped());
-    await Promise.allSettled([...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...this.#shutOuts.values(), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
+    await Promise.allSettled([this.#dropSpace(), ...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...this.#shutOuts.values(), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
     await this.#room.close();
     this.clearLeftovers();
   }
@@ -896,10 +1095,9 @@ export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptio
 /** Returns the active sandbox preview handle for a Home (if a sandbox has been created), without mutating or creating one. */
 export const studioSandboxPreviewHandle = (home: string): StudioSandboxPreviewHandle | undefined => sandboxes.get(home);
 
-/** Stops the Home's sandboxes and removes what they left, as the Host closes. */
+/** Stops the Home's sandboxes and removes what they left, as the Host closes. Until that is done none is made anew, and whoever asks again waits for it too. */
 export async function closePluginStudioSandbox(home: string): Promise<void> {
   const sandbox = sandboxes.get(home);
   if (!sandbox) return;
-  sandboxes.drop(home, sandbox);
-  await sandbox.close();
+  try { await sandbox.close(); } finally { sandboxes.drop(home, sandbox); }
 }

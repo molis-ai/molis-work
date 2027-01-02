@@ -1239,10 +1239,15 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
   assert.deepEqual(await drafts("[data-discussion-form]"), ["Doors open | " + from]);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "", "S-13: never in the person's own words");
-  await page.wait("document.querySelector('.placement-toast button')");
-  await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
-  await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
-  assert.equal(await count(), 0, "put there and taken back, nothing was sent");
+  const undoExcerpt = async () => {
+    // The excerpt can paint before its Undo action. Even an error toast has a close button.
+    const undo = "[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo'))";
+    await page.wait(`${undo}?.checkVisibility()`);
+    await page.evaluate(`${undo}.click()`);
+    await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
+    assert.equal(await count(), 0, "put there and taken back, nothing was sent");
+  };
+  await undoExcerpt();
 
   // The same reference can be made and undone with the keyboard alone.
   await preview();
@@ -1258,9 +1263,7 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt')?.checkVisibility()`);
   assert.deepEqual(await drafts("[data-discussion-form]"), ["Doors open | " + from]);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "");
-  await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
-  await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
-  assert.equal(await count(), 0);
+  await undoExcerpt();
 
   // Its words can go without any of the person's own. Let go of once, what is still selected has no bar any more: it is selected again.
   const carried = "[data-discussion-form]";

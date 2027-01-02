@@ -12,7 +12,7 @@ type SketchShape =
   | { readonly kind: "text"; readonly box: Box; readonly clip: Box; readonly text: string; readonly font: string; readonly color: string }
   /** Runs of points, x and y in turn. */
   | { readonly kind: "line"; readonly runs: readonly (readonly number[])[]; readonly clip: Box; readonly fill: string; readonly stroke: string; readonly line: number };
-export interface SketchPart { readonly box: Box; readonly name: string; readonly path: string; readonly words: string }
+export interface SketchPart { readonly box: Box; readonly name: string; readonly path: string; readonly words: string; readonly element: string }
 
 export const SKETCH_REQUEST = "molis-work:sketch";
 const MOST = { shapes: 6000, parts: 2000, name: 40, words: 400, path: 400, runs: 200, points: 480 };
@@ -71,7 +71,7 @@ const fieldText = (field: Element): string => field instanceof HTMLSelectElement
   : field instanceof HTMLInputElement ? /^(?:password|checkbox|radio|range|color|file|hidden)$/u.test(field.type) ? "" : field.value || field.placeholder : "";
 
 function sketchPage(): PageSketch {
-  const shapes: SketchShape[] = [], parts: { box: Box; name: string; path: string; words: string }[] = [], page: Box = [0, 0, innerWidth, innerHeight];
+  const shapes: SketchShape[] = [], parts: { box: Box; name: string; path: string; words: string; element: string }[] = [], page: Box = [0, 0, innerWidth, innerHeight];
   /** Over everything else, and drawn after it: only what is in the last of these can be pressed. */
   const raised: Element[] = [];
   /** Draws what is there and answers the words in it. */
@@ -87,7 +87,7 @@ function sketchPage(): PageSketch {
     const fill = clear(style.backgroundColor) ? "" : style.backgroundColor, stroke = line ? style.borderTopColor : media ? style.color : "";
     const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, written = media ? plain(element.getAttribute("alt")) : fieldText(element);
     const part = element !== document.body && !element.matches("[data-ui-client-root]") && parts.length < MOST.parts && seen[2] >= SMALLEST && seen[3] >= SMALLEST
-      && (style.display !== "inline" || element.matches("a,button,input,label")) && !element.closest("svg svg, svg *") ? { box: seen, name: "", path: pathOf(element), words: "" } : null;
+      && (style.display !== "inline" || element.matches("a,button,input,label")) && !element.closest("svg svg, svg *") ? { box: seen, name: "", path: pathOf(element), words: "", element: element.localName } : null;
     if (shows(seen)) {
       if (fill || stroke) shapes.push({ kind: "box", box, clip: within, radius: parseFloat(style.borderTopLeftRadius) || 0, fill, stroke, line: line || 1 });
       if (part) parts.push(part);

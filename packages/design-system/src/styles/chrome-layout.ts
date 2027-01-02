@@ -318,6 +318,18 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }
   ${DOCK} > ${ROWS}[data-leaving] { position: absolute; pointer-events: none; }
+  /* Where only the place the words go to stands over the editor, the next steps share its line: they begin where its tag ends
+     instead of taking a line of their own above it. A finger keeps its own taller line, and so does a page that cannot anchor. */
+  @supports (anchor-name: --x) {
+    @media (width > 600px) and (pointer: fine) {
+      ${DOCK} { anchor-scope: --composer-to; }
+      ${DOCK} ${IN} > .mw-composer__context > .mw-composer__to:only-child { anchor-name: --composer-to; }
+      ${DOCK}:has(> .assistant-composer > .mw-composer > .mw-composer__context > .mw-composer__to:only-child) > .assistant-next-row:not([hidden]) {
+        position: absolute; z-index: 1; top: anchor(--composer-to top); right: 0; left: calc(anchor(--composer-to right) + 8px); height: anchor-size(--composer-to height);
+        display: flex; align-items: center; padding: 0 12px 0 0;
+      }
+    }
+  }
   ${NEXT} .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; }
   @media not (forced-colors:active) { ${NEXT} .mw-ix-steps { scrollbar-width: none; } }
   ${NEXT} .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
@@ -405,6 +417,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* It waits while the line above says how the last recording is doing. */
   ${IN}:has(.mw-voice--line) > .mw-composer__box [data-composer-voice] { display: none; }
   ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right: 0; left: auto; }
+  ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) .mw-menu { transform-origin: bottom right; }
   ${BOX} > .mw-voice--line { padding: 2px 8px 4px; }
   ${BOX}[data-dictating] {
     > .mw-voice--row { grid-area: 7 / 2 / 8 / -1; min-height: var(--capsule-h); padding-inline: 12px 4px; }

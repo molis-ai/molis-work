@@ -94,7 +94,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
         readContract: goalId => app.goalQueries.readGoalContract(project.project_id, goalId),
         deliverables: {
           ledger: { query: { get: () => null, list: () => [], history: () => [] }, commands: { put: () => { throw new Error("unused"); }, remove: () => null } },
-          read: fn => fn(), write: async (_c, fn) => fn(), invalidate: () => {},
+          read: fn => fn(), write: async (_c, fn) => fn(), invalidate: () => {}, changed: () => undefined,
           readArtifact: async () => null, pin: async () => { throw new Error("unused"); }, pinnableKinds: async () => [],
         },
         materials: { readMaterial: async () => { throw new Error("unused"); }, pinned: async () => { throw new Error("unused"); } },

@@ -136,6 +136,7 @@
     "observation.cleanup.apply",
     "observation.preferences.write",
     "plugin_builder.drafts.delete",
+    "plugins.installed.earlier.clear",
     "plugins.installed.uninstall",
     "projects.delete",
     "sessions.control.message.check",

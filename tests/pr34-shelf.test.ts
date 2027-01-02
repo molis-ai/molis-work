@@ -465,7 +465,9 @@ function makeShelfFixture() {
   readErr.setAttribute("data-shelf-read-error", "");
   readErr.hidden = true;
   bench.append(directory, note);
-  directory.append(readErr, stageWorkspace);
+  const list = doc.createElement("div");
+  list.className = "shelf-side-scroll";
+  directory.append(readErr, list, stageWorkspace);
   stageWorkspace.append(stage);
   stage.append(preview, bar, hint, choiceWrap, extra);
   doc.body.append(bench);
@@ -586,11 +588,13 @@ function makeShelfFixture() {
     dragSlot: "",
     dragOrder: null,
   };
-  return { doc, page, directory, bench, stageWorkspace, preview, bar, hint, seg, lifetime, abort };
+  /** The reason stands over the list, and nothing was opened to say it. */
+  const saidOverList = () => !hint.hidden && hint.parentElement === directory && stageWorkspace.hidden;
+  return { doc, page, directory, bench, stageWorkspace, preview, bar, hint, seg, lifetime, abort, saidOverList };
 }
 
 test("P1-39 directory paste-clip and sample surface failures via molisWorkRequest.show instead of swallowing", async () => {
-  const { page, directory, stageWorkspace, hint, lifetime } = makeShelfFixture();
+  const { page, directory, lifetime, saidOverList } = makeShelfFixture();
   const sampleError = Object.assign(new Error("sample boom"), { code: "shelf.failed" });
   const pasteError = Object.assign(new Error("clipboard denied"), { code: "shelf.denied" });
   const { realm, shown } = makeRealm(directory.closest("body") as unknown as FakeDocument ?? new FakeDocument(), async (url) => {
@@ -610,10 +614,9 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   directory.append(pasteBtn);
   page.host.pickMaterialText = async () => { throw pasteError; };
   await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
-  assert.equal(stageWorkspace.hidden, false, "stage expands so the paste failure is visible even when collapsed");
+  assert.ok(saidOverList(), "the paste failure is visible while the stage is folded");
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, pasteError);
-  assert.equal(hint.hidden, false);
 
   shown.length = 0;
   const sampleBtn = doc.createElement("button");
@@ -635,7 +638,7 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
 });
 
 test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort", async () => {
-  const { doc, page, stageWorkspace } = makeShelfFixture();
+  const { doc, page, saidOverList } = makeShelfFixture();
   const pasteError = new Error("paste failed");
   const { realm, shown } = makeRealm(doc, async () => { throw pasteError; });
   const { installDocument } = await loadShelfModule<{ installDocument(p: typeof page): void }>("document", realm);
@@ -645,7 +648,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
   const event = new FakeEvent("keydown", { code: "KeyV", ctrlKey: true, key: "v" });
   await doc.dispatch(event);
   assert.equal(event.defaultPrevented, true);
-  assert.equal(stageWorkspace.hidden, false);
+  assert.ok(saidOverList());
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, pasteError);
 
@@ -656,7 +659,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
 });
 
 test("P1-39 empty list sample and inline use-material actions surface failures via molisWorkRequest.show without unhandled rejections", async () => {
-  const { doc, page, hint, stageWorkspace } = makeShelfFixture();
+  const { doc, page, hint, saidOverList } = makeShelfFixture();
   const sampleError = new Error("sample write failed");
   const useError = new Error("use-material failed");
   const { realm, shown } = makeRealm(doc, async (url) => {
@@ -672,7 +675,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
   installDirectory(page);
   page.directory.append(sampleBtn);
   await page.directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
-  assert.equal(stageWorkspace.hidden, false);
+  assert.ok(saidOverList());
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);
 
@@ -689,11 +692,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
 
 test("the redaction confirmation updates the visible scope for the default and each keyboard choice", async () => {
   const button = SHELF_BUTTONS.find(row => row.recipe === "redact")!;
-  for (const [locale, all, ids, contact] of [
-    ["zh", "敏感姓名、电话、邮箱、密钥等机密信息和金额", "金额、证件号、账号", "电话、邮箱和通信地址"],
-    ["en", "sensitive names, phone numbers, email addresses, secrets and amounts of money", "ID numbers, account numbers", "phone numbers, email addresses and postal addresses"],
-    ["ja", "機密扱いの氏名、電話番号、メールアドレス、秘密情報、金額", "金額、身分証番号、口座番号", "電話番号、メールアドレス、住所"],
-  ] as const) {
+  for (const locale of ["zh", "en", "ja"] as const) {
     const { doc, page, seg } = makeShelfFixture();
     const scope = doc.createElement("span");
     scope.setAttribute("data-shelf-choice-hint", "");
@@ -703,18 +702,22 @@ test("the redaction confirmation updates the visible scope for the default and e
     page.pending = { recipe: "redact", option: button.default_choice, shortcut: null };
     const { realm } = makeRealm(doc, async () => ({}));
     const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale), shippedPagePack("shelf", locale)]);
+    const all = text("shelf.recipe.redact.scope.all");
+    const ids = text("shelf.recipe.redact.scope.ids");
+    const contact = text("shelf.recipe.redact.scope.contact");
+    assert.equal(new Set([all, ids, contact]).size, 3, `${locale}: each redaction choice has distinct scope copy`);
     Object.assign(realm, { t: Object.assign(text, { text }) });
     const { fillConfirm } = await loadShelfModule<{ fillConfirm(p: typeof page): void }>("confirm", realm);
     fillConfirm(page);
     const radios = seg.querySelectorAll('button[role="radio"][data-shelf-choice-id]');
     assert.equal(page.pending.option, "all");
-    assert.ok(scope.textContent.includes(all), scope.textContent);
+    assert.equal(scope.textContent, all);
     await radios[2]!.dispatch(new FakeEvent("keydown", { key: "ArrowLeft" }));
     assert.equal(page.pending.option, "ids");
-    assert.ok(scope.textContent.includes(ids), scope.textContent);
+    assert.equal(scope.textContent, ids);
     await radios[1]!.dispatch(new FakeEvent("keydown", { key: "Home" }));
     assert.equal(page.pending.option, "contact");
-    assert.ok(scope.textContent.includes(contact), scope.textContent);
+    assert.equal(scope.textContent, contact);
   }
 });
 

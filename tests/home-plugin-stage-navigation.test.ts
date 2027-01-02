@@ -205,7 +205,6 @@ test("RAC-2624 a package that was uninstalled leaves the tool bar and has no pag
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID));
   await h.control(PACKAGE_PLUGIN_ID, "uninstall");
   assert.equal(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), undefined);
-  assert.equal(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), undefined);
   assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 404);
 });
 

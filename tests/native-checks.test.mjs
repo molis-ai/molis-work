@@ -13,7 +13,6 @@ import { buildIfStale } from "../apps/local-host/native/build-if-stale.mjs";
 // the shell plumbing (which files are handed over, the severity flag, a failing exit) is also tested against a stub
 // shellcheck, so it is covered where the real one is missing. Plain node:test, no tsx: the macOS job installs nothing.
 const script = fileURLToPath(new URL("../scripts/gates/native-checks.mjs", import.meta.url));
-const scratchDirs = [];
 const scratchRoot = mkdtempSync(path.join(tmpdir(), "molis-native-checks-"));
 after(() => { rmSync(scratchRoot, { recursive: true, force: true }); });
 
@@ -24,7 +23,6 @@ const haveShellcheck = have("shellcheck", ["--version"]);
 
 const repoWith = (files) => {
   const dir = mkdtempSync(path.join(scratchRoot, "repo-"));
-  scratchDirs.push(dir);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });

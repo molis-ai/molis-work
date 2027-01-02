@@ -9,6 +9,7 @@ const TALK_EDITOR = `  /* The same editor with ＋ at its start. The new convers
       grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
       & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
       & .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right:auto; left:0 }
+    & .mw-composer__start .mw-compose__menu:has([data-composer-control]) .mw-menu { transform-origin:bottom left }
       & .mw-composer__to { grid-area:7/3 }
       & .mw-composer__more { grid-area:7/6 }
       & .mw-composer__end { grid-area:7/7/8/-1; margin-left:var(--capsule-gap) }
@@ -125,7 +126,7 @@ html body.immersive-workbench[data-assistant-max] {
 
   & [data-assistant-island] .assistant-panel[data-max] {
     position:fixed; inset:var(--conversation-top) 0 var(--talk-foot) var(--talk-left);
-    width:auto; height:auto; min-height:0; max-height:none; animation:none;
+    width:auto; height:auto; min-height:0; max-height:none; transition:none;
     & .assistant-body { min-width:0; grid-template:minmax(0,1fr) / minmax(0,1fr) var(--talk-right); gap:0 }
     & .assistant-main { border-radius:0; background:none; box-shadow:none; padding-inline:var(--talk-l) var(--talk-r) }
     & .assistant-head { height:55px; padding-inline:0 }
@@ -141,6 +142,12 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-msg--user { max-width:86%; margin-bottom:4px; padding:11px 16px; line-height:1.68 }
     & .assistant-msg--assistant { position:relative; max-width:100% }
     & .assistant-rich p { margin-bottom:12px }
+    /* The page's words are larger, and so is what stands over and beside them: a part begins a full line apart. */
+    & .assistant-rich :is(h3,h4,h5) { margin:24px 0 8px }
+    & .assistant-rich h3 { font-size:calc(1em + 4px) }
+    & .assistant-rich h4 { font-size:calc(1em + 2px) }
+    & .assistant-rich > :first-child { margin-top:0 }
+    & .assistant-table table { font-size:13px }
     & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
     & .assistant-head [data-assistant-retract] { display:inline-grid }
     & .assistant-head [data-assistant-side-toggle] { display:none }
@@ -195,6 +202,8 @@ html body.immersive-workbench[data-assistant-max] {
   /* Nothing said yet: a greeting over the input, a few ways to begin under it. While the first message is on its way its own words
      stand where they will stay; the input goes down once it is accepted. */
   &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max]:not([data-posting]) .assistant-main > * { visibility:hidden }
+  /* The sheet's ground on its way to being the page, or back (assistant/talk.ts): a stand-in under the words, never read. */
+  & .talk-ground { position:fixed; z-index:49; pointer-events:none; background:var(--popover); box-shadow:var(--lift-3) }
   & .talk-hello { position:absolute; inset:auto 0 calc(100% + var(--talk-rise,0px) + 32px); display:grid; justify-items:center; gap:11px; text-align:center; pointer-events:none }
   & .talk-hello[data-tight] { visibility:hidden }
   & .talk-hello > svg { width:72px; height:auto }

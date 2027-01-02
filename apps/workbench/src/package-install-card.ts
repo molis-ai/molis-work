@@ -325,7 +325,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + (left.agreements_kept ? `<p>${escape(t("workbench.settings-plugins.takes-over-agreements"))}</p>` : "") + "</div>" : "";
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const personalSpaceWarning = sheet.runtime_scope === "home"
-    ? `<p class="${PART}news" data-personal-space-warning>${icon("alert-triangle")}<span>${escape(t("workbench.plugins.install.personal-space-scope-warning"))}</span></p>`
+    ? `<p class="${PART}news" data-personal-space-warning>${icon("circle-alert")}<span>${escape(t("workbench.plugins.install.personal-space-scope-warning"))}</span></p>`
     : "";
   // Not read from what the package asks for: plugins share extension processes, so every package from elsewhere says it. A draft the
   // Host found to be the person's own does not.
@@ -362,7 +362,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const tile = (entry: PackageInstallTile) => {
     const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? [row.closed?.scopes.includes("home") ? t("workbench.closed-permissions.every-project") : "", w.note].filter(Boolean).join(" · "), tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
       + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "")
-      + (row.closed ? `<em class="install-tile__tag" data-tint="amber" title="${escape(t("workbench.closed-permissions.agreeing-reopens"))}">${escape(t("workbench.closed-permissions.you-took-it-back"))}</em>` : "");
+      + (row.closed ? `<em class="install-tile__tag" data-tint="amber" title="${escape(t(sheet.replacing ? "workbench.closed-permissions.stays-off" : "workbench.closed-permissions.agreeing-reopens"))}">${escape(t("workbench.closed-permissions.you-took-it-back"))}</em>` : "");
     const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
     return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry, entry.account ?? w.name, note) : ""}</li>`;
@@ -381,7 +381,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const skills = (sheet.skills ?? []).map(skill => strip("zap", skill.change === "removed" ? `${t(changes.removed)} · ${skill.name}` : (skill.change ? `${t(skillChanges[skill.change])} · ` : "")
     + t(skill.runs_scripts ? "workbench.package-install-card.skill-runs-code" : "workbench.package-install-card.skill", { name: skill.name, description: skill.description }))).join("");
   const together = sheet.turns_on?.length ? strip("plus", uiText.text("workbench.package-install-card.turns-on", { list: listArg(sheet.turns_on) })) : "";
-  const missing = (sheet.requires ?? []).map(need => strip("alert-triangle", need.provider ? t("workbench.package-install-card.needs-plugin", { plugin: need.provider, reason: need.reason })
+  const missing = (sheet.requires ?? []).map(need => strip("circle-alert", need.provider ? t("workbench.package-install-card.needs-plugin", { plugin: need.provider, reason: need.reason })
     : t("workbench.package-install-card.needs-missing", { reason: need.reason }))).join("");
   const artifactReads = sheet.artifact_reads?.length ? strip("file-text", uiText.text("workbench.package-install-card.artifact-reads", {
     types: listArg(sheet.artifact_reads.map(type => `${type.artifact_type_id} @${type.schema_version}`)),

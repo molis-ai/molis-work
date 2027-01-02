@@ -1,7 +1,7 @@
 # Computer Use 收尾与能力补强 Goal Prompt
 
 > 用法：新开一个会话，把「完整 prompt」整段作为首条消息；要持久 goal 时，把「Objective」填进 goal 的 objective。
-> 写于 2026-10-18。依据：[spec.md](spec.md)、[goal-prompt.md](goal-prompt.md)、当前 main 的代码与门禁。
+> 写于 2026-10-18。依据：[spec.md](spec.md)、[goal-prompt.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/computer-use/goal-prompt.md)、当前 main 的代码与门禁。
 > 历史：这份 prompt 已执行（[#721](https://github.com/molis-ai/molis-work/pull/721) 于 2026-10-18 合入），下面「现状」是写的时候的样子；现状看 [spec.md](spec.md) §9.1。
 
 ## Objective

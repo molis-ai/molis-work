@@ -21,7 +21,7 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, knowledgeStandingAction } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { isMemoryLookUp } from "@molis-ai/molis-work-contracts/services/memory";
 import { SESSIONS_HISTORY_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
@@ -29,7 +29,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import type { RoundReadsBy } from "@molis-ai/molis-work-service-assistant";
-import { roundMemory, type AgentMaterialReaders, type AgentStartAuthority, type TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
+import { roundMemory, standsInKnowledge, type AgentMaterialReaders, type AgentStartAuthority, type TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { currentNamedSkills, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-continuation-starts.js";
 import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
@@ -532,10 +532,12 @@ function pluginMaterialReaders(actions: BoundActionClient, signal: AbortSignal |
 
 /**
  * Whether the plugin can still read a source an earlier round of its conversation was told of (`AgentStartAuthority.sourceStands`). Any
- * other piece than a file goes through the knowledge service, which refuses an archived or excluded one too, and keeps no record of a look.
+ * other piece than a file goes through the knowledge service, which refuses an archived or excluded one too, reads its heading alone and keeps
+ * no record of a look.
  */
 function pluginSourceStands(actions: BoundActionClient): NonNullable<AgentStartAuthority["sourceStands"]> {
-  return ref => agentPickReadsMaterials(ref) ? actions.invoke(materialsActions.read, { ref, mode: "head" }) : actions.invoke(knowledgeActions.outline, { subject: ref.subject });
+  const stands = standsInKnowledge(input => actions.invoke(knowledgeStandingAction, input));
+  return ref => agentPickReadsMaterials(ref) ? actions.invoke(materialsActions.read, { ref, mode: "head" }) : stands(ref.subject);
 }
 
 /** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */

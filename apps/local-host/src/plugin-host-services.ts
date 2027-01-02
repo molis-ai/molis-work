@@ -34,6 +34,7 @@ import {
   type StoppedServiceCalls,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
+import { copyHomes } from "./copy-homes.js";
 import { commandFromPluginPage, isRoutedControl, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginHostAnswers, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -116,10 +117,10 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const pages = pluginPagesFor(options.home.directory);
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         const caller = currentPluginInvocation()?.caller;
-        const { objects, ...target } = said ?? {};
+        const { objects, state, ...target } = said ?? {};
         if (target.subjects && objects !== "same") noteChangedObjects(context.install_id, target.subjects);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
-        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone", made: objects === "made" });
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone", made: objects === "made", ...(typeof state === "string" ? { state } : {}) });
       }
     }, active: () => active });
   let disposeArtifacts = () => {};
@@ -158,7 +159,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const pluginCaller = hostPluginCaller(options, definition, context, assertActive, settingsLifetime.signal);
     withdrawCaller = issuePluginCaller(pluginCaller, heldPermissions(manifest, context.grants), permission => {
       try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
-    });
+      // On a copy it goes by the id of the person's own space, where it is none of the plugins at work.
+    }, options.home ? copyHomes.get(options.home.directory) !== undefined : false);
     const providerId = context.provider_id;
     const artifactService = createPluginArtifactClient({ assertInput: assertActionInput, api: options.artifacts, process: options.processItems, manifest, context, actions: options.actions, plugin_caller: pluginCaller,
       project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context), forModel: () => forModelOf(currentPluginInvocation()?.caller),

@@ -266,7 +266,7 @@ export async function pagePackageInstall(
       page_id: pageId,
       project_id: project.project_id,
       home,
-      marks_closed: closed_permissions.length > 0,
+      marks_closed: closed_permissions.length > 0 && !shown.replacing,
     });
     return {
       preview_id: shown.preview_id,
@@ -447,12 +447,14 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       }
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
-      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions") {
+      if (route === "installed/earlier") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.earlier, body) };
+      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions" || route === "installed/earlier/clear") {
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins or turn permissions on", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
         const caller = await installCaller();
         const { capability_id } = route.endsWith("/restore") ? pluginControlActions.restore
           : route.endsWith("/permissions") ? pluginControlActions.permissions
+          : route.endsWith("/clear") ? pluginControlActions.clearEarlier
           : route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>
           client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };

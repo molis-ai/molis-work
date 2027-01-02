@@ -600,7 +600,7 @@
 
 ### 7.2 能力快照
 
-- **文件**：[capability-snapshot.tsv](capability-snapshot.tsv)，共 663 个动作。每行写明版本、提供方、类型、调度方式，以及 Home 与项目两种范围下，user、agent、workflow、plugin、mcp 五类受众各自能不能在目录里看到它。另外还记了 MCP runtime 入口默认的 12 个工具。
+- **文件**：[capability-snapshot.tsv](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/post-merge-review/capability-snapshot.tsv)，共 663 个动作。每行写明版本、提供方、类型、调度方式，以及 Home 与项目两种范围下，user、agent、workflow、plugin、mcp 五类受众各自能不能在目录里看到它。另外还记了 MCP runtime 入口默认的 12 个工具。
 - **生成方式**：原来由 `capability-snapshot.mts` 在一个临时 Home 里进程内装配 Host，用演示项目调用 `inspectActions`。该脚本已随路线图 W2-15 删除（它引用的演示项目在 #287 之后不存在，已经跑不起来），由仓库内的动作合同快照门禁取代，口径与首次对账见 `tooling/gates/README.md`「动作合同快照」；旧脚本可从 Git 历史取。当时的运行方式：
 
   ```bash
@@ -656,106 +656,108 @@
 <details>
 <summary>逐份判定（193 份）</summary>
 
+表中状态截至 2026-10-02。标为“历史归档”的原文按首列目录名在[当时的归档目录](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive)查阅。现行需求见[规格书索引](../../README.md)。
+
 | spec | 判定 | 依据 | 去向 |
 | --- | --- | --- | --- |
 | action-architecture | 现行规范 | AGENTS.md 引 §3 基本合同；已合 main（#88/#94/#95） | [原位](../../action-architecture/spec.md)；BL-043、BL-081、BL-082 |
 | casebook-plugin | 现行规范 | docs/SSOT-MATRIX.md 引为外部 Casebook 插件的宿主前置能力说明 | [原位](../casebook-plugin/spec.md) |
 | coding-plugin | 现行规范 | Coding 的单一需求来源 | [原位](../../coding-plugin/spec.md)；BL-020、BL-023、BL-050、BL-051 |
-| craft-finish | 现行规范 | AGENTS.md 界面一栏引用 | [原位](../../craft-finish/spec.md) |
-| molis-work-architecture-reorganization | 现行规范 | 架构重组需求书，ARCHITECTURE/SSOT 引用 | [原位](../../molis-work-architecture-reorganization/spec.md)；BL-070 |
-| plugin-platform-v2 | 现行规范 | 插件平台 v2 需求书，PLUGIN-PLATFORM.md 与 Skill 引用 | [原位](../../plugin-platform-v2/spec.md)；BL-058、BL-080 |
+| craft-finish | 现行规范 | AGENTS.md 界面一栏引用 | [原位](../craft-finish/spec.md) |
+| molis-work-architecture-reorganization | 现行规范 | 架构重组需求书，ARCHITECTURE/SSOT 引用 | [原位](../molis-work-architecture-reorganization/spec.md)；BL-070 |
+| plugin-platform-v2 | 现行规范 | 插件平台 v2 需求书，PLUGIN-PLATFORM.md 与 Skill 引用 | [原位](../plugin-platform-v2/spec.md)；BL-058、BL-080 |
 | ui-craft-floor | 现行规范 | 规范生效，DESIGN.md 与 craft-finish 引用 | [原位](../../ui-craft-floor/spec.md) |
-| casebook-integration-v1 | 部分实现 | 授权事实与回执接口已落地（apps/local-host/src/casebook）；规划导出服务与官方 Showcase 接收发布未实现 | [归档](../casebook-integration-v1/)；BL-054 |
+| casebook-integration-v1 | 部分实现 | 授权事实与回执接口已落地（apps/local-host/src/casebook）；规划导出服务与官方 Showcase 接收发布未实现 | 历史归档；BL-054 |
 | characters-local-agent-import | 部分实现 | 功能可用；五家原生 Agent 真实实操未做（Cursor/OpenCode 无 CLI） | [归档](../characters-local-agent-import/)；BL-052 |
 | connector-all-methods | 部分实现 | 工程与受控协议验证完成；真实第三方账号验收未做 | [归档](../connector-all-methods/)；BL-060 |
 | connector-experience | 部分实现 | 接入预备完成；多数服务未取得真实授权与审核 | [归档](../connector-experience/)；BL-060 |
 | feed-source-workbench | 部分实现 | 功能可用；真实第三方账号的选择→拉取→捕捉组合实操未做 | [归档](../feed-source-workbench/)；BL-060 |
 | macos-desktop-release | 部分实现 | Tauri bundle 已启用；Developer ID 签名与公证仍是发布门禁 | [归档](../macos-desktop-release/)；BL-021 |
 | molis-work-context-onboarding | 部分实现 | 核心动线功能可用，真实 Gmail→Cognia→Prologue→Pages 已验；自动标签页捕获、实时 IM、多项目自动归类、持续同步未做 | [归档](../molis-work-context-onboarding/)；BL-012、BL-061、BL-062 |
-| shelf-drop-wheel-craft | 部分实现 | 几何、进出场、启用态已落地；纸面与字色未对齐 DropAgent | [归档](../shelf-drop-wheel-craft/)；BL-053 |
+| shelf-drop-wheel-craft | 部分实现 | 几何、进出场、启用态已落地；纸面与字色未对齐 DropAgent | 历史归档；BL-053 |
 | alchemist-plugin | 已实现 | 内部完整；Alchemist 测试在基线中通过 | [归档](../alchemist-plugin/)；BL-010 |
-| app-icon-charcoal | 已实现 | apps/desktop/src-tauri/icons/icon.svg/png/icns 存在 | [归档](../app-icon-charcoal/) |
-| assistant-panel-redesign | 已实现 | 两期与 3.7 已随 #98/#106/#111 合 main | [归档](../assistant-panel-redesign/)；BL-002 |
+| app-icon-charcoal | 已实现 | apps/desktop/src-tauri/icons/icon.svg/png/icns 存在 | 历史归档 |
+| assistant-panel-redesign | 已实现 | 两期与 3.7 已随 #98/#106/#111 合 main | 历史归档；BL-002 |
 | characters-manager-repair | 已实现 | 状态句：完成 | [归档](../characters-manager-repair/) |
-| chrome-tabs-preview-groups | 已实现 | 手动分组（tab-group、pane.groups）在 tab-workspace.ts；打开方式部分已被 additive-tabs 取代 | [归档](../chrome-tabs-preview-groups/) |
-| clean-workspace-verification | 已实现 | package.json workspace:verify 顺序已改 | [归档](../clean-workspace-verification/) |
-| coding-composer-shell | 已实现 | coding-composer 输入面在 coding/src/ui.ts、styles.ts | [归档](../coding-composer-shell/) |
+| chrome-tabs-preview-groups | 已实现 | 手动分组（tab-group、pane.groups）在 tab-workspace.ts；打开方式部分已被 additive-tabs 取代 | 历史归档 |
+| clean-workspace-verification | 已实现 | package.json workspace:verify 顺序已改 | 历史归档 |
+| coding-composer-shell | 已实现 | coding-composer 输入面在 coding/src/ui.ts、styles.ts | 历史归档 |
 | coding-workbench-repair | 已实现 | 功能可用；后由 #104 左栏改版覆盖 | [归档](../coding-workbench-repair/) |
 | cognia-plugin | 已实现 | 功能可用 | [归档](../cognia-plugin/)；BL-057 |
-| compact-icon-tabs | 已实现 | 固定标签（data-pinned）在 tab-workspace.ts | [归档](../compact-icon-tabs/) |
-| connector-connections | 已实现 | connection_id 连接库与 Feed 绑定已落地 | [归档](../connector-connections/) |
+| compact-icon-tabs | 已实现 | 固定标签（data-pinned）在 tab-workspace.ts | 历史归档 |
+| connector-connections | 已实现 | connection_id 连接库与 Feed 绑定已落地 | 历史归档 |
 | connector-method-directory | 已实现 | 官方方式目录已落地；其余约 40 个服务客户端明确不在本轮 | [归档](../connector-method-directory/) |
-| connector-oauth-choice | 已实现 | Notion OAuth、lark-cli、Gmail 方式选择已在 local-host | [归档](../connector-oauth-choice/) |
+| connector-oauth-choice | 已实现 | Notion OAuth、lark-cli、Gmail 方式选择已在 local-host | 历史归档 |
 | contextual-interaction | 已实现 | P1 #119、P2–P4 #134 已合 main；待用户验收与读屏实测 | [归档](../contextual-interaction/)；BL-006、BL-016、BL-038、BL-039、BL-084 |
 | coss-primitive-library | 已实现 | mw-* 原语与规格板已落地，后续由 craft-finish/Soft Workbench 继承 | [归档](../coss-primitive-library/) |
-| current-project-settings | 已实现 | projectSettingsCapabilities.browsingWorkspace 已落地 | [归档](../current-project-settings/) |
-| directory-list-primitive | 已实现 | mw-dir 原语在用 | [归档](../directory-list-primitive/) |
-| directory-row-visual-unify | 已实现 | mw-dir-row 统一，后由 Soft Workbench 继承 | [归档](../directory-row-visual-unify/) |
+| current-project-settings | 已实现 | projectSettingsCapabilities.browsingWorkspace 已落地 | 历史归档 |
+| directory-list-primitive | 已实现 | mw-dir 原语在用 | 历史归档 |
+| directory-row-visual-unify | 已实现 | mw-dir-row 统一，后由 Soft Workbench 继承 | 历史归档 |
 | feed-inbox-pages-loop | 已实现 | 本地实现与真实路径已实操；已安装 App、IME、VoiceOver、长时定时与外部 MCP 未验证 | [归档](../feed-inbox-pages-loop/)；BL-011 |
-| fresh-install-end-to-end | 已实现 | 安装类测试从 pack 产物走首次使用 | [归档](../fresh-install-end-to-end/) |
-| functions-settings-ux | 已实现 | 功能可用；TypeSafe 真实计费调用未做 | [归档](../functions-settings-ux/) |
-| global-ui-interaction-consistency | 已实现 | 主链内部完整；后续 UI 由 Soft Workbench 继承 | [归档](../global-ui-interaction-consistency/) |
-| gmail-feed-connector-reauthorization | 已实现 | 项目 Gmail 回调与连接库已落地 | [归档](../gmail-feed-connector-reauthorization/) |
-| goal-momentum-internal-complete | 已实现 | goals-momentum-ui.ts 推进态势在用；所读 Claim/Run/Review 已改为事件事实 | [归档](../goal-momentum-internal-complete/) |
-| goal-momentum-layout-polish | 已实现 | 推进态势自适应与缩放拖动已在 goals-momentum-ui.ts | [归档](../goal-momentum-layout-polish/) |
-| goal-narrow-navigation | 已实现 | 窄屏 data-mobile-view 往返已落地；后续窄屏由 page-interaction-flow 继承 | [归档](../goal-narrow-navigation/) |
+| fresh-install-end-to-end | 已实现 | 安装类测试从 pack 产物走首次使用 | 历史归档 |
+| functions-settings-ux | 已实现 | 功能可用；TypeSafe 真实计费调用未做 | 历史归档 |
+| global-ui-interaction-consistency | 已实现 | 主链内部完整；后续 UI 由 Soft Workbench 继承 | 历史归档 |
+| gmail-feed-connector-reauthorization | 已实现 | 项目 Gmail 回调与连接库已落地 | 历史归档 |
+| goal-momentum-internal-complete | 已实现 | goals-momentum-ui.ts 推进态势在用；所读 Claim/Run/Review 已改为事件事实 | 历史归档 |
+| goal-momentum-layout-polish | 已实现 | 推进态势自适应与缩放拖动已在 goals-momentum-ui.ts | 历史归档 |
+| goal-narrow-navigation | 已实现 | 窄屏 data-mobile-view 往返已落地；后续窄屏由 page-interaction-flow 继承 | 历史归档 |
 | goal-planning-plugin-settings | 已实现 | 状态句：功能可用；规划方法在 Goals 插件设置 | [归档](../goal-planning-plugin-settings/) |
-| goal-tree-status-filter | 已实现 | plugins/native/goals/src/tree-client.ts 状态过滤 | [归档](../goal-tree-status-filter/) |
-| goalboard-feed-workbench | 已实现 | Relay 接管完成，代码中无 Relay 依赖 | [归档](../goalboard-feed-workbench/) |
-| goals-list-workspace-split | 已实现 | 单击进 goal-node-workspace、双击开 Frame 已落地（goals-page-renderer.ts）；后续动线由 page-interaction-flow 继承 | [归档](../goals-list-workspace-split/) |
-| goals-parallel-views | 已实现 | 列表/画布/看板三视图已落地（goals-momentum-ui.ts、goal-canvas.ts kanban） | [归档](../goals-parallel-views/) |
-| goals-plugin-no-default-open | 已实现 | 功能可用；不默认打开 Goal | [归档](../goals-plugin-no-default-open/) |
+| goal-tree-status-filter | 已实现 | plugins/native/goals/src/tree-client.ts 状态过滤 | 历史归档 |
+| goalboard-feed-workbench | 已实现 | Relay 接管完成，代码中无 Relay 依赖 | 历史归档 |
+| goals-list-workspace-split | 已实现 | 单击进 goal-node-workspace、双击开 Frame 已落地（goals-page-renderer.ts）；后续动线由 page-interaction-flow 继承 | 历史归档 |
+| goals-parallel-views | 已实现 | 列表/画布/看板三视图已落地（goals-momentum-ui.ts、goal-canvas.ts kanban） | 历史归档 |
+| goals-plugin-no-default-open | 已实现 | 功能可用；不默认打开 Goal | 历史归档 |
 | images-plugin | 已实现 | Images 插件已在 plugins/native/images；图生图等明确不在本期 | [归档](../images-plugin/)；BL-046 |
 | inbox-feed-plugin-split | 已实现 | Inbox、Feed 已拆成两个插件，切片 6 完成 | [归档](../inbox-feed-plugin-split/) |
-| installation-core-cleanup | 已实现 | 自包含安装与旧入口删除（trick.json 已无） | [归档](../installation-core-cleanup/) |
-| interaction-texture-upgrade | 已实现 | 交互质感层（interaction-texture.ts）在用，后由 craft-finish/Soft Workbench 继承 | [归档](../interaction-texture-upgrade/) |
+| installation-core-cleanup | 已实现 | 自包含安装与旧入口删除（trick.json 已无） | 历史归档 |
+| interaction-texture-upgrade | 已实现 | 交互质感层（interaction-texture.ts）在用，后由 craft-finish/Soft Workbench 继承 | 历史归档 |
 | jelly-plugin | 已实现 | Jelly 插件在 plugins/native/jelly | [归档](../jelly-plugin/) |
-| linear-palette-icons | 已实现 | 色板与图标进 design-system catalog | [归档](../linear-palette-icons/) |
-| linear-type-color | 已实现 | Inter 字体与字重已在 design-system typeface.ts | [归档](../linear-type-color/) |
-| list-row-hover-yield | 已实现 | Shelf 行 hover 时才让出 72px，动作渐显（shelf/src/styles.ts） | [归档](../list-row-hover-yield/) |
-| local-control-security | 已实现 | x-molis-work-control-token 门禁在 action-gateway 等处 | [归档](../local-control-security/) |
-| macos-capsule-localization-and-readme-media | 已实现 | 胶囊代码已在 main（capsule_window.rs、capsule-shell.ts） | [归档](../macos-capsule-localization-and-readme-media/) |
-| macos-secondary-display-tray-click | 已实现 | choose_screen_for_point 与 set_ignore_cursor_events 及测试已在；双屏真机待人工确认 | [归档](../macos-secondary-display-tray-click/)；BL-015 |
+| linear-palette-icons | 已实现 | 色板与图标进 design-system catalog | 历史归档 |
+| linear-type-color | 已实现 | Inter 字体与字重已在 design-system typeface.ts | 历史归档 |
+| list-row-hover-yield | 已实现 | Shelf 行 hover 时才让出 72px，动作渐显（shelf/src/styles.ts） | 历史归档 |
+| local-control-security | 已实现 | x-molis-work-control-token 门禁在 action-gateway 等处 | 历史归档 |
+| macos-capsule-localization-and-readme-media | 已实现 | 胶囊代码已在 main（capsule_window.rs、capsule-shell.ts） | 历史归档 |
+| macos-secondary-display-tray-click | 已实现 | choose_screen_for_point 与 set_ignore_cursor_events 及测试已在；双屏真机待人工确认 | 历史归档；BL-015 |
 | memory-system | 已实现 | M1–M5 经 #130 合 main；用户验收待做 | [归档](../memory-system/)；BL-005、BL-022、BL-035、BL-036、BL-037 |
 | molis-work-im | 已实现 | 首版群聊与 redesign-v2 讨论分屏已落地（im-server.ts、side-panel.ts 用 im-ui）；手机真机、公网部署与用户验收未做 | [归档](../molis-work-im/)；BL-013、BL-063 |
-| native-titlebar-alignment | 已实现 | apps/desktop/src/shell.ts 同步全屏状态 | [归档](../native-titlebar-alignment/) |
+| native-titlebar-alignment | 已实现 | apps/desktop/src/shell.ts 同步全屏状态 | 历史归档 |
 | pages-plugin | 已实现 | Pages 插件含 callout、评论等后续 WI（plugins/native/pages/src）；整期内部完整 | [归档](../pages-plugin/) |
-| palette-icon-type-rollout | 已实现 | 色板、图标、字体整仓收口已落地 | [归档](../palette-icon-type-rollout/) |
-| pane-local-split-tabs | 已实现 | 分栏各栏标签已落地；后续由 page-interaction-flow 继承 | [归档](../pane-local-split-tabs/) |
-| personal-plugins-review-fixes | 已实现 | 内部完整；「复查落地后再看」三项属结构问题 | [归档](../personal-plugins-review-fixes/)；BL-085 |
-| planning-detail-tags-lede | 已实现 | planning-method-ui.ts 中标签与说明同组 | [归档](../planning-detail-tags-lede/) |
-| planning-engine | 已实现 | planning analyze_change/graph_check 经 MCP 提供 | [归档](../planning-engine/) |
+| palette-icon-type-rollout | 已实现 | 色板、图标、字体整仓收口已落地 | 历史归档 |
+| pane-local-split-tabs | 已实现 | 分栏各栏标签已落地；后续由 page-interaction-flow 继承 | 历史归档 |
+| personal-plugins-review-fixes | 已实现 | 内部完整；「复查落地后再看」三项属结构问题 | 历史归档；BL-085 |
+| planning-detail-tags-lede | 已实现 | planning-method-ui.ts 中标签与说明同组 | 历史归档 |
+| planning-engine | 已实现 | planning analyze_change/graph_check 经 MCP 提供 | 历史归档 |
 | planning-method-markdown-catalog | 已实现 | modules/goals/methods/ 按单文件 Markdown 目录 | [归档](../planning-method-markdown-catalog/)；BL-056 |
 | plugin-builder | 已实现 | 创作台 v3 经 #88 合 main 并已验收，#100 页面组合与视觉复查合 main | [归档](../plugin-builder/)；BL-055 |
-| plugin-compatible-start-context | 已实现 | release-quarantine 恢复入口已落地 | [归档](../plugin-compatible-start-context/) |
+| plugin-compatible-start-context | 已实现 | release-quarantine 恢复入口已落地 | 历史归档 |
 | plugin-e2e-review | 已实现 | #108–#131 已合 main，§5.1 剩余四项在 #126 已合 | [归档](../plugin-e2e-review/)；BL-039 |
-| plugin-list-lifecycle | 已实现 | 图片、定时任务、Cognia、实验的编辑/删除已落地 | [归档](../plugin-list-lifecycle/) |
-| plugin-market-remove | 已实现 | removeProjectPlugin 与 web-project-settings 移除路由 | [归档](../plugin-market-remove/) |
-| plugin-notification-bell | 已实现 | 铃铛 #102 合 main；与助理底栏的「需要你看看」并存，见本轮问题表 | [归档](../plugin-notification-bell/)；BL-009 |
-| plugin-upgrades | 已实现 | 市场提醒、手动升级、兼容预检已落地 | [归档](../plugin-upgrades/)；BL-072 |
-| plugin-visual-identity | 已实现 | MW_PLUGINS 补齐 | [归档](../plugin-visual-identity/) |
-| post-cutover-cleanup | 已实现 | 空包已删 | [归档](../post-cutover-cleanup/) |
-| post-cutover-loading-fixes | 已实现 | Home 优先级统一与加载修复 | [归档](../post-cutover-loading-fixes/) |
+| plugin-list-lifecycle | 已实现 | 图片、定时任务、Cognia、实验的编辑/删除已落地 | 历史归档 |
+| plugin-market-remove | 已实现 | removeProjectPlugin 与 web-project-settings 移除路由 | 历史归档 |
+| plugin-notification-bell | 已实现 | 铃铛 #102 合 main；与助理底栏的「需要你看看」并存，见本轮问题表 | 历史归档；BL-009 |
+| plugin-upgrades | 已实现 | 市场提醒、手动升级、兼容预检已落地 | 历史归档；BL-072 |
+| plugin-visual-identity | 已实现 | MW_PLUGINS 补齐 | 历史归档 |
+| post-cutover-cleanup | 已实现 | 空包已删 | 历史归档 |
+| post-cutover-loading-fixes | 已实现 | Home 优先级统一与加载修复 | 历史归档 |
 | post-reorganization-acceptance | 已实现 | acceptance.md 记录 | [归档](../post-reorganization-acceptance/) |
-| product-entrypoint-consolidation | 已实现 | apps/desktop/launchers/{cli,mcp,web} 已归位 | [归档](../product-entrypoint-consolidation/) |
+| product-entrypoint-consolidation | 已实现 | apps/desktop/launchers/{cli,mcp,web} 已归位 | 历史归档 |
 | product-experience-polish | 已实现 | 覆盖路径内部完整；后续由 Soft Workbench 与插件端到端复查继承 | [归档](../product-experience-polish/) |
-| project-guidance-and-trusted-completion | 已实现 | 项目说明（project_guidance_* MCP）与 needs_revalidation 已落地；复合父级传播随事件工作流改写 | [归档](../project-guidance-and-trusted-completion/) |
-| project-rules-settings-align | 已实现 | 工作规则页（policy-ui.ts）节奏已对齐；工作规则已移入 Goals 顶栏 | [归档](../project-rules-settings-align/) |
-| project-settings-deletion-and-onboarding-navigation | 已实现 | 项目删除入口与引导导航修复已落地；原生安装包点击未验 | [归档](../project-settings-deletion-and-onboarding-navigation/) |
-| project-settings-redesign | 已实现 | 独立项目设置四页已落地，后由 Soft Workbench 统一 | [归档](../project-settings-redesign/) |
-| repair-evidence-corrections-migration | 已实现 | evidence_corrections 迁移归 modules/evidence-verification | [归档](../repair-evidence-corrections-migration/) |
-| repository-review-followup | 已实现 | F1–F7 已交接或关闭，由 action-architecture 与 repository-systematic-review 承接 | [归档](../repository-review-followup/) |
+| project-guidance-and-trusted-completion | 已实现 | 项目说明（project_guidance_* MCP）与 needs_revalidation 已落地；复合父级传播随事件工作流改写 | 历史归档 |
+| project-rules-settings-align | 已实现 | 工作规则页（policy-ui.ts）节奏已对齐；工作规则已移入 Goals 顶栏 | 历史归档 |
+| project-settings-deletion-and-onboarding-navigation | 已实现 | 项目删除入口与引导导航修复已落地；原生安装包点击未验 | 历史归档 |
+| project-settings-redesign | 已实现 | 独立项目设置四页已落地，后由 Soft Workbench 统一 | 历史归档 |
+| repair-evidence-corrections-migration | 已实现 | evidence_corrections 迁移归 modules/evidence-verification | 历史归档 |
+| repository-review-followup | 已实现 | F1–F7 已交接或关闭，由 action-architecture 与 repository-systematic-review 承接 | 历史归档 |
 | repository-systematic-review | 已实现 | 本轮整理完成（#91、#92）；D-03 删旧包只能用户执行 | [归档](../repository-systematic-review/)；BL-087 |
-| runtime-integration-service | 已实现 | RuntimeIntegrationService 在用 | [归档](../runtime-integration-service/) |
-| runtime-package-boundaries | 已实现 | 安装包边界修复已落地 | [归档](../runtime-package-boundaries/) |
-| runtime-validation-timeout | 已实现 | 接入验证超时已放宽 | [归档](../runtime-validation-timeout/) |
-| session-connection-management | 已实现 | MCP context_bind/unbind/resolve 与项目设置关联已落地 | [归档](../session-connection-management/) |
-| session-project-binding-router | 已实现 | 同上，候选不自动绑定 | [归档](../session-project-binding-router/) |
-| session-work-records-redesign | 已实现 | Sessions 收进 work 插件（plugins/native/work/src/ui），工作目录后又移入项目设置 | [归档](../session-work-records-redesign/) |
-| session-workspace-redesign | 已实现 | openWorkSessionRegistry 全局 Session Registry 在用 | [归档](../session-workspace-redesign/) |
-| settings-codex-surface | 已实现 | 设置偏好页节奏已落地，卡片底色与密度后由 Soft Workbench 统一 | [归档](../settings-codex-surface/) |
-| settings-narrow-layout | 已实现 | 窄态设置导航已落地 | [归档](../settings-narrow-layout/) |
-| setup-control-ui | 已实现 | 全局设置控制面已落地 | [归档](../setup-control-ui/) |
+| runtime-integration-service | 已实现 | RuntimeIntegrationService 在用 | 历史归档 |
+| runtime-package-boundaries | 已实现 | 安装包边界修复已落地 | 历史归档 |
+| runtime-validation-timeout | 已实现 | 接入验证超时已放宽 | 历史归档 |
+| session-connection-management | 已实现 | MCP context_bind/unbind/resolve 与项目设置关联已落地 | 历史归档 |
+| session-project-binding-router | 已实现 | 同上，候选不自动绑定 | 历史归档 |
+| session-work-records-redesign | 已实现 | Sessions 收进 work 插件（plugins/native/work/src/ui），工作目录后又移入项目设置 | 历史归档 |
+| session-workspace-redesign | 已实现 | openWorkSessionRegistry 全局 Session Registry 在用 | 历史归档 |
+| settings-codex-surface | 已实现 | 设置偏好页节奏已落地，卡片底色与密度后由 Soft Workbench 统一 | 历史归档 |
+| settings-narrow-layout | 已实现 | 窄态设置导航已落地 | 历史归档 |
+| setup-control-ui | 已实现 | 全局设置控制面已落地 | 历史归档 |
 | shelf-drop-wheel-arming | 已实现 | drop_wheel 测试与 cargo build 通过；真人划选与 Finder 拖未在本机验证 | [归档](../shelf-drop-wheel-arming/)；BL-014 |
 | shelf-dropagent-parity | 已实现 | 本轮实现与定向验收完成；全宿主复跑与真实 Finder 系统选择器重验未完成 | [归档](../shelf-dropagent-parity/)；BL-014 |
 | shelf-plugin | 已实现 | DropAgent 功能面已全部落到 Molis；面板内 Esc/⌘V/⌘C/⌫ 留后续切片 | [归档](../shelf-plugin/)；BL-053 |
@@ -764,93 +766,93 @@
 | standalone-repository | 已实现 | V3 旧运行时已删除（只有 legacy-boundary.md，无 spec.md）；CLI 仍有 importV3Capability 一次性导入 | [归档](../standalone-repository/)；BL-083 |
 | system-assistant | 已实现 | 全部合 main（#98、#105–#129、#133）；待用户验收 | [归档](../system-assistant/)；BL-001、BL-016、BL-030、BL-031、BL-032、BL-033、BL-034 |
 | system-search | 已实现 | #96 合 main；插件创作台草稿未接入搜索（真实缺口） | [归档](../system-search/)；BL-007、BL-040、BL-041、BL-042、BL-043 |
-| technical-project-ssot-decomposition | 已实现 | 软件开发方法含 SSOT 与模块拆解阶段，方法目录已迁到 modules/goals/methods | [归档](../technical-project-ssot-decomposition/) |
+| technical-project-ssot-decomposition | 已实现 | 软件开发方法含 SSOT 与模块拆解阶段，方法目录已迁到 modules/goals/methods | 历史归档 |
 | todo-plugin | 已实现 | 随 #98 合 main；待用户验收 | [归档](../todo-plugin/)；BL-003、BL-016、BL-030 |
-| ui-authoring-closure | 已实现 | setActiveGoal 经 Goals 插件能力（goal-project-application.ts、CLI） | [归档](../ui-authoring-closure/) |
-| visual-layer-hygiene | 已实现 | token 唯一 owner 收口 | [归档](../visual-layer-hygiene/) |
-| web-goal-document-lazy-loading | 已实现 | Goal 文档按需加载（goals-document-routes.ts） | [归档](../web-goal-document-lazy-loading/) |
-| web-project-switcher | 已实现 | 项目目录与项目 URL 已落地 | [归档](../web-project-switcher/) |
-| web-view-performance | 已实现 | 单 Goal 文档与事件分页已落地 | [归档](../web-view-performance/) |
+| ui-authoring-closure | 已实现 | setActiveGoal 经 Goals 插件能力（goal-project-application.ts、CLI） | 历史归档 |
+| visual-layer-hygiene | 已实现 | token 唯一 owner 收口 | 历史归档 |
+| web-goal-document-lazy-loading | 已实现 | Goal 文档按需加载（goals-document-routes.ts） | 历史归档 |
+| web-project-switcher | 已实现 | 项目目录与项目 URL 已落地 | 历史归档 |
+| web-view-performance | 已实现 | 单 Goal 文档与事件分页已落地 | 历史归档 |
 | work-placement | 已实现 | 随 #98 合 main；待用户验收 | [归档](../work-placement/)；BL-004、BL-044、BL-045、BL-046、BL-071 |
-| workbench-pane-feed-redesign | 已实现 | 标签、分屏、Feed 目录与全局设置重设计已落地，后由 Soft Workbench 继承 | [归档](../workbench-pane-feed-redesign/) |
-| workbench-performance | 已实现 | 局部读路径优化已落地 | [归档](../workbench-performance/) |
-| workbench-tab-workspace | 已实现 | 分栏与标签在用；后续动线由 page-interaction-flow（#114）继承 | [归档](../workbench-tab-workspace/) |
-| workbench-visual-calibration | 已实现 | 色彩与对比校准，后由 Soft Workbench 继承 | [归档](../workbench-visual-calibration/) |
+| workbench-pane-feed-redesign | 已实现 | 标签、分屏、Feed 目录与全局设置重设计已落地，后由 Soft Workbench 继承 | 历史归档 |
+| workbench-performance | 已实现 | 局部读路径优化已落地 | 历史归档 |
+| workbench-tab-workspace | 已实现 | 分栏与标签在用；后续动线由 page-interaction-flow（#114）继承 | 历史归档 |
+| workbench-visual-calibration | 已实现 | 色彩与对比校准，后由 Soft Workbench 继承 | 历史归档 |
 | workflow | 已实现 | 工作流程插件 plugins/native/workflows | [归档](../workflow/) |
-| capsule-desktop-reliability | 已被取代 | 菜单栏胶囊仍在（capsule-shell.ts），所投影的 Claim/Run/Review 已由 goal-event-workflow-cleanup 退役 | [归档](../capsule-desktop-reliability/) |
-| capsule-menu-bar-popover | 已被取代 | 同上；锚定与弹出生命周期已实现，Focused Goal 选择规则依赖已退役的 Claim/Run | [归档](../capsule-menu-bar-popover/) |
-| capsule-safe-controls | 已被取代 | 暂停/恢复依赖 RunRecord，Run 已退役 | [归档](../capsule-safe-controls/) |
-| characters-identity-card | 已被取代 | 左侧插件轨已由 craft-finish 统一底栏取代；identity-card 无代码命中 | [归档](../characters-identity-card/) |
-| codebase-quality-consolidation | 已被取代 | 对象 src/v1/coordinator.ts、src/web/render.ts 已在 2026-09-08 切换中删除 | [归档](../codebase-quality-consolidation/) |
-| collapsed-directory-and-light-tabs | 已被取代 | 目录左栏与 Light 标签已被 craft-finish/Soft Workbench 改版取代 | [归档](../collapsed-directory-and-light-tabs/) |
-| compound-state-reconciliation | 已被取代 | 复合父级结算链已随 goal-event-workflow-cleanup 退役（无 compound_satisfied 代码） | [归档](../compound-state-reconciliation/) |
-| confirmation-review-examples | 已被取代 | 结果确认卡（Review）已随事件工作流退役 | [归档](../confirmation-review-examples/) |
-| continuous-goal-action-flow | 已被取代 | 21 项 GoalWorkState 已由 goal-event-workflow-cleanup 退役 | [归档](../continuous-goal-action-flow/) |
-| conversational-skill-revision | 已被取代 | draft_dialogue_turn 等旧 MCP 流程已退役 | [归档](../conversational-skill-revision/) |
-| coss-workbench-redesign | 已被取代 | 被 craft-finish 与 Soft Workbench 改版取代 | [归档](../coss-workbench-redesign/) |
-| decision-prerequisite-order | 已被取代 | src/web/render.ts 与 Rewire 决定中心已退役 | [归档](../decision-prerequisite-order/) |
-| decision-result-visibility | 已被取代 | 决定中心（Risk/Rewire）已随切换与事件工作流退役 | [归档](../decision-result-visibility/) |
-| dependency-decision-layout | 已被取代 | renderRewireDecision 已不存在 | [归档](../dependency-decision-layout/) |
-| dependency-proposal-dark-theme | 已被取代 | src/web/render.ts 已删除 | [归档](../dependency-proposal-dark-theme/) |
-| desktop-work-tab-visibility | 已被取代 | src/web/visual-foundation.ts 已删除，标签栏已重做 | [归档](../desktop-work-tab-visibility/) |
-| diagnostics-card-breathing-room | 已被取代 | 旧 Desktop Diagnostics 页面随 src/web 删除 | [归档](../diagnostics-card-breathing-room/) |
-| directory-plugin-switcher | 已被取代 | 两层目录与插件条已由 craft-finish 统一底栏取代 | [归档](../directory-plugin-switcher/) |
-| feed-directory-goal-list | 已被取代 | 被 feed-directory-drop-all 与 feed-source-workbench 取代 | [归档](../feed-directory-goal-list/) |
-| frame-task-navigation | 已被取代 | Goal Frame 与标签导航由 page-interaction-flow（#114）重做 | [归档](../frame-task-navigation/) |
+| capsule-desktop-reliability | 已被取代 | 菜单栏胶囊仍在（capsule-shell.ts），所投影的 Claim/Run/Review 已由 goal-event-workflow-cleanup 退役 | 历史归档 |
+| capsule-menu-bar-popover | 已被取代 | 同上；锚定与弹出生命周期已实现，Focused Goal 选择规则依赖已退役的 Claim/Run | 历史归档 |
+| capsule-safe-controls | 已被取代 | 暂停/恢复依赖 RunRecord，Run 已退役 | 历史归档 |
+| characters-identity-card | 已被取代 | 左侧插件轨已由 craft-finish 统一底栏取代；identity-card 无代码命中 | 历史归档 |
+| codebase-quality-consolidation | 已被取代 | 对象 src/v1/coordinator.ts、src/web/render.ts 已在 2026-09-08 切换中删除 | 历史归档 |
+| collapsed-directory-and-light-tabs | 已被取代 | 目录左栏与 Light 标签已被 craft-finish/Soft Workbench 改版取代 | 历史归档 |
+| compound-state-reconciliation | 已被取代 | 复合父级结算链已随 goal-event-workflow-cleanup 退役（无 compound_satisfied 代码） | 历史归档 |
+| confirmation-review-examples | 已被取代 | 结果确认卡（Review）已随事件工作流退役 | 历史归档 |
+| continuous-goal-action-flow | 已被取代 | 21 项 GoalWorkState 已由 goal-event-workflow-cleanup 退役 | 历史归档 |
+| conversational-skill-revision | 已被取代 | draft_dialogue_turn 等旧 MCP 流程已退役 | 历史归档 |
+| coss-workbench-redesign | 已被取代 | 被 craft-finish 与 Soft Workbench 改版取代 | 历史归档 |
+| decision-prerequisite-order | 已被取代 | src/web/render.ts 与 Rewire 决定中心已退役 | 历史归档 |
+| decision-result-visibility | 已被取代 | 决定中心（Risk/Rewire）已随切换与事件工作流退役 | 历史归档 |
+| dependency-decision-layout | 已被取代 | renderRewireDecision 已不存在 | 历史归档 |
+| dependency-proposal-dark-theme | 已被取代 | src/web/render.ts 已删除 | 历史归档 |
+| desktop-work-tab-visibility | 已被取代 | src/web/visual-foundation.ts 已删除，标签栏已重做 | 历史归档 |
+| diagnostics-card-breathing-room | 已被取代 | 旧 Desktop Diagnostics 页面随 src/web 删除 | 历史归档 |
+| directory-plugin-switcher | 已被取代 | 两层目录与插件条已由 craft-finish 统一底栏取代 | 历史归档 |
+| feed-directory-goal-list | 已被取代 | 被 feed-directory-drop-all 与 feed-source-workbench 取代 | 历史归档 |
+| frame-task-navigation | 已被取代 | Goal Frame 与标签导航由 page-interaction-flow（#114）重做 | 历史归档 |
 | functions-independent-authoring | 已被取代 | 开头写明归属已改到 action-architecture，三栏布局由 functions-settings-ux 取代 | [归档](../functions-independent-authoring/) |
-| goal-factors-workbench | 已被取代 | Goal 详情五区分块随 Goal 时间线与事件工作流重做（goal-event-workflow-cleanup） | [归档](../goal-factors-workbench/) |
-| goal-momentum-hifi-slice | 已被取代 | 原型切片，已由 goal-momentum-internal-complete 接入真实数据 | [归档](../goal-momentum-hifi-slice/) |
-| goal-tree-expanded-row-compaction | 已被取代 | src/web/render.ts 已删除，Goal 树由 Goals 插件重做 | [归档](../goal-tree-expanded-row-compaction/) |
-| goalboard-compact-ui-mode | 已被取代 | 密度与项目层由 linear-workbench-density、craft-finish 取代 | [归档](../goalboard-compact-ui-mode/) |
-| goalboard-coverage-clarifier | 已被取代 | clarifier/Claim/Run 与 src/v1/coordinator.ts 已退役 | [归档](../goalboard-coverage-clarifier/) |
-| goalboard-demo-screenshots | 已被取代 | README 截图随 readme-current-product 与改版更新 | [归档](../goalboard-demo-screenshots/) |
-| goalboard-fidelity-desktop-workstation | 已被取代 | 三栏桌面工作台已由个人工作台、craft-finish、Soft Workbench 取代 | [归档](../goalboard-fidelity-desktop-workstation/) |
-| goalboard-fidelity-goal-graph | 已被取代 | Graph 已由推进态势与 Goals 画布取代 | [归档](../goalboard-fidelity-goal-graph/) |
-| goalboard-fidelity-harness-companion | 已被取代 | 伴随窄窗依赖 Claim/Run，已退役 | [归档](../goalboard-fidelity-harness-companion/) |
-| goalboard-goal-focus | 已被取代 | Goal Focus 由 Goal 时间线与事件阅读器取代 | [归档](../goalboard-goal-focus/) |
-| goalboard-goal-graph | 已被取代 | 同 goalboard-fidelity-goal-graph | [归档](../goalboard-goal-graph/) |
-| goalboard-goal-navigator | 已被取代 | Goal Navigator 已由 Goals 插件列表/画布/看板取代 | [归档](../goalboard-goal-navigator/) |
-| goalboard-hifi-correction | 已被取代 | 高保真纠正对象（三栏、决定中心）已退役 | [归档](../goalboard-hifi-correction/) |
+| goal-factors-workbench | 已被取代 | Goal 详情五区分块随 Goal 时间线与事件工作流重做（goal-event-workflow-cleanup） | 历史归档 |
+| goal-momentum-hifi-slice | 已被取代 | 原型切片，已由 goal-momentum-internal-complete 接入真实数据 | 历史归档 |
+| goal-tree-expanded-row-compaction | 已被取代 | src/web/render.ts 已删除，Goal 树由 Goals 插件重做 | 历史归档 |
+| goalboard-compact-ui-mode | 已被取代 | 密度与项目层由 linear-workbench-density、craft-finish 取代 | 历史归档 |
+| goalboard-coverage-clarifier | 已被取代 | clarifier/Claim/Run 与 src/v1/coordinator.ts 已退役 | 历史归档 |
+| goalboard-demo-screenshots | 已被取代 | README 截图随 readme-current-product 与改版更新 | 历史归档 |
+| goalboard-fidelity-desktop-workstation | 已被取代 | 三栏桌面工作台已由个人工作台、craft-finish、Soft Workbench 取代 | 历史归档 |
+| goalboard-fidelity-goal-graph | 已被取代 | Graph 已由推进态势与 Goals 画布取代 | 历史归档 |
+| goalboard-fidelity-harness-companion | 已被取代 | 伴随窄窗依赖 Claim/Run，已退役 | 历史归档 |
+| goalboard-goal-focus | 已被取代 | Goal Focus 由 Goal 时间线与事件阅读器取代 | 历史归档 |
+| goalboard-goal-graph | 已被取代 | 同 goalboard-fidelity-goal-graph | 历史归档 |
+| goalboard-goal-navigator | 已被取代 | Goal Navigator 已由 Goals 插件列表/画布/看板取代 | 历史归档 |
+| goalboard-hifi-correction | 已被取代 | 高保真纠正对象（三栏、决定中心）已退役 | 历史归档 |
 | goalboard-mvp | 已被取代 | MVP Coordinator/Storage 合同，Coordinator 已在 2026-09-08 切换中删除；无 spec.md | [归档](../goalboard-mvp/) |
-| goalboard-onboarding | 已被取代 | 首次使用已由 molis-work-context-onboarding 与 onboarding-renderer 重做 | [归档](../goalboard-onboarding/) |
-| goalboard-personal-workbench-shell | 已被取代 | 单目录工作台已由 craft-finish 统一底栏取代 | [归档](../goalboard-personal-workbench-shell/) |
-| goalboard-quiet-paper-refresh | 已被取代 | 视觉方向已由 Linear×Coss、craft-finish、Soft Workbench 取代 | [归档](../goalboard-quiet-paper-refresh/) |
-| goalboard-readme-story | 已被取代 | README 由 readme-current-product 重写 | [归档](../goalboard-readme-story/) |
-| goalboard-runtime-responsive | 已被取代 | 三栏响应式布局已退役 | [归档](../goalboard-runtime-responsive/) |
-| goalboard-visual-foundation | 已被取代 | 视觉基础已由 design-system 与 Soft Workbench 取代 | [归档](../goalboard-visual-foundation/) |
-| home-field-start | 已被取代 | 高保真切片未进生产；项目首页已由 Soft Workbench 首页（project-home.ts）重做 | [归档](../home-field-start/) |
-| home-open-page | 已被取代 | 同上 | [归档](../home-open-page/) |
-| human-decision-inbox | 已被取代 | Decision Center、human_verdict Review 链已随事件工作流退役 | [归档](../human-decision-inbox/) |
-| human-friendly-goalboard-ux | 已被取代 | 对象 src/web/render.ts 与 Contract/Claim/Run 文案已退役 | [归档](../human-friendly-goalboard-ux/) |
-| info-workbench-directory-system | 已被取代 | 目录行系统由 mw-dir 原语与后续改版取代 | [归档](../info-workbench-directory-system/) |
-| infoflow-visual-hierarchy | 已被取代 | 信息流详情视觉由 Soft Workbench 改版取代 | [归档](../infoflow-visual-hierarchy/) |
-| leaf-goal-decomposition-quality | 已被取代 | 叶子判定门禁未按本文实现（无 unresolved_decisions）；goal-event-workflow-cleanup 定为树结构按需使用、不做规划审批 | [归档](../leaf-goal-decomposition-quality/) |
-| lifecycle-state-reconciliation | 已被取代 | Claim/Run/澄清会话已退役 | [归档](../lifecycle-state-reconciliation/) |
-| light-flat-location-states | 已被取代 | src/web 时代 Light 选中态，已由后续改版取代 | [归档](../light-flat-location-states/) |
-| light-goal-tab-legibility | 已被取代 | 同上 | [归档](../light-goal-tab-legibility/) |
-| light-work-tab-polish | 已被取代 | 同上 | [归档](../light-work-tab-polish/) |
-| linear-workbench-density | 已被取代 | 默认密度已落地（linear-density.ts）；低高度左栏修复的对象左栏已由 craft-finish 统一底栏取代 | [归档](../linear-workbench-density/) |
+| goalboard-onboarding | 已被取代 | 首次使用已由 molis-work-context-onboarding 与 onboarding-renderer 重做 | 历史归档 |
+| goalboard-personal-workbench-shell | 已被取代 | 单目录工作台已由 craft-finish 统一底栏取代 | 历史归档 |
+| goalboard-quiet-paper-refresh | 已被取代 | 视觉方向已由 Linear×Coss、craft-finish、Soft Workbench 取代 | 历史归档 |
+| goalboard-readme-story | 已被取代 | README 由 readme-current-product 重写 | 历史归档 |
+| goalboard-runtime-responsive | 已被取代 | 三栏响应式布局已退役 | 历史归档 |
+| goalboard-visual-foundation | 已被取代 | 视觉基础已由 design-system 与 Soft Workbench 取代 | 历史归档 |
+| home-field-start | 已被取代 | 高保真切片未进生产；项目首页已由 Soft Workbench 首页（project-home.ts）重做 | 历史归档 |
+| home-open-page | 已被取代 | 同上 | 历史归档 |
+| human-decision-inbox | 已被取代 | Decision Center、human_verdict Review 链已随事件工作流退役 | 历史归档 |
+| human-friendly-goalboard-ux | 已被取代 | 对象 src/web/render.ts 与 Contract/Claim/Run 文案已退役 | 历史归档 |
+| info-workbench-directory-system | 已被取代 | 目录行系统由 mw-dir 原语与后续改版取代 | 历史归档 |
+| infoflow-visual-hierarchy | 已被取代 | 信息流详情视觉由 Soft Workbench 改版取代 | 历史归档 |
+| leaf-goal-decomposition-quality | 已被取代 | 叶子判定门禁未按本文实现（无 unresolved_decisions）；goal-event-workflow-cleanup 定为树结构按需使用、不做规划审批 | 历史归档 |
+| lifecycle-state-reconciliation | 已被取代 | Claim/Run/澄清会话已退役 | 历史归档 |
+| light-flat-location-states | 已被取代 | src/web 时代 Light 选中态，已由后续改版取代 | 历史归档 |
+| light-goal-tab-legibility | 已被取代 | 同上 | 历史归档 |
+| light-work-tab-polish | 已被取代 | 同上 | 历史归档 |
+| linear-workbench-density | 已被取代 | 默认密度已落地（linear-density.ts）；低高度左栏修复的对象左栏已由 craft-finish 统一底栏取代 | 历史归档 |
 | molis-work-onboarding-prototype | 已被取代 | 隔离原型，生产实现见 molis-work-context-onboarding | [归档](../molis-work-onboarding-prototype/) |
-| onboarding-native-titlebar | 已被取代 | 对象 src/web/render.ts 的 Onboarding 已删除，首次使用已重做 | [归档](../onboarding-native-titlebar/) |
-| plugin-list-row-align | 已被取代 | 列表行由 Soft Workbench 统一 | [归档](../plugin-list-row-align/) |
+| onboarding-native-titlebar | 已被取代 | 对象 src/web/render.ts 的 Onboarding 已删除，首次使用已重做 | 历史归档 |
+| plugin-list-row-align | 已被取代 | 列表行由 Soft Workbench 统一 | 历史归档 |
 | plugin-rail-selection-align | 已被取代 | 插件栏已由 craft-finish 统一底栏取代（immersive-shell.ts 仍渲染 plugin-rail-items，交第二步核对是否死代码） | [归档](../plugin-rail-selection-align/)；BL-086 |
-| policy-toggle-white-screen | 已被取代 | Runtime/Review Policy 已随事件工作流退役 | [归档](../policy-toggle-white-screen/) |
+| policy-toggle-white-screen | 已被取代 | Runtime/Review Policy 已随事件工作流退役 | 历史归档 |
 | product-interaction-redesign | 已被取代 | 全产品交互重设计由 craft-finish、Soft Workbench、page-interaction-flow 逐轮取代 | [归档](../product-interaction-redesign/) |
-| project-session-workspace-rebuild | 已被取代 | 可交互原型，Sessions 与工作目录已由 work 插件和 current-project-settings 落地 | [归档](../project-session-workspace-rebuild/) |
-| proposal-input-usability | 已被取代 | Legacy Contract 提案入口已随事件工作流退役 | [归档](../proposal-input-usability/) |
-| readme-current-product | 已被取代 | README.en.md 已在 #103 删除，README 现为单份 | [归档](../readme-current-product/) |
-| risk-goal-lifecycle | 已被取代 | Risk 经 clarifier/executor Run 的生命周期已随事件工作流退役 | [归档](../risk-goal-lifecycle/) |
-| risk-resolution-theme-colors | 已被取代 | 待决定页已退役 | [归档](../risk-resolution-theme-colors/) |
-| root-directory-arrow-consistency | 已被取代 | 项目根目录列表已由 craft-finish 统一底栏取代 | [归档](../root-directory-arrow-consistency/) |
-| runtime-header-status-alignment | 已被取代 | Runtime 头部已随终端改入 work 插件重做 | [归档](../runtime-header-status-alignment/) |
-| ui-evidence-history | 已被取代 | src/web 时代人工 Evidence 表单与 Claim/Run/Review 记录已退役 | [归档](../ui-evidence-history/) |
-| web-directory-refresh-stability | 已被取代 | 4 秒 Board 轮询与 /decisions 路由已随改版退役 | [归档](../web-directory-refresh-stability/) |
+| project-session-workspace-rebuild | 已被取代 | 可交互原型，Sessions 与工作目录已由 work 插件和 current-project-settings 落地 | 历史归档 |
+| proposal-input-usability | 已被取代 | Legacy Contract 提案入口已随事件工作流退役 | 历史归档 |
+| readme-current-product | 已被取代 | README.en.md 已在 #103 删除，README 现为单份 | 历史归档 |
+| risk-goal-lifecycle | 已被取代 | Risk 经 clarifier/executor Run 的生命周期已随事件工作流退役 | 历史归档 |
+| risk-resolution-theme-colors | 已被取代 | 待决定页已退役 | 历史归档 |
+| root-directory-arrow-consistency | 已被取代 | 项目根目录列表已由 craft-finish 统一底栏取代 | 历史归档 |
+| runtime-header-status-alignment | 已被取代 | Runtime 头部已随终端改入 work 插件重做 | 历史归档 |
+| ui-evidence-history | 已被取代 | src/web 时代人工 Evidence 表单与 Claim/Run/Review 记录已退役 | 历史归档 |
+| web-directory-refresh-stability | 已被取代 | 4 秒 Board 轮询与 /decisions 路由已随改版退役 | 历史归档 |
 | workbench-frame-container | 已被取代 | 被 workbench-tab-workspace 与 page-interaction-flow 取代 | [归档](../workbench-frame-container/) |
-| workbench-navigation-controls | 已被取代 | Focus/Runtime 工作模式按钮已随三栏退役 | [归档](../workbench-navigation-controls/) |
+| workbench-navigation-controls | 已被取代 | Focus/Runtime 工作模式按钮已随三栏退役 | 历史归档 |
 | bp-delivery-parallel | 已作废 | 2026-09-26 派发协调文档，子任务各有 spec（connector/cognia/onboarding 等） | [归档](../bp-delivery-parallel/) |
-| pause-cicd | 已作废 | .github/workflows/ci.yml 已恢复在 PR 与 main 推送上运行 | [归档](../pause-cicd/) |
-| release-hardening-v0.1.14 | 已作废 | 历史版本发布收口，当前版本 0.2.0 | [归档](../release-hardening-v0.1.14/) |
-| web-project-migration | 已作废 | migrateLegacyDatabase 已删除，按“无旧用户”不再需要旧 DB 迁移 | [归档](../web-project-migration/) |
+| pause-cicd | 已作废 | .github/workflows/ci.yml 已恢复在 PR 与 main 推送上运行 | 历史归档 |
+| release-hardening-v0.1.14 | 已作废 | 历史版本发布收口，当前版本 0.2.0 | 历史归档 |
+| web-project-migration | 已作废 | migrateLegacyDatabase 已删除，按“无旧用户”不再需要旧 DB 迁移 | 历史归档 |
 
 </details>
 

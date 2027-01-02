@@ -98,6 +98,8 @@ export interface SessionIndex {
     looked_at?: import("../checks/landed-look.js").LookedAt;
     /** This round is a sub-task's and the person themselves stopped it. */
     stopped_by_person?: true;
+    /** When a sub-task's attempt ended, which may be past the end of the round that sent it off. */
+    ended_at?: string;
     /** Only this parent attempt owns these exact new-child generation facts. */
     child_openings?: ChildOpeningFact[];
     /** Per-subagent attempt ceilings and retry origins recorded under the parent attempt (BL-051). */
@@ -493,4 +495,10 @@ export function sessionOpeningReader(index: SessionIndex, store: SessionIndexSto
     if (!bindTask(attempt)) return { status: "unavailable" };
     return { status: "original", user: [attempt.paged_task?.opening ?? attempt.task] };
   };
+}
+
+/** A sub-task's attempt came to its end now. Not kept, its work is taken to be no later than its beginning. */
+export function attemptEnded(index: Pick<SessionIndexStore, "update">, { session_id, run_id }: AgentRunRef): void {
+  const ended_at = new Date().toISOString();
+  void index.update(session_id, saved => { const attempt = saved.attempts.find(one => one.run_id === run_id); if (attempt) attempt.ended_at = ended_at; }).catch(() => undefined);
 }

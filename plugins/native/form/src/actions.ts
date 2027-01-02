@@ -180,7 +180,9 @@ function createFormDrafting(complete: FormModelCall) {
       const { materials, text_materials } = collected.length ? planPromptMaterials({
         source: "form-clarification", questions: collected.map(({ question, selected }) => ({ question, selected })),
       }, "Clarification questions and selected labels", AGENT_TEXT_MATERIAL_CHARS) : {};
-      const answer = await complete({ prompt_id: "form.draft-questions", data, materials },
+      // Going on after questions, the request was said before, and what they wrote in answer is new.
+      const person_words = prior ? heard(prior.row.questions, prior.values).flatMap(({ other }) => other ? [other] : []) : [request];
+      const answer = await complete({ prompt_id: "form.draft-questions", data, materials, person_words },
         { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: () => call.beforeEffect(),
           ...(prior ? { retain_for_retry: true } : {}) });
       try {

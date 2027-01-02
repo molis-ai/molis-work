@@ -27,7 +27,7 @@ export const SIGN_IN = {
 ] }; } };\n`,
   manifest: {
     permissions: reasons(["storage:private", "signin:read", "signin:write", "model:invoke"]), ...kept("signin", "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"),
-    prompts: [{ prompt_id: "greet", kind: "instruction", class: "editable", reply_language: "follow", title: { literal: "Greet" }, purpose: { literal: "Greets them" } }],
+    prompts: [{ prompt_id: "greet", kind: "instruction", class: "editable", reply_language: "follow", person_words: false, title: { literal: "Greet" }, purpose: { literal: "Greets them" } }],
     actions: [declaredAction("signin.add", { permissions: ["signin:write"] }), declaredAction("signin.list", { query: true, permissions: ["signin:read"] }),
       declaredAction("signin.greet", { permissions: ["model:invoke", "signin:read"], scheduling: "concurrent" }), declaredAction("signin.invite", { effect: "external_send", scheduling: "concurrent" })],
   },
@@ -48,7 +48,7 @@ export const weekly = ({ start = "", shown = "text", schema = "CREATE TABLE IF N
   manifest: {
     permissions: reasons(["storage:private", "weekly:read", "weekly:write", "actions:invoke", "actions:delegate", "model:invoke"]), ...kept("weekly", schema),
     requires: requires.map(capability_id => ({ capability_id, optional: true, reason: "the week" })),
-    prompts: [{ prompt_id: "weekly", kind: "instruction", class: "editable", reply_language: "follow", title: { literal: "Weekly" }, purpose: { literal: "Writes the week up" } }],
+    prompts: [{ prompt_id: "weekly", kind: "instruction", class: "editable", reply_language: "follow", person_words: false, title: { literal: "Weekly" }, purpose: { literal: "Writes the week up" } }],
     actions: [declaredAction("weekly.note", { permissions: ["weekly:write"] }), declaredAction("weekly.notes", { query: true, permissions: ["weekly:read"] }), declaredAction("weekly.clear", { permissions: ["weekly:write"] }),
       declaredAction("weekly.ask", { permissions: ["actions:invoke", "actions:delegate"], scheduling: "concurrent" }), declaredAction("weekly.write", { permissions: ["model:invoke", "weekly:read"], scheduling: "concurrent" }),
       declaredAction("weekly.send", { effect: "external_send", scheduling: "concurrent" })],

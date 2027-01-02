@@ -608,7 +608,6 @@
     "coding.error.material-invalid": "This item can’t be used. Select it again.",
     "coding.error.material-service": "Project materials can’t be read right now. Try again later or remove them.",
     "coding.error.mcp-unsupported": "“{name}” doesn’t support MCP services. Choose a tool that does in Space settings.",
-    "coding.error.memory-source-gone": "The session this memory came from is archived or no longer belongs to this project.",
     "coding.error.mode-unavailable": "“{mode}” isn’t available here. Choose another mode.",
     "coding.error.not-archived": "This session isn’t archived. There’s nothing to restore.",
     "coding.error.plan-origin-unavailable": "The planning turn isn’t on this device. Make a new plan in an authorized workspace.",

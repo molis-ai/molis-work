@@ -100,6 +100,7 @@ export const gitManifest: PluginManifest = {
     // The platform's restricted executor: Git runs git only through it, never a process of its own (S-git-plugin-command-scope).
     // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
     { permission: "connections:use", reason: "使用你选择的 GitHub 账号读取此仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
+    { permission: "sources:pull_connector", reason: "启用「自动执行我的 PR 评论」后，由平台用你选择的 GitHub 账号留意此仓库的 PR 有没有新动静", reason_text: { key: "git.permission.sources-pull-connector.reason" } },
     { permission: "actions:invoke", reason: "调用 GitHub 插件读取 PR、检查状态和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
     // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
     { permission: "actions:delegate", reason: "仅发送你在确认卡片上批准的内容，或将你点击「去修复」的事项委派给其他插件", reason_text: { key: "git.permission.actions-delegate.reason" } },

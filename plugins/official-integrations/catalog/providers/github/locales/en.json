@@ -21,6 +21,8 @@
     "github.notification.context.help": "Read one notification of the account: what it is about, why it was sent to you, and the latest comment there.",
     "github.pull.context": "GitHub · Read the text of a pull request",
     "github.pull.context.help": "Read where a pull request stands now, with its reviews and comments.",
+    "github.pulls.context": "GitHub · Read a repository's pull request activity",
+    "github.pulls.context.help": "Read the pull requests of a repository that changed last, by any push, review or comment.",
     "github.checks.context": "GitHub · Read check results",
     "github.checks.context.help": "Read the checks of a commit: whether they are still running, all passed or one failed, and each of them.",
     "github.issue.context": "GitHub · Read the text of an issue",

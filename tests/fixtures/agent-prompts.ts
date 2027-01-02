@@ -11,7 +11,7 @@ export function agentPrompt(prompt_id: string, body: string, extra: Partial<Prom
 
 /** One direct call's instructions, the same. */
 export function instructionPrompt(prompt_id: string, body: string, extra: Partial<PromptDefinition> = {}): PromptDefinition {
-  return { prompt_id, kind: "instruction", class: "editable", reply_language: "none", title: { literal: prompt_id }, purpose: { literal: prompt_id }, body, ...extra };
+  return { prompt_id, kind: "instruction", class: "editable", reply_language: "none", person_words: false, title: { literal: prompt_id }, purpose: { literal: prompt_id }, body, ...extra };
 }
 
 /** The same text once the Host resolved it, as a runtime adapter is given it. */

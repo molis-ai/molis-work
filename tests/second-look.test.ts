@@ -4,10 +4,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostNoticeText, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createSessionIndexStore, fileChange, lookProblem, refuteProblem } from "@molis-ai/molis-work-service-agent-host/testing";
 import { LIMIT, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
 import { handOut, step, world } from "./fixtures/dispatch-world.ts";
+import { finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { finding, handIn, lookedOver, type Next, type Sent } from "./fixtures/second-look-round.ts";
 
@@ -302,6 +304,191 @@ test("what a sub-task wrote once it was asked again is looked over with what it 
   const given = text(talk.looking[0]);
   assert.match(given, /\+one/);
   assert.match(given, /-before[^]*\+after/, "its text before the second attempt is on record as well");
+});
+
+/** The person sends the sub-task of a round on once it has ended; answers once it has ended again. */
+async function sendOn(talk: Awaited<ReturnType<typeof lookedOver>>, ref: AgentRunRef, words: string) {
+  const helpers = talk.adapter.subagents!, helper = async () => (await helpers.list(ref))[0]!, { subagent_id, child_run } = await helper();
+  await helpers.command!(ref, subagent_id, { kind: "continue", child_run: child_run!, text: words, request_id: "again" }, { actor_id: "user", by_person: true, original_text: words, execution: {} } as never);
+  await talk.until(async () => { const now = await helper(); return now.child_run?.run_id !== child_run!.run_id && now.state === "completed"; }, "the sub-task's second answer");
+}
+const HANDS_OUT: AgentRoleDeclaration = { role_id: "builder", name: "Builder", execution: "operate", prompts: [], host_tools: ["read-file", "write", "dispatch-subagent", "await-subagents"] };
+const handsOut = { tool: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes" } };
+
+test("what a sub-task changes when the person sends it on is said of a look that has not seen it, and can be looked at alone", LIMIT, async t => {
+  const talk = await lookedOver(t, { roles: [HANDS_OUT], does: [handsOut, write("a.txt", "one\n"), say("Written."), say("Handed out."), write("b.txt", "later\n"), say("Written too.")], looks: [handIn([]), say("."), handIn([]), say(".")] });
+  const ref = await talk.ask("Write the notes."), first = (await talk.ended(ref), await talk.look(ref));
+  assert.deepEqual([first?.state, first?.files.map(one => one.path), first?.changed_since], ["done", ["a.txt"], undefined]);
+  await sendOn(talk, ref, "Put it in b.txt too.");
+  assert.deepEqual((await talk.look(ref))?.changed_since, ["b.txt"]);
+  await talk.lookOver(ref, { only: "changed" });
+  const look = await talk.until(async () => { const look = await talk.look(ref); return look?.state === "done" && look.files.length === 2 ? look : undefined; }, "the second look");
+  assert.equal(look.changed_since, undefined);
+  const given = JSON.stringify(talk.looking[2]!.messages.at(-1));
+  assert.match(given, /\+later/);
+  assert.doesNotMatch(given, /\+one/);
+});
+
+const finished = (sent: Sent): Turn | undefined => { const next = finishSteps(sent.messages as never); return next ? { tool: next.name, input: next.input as never } : undefined; };
+test("work that was left waiting for a sub-task in the background is looked over with what the person has done after it", LIMIT, async t => {
+  const held = Promise.withResolvers<void>();
+  const talk = await lookedOver(t, { roles: [{ ...HANDS_OUT, host_tools: [...HANDS_OUT.host_tools!, "run-command", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"] }], does: Array.from({ length: 20 }, () => async (sent: Sent): Promise<Turn> => {
+    const said = JSON.stringify(sent.messages), did = (word: string) => said.includes(`"name":"${word}"`), wrote = (file: string) => said.includes(`"path":"${file}"`);
+    if (!sent.tools!.some(tool => tool.name === "dispatch-subagent")) { if (did("write")) return say("Written."); await held.promise; return write("helper.txt", "later\n"); }
+    return !did("board-open") ? { tool: "board-open", input: { id: "notes", title: "Write the notes", onFailure: "block-for-human" } } : !wrote("own.txt") ? write("own.txt", "own\n") : !did("dispatch-subagent") ? { tool: "dispatch-subagent", input: { ...handsOut.input, background: true } }
+      : !said.includes("Now c.txt") ? say("Said.") : !wrote("c.txt") ? write("c.txt", "c\n") : !did("run-command") ? run("true") : finished(sent) ?? say("And c.");
+  }), looks: [handIn([]), say(".")] });
+  const ref = await talk.ask("Have it done."), question = (await talk.ended(ref), await talk.ask("What time is it?"));
+  await talk.ended(question);
+  assert.deepEqual([await talk.look(ref), await talk.look(question)], [undefined, undefined]);
+  held.resolve();
+  await talk.until(async () => (await talk.adapter.subagents!.list(ref))[0]!.ended_at, "the sub-task's end");
+  const next = await talk.ask("Now c.txt.");
+  await talk.ended(next);
+  assert.deepEqual([...(await talk.look(next))?.files.map(one => one.path) ?? []].sort(), ["c.txt", "helper.txt", "own.txt"]);
+});
+
+// A round that was cut off ends without anybody having looked; a sub-task sent on later is still named by the round that first sent it off.
+const CUT = { broken: true } as unknown as Next;
+test("what a round that was cut off had changed is looked over with what comes of it, also past a question, and then no more", LIMIT, async t => {
+  const talk = await lookedOver(t, { files: { "a.txt": "zero\n" }, does: [read("a.txt"), write("a.txt", "one\n"), CUT, say("It was cut off."), write("b.txt", "b\n"), run("true"), say("Done."), write("c.txt", "c\n"), run("true"), say("And c.")], looks: [handIn([]), say("."), handIn([]), say(".")] });
+  const cut = await talk.ask("Say one in a.txt and b in b.txt."), first = await talk.ended(cut);
+  assert.deepEqual([first.phase, await talk.look(cut)], ["failed", undefined]);
+  const question = await talk.ask("What happened?");
+  await talk.ended(question);
+  assert.deepEqual([await talk.look(question), talk.looking.length], [undefined, 0], "an answer is not kept waiting for it");
+  const on = await talk.ask("Go on.");
+  await talk.ended(on);
+  const look = await talk.look(on), given = text(talk.looking[0]);
+  assert.deepEqual([look?.state, look?.files.map(one => one.path)], ["done", ["a.txt", "b.txt"]]);
+  assert.match(given, /-zero[^]*\+one/);
+  assert.match(given, /Say one in a\.txt[^]*Go on\./);
+  const next = await talk.ask("Say c.");
+  await talk.ended(next);
+  assert.deepEqual((await talk.look(next))?.files.map(one => one.path), ["c.txt"], "what was seen once is not looked over again");
+});
+
+test("what had been found before a round was cut off is asked about again, and told to whoever goes on with it", LIMIT, async t => {
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), CUT, read("a.txt"), write("a.txt", "two\n"), run("true"), say("Two."), say("Left.")],
+    looks: [handIn([finding(), finding({ problem: "No full stop." })]), say("."), handIn([finding({ problem: "Still no full stop.", earlier: 2 })]), say(".")] });
+  const cut = await talk.ask("Say two.");
+  assert.equal((await talk.ended(cut)).phase, "failed");
+  const on = await talk.ask("Go on.");
+  await talk.ended(on);
+  assert.match(text(talk.looking[2]), /No full stop\./);
+  assert.match(text(talk.doing.at(-1)), /Still no full stop\./);
+  assert.deepEqual((await talk.look(on))?.findings.map(one => [one.problem, one.stands]), [["It says one.", "fixed"], ["Still no full stop.", "left"]]);
+});
+
+test("what had been found is asked about again also where the round after was cut off before anybody began to look", LIMIT, async t => {
+  const adds: { send?: () => Promise<unknown> } = {};
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), CUT, write("b.txt", "b\n"), run("true"), async () => { await adds.send!(); return say("Done."); }, CUT, write("c.txt", "c\n"), run("true"), say("And c."), say("Left.")],
+    looks: [handIn([finding()]), say("."), handIn([finding({ earlier: 1 })]), say(".")] });
+  await talk.ended(await talk.ask("Say two."));
+  const second = await talk.ask("Say b.");
+  adds.send = () => talk.adapter.inputs!.send(second, { text: "And be quick.", key: `send.${randomUUID()}`, source: "person" });
+  assert.deepEqual([(await talk.ended(second)).phase, (await talk.look(second))?.missing], ["failed", "not-begun"]);
+  const on = await talk.ask("Say c.");
+  await talk.ended(on);
+  const look = await talk.look(on);
+  assert.deepEqual([look?.files.map(one => one.path), look?.findings.map(one => one.problem)], [["a.txt", "b.txt", "c.txt"], ["It says one."]]);
+});
+
+test("the person can have the work of a round that was cut off looked over, and then it is seen", LIMIT, async t => {
+  let wanted = false;
+  const talk = await lookedOver(t, { looksWanted: () => wanted, does: [write("a.txt", "one\n"), CUT, say("It was cut off."), write("b.txt", "b\n"), run("true"), say("And b.")], looks: [handIn([]), say("."), handIn([]), say(".")] });
+  const cut = await talk.ask("Say one.");
+  await talk.ended(cut);
+  const question = await talk.ask("What happened?");
+  await talk.ended(question);
+  await talk.lookOver(question);
+  const look = await talk.until(async () => { const look = await talk.look(question); return look?.state === "done" ? look : undefined; }, "the look");
+  assert.deepEqual(look.files.map(one => one.path), ["a.txt"]);
+  wanted = true;
+  const next = await talk.ask("Say b.");
+  await talk.ended(next);
+  assert.deepEqual((await talk.look(next))?.files.map(one => one.path), ["b.txt"]);
+});
+
+test("what the person stopped is not looked over with what they have done next; what the Host's end cut off is", LIMIT, async t => {
+  for (const by of ["person", "Host"] as const) await t.test(by, LIMIT, async t => {
+    const held = Promise.withResolvers<Turn>(), talk = await lookedOver(t, { does: [write("a.txt", "one\n"), () => held.promise, write("b.txt", "b\n"), run("true"), say("And b.")], looks: [handIn([]), say(".")] });
+    const cut = await talk.ask("Say one.");
+    await talk.until(() => talk.doing.length === 2, "the second step");
+    if (by === "person") { await talk.adapter.control(cut, { kind: "stop" }); await talk.ended(cut); }
+    const adapter = by === "Host" ? await talk.again() : talk.adapter;
+    held.resolve(say("Too late.") as Turn);
+    const next = await talk.ask("Say b.", "builder", adapter);
+    await talk.until(async () => (await adapter.read(next)).phase === "completed", "its end");
+    assert.deepEqual((await adapter.secondLook(next))?.files.map(one => one.path), by === "person" ? ["b.txt"] : ["a.txt", "b.txt"]);
+  });
+});
+
+test("what a later round has a sub-task of an earlier one change is looked over with that round, and only that", LIMIT, async t => {
+  const talk = await lookedOver(t, { roles: [HANDS_OUT], files: { "b.txt": "before\n" },
+    does: [handsOut, write("a.txt", "one\n"), say("Written."), say("Handed out."), async () => { await sendOn(talk, ref, "Put it in b.txt too."); return say("Sent on."); }, read("b.txt"), write("b.txt", "after\n"), say("Written too.")], looks: [handIn([]), say("."), handIn([]), say(".")] });
+  const ref = await talk.ask("Write the notes.");
+  await talk.ended(ref);
+  assert.deepEqual((await talk.look(ref))?.files.map(one => one.path), ["a.txt"]);
+  const later = await talk.ask("Have it in b.txt as well.");
+  await talk.ended(later);
+  const look = await talk.look(later), given = text(talk.looking[2]);
+  assert.deepEqual([look?.state, look?.files.map(one => one.path)], ["done", ["b.txt"]]);
+  assert.match(given, /-before[^]*\+after/);
+});
+
+test("what a sub-task changes when it is sent on is looked over once, whoever sent it on and whatever comes between", LIMIT, async t => {
+  const first = [handsOut, write("a.txt", "one\n"), say("Written."), say("Handed out.")], sent = [write("b.txt", "later\n"), say("Written too.")], then = [write("c.txt", "c\n"), say("And c.")], looks = Array.from({ length: 8 }, (_, at) => at % 2 ? say(".") : handIn([]));
+  const next = async (talk: Awaited<ReturnType<typeof lookedOver>>) => { const ref = await talk.ask("Say c."); await talk.ended(ref); return [...(await talk.look(ref))?.files.map(one => one.path) ?? []].sort(); };
+  await Promise.all([
+    t.test("by a round that was then cut off", LIMIT, async t => {
+      const talk = await lookedOver(t, { roles: [HANDS_OUT], does: [...first, async () => { await sendOn(talk, ref, "Put it in b.txt too."); return CUT as Turn; }, ...sent, ...then], looks }), ref = await talk.ask("Write the notes.");
+      await talk.ended(ref);
+      const cut = await talk.ask("Have it in b.txt as well.");
+      assert.deepEqual([(await talk.ended(cut)).phase, await talk.look(cut)], ["failed", undefined]);
+      assert.deepEqual(await next(talk), ["b.txt", "c.txt"]);
+    }),
+    t.test("by the person, and a question after it", LIMIT, async t => {
+      const talk = await lookedOver(t, { roles: [HANDS_OUT], does: [...first, ...sent, say("It is noon."), ...then], looks }), ref = await talk.ask("Write the notes.");
+      await talk.ended(ref);
+      await sendOn(talk, ref, "Put it in b.txt too.");
+      await talk.ended(await talk.ask("What time is it?"));
+      assert.deepEqual(await next(talk), ["b.txt", "c.txt"]);
+    }),
+    t.test("by the person, as the round's own look goes on", LIMIT, async t => {
+      const held = Promise.withResolvers<void>(), talk = await lookedOver(t, { roles: [HANDS_OUT], does: [...first, ...sent, ...then], looks: [async () => { await held.promise; return handIn([]); }, ...looks.slice(1)] }), ref = await talk.ask("Write the notes.");
+      await talk.until(() => talk.looking.length === 1, "the look");
+      await sendOn(talk, ref, "Put it in b.txt too.");
+      held.resolve();
+      await talk.ended(ref);
+      assert.deepEqual((await talk.look(ref))?.files.map(one => one.path), ["a.txt"]);
+      assert.deepEqual(await next(talk), ["b.txt", "c.txt"]);
+    }),
+    t.test("by the person, who had it looked over", LIMIT, async t => {
+      const talk = await lookedOver(t, { roles: [HANDS_OUT], does: [...first, ...sent, ...then], looks }), ref = await talk.ask("Write the notes.");
+      await talk.ended(ref);
+      await sendOn(talk, ref, "Put it in b.txt too.");
+      await talk.lookOver(ref, { only: "changed" });
+      await talk.until(async () => { const look = await talk.look(ref); return look?.state === "done" && look.files.length === 2; }, "the second look");
+      assert.deepEqual(await next(talk), ["c.txt"]);
+    })]);
+});
+
+test("while the person has work that was cut off looked over, the next work is looked over by itself, and both come to an end", LIMIT, async t => {
+  const held = Promise.withResolvers<void>();
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), CUT, write("b.txt", "b\n"), run("true"), say("And b.")], looks: [async () => { await held.promise; return handIn([]); }, handIn([]), say("."), say(".")] });
+  const cut = await talk.ask("Say one.");
+  await talk.ended(cut);
+  await talk.lookOver(cut);
+  await talk.until(() => talk.looking.length === 1, "the person's look");
+  const next = await talk.ask("Say b.");
+  await talk.ended(next);
+  const look = await talk.look(next);
+  assert.deepEqual([look?.state, look?.files.map(one => one.path), (await talk.look(cut))?.state], ["done", ["b.txt"], "looking"]);
+  held.resolve();
+  const theirs = await talk.until(async () => { const look = await talk.look(cut); return look?.state === "done" ? look : undefined; }, "its end");
+  assert.deepEqual(theirs.files.map(one => one.path), ["a.txt"]);
+  assert.notEqual(theirs.session_id, look!.session_id);
 });
 
 test("what the person adds as the last reply is written is read before anybody looks", LIMIT, async t => {

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentMemoryCaller, AgentMemoryExtractor, AgentMemorySourceRef, AgentMemorySourceRequest,
@@ -11,7 +11,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
+import { formationAllowed, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryCallsApi, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
@@ -295,6 +295,8 @@ export interface MemorySourceOwner {
   sourceAllowed(actorId: string, refs: readonly AgentMemorySourceRef[]): boolean;
   /** Current installation/owner grant, from the existing Host rather than the source locator. */
   sessionAllowed(owner: AgentSessionView["owner"]): Promise<boolean>;
+  /** What the person wrote for a plugin's AI in a call of its own, while it is noted (`calls.ts`). */
+  saidInCall?(ref: AgentMemorySourceRef): ReturnType<MemoryCallsApi["read"]>;
   /** Current active Assistant work owner for canonical Assistant sessions; absent fails closed for Assistant sources. */
   assistantSourceWork?: AssistantMemorySourceWork;
 }
@@ -410,6 +412,17 @@ async function readSessionSources(owner: MemorySourceOwner, caller: AgentMemoryC
   return read.map(({ text, at }, index) => ({ ...refs[index]!, speaker: { kind: "person", id: actor_id }, derivation: "original", occurred_at_ms: at, text }));
 }
 
+/** What was said in a call has no conversation that could be closed or changed: it is there as it was said, or not at all. */
+async function readCallSource(owner: MemorySourceOwner, caller: AgentMemoryCaller, request: AgentMemorySourceRequest, ref: AgentMemorySourceRef): Promise<AgentMemorySourceSnapshot | undefined> {
+  const found = owner.saidInCall?.(ref);
+  if (!found || request.app_id !== PROLOGUE_APP_ID || caller.actor_id !== LOCAL_PERSON_ACTOR_ID) return undefined;
+  const { plugin_id } = found.said, projectId = found.said.project_id === PERSONAL_SPACE_PROJECT_ID ? null : found.said.project_id;
+  if (!caller.person && (caller.plugin_id !== plugin_id || (caller.project_id ?? null) !== projectId)) return undefined;
+  const space = sourceSpace(caller, request.target, projectId);
+  if (!space || projectId && await owner.policy.projectExists(projectId) !== true) return undefined;
+  return !request.signal?.aborted && isDeepStrictEqual(owner.saidInCall!(ref), found) && sourceFormationAllowed(owner, caller, space, plugin_id, [ref]) ? found.source : undefined;
+}
+
 /** App SourcePort, sharing the SDK's existing bound caller and current scope authorization. */
 export function memorySources(ownerFor: () => MemorySourceOwner | undefined): SourcePort {
   const resolve: SourcePort["resolve"] = async (caller, request) => {
@@ -418,8 +431,14 @@ export function memorySources(ownerFor: () => MemorySourceOwner | undefined): So
     const fixedCaller = structuredClone(caller), refs = request.refs.map(ref => ({ ...ref })), fixed = { ...request, target: { ...request.target } };
     const named = refs.map(ref => ({ ref, identity: readMemoryInputSource(ref) })), found = new Map<string, AgentMemorySourceSnapshot>();
     if (!named.every((one): one is { ref: typeof one.ref; identity: MemoryInputIdentity } => one.identity !== undefined && one.identity.actor_id === fixedCaller.actor_id)) return [];
-    for (const session_id of new Set(named.map(one => one.identity.session_id))) {
-      const sources = await readSessionSources(owner, fixedCaller, fixed, named.filter(one => one.identity.session_id === session_id)).catch(() => undefined);
+    const inCalls = named.filter(one => one.identity.kind === "call"), inSessions = named.filter(one => one.identity.kind !== "call");
+    for (const { ref } of inCalls) {
+      const source = await readCallSource(owner, fixedCaller, fixed, ref).catch(() => undefined);
+      if (!source) return [];
+      found.set(source.event_id, source);
+    }
+    for (const session_id of new Set(inSessions.map(one => one.identity.session_id))) {
+      const sources = await readSessionSources(owner, fixedCaller, fixed, inSessions.filter(one => one.identity.session_id === session_id)).catch(() => undefined);
       const current = ownerFor();
       if (!sources || request.signal?.aborted || current?.adapter !== owner.adapter || current.policy !== owner.policy) return [];
       for (const source of sources) found.set(source.event_id, source);
@@ -431,9 +450,14 @@ export function memorySources(ownerFor: () => MemorySourceOwner | undefined): So
     if (!owner || !owner.adapter.withEffect || !lifecycle?.observeWrites || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted) throw memoryErrors.unavailable("Source session write observation is unavailable", { key: "common.error.unavailable" });
     const ids = request.refs.map(ref => readMemoryInputSource(ref));
     if (ids.some(identity => !identity || identity.actor_id !== caller.actor_id)) throw memoryErrors.forbidden("Cannot verify source session identity", { key: "common.error.forbidden" });
-    return lifecycle.observeWrites([...new Set(ids.map(identity => identity!.session_id))].map(session_id => ({ session_id, runtime_id: owner.adapter.descriptor.runtime_id })),
-      // Learning draws on ended rounds only (`usablePhase`), and the person need not wait for it before they go on.
-      { goes_on: caller.source_use === "learning" });
+    const sessions = [...new Set(ids.flatMap(identity => identity!.kind === "call" ? [] : [identity!.session_id]))], inCalls = request.refs.filter((_, index) => ids[index]!.kind === "call");
+    // Learning draws on ended rounds only (`usablePhase`), and the person need not wait for it before they go on.
+    const observed = sessions.length ? lifecycle.observeWrites(sessions.map(session_id => ({ session_id, runtime_id: owner.adapter.descriptor.runtime_id })), { goes_on: caller.source_use === "learning" }) : undefined;
+    if (!inCalls.length) return observed!;
+    return { assert_current() {
+      observed?.assert_current();
+      if (inCalls.some(ref => !ownerFor()?.saidInCall?.(ref))) throw memoryErrors.forbidden("What was said in this call is no longer kept", { key: "workbench.memory.error.source-unavailable" });
+    }, dispose() { observed?.dispose(); } };
   }, async check(caller, request) {
     const identities = structuredClone(request.identities);
     if (!identities.length) return false;

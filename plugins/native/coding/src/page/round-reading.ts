@@ -6,6 +6,7 @@ import { childStepLabel, codingText, materialLabel, type FailureFacts } from "..
 import type { FileReview, RoundCommits } from "../rounds.js";
 import { activeSteps, waitsForAnswer } from "../active-steps.js";
 import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, helperFiles, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
+import { unseenWork } from "../round-look.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
 import { lookFact, lookItems, lookSteps, refutedFact, unlookedFact, type LookContext } from "./round-look-parts.js";
 import type { codingTimelineWords } from "./timeline-words.js";
@@ -394,7 +395,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const found = look && at.open ? lookItems(look, at) : [];
     const seen = look && lookVersion(look);
     const fix = at.open && at.goesOn && !at.busy && !way?.actions && roundFixWords(context.newest ? checks : undefined, look) !== undefined;
-    return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts, ...(look ? [lookFact(look, at), ...[refutedFact(look, at)].flatMap(one => one ?? [])] : at.acts && at.wanted !== undefined && run.phase === "completed" && checks.edited.length ? [unlookedFact(at)] : [])], left: [...left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }), ...found],
+    return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts, ...(look ? [lookFact(look, at), ...[refutedFact(look, at)].flatMap(one => one ?? [])] : at.acts && at.wanted !== undefined && unseenWork({ run, ...(context.helpers ? { children: context.helpers } : {}) }, context.earlier) ? [unlookedFact(at)] : [])], left: [...left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }), ...found],
       ...(fix ? { act: { label: uiText.text(found.length > 1 ? "coding.look.fix-all" : "coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}), ...(seen ? { note: seen } : {}) });
   };
 

@@ -38,7 +38,7 @@ import { ensureSystemAgentService } from "./system-agent-service.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { createAppearanceHttp, createWorkbenchAppearancePorts, handleLanguagePreference, languagePreview, requestLanguage } from "./web-appearance.js";
 import { createLocalWebAssets } from "./web-assets.js";
-import { attachWebAssistant, createLocalWebComposition, createWebStorageResources, finishLeftOverDeletions, type LocalWebComposition, type LocalWebPlatform } from "./web-composition.js";
+import { attachServiceWatches, attachWebAssistant, createLocalWebComposition, createWebStorageResources, finishLeftOverDeletions, type LocalWebComposition, type LocalWebPlatform } from "./web-composition.js";
 import { resolveWebControlToken, sendWebHealth } from "./web-control-token.js";
 import { authorizeLocalWebRequest, finalizeLocalMutation, isTopLevelNavigation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHeader, sendLocalWebRefusal, sendUnhandledWebError, type LocalMutationState } from "./web-http.js";
 import { htmlLang, isWebLocale, localeSetCookie, resolveWebLocale, safeNextPath } from "./web-locale.js";
@@ -308,6 +308,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     }).service;
     closed.signal.addEventListener("abort", bindHomeAssistant(storageHome, assistant), { once: true });
     attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed, periodic);
+    attachServiceWatches(storageHome, () => localHost.permissions?.service, appearance.locale.lastUsed, periodic);
     if (!fixture && catalogAccess) finishLeftOverDeletions(closed.signal, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
     const core: SpaceWebSurface = {
       handleRequest,

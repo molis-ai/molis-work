@@ -3,13 +3,13 @@ import { validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type ExactActionReference, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { type PluginContinuation, type PluginDefinition, pluginErrors, type PluginExecutionControl, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginContinuation, type PluginDefinition, pluginErrors, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginJobControl, type PluginManifest, type PluginPrivateStorage, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
-import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, outsidePluginAction, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance, type PluginLocaleReader, pluginRefusalDoor, PluginRuntime, type PluginSupervisor, readDevelopmentManifest, refuseLocaleProblems, StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance, type PluginLocaleReader, pluginRefusalDoor, PluginRuntime, type PluginSupervisor, readDevelopmentManifest, refuseLocaleProblems, StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { format, inspectLocaleSet, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -248,31 +248,6 @@ export class PluginHostExecutor implements PluginExecutor {
     scopeKey?: string | null;
   }): void {
     this.options = { ...this.options, ...services };
-  }
-
-  /** Host composition enters the current installation through its real issued Action client. */
-  async invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
-    reference: ExactActionReference, input: Input, control: PluginExecutionControl): Promise<Output> {
-    const held = this.sessions.get(expected.install_id);
-    const definition = held?.definition.manifest.actions?.find(action => action.capability_id === reference.capability_id);
-    const check = () => {
-      assertCallerCurrent(control);
-      const record = this.options.record?.(expected.install_id), context = held?.session.context;
-      if (!held || this.sessions.get(expected.install_id) !== held || !context || !record || record.state !== "running"
-        || record.installation_generation !== expected.installation_generation || record.plugin_id !== expected.plugin_id
-        || context.installation_generation !== expected.installation_generation || context.project_id !== expected.project_id
-        || context.actor_id !== expected.actor_id || context.plugin_id !== expected.plugin_id
-        || this.options.project_id !== expected.project_id || this.options.actor_id !== expected.actor_id
-        || !definition || definition.operation !== "command" || !definition.action.audiences?.includes("plugin")
-        || reference.provider_id !== context.provider_id)
-        throw new ActionError("actions.provider_stopped", "Source installation or owned action is unavailable", { text_key: "workbench.capabilities.capability-selection-unavailable" });
-    };
-    check(); await control.beforeEffect(); check();
-    const actions = held!.session.context.services?.actions;
-    if (!actions) throw new ActionError("actions.unredeemed", "Source installation has no action entry point", { text_key: "common.error.unavailable" });
-    const result = await outsidePluginAction(() => actions.invoke(definition!, input, { ...control,
-      assert_authority_current: check, beforeEffect: async () => { await control.beforeEffect(); check(); } }));
-    check(); return result as Output;
   }
 
   /** The plugin runs and is on record as running: what its Agent sessions left ready is taken up. Asked for any sooner, it is told that the plugin is not there. */

@@ -23,7 +23,7 @@ import { installDependencies } from "./plugin-install-dependencies.js";
 import { homeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
-import { hasPackage } from "./installed-release.js";
+import { hasPackage, isPendingUninstall } from "./installed-release.js";
 import { pluginCallUnderWay } from "./extension-host/extension-host.js";
 import { asHostLook } from "./extension-host/host-adapters.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
@@ -34,7 +34,9 @@ import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitio
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
 import { clearEarlier, earlierKept, rowsBehind } from "./plugin-earlier.js";
-import { libraryOf, libraryStamp, rowsOf, tableLeft } from "./plugin-rows.js";
+import { libraryOf, libraryStamp, rowsOf, spacesKept, tableLeft } from "./plugin-rows.js";
+import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { trialConsent } from "./plugin-trial.js";
 import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
@@ -215,6 +217,9 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     trials: trialConsent(permissions),
     madeHere: pluginId => madeInStudio(home, pluginId) ? { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}&openRecord=${pluginId}` } : undefined,
     putsBack: record => putsBack(home, record),
+    keptData: locale => [...homeInstallationDirectory(home).values()].flatMap(({ record, manifest, ...entry }) => record?.state !== "uninstalled" || !record.retain_private_data || isPendingUninstall(record) || PREINSTALLED_PACKAGES.has(record.plugin_id)
+      || !spacesKept(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }).length ? []
+      : [{ plugin_id: record.plugin_id, name: manifest ? projectDirectoryWords(manifest, directoryWordResolver(declarationText({ ...entry, record, manifest }, home), locale)).name : uiText.text("workbench.immersive-shell.plugin") }]),
     settled: (pluginId, digest) => { if (digest === null) forgetStudioInstalls(home, pluginId); else recordStudioInstall(home, pluginId, digest); },
     effects: async (next, call) => source.localHost ? replaceEffects(home, next, call, () => pluginUsedBy(source.localHost!, next.plugin_uuid, call)) : undefined,
     access: { may: projectId => mayKnow(home, projectId), changed: look => heldLook(home, look) },

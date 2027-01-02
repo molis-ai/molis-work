@@ -1,6 +1,8 @@
+import { dataOut } from "../../data-out.js";
 import { installApi } from "../../install-target.js";
 import type {
   ClosedPluginPermission,
+  KeptPlugin,
   PluginInstalledView,
   PluginInstallPreview,
   PluginReplaceEffects,
@@ -18,6 +20,7 @@ export type Plugin = PluginInstalledView &
 export interface PluginList {
   plugins: Plugin[];
   restorable?: RestorablePlugin[];
+  kept?: KeptPlugin[];
 }
 export interface Bundled {
   plugins: { name: string; plugin_id: string; package_digest: string }[];
@@ -164,8 +167,9 @@ type Refresh = (list: "list" | "home", added?: string) => Promise<Plugin[] | nul
 
 /** The row names both the uninstall and the new package. A lost acknowledgement may only trigger a read. */
 export function restoreChoices(page: PluginPage, refresh: Refresh) {
-  const { $, button, toast, api } = page;
+  const { $, button, toast, api, projectApi } = page;
   const read = globalThis.t.text;
+  const takes = (plugin_id: string) => dataOut({ route: (path) => projectApi.replace(/\/api$/, "") + path, plugin_id });
   const pending = new Map<string, HTMLLIElement>();
   const unknown = new Set<string>();
   const list = $("choices");
@@ -184,7 +188,7 @@ export function restoreChoices(page: PluginPage, refresh: Refresh) {
     const words = el("div");
     const note = el("span", "settings-form-error");
     note.setAttribute("role", "alert");
-    words.append(el("strong", "", name), el("span", "settings-muted", hint(item)), note);
+    words.append(el("strong", "", name), el("span", "settings-muted", hint(item)), note, ...(item.data_kept ? [takes(plugin_id)] : []));
     row.append(words);
     if (item.damaged) {
       note.textContent = read("workbench.installed.error.reinstall-app");
@@ -238,8 +242,15 @@ export function restoreChoices(page: PluginPage, refresh: Refresh) {
     row.append(action);
     return row;
   };
-  return (items: RestorablePlugin[] = []) => {
+  return (items: RestorablePlugin[] = [], kept: readonly KeptPlugin[] = []) => {
     section.hidden = !items.length;
     list.replaceChildren(...items.map(choice));
+    $("kept").hidden = !kept.length;
+    $("kept-list").replaceChildren(...kept.map(({ plugin_id, name }) => {
+      const row = el("li", "plugin-trust-choice"), words = el("div");
+      words.append(el("strong", "", name), takes(plugin_id));
+      row.append(words);
+      return row;
+    }));
   };
 }

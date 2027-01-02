@@ -69,6 +69,16 @@ export function copyPersonSettings(from: string, to: string, installId: string):
   } finally { source.close(); }
 }
 
+/** What the person set for one installation, for a file of theirs (S-plugin-data). What names an account or a secret is counted and not given. */
+export function personSettingsToTake(home: string, installId: string): { readonly settings: Readonly<Record<string, unknown>>; readonly kept_back: number } {
+  const source = openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES);
+  try {
+    const rows = source.prepare("SELECT key, kind, value_json FROM person_settings WHERE install_id = ? ORDER BY key").all(installId) as { key: string; kind: PersonSettingDeclaration["kind"]; value_json: string }[];
+    const own = rows.filter(({ kind }) => kind === "preference" || kind === "local_path");
+    return { settings: Object.fromEntries(own.map(({ key, value_json }) => [key, JSON.parse(value_json) as unknown])), kept_back: rows.length - own.length };
+  } finally { source.close(); }
+}
+
 /** The caller fields checked before reading or writing an installation's person settings. */
 export type PersonSettingsCaller = LocalPersonCaller & {
   readonly query_only?: boolean;

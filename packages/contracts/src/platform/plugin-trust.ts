@@ -219,6 +219,9 @@ export interface RestorablePlugin {
   readonly damaged: boolean;
 }
 
+/** An uninstalled plugin of which the person kept the data, and which did not ship with the application: what is there can still be taken out (S-plugin-data). */
+export interface KeptPlugin { readonly plugin_id: string; readonly name: string }
+
 /** The installation an uninstall from the settings names (BL-915); the Host checks every field against the trusted row, under the installation's lock. */
 export interface PluginUninstallTarget {
   readonly install_id: string;

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ActionError, type ActionExecutionContext, asActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, type PluginEarlierVersion, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { ClosedPluginPermission, PluginEarlierKept, PluginEarlierRows, PluginInstalledView, PluginInUseBy, PluginInstallPreview, PluginReplaceEffects, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, KeptPlugin, PluginEarlierKept, PluginEarlierRows, PluginInstalledView, PluginInUseBy, PluginInstallPreview, PluginReplaceEffects, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -104,6 +104,8 @@ export interface PluginInstallPorts {
   trials?: TrialConsent;
   /** Where the person has a plugin changed that they made on this computer. */
   madeHere?(pluginId: string): PluginInstalledView["made_here"];
+  /** The uninstalled plugins of which something the person kept is still there, but for those that shipped with the application. */
+  keptData?(locale: string | undefined): KeptPlugin[];
   /** Whether a package that cannot be read comes back without a file the person would have to find. */
   putsBack?(record: PluginInstanceRecord): Promise<boolean>;
   /** Told of each package that was installed, and of a plugin that went with its data (`plugin_studio_installs`). */
@@ -719,6 +721,8 @@ export class PluginInstallService {
     held();
     return { in_use: this.told((await this.ports.underWay?.(plugin_id))?.by ?? [], who.project_id) };
   }
+
+  keptData(locale?: string): KeptPlugin[] { return this.ports.keptData?.(locale ?? activeLocale() ?? undefined) ?? []; }
 
   restorable(locale?: string) {
     return restorablePlugins(this.ports.packages.records(), locale ?? activeLocale() ?? undefined);

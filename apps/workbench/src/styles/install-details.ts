@@ -8,6 +8,17 @@ const REPLACE_LINE_STYLES = `.replace-lines { display: grid; margin: 0; padding:
 .replace-lines details p { margin: 4px 0 0; color: var(--ink-soft); white-space: pre-wrap; }
 `;
 
+/** Taking a plugin's data out, in the place of the one press for it (browser/data-out.ts). */
+const DATA_OUT_STYLES = `.data-out { display: grid; gap: 8px; text-align: start; font-size: 13px; line-height: 20px; color: var(--ink); }
+.data-out p { margin: 0; overflow-wrap: anywhere; }.data-out p:focus { outline: none; }.data-out p[data-warn] { color: var(--amber); }
+.data-out__ask { display: grid; gap: 8px; }
+.data-out__place { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }.data-out__place > .mw-check { flex: none; margin: 2px 0 0; }
+.data-out__place small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.data-out__busy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.data-out__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (pointer: coarse) { .data-out__place { min-height: 44px; align-items: center; } }
+`;
+
 /** The question whether to go back to the version before (browser/go-back.ts). */
 const GO_BACK_STYLES = `.go-back { display: grid; gap: 6px; text-align: start; font-size: 13px; line-height: 20px; }
 .go-back > :is(p, strong) { margin: 0; }.go-back > strong:focus { outline: none; }
@@ -32,7 +43,7 @@ export const INSTALL_DETAIL_STYLES = `
 ${REPLACE_LINE_STYLES}`;
 
 /** Loaded with the plugin settings module. */
-export const INSTALL_REVIEW_STYLES = `${INSTALL_DETAIL_STYLES}${GO_BACK_STYLES}
+export const INSTALL_REVIEW_STYLES = `${INSTALL_DETAIL_STYLES}${GO_BACK_STYLES}${DATA_OUT_STYLES}
   .plugin-trust-settings .plugin-trust-preview { margin-top: 12px; min-width: 0; container-type: inline-size; }
   .plugin-trust-settings .plugin-trust-review { display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; max-height: min(660px, 82dvh); }
   .plugin-trust-settings .plugin-trust-review :is(h3, p) { margin: 0; }
@@ -59,7 +70,7 @@ export const INSTALL_REVIEW_STYLES = `${INSTALL_DETAIL_STYLES}${GO_BACK_STYLES}
 `;
 
 /** What is said over a plugin's page, or in its place, of a version that took another's (browser/plugin-frame/version-entry.ts). */
-export const VERSION_NOTICE_STYLES = `${REPLACE_LINE_STYLES}
+export const VERSION_NOTICE_STYLES = `${REPLACE_LINE_STYLES}${DATA_OUT_STYLES}
 ${GO_BACK_STYLES}[data-version-notice] { display: grid; gap: 8px; }
 [data-version-notice] .mw-alert { min-width: 0; }
 .version-notice__rows { overflow: auto; max-height: 240px; }

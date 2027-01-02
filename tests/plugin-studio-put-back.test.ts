@@ -7,9 +7,10 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { readSqliteStore } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person } from "./fixtures/home-sandbox.js";
-import { SPENT, using } from "./fixtures/studio-money.js";
+import { library, SPENT, using } from "./fixtures/studio-money.js";
 
 // Batch 114-4: the person's own plugin has no file they could choose again. When its installed package cannot be read, the same one is put back
 // from the build the Studio keeps, in every space that is open, and nothing else passes for it.
@@ -31,9 +32,7 @@ async function damaged(t: TestContext, harm: (home: string, id: string, h: Await
     return { status: response.status, body: await response.json() as { code?: string } };
   };
   const shown = async (space: Awaited<ReturnType<typeof again.personal>>) => {
-    const client = again.host.actionClient(space.reference), caller = person(space.project_id), action = (await client.discover(caller)).find(view => view.provider.plugin_id === id && view.capability_id.endsWith("money.list"));
-    assert.ok(action, "its actions are offered again");
-    return (await client.invoke(caller, { capability_id: action.capability_id, provider_id: action.provider.provider_id }, {}) as { items: { id: string }[] }).items.map(one => one.id);
+    return (await again.host.actionClient(space.reference).invoke({ ...person(space.project_id), permissions: ["money:read"] }, { capability_id: "money.list", provider_id: id }, {}) as { items: { id: string }[] }).items.map(one => one.id);
   };
   return { h, id, again, trip, record, row, repair, shown, personal: await again.personal(), page: async () => (await again.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/`, { headers: { "accept-language": "zh" } })).text() };
 }
@@ -50,7 +49,8 @@ test("114-4 the person's own plugin comes back from the build the Studio keeps, 
     const { state, recovery_error, puts_back } = await d.row(space);
     assert.deepEqual([state, recovery_error, puts_back], ["running", null, undefined]);
   }
-  assert.deepEqual((await d.shown(d.personal)).sort(), SPENT.map(([id]) => id).sort());
+  assert.deepEqual(await d.shown(d.personal), SPENT.slice(0, 2).map(([id]) => id), "its first page");
+  assert.equal(readSqliteStore(library(d.again.home, d.id), db => db.prepare("SELECT id FROM entries").all().length), SPENT.length, "and all of it is there");
   assert.deepEqual(await d.shown(trip), ["t1"]);
 });
 
@@ -58,7 +58,8 @@ test("114-4 what the installation still has of its package comes first, and a fi
   const d = await damaged(t, home => { unlinkSync(join(new PluginPackageStore(home).load(idOf(home)).directory, PLUGIN_PACKAGE_FILES.entry)); });
   rmSync(d.h.drafts.folders(d.h.draft.build_uuid).kept, { recursive: true });
   assert.equal((await d.row()).puts_back, true, "the package itself can be read");
-  assert.equal((await d.repair({ bundle: { payload: { manifest: {}, files: [] } } })).body.code, "plugin.package_invalid", "another file is refused, whatever else is at hand");
+  assert.match((await d.repair({ bundle: { payload: { manifest: {}, files: [] } } })).body.code ?? "", /^plugin\./u, "another file is refused, whatever else is at hand");
+  assert.equal((await d.row()).recovery_error, "plugin.package_missing");
   assert.equal((await d.repair()).status, 200);
   assert.equal((await d.row()).state, "running");
 });

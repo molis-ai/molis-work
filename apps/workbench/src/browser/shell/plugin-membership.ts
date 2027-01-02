@@ -706,6 +706,26 @@ export function bindPluginGoBack(route: Route, pluginMembership: { restored(stag
   });
 }
 
+/** What they keep in a plugin that does not open is theirs to take out all the same, in the place of its page. */
+export function bindPluginDataOut(route: Route) {
+  document.addEventListener("click", async (event) => {
+    const button = (event.target as HTMLElement)?.closest?.<HTMLButtonElement>("[data-take-out] > button"), place = button?.parentElement;
+    if (!button || button.disabled || !place) return;
+    const note = place.querySelector<HTMLElement>('[role="alert"]')!;
+    button.disabled = true;
+    try {
+      const { dataOut }: typeof import("../plugin-frame/version-entry.js") = await import(settingsPath("version"));
+      const box = dataOut({ route, plugin_id: place.dataset.takeOut!, first: true });
+      place.replaceChildren(box);
+      box.querySelector("button")!.click();
+    } catch (reason) {
+      button.disabled = false;
+      molisWorkRequest.show(note, reason);
+      note.hidden = false;
+    }
+  });
+}
+
 export function syncMarketProjectMenu(
   selector: HTMLSelectElement,
   projectLabel: HTMLElement,

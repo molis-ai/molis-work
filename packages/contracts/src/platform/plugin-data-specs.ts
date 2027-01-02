@@ -1,7 +1,5 @@
-import { inputSchemaFor } from "./action-types-meta.js";
+import { type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 import type { ActionDefinition } from "./actions.js";
-import type { PluginManifest } from "./plugin-core-specs.js";
-import type { PluginSyncCollection } from "./plugin-sync.js";
 import type { TextRef } from "./ui-surface-types.js";
 import type { ProjectApprovalRules, ProjectTrustedDecision } from "../services/project-approvals.js";
 import type { Page, PageRequest, PluginRefreshPolicy } from "./refresh.js";
@@ -10,22 +8,11 @@ import type { SyncReplicaAdapter, SyncContentCodec, ProjectReplicaRows } from ".
 
 // ── plugin-data-sections.ts ──
 
-/** Platform owner for unified plugin data-section inspection and business-data export (Audit #7, PEQ-09). */
+/** The platform's own part that takes what an installed plugin keeps out to a file (Audit #7, PEQ-09; batch 114-4). */
 export const PLUGIN_DATA_PROVIDER_ID = "system.plugin-data";
 export const PLUGIN_DATA_EXPORT_PERMISSION = "plugin-data:export";
 export const PLUGIN_DATA_EXPORT_FORMAT = "molis-work-plugin-data" as const;
 export const PLUGIN_DATA_EXPORT_VERSION = 1;
-
-/** Unified description of one plugin data section derived once from Manifest `sync.collections` / `databases`. */
-export interface PluginDataSectionDeclaration {
-  readonly plugin_id: string;
-  readonly section_id: string;
-  readonly title: string;
-  readonly scope: "home" | "project";
-  readonly schema_version: number;
-  readonly tables: readonly string[];
-  readonly files: readonly string[];
-}
 
 /** Read-only snapshot of one file inside a plugin's declared `owner_files` tree. */
 export interface PluginDataFileSnapshot {
@@ -34,7 +21,7 @@ export interface PluginDataFileSnapshot {
   readonly content_base64?: string;
 }
 
-/** Portable read-only snapshot of one plugin data section (used by business export and work-asset bundles). */
+/** Portable read-only snapshot of one plugin data section, in a work-asset bundle. */
 export interface PluginDataSectionSnapshot {
   readonly plugin_id: string;
   readonly section_id: string;
@@ -44,119 +31,86 @@ export interface PluginDataSectionSnapshot {
   readonly files?: readonly PluginDataFileSnapshot[];
 }
 
-export interface PluginDataExportResult {
-  readonly format: typeof PLUGIN_DATA_EXPORT_FORMAT;
-  readonly version: typeof PLUGIN_DATA_EXPORT_VERSION;
+/** One of the person's spaces in which an installed plugin keeps something, and how much. */
+export interface PluginDataPlace {
+  readonly project_id: string;
+  readonly name: string;
+  readonly recycled?: true;
+  readonly rows: number;
+  readonly files: number;
+  readonly bytes: number;
+  /** Rows of an earlier version's tables, all of which came along to the one that is used: they are in the export only when asked for. */
+  readonly earlier?: number;
+  /** Not all of it could be counted, so not all of it can be read either. */
+  readonly unread?: true;
+}
+export interface PluginDataPlaces {
   readonly plugin_id: string;
-  readonly project_id: string | null;
-  readonly exported_at: string;
-  readonly sections: readonly PluginDataSectionSnapshot[];
+  readonly places: readonly PluginDataPlace[];
+  /** Spaces it keeps something in that the person cannot open here now; nothing else is told of them, and none can be exported. */
+  readonly unopened?: number;
 }
 
-function collectionTables(collection: PluginSyncCollection): string[] {
-  const fromSections = (collection.sections?.business ?? []).flatMap(section => section.tables.map(table => table.name));
-  const fromTracking = (collection.tracking ?? []).map(row => row.table);
-  const fromAggregates = (collection.aggregates ?? []).flatMap(row => [row.table, ...row.children.map(child => child.table)]);
-  return [...new Set([...fromSections, ...fromTracking, ...fromAggregates])];
+/** What of a space is not in the file, or not whole: a table, one file, or the library itself. */
+export interface PluginDataUnread { readonly place: string; readonly kind: "library" | "table" | "values" | "file"; readonly name?: string; /** So many rows were read before it broke off. */ readonly read?: number }
+
+/** What was written, and where it is: on the Shelf, or, too large for that, to be fetched once from the page that asked. */
+export interface PluginDataExported {
+  readonly filename: string;
+  readonly size_bytes: number;
+  readonly places: number;
+  readonly rows: number;
+  readonly files: number;
+  readonly unread: readonly PluginDataUnread[];
+  readonly left_out: number;
+  readonly shelf_item_id?: string;
+  readonly file_id?: string;
 }
 
-function fallbackDataSections(
-  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "owner_files">,
-  files: readonly string[],
-  defaultScope: PluginDataSectionDeclaration["scope"],
-): PluginDataSectionDeclaration[] {
-  // A partition's own library is that project's data, exported with the project.
-  const partition = manifest.databases?.partition;
-  if (partition) {
-    return [{ plugin_id: manifest.plugin_uuid, section_id: "partition", title: manifest.name, scope: "project", schema_version: partition.version, tables: [], files }];
-  }
-  return manifest.owner_files
-    ? [{ plugin_id: manifest.plugin_uuid, section_id: "files", title: manifest.name, scope: defaultScope, schema_version: 1, tables: [], files }]
-    : [];
-}
-
-/** Derive a plugin's portable data sections once from its Manifest declarations (`sync.collections` and `databases`). */
-export function pluginDataSectionsFromManifest(
-  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "sync" | "owner_files">,
-  defaultScope: PluginDataSectionDeclaration["scope"],
-): PluginDataSectionDeclaration[] {
-  const files = (manifest.owner_files?.entries ?? []).map(entry => entry.name);
-  const collections = manifest.sync?.collections ?? [];
-  if (collections.length === 0) return fallbackDataSections(manifest, files, defaultScope);
-  return collections.map(collection => ({
-    plugin_id: manifest.plugin_uuid, section_id: collection.id, title: collection.title,
-    scope: manifest.databases?.partition ? "project" : defaultScope, schema_version: collection.schema_version,
-    tables: collectionTables(collection), files,
-  }));
-}
-
-const sectionDeclarationSchema = {
-  type: "object",
-  required: ["plugin_id", "section_id", "title", "scope", "schema_version", "tables", "files"],
+const text = { type: "string" } as const, count = { type: "integer", minimum: 0 } as const;
+const exportInput = {
+  type: "object", required: ["plugin_id", "spaces"],
   properties: {
-    plugin_id: { type: "string" }, section_id: { type: "string" }, title: { type: "string" },
-    scope: { enum: ["home", "project"] }, schema_version: { type: "integer", minimum: 1 },
-    tables: { type: "array", items: { type: "string" } }, files: { type: "array", items: { type: "string" } },
+    plugin_id: { type: "string", minLength: 1, maxLength: 200 },
+    spaces: { type: "array", minItems: 1, maxItems: 10_000, items: { type: "string", minLength: 1, maxLength: 200 } },
+    earlier: { type: "boolean" },
   },
 } as const;
+const placesInput = { type: "object", required: ["plugin_id"], properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 } } } as const;
 
-const fileSnapshotSchema = {
-  type: "object",
-  required: ["path", "byte_length"],
-  properties: {
-    path: { type: "string" }, byte_length: { type: "integer", minimum: 0 },
-    content_base64: { type: "string" },
-  },
-} as const;
-
-const sectionSnapshotSchema = {
-  type: "object",
-  required: ["plugin_id", "section_id", "schema_version", "items"],
-  properties: {
-    plugin_id: { type: "string" }, section_id: { type: "string" }, schema_version: { type: "integer", minimum: 1 },
-    title: { type: "string" }, items: { type: "array" },
-    files: { type: "array", items: fileSnapshotSchema },
-  },
-} as const;
-
+/** What an installed plugin keeps, taken out by the person and by nobody for them (S-plugin-data). It names their other spaces, so no record of the work keeps it. */
 export const pluginDataActions = {
-  sections: {
-    capability_id: "plugins.data.sections", operation: "query",
+  places: {
+    capability_id: "plugins.data.places", operation: "query",
     action: {
-      kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
-      title: "List plugin data sections",
-      description: "Read data sections for one plugin or all assembled or installed plugins from each manifest's section declarations.",
-      input_schema: inputSchemaFor<{ plugin_id?: string; project_id?: string }>()({
-        type: "object",
-        properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } },
-      }),
+      kind: "query", effect: "read", scope: "home", audiences: ["user"], person_only: true, permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
+      title: "List where a plugin keeps data", description: "List the person's spaces in which an installed plugin keeps something, and how much is there. None of the plugin's code runs.",
+      input_schema: placesInput,
       output_schema: {
-        type: "object", required: ["sections"],
-        properties: { sections: { type: "array", items: sectionDeclarationSchema } },
-      },
-    },
-  } as ActionDefinition<{ plugin_id?: string; project_id?: string }, { sections: PluginDataSectionDeclaration[] }>,
-  export: {
-    capability_id: "plugins.data.export", operation: "query",
-    action: {
-      kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
-      title: "Export plugin data",
-      description: "Export business tables read-only using the same declared sections for bundled and installed plugins.",
-      input_schema: inputSchemaFor<{ plugin_id: string; project_id?: string }>()({
-        type: "object", required: ["plugin_id"],
-        properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } },
-      }),
-      output_schema: {
-        type: "object",
-        required: ["format", "version", "plugin_id", "project_id", "exported_at", "sections"],
+        type: "object", required: ["plugin_id", "places"],
         properties: {
-          format: { const: PLUGIN_DATA_EXPORT_FORMAT }, version: { const: PLUGIN_DATA_EXPORT_VERSION },
-          plugin_id: { type: "string" }, project_id: { type: ["string", "null"] }, exported_at: { type: "string" },
-          sections: { type: "array", items: sectionSnapshotSchema },
+          plugin_id: text, unopened: count,
+          places: { type: "array", items: { type: "object", required: ["project_id", "name", "rows", "files", "bytes"],
+            properties: { project_id: text, name: text, recycled: { const: true }, rows: count, files: count, bytes: count, earlier: count, unread: { const: true } } } },
         },
       },
     },
-  } as ActionDefinition<{ plugin_id: string; project_id?: string }, PluginDataExportResult>,
+  } as ActionDefinition<InferActionInput<typeof placesInput>, PluginDataPlaces>,
+  export: {
+    capability_id: "plugins.data.export", operation: "command",
+    action: {
+      kind: "operation", effect: "local_write", scope: "home", audiences: ["user"], person_only: true, permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
+      title: "Export a plugin's data", description: "Write what an installed plugin keeps in the chosen spaces to one file, and put it on the person's Shelf. None of the plugin's code runs, and nothing of its data changes.",
+      input_schema: exportInput,
+      output_schema: {
+        type: "object", required: ["filename", "size_bytes", "places", "rows", "files", "unread", "left_out"],
+        properties: {
+          filename: text, size_bytes: count, places: count, rows: count, files: count, left_out: count, shelf_item_id: text, file_id: text,
+          unread: { type: "array", items: { type: "object", required: ["place", "kind"], properties: { place: text, kind: { enum: ["library", "table", "values", "file"] }, name: text, read: count } } },
+        },
+      },
+    },
+  } as ActionDefinition<InferActionInput<typeof exportInput>, PluginDataExported>,
 } as const;
 
 // ── plugin-database.ts ──

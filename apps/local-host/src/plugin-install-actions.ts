@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { cliText } from "./cli-protocol.js";
 import { type ActionAvailability, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionReference, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type ClosedPluginPermission, type PluginEarlierKept, type PluginEarlierRows, type PluginInstalledView, type PluginInUseBy, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type ClosedPluginPermission, type KeptPlugin, type PluginEarlierKept, type PluginEarlierRows, type PluginInstalledView, type PluginInUseBy, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
@@ -144,7 +144,8 @@ export const pluginInstallActions = {
     } }, restorable: { type: "array", items: { type: "object",
       required: ["plugin_id", "target", "package_digest", "name", "runtime_scope", "data_kept", "damaged"],
       properties: { plugin_id: text, target: uninstallTarget, package_digest: text, name: text, runtime_scope: { enum: ["home", "project"] },
-        data_kept: { type: "boolean" }, damaged: { type: "boolean" } } } } } } } } as ActionDefinition<InferActionInput<typeof noInput>, { plugins: ProjectPluginInstalledView[]; restorable?: RestorablePlugin[] }>,
+        data_kept: { type: "boolean" }, damaged: { type: "boolean" } } } },
+      kept: { type: "array", items: { type: "object", required: ["plugin_id", "name"], properties: { plugin_id: text, name: text } } } } } } } as ActionDefinition<InferActionInput<typeof noInput>, { plugins: ProjectPluginInstalledView[]; restorable?: RestorablePlugin[]; kept?: KeptPlugin[] }>,
 };
 
 const controlOutput = { type: "object", required: ["plugin_id", "state"], properties: { plugin_id: text, state: text } };
@@ -286,8 +287,8 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     bindActionHandler(pluginInstallActions.installed, async (_input, caller) => {
       if (!caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
       const plugins = await service.installed(caller.project_id, caller.locale);
-      const restorable = service.restorable(caller.locale);
-      return { plugins, ...(restorable.length ? { restorable } : {}) };
+      const restorable = service.restorable(caller.locale), kept = service.keptData(caller.locale);
+      return { plugins, ...(restorable.length ? { restorable } : {}), ...(kept.length ? { kept } : {}) };
     }),
     // The person's own, as installing is: a Skill imported here is a package installed here.
     ...imports ? [

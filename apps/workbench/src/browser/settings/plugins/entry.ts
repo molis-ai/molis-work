@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { INSTALL_REVIEW_STYLES } from "../../../styles/install-details.js";
+import { dataOut } from "../../data-out.js";
 import type {
   PluginPendingDefaultSource,
   PluginUninstallResult,
@@ -365,6 +366,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
       if (change) { const own = el("div", "plugin-trust-actions"); own.append(change); body.prepend(own); }
       if (before) body.append(before);
       body.append(usedBy(ctx.page, plugin));
+      if (!isServiceOnly(plugin)) body.append(dataOut({ route: host.route, plugin_id: plugin.plugin_id }));
     }
     body.append(buildPluginControls(ctx, plugin));
   }
@@ -472,7 +474,7 @@ export function mount(root: HTMLElement) {
         const data = await (home ? homeApi("list") : api<PluginList>("/overview"));
         if (revision !== ctx.loading[name]) return;
         plugins = data.plugins;
-        if (!home) ctx.showRestorable(data.restorable);
+        if (!home) ctx.showRestorable(data.restorable, data.kept);
         let installedRow: HTMLElement | undefined;
         drawPluginList(ctx, target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"), plugins, (plugin) => {
           const row = buildInstalledPluginRow(ctx, plugin, home ? homeApi : undefined);

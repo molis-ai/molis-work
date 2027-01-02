@@ -300,7 +300,7 @@ export { declaredActivationSync, declaredSyncBinding } from "./declared-plugin-s
 /** The dispatcher in front of every space, for a test that supplies its own surfaces. */
 export { createSpaceWebServer } from "./space-web-server.js";
 export { SkillCatalog, type CatalogSkill } from "./agent-definitions/skill-catalog.js";
-export { exportPluginData } from "./plugin-data-export.js";
+export { PluginDataFiles, pluginDataFilesFor } from "./plugin-data-export.js";
 export { HostSleepWatch, SLEEP_AFTER_MS, attachHostPresence, readHostEndpoint, removeHostEndpoint, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";

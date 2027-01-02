@@ -582,3 +582,15 @@ test("116-4: a pattern the person changed is theirs: nothing rewrites it or take
   for (const one of (await service.changes(person, { limit: 20 })).filter(one => one.undoable && one.memory_id === mine.memory_id)) await service.undo({ ...person, operation_id: `undo-${one.change_id}` }, one.change_id).catch(() => undefined);
   assert.ok(!(await list()).some(one => one.text === SUM));
 });
+
+test("116-5: what the person keeps out of a conversation is not told there by what sums it up either", { timeout: 60_000 }, async t => {
+  const { service, card, write, tell, night, list } = await nights(t), time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);
+  tell(data => sum(data));
+  await night();
+  const id = (await list()).find(one => one.pattern)!.memory_id, access = (session_id: string) => service.cardsFor({ ...assistant, session_id, spaces: service.bindableSpaces(assistant) }).access(id);
+  assert.deepEqual([access("talk"), access("another")], ["usual", "usual"]);
+  service.skipInSession(person, "talk", time, true);
+  assert.deepEqual([access("talk"), access("another")], ["none", "usual"]);
+  service.skipInSession(person, "talk", time, false);
+  assert.equal(access("talk"), "usual");
+});

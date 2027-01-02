@@ -320,7 +320,7 @@ export class PluginStudioRounds implements StudioAgentPort {
   async setGoal(session_id: string, description: string): Promise<void> {
     const { conversation } = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
     if (!conversation) throw studioErrors.agent_unavailable("Runtime keeps no conversation goals", { key: "common.error.unavailable" });
-    await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description });
+    await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description }, PLUGIN_STUDIO_AGENT.conversation!.done);
   }
 
   lastSaid(buildUuid: string): string | null { return this.#bound.get(buildUuid)?.said ?? null; }
@@ -401,7 +401,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     // A runtime that keeps no task graph has nothing to hand out on: the creation assistant works alone there.
     if (!agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards) return bound;
     const assertActive = () => { this.#assertActive(bound); };
-    const dispatches = bound.dispatches = new PluginDispatches(agentHost, { owner, slots: hands.slots(), limits: () => hands.limits(), failures: failing, assertActive, assertMayStart: assertActive,
+    const dispatches = bound.dispatches = new PluginDispatches(agentHost, { owner, slots: hands.slots(), limits: () => hands.limits(), decides: true, members: true, failures: failing, assertActive, assertMayStart: assertActive,
       authorize: async part => this.#authority(bound, part ? this.#asMember(bound, part) : {}),
       chosenFor: part => { const role = memberOf(part); return role && preferencesOf(draft, role.role_id); },
       onward: (_round, start) => start(),

@@ -16,9 +16,9 @@ export function askHtml(board: MemoryBoard, waiting: readonly MemoryCandidate[])
     : act(say(old ? "workbench.memory-page.ask-yes-replace" : "workbench.memory-page.ask-yes"), "keep", one.candidate_id,
       { variant: "primary", attrs: { ...attrs, ...(old ? { "data-memory-target-version": String(old.version) } : {}) } });
   const title = review?.title ?? (one.supersedes ? one.text : say("workbench.memory-page.ask-keep", { text: one.text }));
-  const why = one.hold_reason ?? one.why, into = one.new_card ? say("workbench.memory-page.ask-new-card", { card: one.new_card.name, keeps: one.new_card.keeps }) : "";
+  const why = one.hold_reason ?? one.why, into = one.new_card ? say("workbench.memory-page.ask-new-card", { card: one.new_card.name, keeps: one.new_card.keeps }) : "", where = one.everywhere ? say("workbench.memory-page.where-everywhere-hint") : "";
   return `<section class="memory-ask" aria-label="${e(say("workbench.memory-page.asks"))}"><p class="memory-ask__q" translate="no">${e(title)}</p>
-    ${[one.supersedes && !old ? say("workbench.memory.error.not-found") : review?.note, why, into].filter(Boolean).map(words => `<p class="memory-ask__why">${e(words)}</p>`).join("")}
+    ${[one.supersedes && !old ? say("workbench.memory.error.not-found") : review?.note, why, into, where].filter(Boolean).map(words => `<p class="memory-ask__why">${e(words)}</p>`).join("")}
     <div class="memory-actions">${keep}${act(say("workbench.memory-page.ask-no"), "decline", one.candidate_id, { attrs })}${more(waiting.length - 1)}</div></section>`;
 }
 

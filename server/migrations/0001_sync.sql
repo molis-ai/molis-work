@@ -182,7 +182,7 @@ CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN
   INSERT INTO sync_event_blobs SELECT NEW.space,json_extract(ref.value,'$.digest'),NEW.revision FROM json_each(NEW.attachments) ref;
   INSERT INTO sync_version_retention(space,namespace,key,revision,retained_at,retained_until)
     SELECT h.space,h.namespace,h.key,h.revision,NEW.created_at,
-      NEW.created_at+86400000*CASE WHEN NEW.value='null' THEN 30 ELSE COALESCE(NEW.replacement_days,30) END
+      NEW.created_at+86400000* CASE WHEN NEW.value='null' THEN 30 ELSE COALESCE(NEW.replacement_days,30) END
       FROM sync_heads h
     WHERE h.space=NEW.space AND h.namespace=NEW.namespace AND h.key=NEW.key AND NEW.action<>'archive'
     ON CONFLICT(space,namespace,revision) DO UPDATE SET retained_until=MAX(sync_version_retention.retained_until,excluded.retained_until);
@@ -190,7 +190,7 @@ CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN
       CASE WHEN NEW.value='null' THEN NULLIF(NEW.base,0) END WHERE NEW.action<>'archive'
     ON CONFLICT(space,namespace,key) DO UPDATE SET revision=excluded.revision,
       trash_revision=CASE WHEN excluded.deleted_at IS NULL THEN NULL WHEN sync_heads.deleted_at IS NULL THEN excluded.trash_revision ELSE sync_heads.trash_revision END,
-      deleted_at=CASE WHEN excluded.deleted_at IS NULL THEN NULL ELSE COALESCE(sync_heads.deleted_at,excluded.deleted_at) END;
+      deleted_at= CASE WHEN excluded.deleted_at IS NULL THEN NULL ELSE COALESCE(sync_heads.deleted_at,excluded.deleted_at) END;
   INSERT INTO sync_receipts(space,namespace,operation,fingerprint,revision,key,base,action,source_revision) VALUES (NEW.space,NEW.namespace,NEW.operation,NEW.fingerprint,NEW.revision,NEW.key,NEW.base,NEW.action,NEW.source_revision);
   INSERT INTO sync_history_pins(space,namespace,key,revision) SELECT NEW.space,NEW.namespace,NEW.key,NEW.revision WHERE NEW.action='archive';
   INSERT INTO sync_usage VALUES (NEW.space,NEW.content_bytes)

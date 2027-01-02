@@ -43,7 +43,7 @@ Public entry: [src/index.ts](src/index.ts). Contract: `@molis-ai/molis-work-cont
 | [src/policy.ts](src/policy.ts) | Automatic approval/upkeep policy identifiers and classification checks |
 | [src/change-content.ts](src/change-content.ts) | Reads the words of recent changes back from Prologue, at the version each one applied |
 | [src/facts.ts](src/facts.ts) | Entry metadata conversion, visibility/expiry/applicability, provenance/view formatting, uses read from a Run's receipt, and export package parsing |
-| [src/spoken.ts](src/spoken.ts), [src/text.ts](src/text.ts) | `theirMessage` / `theirWords`, `DO_NOT_REMEMBER` veto, `looksLikeInstruction`, and `fold` comparison |
+| [src/spoken.ts](src/spoken.ts), [src/text.ts](src/text.ts) | `theirMessage`, `DO_NOT_REMEMBER` veto, `looksLikeInstruction`, and `fold` comparison |
 | [src/support.ts](src/support.ts) | Error codes, locale/date formatting, backend port types, caller/scope utilities, and shared helpers |
 
 ## Ledger
@@ -79,7 +79,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
   - Single-table `MemoryRecord` and `C-05` grading; model only proposes, never approves active memories. `HARD_SECRET_PATTERNS` only (`C-02`).
   - `memory.erase` restricted to direct person turns, checked via `UnifiedPermissionService`, separating `incomplete` and `done-unrecorded` (`C-09`).
   - Unified `asset:edit:memory:<id>` edit right, no version lock, undo never overwrites person-authored/approved/edited memories.
-  - Deterministic original-words check (`theirMessage` / `theirWords`); untrusted self-reports stay `inferred` candidates.
+  - Deterministic original-words check (`theirMessage`); untrusted self-reports stay `inferred` candidates.
   - Independent forgetting barrier (`memory_pending`), reads by the spaces a memory names (`C-11`), global `formationAllowed` floor and `purgeProjectMemories`.
   - Refusals use `memoryErrors` (`ActionError` kinds: `forbidden`, `not_found`, `conflict`, `invalid`).
 - Run after a change: `node scripts/run-tests.mjs tests/memory-presets.test.ts tests/memory-initialization.test.ts tests/memory-runtime-policy.test.ts tests/memory-service.test.ts tests/memory-learning.test.ts tests/memory-upkeep.test.ts tests/memory-merged-duplicates.test.ts tests/memory-classification-edit.test.ts tests/memory-actions.test.ts tests/memory-text.test.ts tests/memory-spoken.test.ts tests/security-invariants-memory-spaces.test.ts tests/memory-scopes.test.ts tests/security-invariants-memory-runtime-policy.test.ts tests/memory-forgetting-service.test.ts tests/memory-forgetting-facts.test.ts tests/memory-unfinished.test.ts tests/memory-use-receipts.test.ts tests/memory-card-directory.test.ts tests/memory-vendor-keys.test.ts tests/memory-process-kill.test.ts tests/prologue-memory-run-context.test.ts tests/project-deletion-memory.test.ts tests/assistant-memory.test.ts tests/assistant-memory-error-model.test.ts`

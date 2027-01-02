@@ -24,7 +24,7 @@ export interface MemoryCardsPort {
 }
 
 /** Who asks for a memory, and from which spaces if it is bound to some. */
-export type CardReader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id" | "spaces" | "person">;
+export type CardReader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id" | "spaces" | "person" | "skipped">;
 const OWN = "own/", PLACED = "placed";
 type Settings = Pick<MemoryCard, "everywhere" | "ai_adds" | "always">;
 const START: Settings = { everywhere: false, ai_adds: true, always: false };
@@ -40,6 +40,8 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
 export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string;
   /** What a pattern rests on (`PatternBasisApi.rests`): an AI is let at it only as far as at all of that. */
   rests?: PatternBasisApi["rests"];
+  /** What the person keeps out of the conversation this reader works in (本次对话不用): what sums that up is kept out with it. */
+  keptOut?(caller: CardReader): ReadonlySet<string>;
   /** The spaces a reader may use now, for a call that was bound to none. */
   bindable?(caller: CardReader): readonly string[] }) {
   const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual", closed: () => false };
@@ -155,9 +157,9 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         }
         return most;
       };
-      let bound: readonly string[] | undefined;
+      let bound: readonly string[] | undefined, out: ReadonlySet<string> | undefined;
       /** Whether this reader is given what a pattern rests on, too. What the person has it in use without is only not told to whom its card is closed. */
-      const given = (id: string) => { const { spaces, kind } = lastKnownOf(ports.ledger, caller.actor_id, id, ports.now()); return usedIn(spaces, bound ??= caller.spaces ?? ports.bindable?.(caller) ?? []) && readableBy(caller, { kind, spaces, plugin_id: null }, onCards(id)); };
+      const given = (id: string) => { if ((out ??= ports.keptOut?.(caller) ?? new Set()).has(id)) return false; const { spaces, kind } = lastKnownOf(ports.ledger, caller.actor_id, id, ports.now()); return usedIn(spaces, bound ??= caller.spaces ?? ports.bindable?.(caller) ?? []) && readableBy(caller, { kind, spaces, plugin_id: null }, onCards(id)); };
       return memoryId => { const on = rests?.(memoryId); return on === false || on && (!on.needs.every(given) || on.excused.some(id => onCards(id) === "none")) ? "none" : onCards(memoryId); };
     },
     /** Whether any card is open to this reader in full: a plugin the person let into one. */

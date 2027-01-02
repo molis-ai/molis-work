@@ -428,7 +428,7 @@ export interface IntegrationProviderPort {
     cursor: unknown;
     /** `preview` shows what the account holds and keeps no position: a source that otherwise only tells of changes lists something instead. */
     mode?: "normal" | "rebuild_cursor" | "preview";
-    /** For who waits: only what happened from then on is news to them. With no cursor, or one whose place the service no longer keeps, a source that else lists all it has goes no further back. */
+    /** For who waits: only what happened from then on is news to them. With no cursor a source that else lists all it has goes no further back. Where the service no longer keeps the place of a cursor it answers `stale_history`, and is asked again with none. */
     since?: string;
   }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<IntegrationProviderSyncResult>;
   /** Where one of an item's files is (`IntegrationProviderItem.attachments`); a provider that lists none leaves it out. */

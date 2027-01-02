@@ -13,7 +13,7 @@ const ME = "linwan@corner.example", FOLDERS = { INBOX: "inbox", SENT: "sentitems
 export function mailThings() {
   const history: { readonly id: string; readonly labels?: readonly string[] }[] = [];
   const world = {
-    letters: [] as FakeLetter[], asked: [] as string[],
+    letters: [] as FakeLetter[], asked: [] as string[], /** How many requests were under way at once at most. */ most: 0,
     /** The history before this place is no longer kept. */ kept_from: 0,
     come(...letters: FakeLetter[]) { world.letters.push(...letters); history.push(...letters.map(({ id }) => ({ id }))); },
     /** Somebody puts a label on one that is there, or moves it to where that label says. */
@@ -21,7 +21,12 @@ export function mailThings() {
   };
   const json = (value: unknown, status = 200) => Response.json(value, { status }), missing = () => json({ error: { code: 404, message: "Not Found" } }, 404), padding = ({ large }: FakeLetter) => large ? "x".repeat(1_200_000) : "";
   const labelsOf = (one: FakeLetter) => [one.in ?? "INBOX"], newest = (letters: readonly FakeLetter[]) => [...letters].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const answer: OAuthNetworkAnswer = url => {
+  let under_way = 0;
+  const answer: OAuthNetworkAnswer = async url => {
+    world.most = Math.max(world.most, under_way += 1);
+    try { await new Promise(resolve => setImmediate(resolve)); return said(url); } finally { under_way -= 1; }
+  };
+  const said = (url: string): Response => {
     const { pathname, searchParams } = new URL(url), find = (id: string | undefined) => world.letters.find(one => one.id === decodeURIComponent(id ?? ""));
     world.asked.push(pathname);
     const gmail = /^\/gmail\/v1\/users\/me\/(\w+)(?:\/([^/]+))?$/u.exec(pathname);

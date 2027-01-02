@@ -49,8 +49,9 @@ const context = serviceSubject("outlook.conversation.context", OUTLOOK_CONVERSAT
   const listed = objectSchema({ id: str, receivedDateTime: str, isDraft: { type: "boolean" }, parentFolderId: text }, ["id", "receivedDateTime"]), folder = objectSchema({ id: str });
   // Outlook orders by a time only where the filter names it too, and first.
   const of = new URLSearchParams({ $filter: `receivedDateTime ge 1970-01-01T00:00:00Z and conversationId eq '${name.replaceAll("'", "''")}'`, $orderby: "receivedDateTime desc", $select: "id,receivedDateTime,isDraft,parentFolderId", $count: "true", $top: "50" });
-  const [{ data }, sent, ...thrown_away] = await Promise.all([request(`/v1.0/me/messages?${of}`, { response: objectSchema({ value: arraySchema(listed), "@odata.count": nonNegativeIntSchema }, ["value"]) }), ...["sentitems", "deleteditems", "junkemail"].map(async known =>
-    (await request(`/v1.0/me/mailFolders/${known}?$select=id`, { response: folder })).data.id)]);
+  const { data } = await request(`/v1.0/me/messages?${of}`, { response: objectSchema({ value: arraySchema(listed), "@odata.count": nonNegativeIntSchema }, ["value"]) });
+  // One after the other: Microsoft takes four requests at once of an app for one mailbox.
+  const idOf = async (known: string) => (await request(`/v1.0/me/mailFolders/${known}?$select=id`, { response: folder })).data.id, sent = await idOf("sentitems"), thrown_away = [await idOf("deleteditems"), await idOf("junkemail")];
   // What was not sent, or was thrown away, was said to nobody.
   const all = data.value.filter(one => !one.isDraft && !thrown_away.includes(one.parentFolderId ?? "")), latest = all.slice(0, LATEST).reverse(), letters: Letter[] = [];
   if (!latest.length) return refuse("not_found");

@@ -63,7 +63,7 @@ export interface ServiceMessages {
 const LISTED_LATE_MS = 24 * 3_600_000;
 /** What is dated that much before it began to wait happened before, whosever clock is right. */
 const CLOCKS_MS = 3_600_000;
-const nameOf = (id: string, revision: string): string => createHash("sha256").update(JSON.stringify([id, revision])).digest("base64url").slice(0, 16);
+const nameOf = ({ id, what, state }: ConnectorMessage, revision: string): string => createHash("sha256").update(JSON.stringify([id, revision, what, state])).digest("base64url").slice(0, 16);
 /** Read at once at most; what is left is heard the next time. */
 const PAGES_AT_ONCE = 20;
 export interface Heard { readonly from: HearsFrom; /** What became of each thing, as it stands by now. */ readonly messages: readonly (ConnectorMessage & { readonly revision: string })[]; readonly failed?: ConnectorFailureKind }
@@ -73,13 +73,13 @@ export async function hearOf(services: ServiceMessages, work: StoredWork, of: Se
   const { connection_id, target, first, since } = from, asked_at = now(), asked = asked_at.toISOString(), known = { ...from.known }, messages = new Map<string, ConnectorMessage & { readonly revision: string }>(), latest = new Map<string, number>();
   let { cursor, stands } = from;
   const all = () => [...messages.values()], so_far = () => ({ cursor, ...(stands ? { stands } : {}), ...(target === undefined ? { known: Object.fromEntries(Object.entries(known).filter(([, at]) => at >= Date.parse(since) - LISTED_LATE_MS)) } : {}) });
-  /** Whether that is news to it: not what it was told of already, nor what had happened before it began to wait. */
-  const isNews = ({ id, listed }: ConnectorMessage, revision: string, occurred_at: string | null): boolean => {
+  /** Whether that is news to it: not what stands on a list and was told of already, nor what had happened before it began to wait. */
+  const isNews = (message: ConnectorMessage, revision: string, occurred_at: string | null): boolean => {
     const at = occurred_at === null ? undefined : Date.parse(occurred_at);
     if (target !== undefined) return !first || at !== undefined && at >= Date.parse(since);
-    const name = nameOf(id, revision), told = name in known;
+    const { listed } = message, name = nameOf(message, revision), told = name in known;
     known[name] = at ?? asked_at.getTime();
-    return !told && (at === undefined ? !first : at >= Date.parse(from.began) - CLOCKS_MS && !(first && at < Date.parse(since)) && !(listed && at < Date.parse(since) - LISTED_LATE_MS));
+    return !(listed && told) && (at === undefined ? !first : at >= Date.parse(from.began) - CLOCKS_MS && !(first && at < Date.parse(listed ? from.began : since)) && !(listed && at < Date.parse(since) - LISTED_LATE_MS));
   };
   for (let page = 0; page < PAGES_AT_ONCE; page += 1) {
     const { result } = await services.pull(work, of, { connection_id, ...(target === undefined ? {} : { target }) }, { cursor, by, since, ...(first ? { first } : {}) }, signal);

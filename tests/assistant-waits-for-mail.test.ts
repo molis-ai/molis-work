@@ -19,10 +19,11 @@ test("S-97 120-4 a quote that is waited for is found among the mail that comes, 
   world.come({ id: "old", thread: "t-old", from: "wang@venue.example", subject: "场地", at: now(-600), body: "去年的总价 4800 元" });
   await c.say("王场地报价到了，就问他能不能开发票。");
   await c.stands(1, "waiting");
-  world.come({ id: "news", thread: "t-news", from: "news@venue.example", subject: "新年好", at: now(0), body: "祝新年快乐" }, { id: "quote", thread: "t-quote", from: "wang@venue.example", subject: "报价", at: now(0), body: "大厅一天，总价 4800 元，含桌椅。" });
+  world.come({ id: "news", thread: "t-news", from: "news@venue.example", subject: "新年好", at: now(0), body: "祝新年快乐" }, ...Array.from({ length: 6 }, (_, n) => ({ id: `ad${n}`, thread: `t-ad${n}`, from: "news@venue.example", subject: `活动 ${n}`, at: now(0), body: "欢迎参加" })), { id: "quote", thread: "t-quote", from: "wang@venue.example", subject: "报价", at: now(0), body: "大厅一天，总价 4800 元，含桌椅。" });
   await c.hear(); await c.quiet();
   await c.stands(2, "waiting");
   assert.equal(judged.length, 1);
+  assert.ok(world.most <= 4, `Microsoft takes four requests at once for one mailbox, and ${world.most} were made`);
   assert.match(judged[0]!, /大厅一天[\s\S]*/u);
   assert.equal(judged[0]!.includes("去年"), false, "what was there before is no news");
   await c.hear(); await c.quiet();

@@ -20,12 +20,15 @@ interface LookDeskDeps {
   readonly printed: (run: AgentRunRef, call_id: string) => ReturnType<ReadPrinted>;
   /** Runs what outlives the call it was asked in apart from that call, whose leave to write ends with it. */
   readonly detach: <T>(work: () => T) => T;
+  /** Whether a conversation is there and was not put away. */
+  readonly kept: (session_id: string) => Promise<boolean>;
 }
+export type LookDesk = ReturnType<typeof createLookDesk>;
 
 /** Where the looks at the conversations' work are made and kept (115-8): before a round ends, and as the person asks once it is over. */
-export function createLookDesk({ index, rounds, reviews, state, printed, detach }: LookDeskDeps) {
-  /** The looks going on right now: with which round each is kept, and for one the person asked for, how it is ended. It may go on beside a later round's own. */
-  interface Going { readonly session_id: string; run_id: string; readonly stop?: AbortController; readonly over?: Promise<void> }
+export function createLookDesk({ index, rounds, reviews, state, printed, detach, kept }: LookDeskDeps) {
+  /** The looks going on right now: with which round each is kept, what it has come to so far, and for one the person asked for, how it is ended. It may go on beside a later round's own. */
+  interface Going { readonly session_id: string; run_id: string; look?: AgentSecondLook | undefined; readonly stop?: AbortController; readonly over?: Promise<void> }
   const going = new Set<Going>(), asksIn = (session_id: string) => [...going].find(one => one.session_id === session_id && one.stop);
   const tell = (run_id: string, look: AgentSecondLook | undefined) => { for (const listen of state.lookListeners) listen(run_id, look); };
 
@@ -40,7 +43,8 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
       async keep(run, look) {
         here.run_id = run.run_id;
         await index.update(run.session_id, saved => { const attempt = saved.attempts.find(one => one.run_id === run.run_id); if (attempt) { if (look) attempt.second_look = look; else delete attempt.second_look; } });
-        tell(run.run_id, look && shownLook(look));
+        here.look = look && shownLook(look);
+        tell(run.run_id, here.look);
       },
       written: by => reviews.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && by(run) ? [{ path: wholePath(document), before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) };
   }
@@ -76,6 +80,8 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
 
   return {
     read,
+    /** What one that goes on with that round has come to so far: for who reads the round back meanwhile, and has not heard it. */
+    now: (run_id: string): AgentSecondLook | undefined => [...going].find(one => one.run_id === run_id && one.look)?.look,
     /** What a round that was asked to review hands in: why it does not stand, or how it is kept with the round, in place of what it handed in before. */
     async reviewed(run: AgentRunRef, result: AgentReviewResult): Promise<string | { keep(): Promise<void> }> {
       const [view, saved] = await Promise.all([rounds.read(run), index.read(run.session_id)]), folder = saved?.attempts.find(one => one.run_id === run.run_id)?.frozen.directory?.canonical_path;
@@ -119,7 +125,8 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
       going.add(here);
       const made = detach(async () => {
         try {
-          const ports = await portsFor(here), told = ports && { ...ports, keep: async (at: AgentRunRef, look: KeptLook | undefined) => { await ports.keep(at, look); begun(); } };
+          // One put away or deleted as this was asked for is looked at no more.
+          const ports = await kept(run.session_id) ? await portsFor(here) : undefined, told = ports && { ...ports, keep: async (at: AgentRunRef, look: KeptLook | undefined) => { await ports.keep(at, look); begun(); } };
           if (told) await (wish.angles ? deeperLook(told, run, looker.look, signal, wish.angles) : secondLook(told, run, looker.look, signal, wish));
         } finally {
           const { run_id } = here;
@@ -133,6 +140,7 @@ export function createLookDesk({ index, rounds, reviews, state, printed, detach 
       if (await Promise.race([beginning.then(() => true), made.then(() => false)]) === false) throw agentErrors.run_unknown("Nothing this round's work changed is there to look at", { key: "workbench.prologue.error.nothing-to-look-over" });
       made.catch(() => undefined);
     },
+    /** Ends the one the person asked for, and is done once nothing of it goes on. */
     async stop({ session_id }: Pick<AgentRunRef, "session_id">): Promise<void> {
       const here = asksIn(session_id);
       here?.stop!.abort();

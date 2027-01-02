@@ -50,7 +50,9 @@ export function secondLooker(host: AgentHost, runtimeId: string, owner: AgentSes
       signal.throwIfAborted();
       // In the round's place and on the model the person has it on by now.
       const { directory, model_selection, reasoning_effort } = startedLike(await adapter.read(of), rules);
-      const at = session_id === undefined ? await host.createSession(runtimeId, { ...owner, title: role.name, role_id: role.role_id, asked_in: session.session_id, looks_over: session.session_id, ...(directory ? { directory } : {}) }, authority) : { runtime_id: runtimeId, session_id };
+      // One the Host went away in the middle of would first have to be closed by the person, who sees it nowhere: another is opened in its place.
+      const there = session_id !== undefined && await adapter.readSession({ runtime_id: runtimeId, session_id }).then(view => !view.recovery, () => false);
+      const at = !there ? await host.createSession(runtimeId, { ...owner, title: role.name, role_id: role.role_id, asked_in: session.session_id, looks_over: session.session_id, ...(directory ? { directory } : {}) }, authority) : { runtime_id: runtimeId, session_id: session_id! };
       await opened(at.session_id);
       const task = composePrompt(taskFor(part).body, ...(given.reply_language ? [fillPrompt(SECOND_LOOK_LANGUAGE.body, { language: given.reply_language.name })] : []));
       const started = host.start(runtimeId, { ...owner, session: at, role_id: role.role_id, ...(directory ? { directory } : {}), ...(model_selection ? { model_selection } : {}), ...(reasoning_effort ? { reasoning_effort } : {}), auto_skills: false, action_gateway: false, queued: "carry", task,

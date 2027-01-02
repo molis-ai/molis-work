@@ -19,6 +19,8 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { commandRounds, ROUND_ACTION } from "./fixtures/command-round.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { say, write } from "./fixtures/after-write-round.ts";
+import { handIn, lookedOver } from "./fixtures/second-look-round.ts";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -84,7 +86,9 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
     // A part "talk" handed to a role, opened while "talk" was offline once, a helper of that part, and a part of a board nobody is known to have.
     ["part", { owner, handed_from: { board: "board-talk", role_id: "r", as: null }, network_off: true }], ["helper", { owner, parent_run: { session_id: "part", run_id: "run-part" } }], ["lost", { owner, handed_from: { board: "gone", role_id: "r", as: null } }],
     // A part another plugin took, and a helper of it there.
-    ["taken", { owner, handed_from: { board: "board-talk", role_id: "r", as: null, taken_as: "r" } }], ["taken-helper", { owner, parent_run: { session_id: "taken", run_id: "run-taken" } }]]);
+    ["taken", { owner, handed_from: { board: "board-talk", role_id: "r", as: null, taken_as: "r" } }], ["taken-helper", { owner, parent_run: { session_id: "taken", run_id: "run-taken" } }],
+    // Another AI that looks over what "talk" did, in a conversation of its own, and one over the work of a helper's.
+    ["look", { owner, looks_over: "talk" }], ["look-part", { owner, looks_over: "part" }]]);
   for (const id of saved.keys()) { state.runRoots.set(`run-${id}`, root(`root-${id}`)); state.runSessions.set(`run-${id}`, id); }
   const cancelled: string[] = [], ending = new Map<string, () => void>();
   let sandboxed = true;
@@ -104,16 +108,17 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   await network.setConversation("taken", false);
   assert.deepEqual(["talk", "part", "taken", "taken-helper"].map(id => network.open(id)), [true, true, false, false]);
   await network.setConversation("taken", true);
-  const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("other", "other-net", true), run("talk", "talk-local"),
+  const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("look", "look-net", true), run("look-part", "look-part-net", true), run("other", "other-net", true), run("talk", "talk-local"),
     // Checks at a root of their own: one made up for in "talk", one the person runs by hand.
     run("of-talk", "check-net", true), run("by-hand", "hand-net", true)];
   await network.setConversation("talk", false);
-  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "helper-net", "part-net", "talk-net"], "its networked commands, its checks and those of its sub-tasks and parts stop; local ones, other conversations and what the person runs by hand go on");
-  assert.deepEqual(["talk", "child", "part", "helper", "other"].map(id => network.commandHosts(root(`root-${id}`)).length > 0), [false, false, false, false, true]);
+  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "helper-net", "look-net", "look-part-net", "part-net", "talk-net"], "its networked commands, its checks and those of its sub-tasks, its parts and who looks over the work stop; local ones, other conversations and what the person runs by hand go on");
+  assert.deepEqual(["talk", "child", "part", "helper", "look", "look-part", "other"].map(id => network.commandHosts(root(`root-${id}`)).length > 0), [false, false, false, false, false, false, true]);
+  assert.deepEqual(["talk", "look", "look-part", "other"].map(id => network.localPorts(root(`root-${id}`))), [false, false, false, true]);
   await network.setConversation("taken", true);
   assert.deepEqual(await Promise.all(["talk", "part", "helper", "taken", "taken-helper", "other"].map(id => network.switchedOff(id))), [true, true, true, true, true, false], "what was taken elsewhere cannot open what the conversation it works for closed");
   assert.throws(() => network.assertOpen("child"), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
-  for (const session of ["talk", "child", "part"]) {
+  for (const session of ["talk", "child", "part", "look"]) {
     for (const [name, input] of [["run-command", { grants: { network: true } }], ["mcp:server/search"], ["read-mcp-resource"], ["list-mcp-resources"]] as const) assert.equal(tool(session, name, input), "deny", `${session} ${name}`);
     for (const [name, input] of [["run-command", { executable: "node" }], ["run-command", { grants: { paths: [{ path: "/tmp/x", access: "write" }] } }], ["read"], ["write"]] as const) assert.equal(tool(session, name, input), "allow", `${session} ${name}`);
   }
@@ -121,7 +126,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
 
   // The project's switch reaches the rest, through the revocation it is.
   await permissions.setAgentNetwork(person(PROJECT), PROJECT, false);
-  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "hand-net", "helper-net", "other-net", "part-net", "talk-net"]);
+  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "hand-net", "helper-net", "look-net", "look-part-net", "other-net", "part-net", "talk-net"]);
   // No sandbox: nothing could keep a command offline, so none starts and any still running stops.
   sandboxed = false;
   assert.equal(tool("other", "run-command", { executable: "node" }), "deny");
@@ -155,6 +160,18 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   ending.get("talk-local")!();
   await Promise.all(running);
   network.close();
+});
+
+test("S-agent-network who looks over the work of an offline conversation is offline with it", { timeout: 60_000 }, async t => {
+  const reach = { tool: "run-command", input: { executable: "node", argv: ["-e", "1"], grants: { network: true } } };
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), say("Done.")], looks: [reach, handIn([]), say(".")] });
+  await talk.adapter.conversation!.setNetwork(talk.session, "off");
+  const ref = await talk.ask("Say one.");
+  await talk.ended(ref);
+  const look = await talk.look(ref), its = { runtime_id: "prologue", session_id: look!.session_id! };
+  assert.match(JSON.stringify(talk.looking[1]!.messages.at(-1)), /turned the network off for this conversation/);
+  assert.equal((await talk.adapter.conversation!.read(its)).network, "off");
+  await assert.rejects(talk.adapter.conversation!.setNetwork(its, "on"), { code: "agent.session_unknown" }, "it has no switch of its own");
 });
 
 test("this Mac's ports go with the network: a command given them stops when its conversation goes offline, and the next one gets none", async () => {

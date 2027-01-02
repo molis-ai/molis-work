@@ -114,6 +114,7 @@ export interface PortDeps extends RunDeps {
   readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
   readonly readQuestion: (run: AgentRunRef, id: string, revision: number) => ReturnType<Runtime["effects"]["pendings"]["read"]> extends Promise<infer P> ? Promise<NonNullable<P>> : never;
   readonly shutdown: PrologueRuntimePort["shutdown"];
+  readonly looks: Pick<import("./prologue-second-look.js").LookDesk, "now" | "stop">;
 }
 
 /** The runtime's session behind one of ours, or the reason it cannot be read. */
@@ -384,6 +385,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     listenSurfaceWaits(listen) { state.surfaceWaits.add(listen); return () => { state.surfaceWaits.delete(listen); }; },
     listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
     listenLooks(listen) { state.lookListeners.add(listen); return () => { state.lookListeners.delete(listen); }; },
+    lookNow: run_id => deps.looks.now(run_id),
     listenBackgroundEnds: listen => runtime.background.subscribe(({ type, task }) => { if (type === "ended" && task.run) listen(task.run.id); }),
     backgroundEnds: (run, activity) => backgroundEnds(runtime, run, activity),
     async workBefore({ ref, activity }) {

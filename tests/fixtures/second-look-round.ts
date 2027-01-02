@@ -1,7 +1,7 @@
 // A conversation whose work another AI looks over before it ends (115-8), on the real Node Host: both AIs are scripts of one loopback model, told
 // apart by the tool a look hands its result in with. Commands are real processes in the real command sandbox.
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import type { TestContext } from "node:test";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -99,8 +99,20 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
     }, "the round's end", tries),
     look: (ref: AgentRunRef) => adapter.secondLook(ref),
     /** The person has the work of a round that is over looked over. Answers once that has begun. */
-    lookOver: async (ref: AgentRunRef, wish: AgentLookWish = {}) => adapter.lookOver(ref, (await lookerFor(host, OWNER, session, ref, authority))!, wish),
+    lookOver: async (ref: AgentRunRef, wish: AgentLookWish = {}, over = adapter) => over.lookOver(ref, (await lookerFor(over === adapter ? host : hostOf(over), OWNER, session, ref, authority))!, wish),
     /** The Host stopped and started again. */
     async again() { await adapter.close(); const next = await open(); t.after(() => next.close()); return next; },
+    /** The Host killed in the middle of what it was at, and started again: it finds what was on disk then. The round it left is closed, as the person does on its card. */
+    async killed() {
+      const sdk = join(root, "sdk"), then = join(root, "then");
+      await cp(sdk, then, { recursive: true });
+      await adapter.close();
+      await rm(sdk, { recursive: true });
+      await rename(then, sdk);
+      const next = await open();
+      t.after(() => next.close());
+      for (let { runs } = await next.recovery!.inspect(session); runs.length;) ({ runs } = await next.recovery!.close(session, runs[0]!.run_id, runs[0]!.version));
+      return next;
+    },
   };
 }

@@ -34,6 +34,7 @@ export interface SessionsPortDeps {
   readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly recovery: ReturnType<typeof createPrologueRecovery>;
   readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
+  readonly looks: Pick<import("./prologue-second-look.js").LookDesk, "stop">;
   readonly surfaces: () => Pick<import("./prologue-surfaces.js").PrologueSurfaces, "over"> | undefined;
 }
 
@@ -165,13 +166,15 @@ async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly
   if (childSessions.size) await cancelSessionWaits(deps, childSessions);
 }
 
-/** The round running in the conversation and any surviving child subagents stop first; only then are its cells and waits cancelled (the board never stops a run). */
+/** The round running in the conversation, any surviving child subagents and a look the person asked for stop first; only then are its cells and waits cancelled (the board never stops a run). */
 async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
   const { index, session } = await openIndexedSession(deps, ref);
+  await deps.looks.stop(ref);
   // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
   if (index.continued_by) return { cancelled: [] };
   const chain = await conversationChain(deps, index);
   const chainIds = chain.map(entry => entry.ref.id);
+  for (const session_id of chainIds) await deps.looks.stop({ session_id });
   const ended = await deps.conversationBoards.end(ref.session_id, async () => {
     for (const entry of chain) {
       const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
@@ -260,6 +263,8 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       const { index, session } = await openIndexedSession(deps, ref);
       await end(ref);
       if (session.state !== "archived") await session.archive();
+      // One asked for since: from here on none begins (`LookDeskDeps.kept`).
+      await deps.looks.stop(ref);
       // One that went on in a later session has left it the page.
       if (!index.continued_by) await overWith(deps, index);
       return (await read(ref)).view;

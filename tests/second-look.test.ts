@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentHostNoticeText, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createSessionIndexStore, fileChange, lookProblem, refuteProblem } from "@molis-ai/molis-work-service-agent-host/testing";
 import { LIMIT, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
 import { handOut, step, world } from "./fixtures/dispatch-world.ts";
@@ -666,6 +666,69 @@ test("nothing is written once a look was ended (C-09): what was known before is 
   await host.close?.();
   assert.deepEqual([saved.state, saved.before?.state], ["looking", "done"], "it is as it was written while the look went on");
   assert.deepEqual(await (await talk.again()).secondLook(ref), before);
+});
+
+test("the person's look ends with the conversation it is of: nothing more is run, asked or kept once that was ended, put away or deleted", LIMIT, async t => {
+  for (const how of ["end", "archive", "remove"] as const) await t.test(how, LIMIT, async t => {
+    const held = Promise.withResolvers<void>();
+    const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say("."), async () => { await held.promise; return run("echo late > late.txt"); }, handIn([finding()]), say(".")] });
+    const ref = await talk.ask("Say one.");
+    await talk.ended(ref);
+    await talk.lookOver(ref);
+    await talk.until(() => talk.looking.length === 3, "the person's look");
+    await talk.adapter.sessionLifecycle![how](talk.session);
+    const ended = await talk.look(ref), its = talk.adapter.stopLook(ref);
+    held.resolve();
+    await its;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const later = await talk.look(ref);
+    assert.deepEqual([ended?.state, later?.state, later?.findings.length, talk.looking.length], ["done", "done", 0, 3], "what was known before stands");
+    await assert.rejects(access(join(talk.project, "late.txt")));
+    if (how === "archive") await assert.rejects(talk.lookOver(ref), { code: "agent.run_unknown" }, "none begins once it was put away");
+  });
+});
+
+test("who reads a round back while another AI looks at its work is shown that", LIMIT, async t => {
+  const held = Promise.withResolvers<void>(), clock = t.mock.timers;
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say("."), async () => { await held.promise; return handIn([]); }, say(".")] });
+  const ref = await talk.ask("Say one.");
+  await talk.ended(ref);
+  await talk.lookOver(ref);
+  await talk.until(() => talk.looking.length === 3, "the person's look");
+  // Nobody reads the conversation for a while, and the Host lets go of it.
+  clock.enable({ apis: ["Date"], now: Date.now() + 10 * 60_000 });
+  await talk.adapter.readSession({ runtime_id: "prologue", session_id: (await talk.look(ref))!.session_id! });
+  clock.reset();
+  let seen: AgentRunView | undefined;
+  await talk.adapter.readSession(talk.session);
+  const off = talk.adapter.observe(ref, view => { seen = view; });
+  await talk.until(() => seen, "the round as it is read back");
+  assert.equal(seen!.second_look?.state, "looking");
+  held.resolve();
+  await talk.until(() => seen!.second_look?.state === "done", "its end, heard by who follows");
+  off();
+});
+
+test("work whose look the Host was killed in the middle of can be looked over after all, by itself and as the person asks", LIMIT, async t => {
+  for (const asked of [false, true]) await t.test(asked ? "one the person had asked for" : "the round's own", LIMIT, async t => {
+    const begun = Promise.withResolvers<void>(), dies = () => { begun.resolve(); return new Promise<Turn>(() => {}); };
+    const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), write("b.txt", "two\n"), run("true"), say("And two.")], looks: [...(asked ? [handIn([]), say(".")] : []), dies, handIn([]), say("."), handIn([]), say(".")] });
+    const first = await talk.ask("Say one.");
+    if (asked) { await talk.ended(first); await talk.lookOver(first); }
+    await begun.promise;
+    const over = await talk.killed();
+    const done = (ref: AgentRunRef) => talk.until(async () => { const look = await over.secondLook(ref); return look?.state === "looking" ? undefined : look; }, "the look's end");
+    if (asked) {
+      await talk.lookOver(first, {}, over);
+      const look = await done(first);
+      assert.deepEqual([look.state, look.missing, look.files.map(one => one.path)], ["done", undefined, ["a.txt"]]);
+      return;
+    }
+    const next = await talk.ask("Say two.", "builder", over);
+    await talk.until(async () => (await over.read(next)).phase === "completed", "its end");
+    const look = await done(next);
+    assert.deepEqual([look.state, look.missing, look.files.map(one => one.path)], ["done", undefined, ["a.txt", "b.txt"]]);
+  });
 });
 
 test("work that ends while the person has what was done before looked over again is looked over too: neither takes the other's place, and ending the one leaves the other", LIMIT, async t => {

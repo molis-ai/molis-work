@@ -128,10 +128,11 @@ const COMMAND_TOOLS: ReadonlySet<string> = new Set(["run-command", "start-comman
 const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "read-mcp-resource"]);
 
 /**
- * What a sub-task, or a part that was handed out, works for; `null` for a conversation of its own, and what another plugin took is that once
+ * What a sub-task, a part that was handed out, or an AI that looks over work works for; `null` for a conversation of its own, and what another plugin took is that once
  * the one that handed it out is deleted. `undefined`: it works for one that cannot be told.
  */
-export const worksFor = ({ parent_run, handed_from }: Pick<SessionIndex, "parent_run" | "handed_from">, conversationOf: (board: string) => string | null | undefined) => {
+export const worksFor = ({ parent_run, handed_from, looks_over }: Pick<SessionIndex, "parent_run" | "handed_from" | "looks_over">, conversationOf: (board: string) => string | null | undefined) => {
+  if (looks_over) return looks_over;
   if (parent_run || !handed_from) return parent_run?.session_id ?? null;
   const of = conversationOf(handed_from.board);
   return of === null && !handed_from.taken_as ? undefined : of;
@@ -164,7 +165,7 @@ export function createRoundNetwork(deps: {
 }): RoundNetwork {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
-  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => worksFor(at, deps.conversationOf);
+  const above = (at: Pick<SessionIndex, "parent_run" | "handed_from" | "looks_over">) => worksFor(at, deps.conversationOf);
   /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
   const conversationOf = (sessionId: string) => {
     for (let at = index.peek(sessionId); at; ) {

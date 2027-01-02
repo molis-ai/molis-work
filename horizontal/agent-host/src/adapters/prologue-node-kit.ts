@@ -605,6 +605,8 @@ export interface PrologueRuntimePort {
   listenSurfaceWaits?(listen: SurfaceWaitListener): () => void;
   listenChecks?(listen: CheckListener): () => void;
   listenLooks?(listen: import("./prologue-second-look.js").LookListener): () => void;
+  /** What a look that goes on with that round has come to so far. */
+  lookNow?(run_id: string): import("@molis-ai/molis-work-contracts/services/agent-second-look").AgentSecondLook | undefined;
   /** Hears that a command a run left in the background ended. */
   listenBackgroundEnds?(listen: (run: string) => void): () => void;
   /** How the commands a run left in the background ended, by the calls that started them (`backgroundEnds`). */

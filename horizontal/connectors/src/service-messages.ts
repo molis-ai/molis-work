@@ -71,8 +71,9 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
   };
   const not_yet = ({ limited }: Held): ConnectorPullReceipt | undefined => limited && Date.now() < limited.until ? structuredClone(limited.receipt) : undefined;
   const asking = async (here: Held, at: unknown): Promise<ConnectorPullReceipt> => {
-    const receipt = await pull(at), { result } = receipt, until = !result.ok && result.failure === "rate_limited" && result.retry_after_at ? Date.parse(result.retry_after_at) : Number.NaN;
-    if (Number.isNaN(until)) delete here.limited; else here.limited = { until, receipt };
+    const before = here.limited, receipt = await pull(at), { result } = receipt, until = !result.ok && result.failure === "rate_limited" && result.retry_after_at ? Date.parse(result.retry_after_at) : Number.NaN;
+    // One that came while this was asked is not over by its answer.
+    if (!Number.isNaN(until)) here.limited = { until, receipt }; else if (here.limited === before) delete here.limited;
     return receipt;
   };
   const tellsTo = (here: Held, receipt: ConnectorPullReceipt): ConnectorPullReceipt => {
@@ -82,14 +83,16 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => queue.run(`${home}\0${name}`, work);
   if (own) return (async () => {
     const before = held(Date.now()), receipt = not_yet(before) ?? await asking(before, cursor);
-    return await inTurn(async () => {
+    // Written down in turn, for which nobody waits either: what this taker asks next comes after it.
+    void inTurn(async () => {
       // Signed in anew, or let go of, meanwhile: it says nothing of what is there now.
-      if (all.get(name) !== before) return receipt;
+      if (all.get(name) !== before) return;
       const to = pulled(receipt) && !receipt.result.more ? mark(receipt.result.cursor_after) : undefined;
       // It stands as it did before something that is held: that was before this one began, and is none of its business.
       if (to !== undefined && (before.end === undefined || since(before, to).length)) { before.end = to; before.links = []; delete before.asked; }
-      return tellsTo(before, receipt);
+      tellsTo(before, receipt);
     });
+    return receipt;
   })();
   return inTurn(async () => {
     const now = Date.now(), from = mark(cursor), here = held(now), refused = not_yet(here);
@@ -111,7 +114,7 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
       // Nobody can tell which of two places is the later one: it is told what came since its own, and goes on from where the others are. They are asked for first, so that
       // what comes between the two requests is told twice rather than not at all.
       const ahead = lately ? lately.receipt : await go(end, JSON.parse(end));
-      if (here.limited) return ahead;
+      if (!pulled(ahead) && here.limited) return ahead;
       const receipt = await ask(cursor);
       if (!pulled(receipt) || receipt.result.more || pulled(ahead) && ahead.result.more) return told(receipt);
       if (!pulled(ahead)) { here.end ??= mark(receipt.result.cursor_after); return told(receipt); }

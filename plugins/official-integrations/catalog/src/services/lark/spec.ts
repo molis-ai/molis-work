@@ -1,5 +1,6 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { get, spec, homeAccount } from "../../catalog-entry.js";
+import { chatThings } from "../feishu-lark-things.js";
 
 export default spec("lark", "Lark", "chat", { key: "lark.connection.summary" }, { key: "lark.connection.inbound" }, {
   token_label: { key: "lark.connection.token-label" },
@@ -13,4 +14,5 @@ export default spec("lark", "Lark", "chat", { key: "lark.connection.summary" }, 
   },
   source_available: false,
   feed: { async collect() { return []; } },
+  things: chatThings("lark"),
 });

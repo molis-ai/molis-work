@@ -1,6 +1,7 @@
 import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { askingGoogle } from "../../refusals.js";
 import type { ServiceActions } from "../../service-actions.js";
 import { conversationText, ifTooLarge, type Letter } from "../thing-text.js";
 import { GMAIL_THREAD, readMessageBody } from "./provider-sync.js";
@@ -53,7 +54,8 @@ const LATEST = 8, LEFT_OUT = new Set(["DRAFT", "TRASH", "SPAM"]);
 const context = serviceSubject("gmail.thread.context", GMAIL_THREAD, {
   title: "Gmail · Read a conversation as text", description: "Read the latest mails of one Gmail conversation: who wrote each, when and what. Its subject id is <account>:<threadId>, with the connection id of the Gmail account.",
   title_text: { key: "gmail.thread.context" }, description_text: { key: "gmail.thread.context.help" }, account: read, tells_of: MAIL,
-}, async (name, { request, refuse }) => {
+}, async (name, call) => {
+  const { request, refuse } = askingGoogle(call);
   if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(name)) return refuse("not_found");
   const listed = objectSchema({ id: str, internalDate: text, labelIds: arraySchema(str) }, ["id"]);
   const { data: { messages } } = await request(`/gmail/v1/users/me/threads/${name}?format=minimal`, { response: objectSchema({ messages: arraySchema(listed) }) });

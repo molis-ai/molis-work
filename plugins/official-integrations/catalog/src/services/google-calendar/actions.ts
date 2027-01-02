@@ -2,6 +2,7 @@ import type { ActionMetadata } from "@molis-ai/molis-work-contracts/platform/act
 import { actionErrorKind, arraySchema, objectSchema, serviceAction, serviceSubject, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { catalogFallback } from "../../fallback-text.js";
+import { askingGoogle } from "../../refusals.js";
 import { cursor, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
 import { inLine, parts, quoted } from "../thing-text.js";
 import { CALENDAR_CHANGE, CALENDAR_EVENT, CALLED_OFF, eventNow, isEventId, standsAs } from "./changes.js";
@@ -51,7 +52,8 @@ const named = ({ displayName, email }: InferActionInput<typeof person>) => inLin
 const at = ({ date, dateTime, timeZone }: InferActionInput<typeof when> = {}) => date ?? (dateTime ? `${dateTime}${timeZone ? ` (${timeZone})` : ""}` : "?");
 const planned = ({ start, end, recurrence, location }: Whole) => `When: ${at(start)} to ${at(end)}.${recurrence?.length ? ` It repeats: ${inLine(recurrence.join("; "))}.` : ""}\nWhere: ${location ? inLine(location) : "not said"}.`;
 /** An event as a model reads it. A day of what repeats that is not there any more says little of itself: what repeats says the rest. */
-const readsAs = (id: string, kind: string, words: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text">) => serviceSubject(id, kind, { ...words, account: read }, async (name, { request, refuse }) => {
+const readsAs = (id: string, kind: string, words: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text">) => serviceSubject(id, kind, { ...words, account: read }, async (name, call) => {
+  const { request, refuse } = askingGoogle(call);
   if (!isEventId(name)) return refuse("not_found");
   const ask = async (one: string) => {
     try { return (await request(`${path}/${one}?fields=${fields},recurrence,recurringEventId,originalStartTime,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)`, { response: whole })).data; }

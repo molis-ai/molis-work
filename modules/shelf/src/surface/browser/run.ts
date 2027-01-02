@@ -56,7 +56,7 @@ function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | nul
     line.hidden = false;
     const back = page.bench.querySelector<HTMLElement>("[data-shelf-back]");
     if (back) back.hidden = stepOf(error) === "adjust_materials";
-    molisWorkRequest.show(line, error, uiText.text("shelf.panes.the-job-failed"), {
+    molisWorkRequest.show(line, error, undefined, {
       adjust_materials: () => back?.click(),
       check_result: tracking ? () => { if (!page.runningJob) void runJob(page, tracking); } : undefined,
     });
@@ -120,7 +120,6 @@ function waitForTrackedJob(page: ShelfPage, jobId: string, onProgress: (progress
         const next = await read<TrackedJobResponse>(
           page,
           "/jobs/" + encodeURIComponent(jobId),
-          uiText.text("shelf.directory.could-not-read-the-shelf"),
           controller.signal,
         );
         if (settled || !page.lifetime.alive) return;
@@ -226,7 +225,7 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
     // The Host no longer knows this run: it ended with an earlier Host. What it may have filed is shown before anyone starts it again.
     const forgotten = Boolean(tracking) && failureCode(error) === "shelf.item_not_found";
     if (forgotten) {
-      const shelf = await read<Snapshot>(page, "/", uiText.text("shelf.directory.could-not-read-the-shelf")).catch(() => null);
+      const shelf = await read<Snapshot>(page, "/").catch(() => null);
       if (!page.lifetime.alive) return;
       if (shelf) page.snapshot = shelf;
     }

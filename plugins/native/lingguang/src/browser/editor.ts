@@ -102,7 +102,7 @@ function sayMerged(page: LingguangPage, base: EditorBase, met: { readonly id: st
       return;
     }
     void request("POST", `${api}/${encodeURIComponent(id)}`, body ? { body: body.mine, read: { body: body.merged } } : { title })
-      .then(() => page.loadList()).catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
+      .then(() => page.loadList()).catch((error: unknown) => page.showFailure(error));
   } });
 }
 
@@ -188,7 +188,7 @@ export function installEditor(page: LingguangPage): void {
     words: { unsaved: uiText.text("lingguang.save.unsaved"), saving: uiText.text("lingguang.save.saving"), saved: uiText.text("lingguang.save.saved"),
       failed: uiText.text("lingguang.save.failed"), retry: uiText.text("lingguang.save.retry") },
     save: () => s.writing ?? Promise.resolve(),
-    retry: () => void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed"))),
+    retry: () => void page.save().catch((error: unknown) => page.showFailure(error)),
   });
   // A word still being composed is not written over; what came from elsewhere waits for the next save.
   for (const type of ["compositionstart", "compositionend"]) el.bodyInput.addEventListener(type, () => { s.composing = type === "compositionstart"; });
@@ -306,7 +306,7 @@ export function installEditor(page: LingguangPage): void {
       return s.saveState === "saved";
     } catch (error) {
       if (isAbort(error) || !stillHere()) return false;
-      page.showFailure(error, uiText.text("lingguang.save.failed"));
+      page.showFailure(error);
       return discard();
     }
   };
@@ -315,7 +315,7 @@ export function installEditor(page: LingguangPage): void {
     saveWatcher.markDirty();
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
-      void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
+      void page.save().catch((error: unknown) => page.showFailure(error));
     }, 400);
   };
   // The title and body save after a pause: a reload (a language switch) saves them now, and waits for it.

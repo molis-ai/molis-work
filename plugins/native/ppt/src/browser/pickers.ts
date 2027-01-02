@@ -40,11 +40,11 @@ function openPicker(page: PptPage, name: string, ready: () => boolean): Picker |
   let sending = false;
   const settle = () => { submit.disabled = sending || !ready(); submit.toggleAttribute("data-loading", sending); };
   const picker: Picker = { box, part, submit, settle, signal: AbortSignal.any([closing.signal, page.host.scope.signal]),
-    fail(reason, words = uiText.text("ppt.error.request")) {
+    fail(reason) {
       if (isAbort(reason)) return;
-      if (!box.open) { page.showFailure(reason, words); return; }
+      if (!box.open) { page.showFailure(reason); return; }
       error.hidden = false;
-      molisWorkRequest.show(error, reason, words);
+      molisWorkRequest.show(error, reason);
     },
     refuse(words) { error.hidden = false; error.textContent = words; return "stay"; },
     clear() { error.hidden = true; },
@@ -212,7 +212,7 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
     select.append(option("", uiText.text("ppt.image.choose-document")), ...items.map(item => option(outlineDocumentKey(item), sourceName(item))));
     select.disabled = !items.length;
     say(reason ?? (items.length ? "" : uiText.text("ppt.outline.no-docs")));
-  } catch (error) { say(""); picker.fail(error, uiText.text("ppt.outline.docs-failed")); }
+  } catch (error) { say(""); picker.fail(error); }
 }
 
 // ── A chart ──
@@ -297,7 +297,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
     say(reason ?? (items.length ? "" : uiText.text("ppt.chart.no-table")));
     if (current && before && tables.has(before)) { table.value = before; await read({ group: current.source.group.key, value: current.source.value?.key ?? "" }); }
     else if (items.length === 1) { table.selectedIndex = 1; await read({}); }
-  } catch (error) { say(""); picker.fail(error, uiText.text("ppt.chart.tables-unreadable")); }
+  } catch (error) { say(""); picker.fail(error); }
 }
 
 // ── The final version ──

@@ -263,7 +263,7 @@ export function bindImport(page: PagesPage) {
     status.textContent = text;
     status.classList.toggle("is-error", error);
   };
-  const showFailure = (error: unknown, fallback = uiText.text("pages.import.failed")) => {
+  const showFailure = (error: unknown, fallback?: string) => {
     status.classList.add("is-error");
     molisWorkRequest.show(status, error, fallback);
   };
@@ -288,7 +288,7 @@ export function bindImport(page: PagesPage) {
   };
   const request = async <T>(path: string, body: Record<string, unknown>) => {
     if (!sameProject()) throw new Error(uiText.text("pages.import.project-changed"));
-    return molisWorkRequest<T>(state.base + path, { method: "POST", body, key: typeof body.request_id === "string" ? body.request_id : undefined, fallback: uiText.text("pages.import.failed") });
+    return molisWorkRequest<T>(state.base + path, { method: "POST", body, key: typeof body.request_id === "string" ? body.request_id : undefined });
   };
   const showPreview = (payload: ImportPreview) => {
     documents.replaceChildren();
@@ -325,7 +325,7 @@ export function bindImport(page: PagesPage) {
       const payload = await request<ImportPreview>("/preview", { files: parsed });
       state.files = parsed;
       showPreview(payload);
-    } catch (error) { showFailure(error); }
+    } catch (error) { showFailure(error, uiText.text("pages.import.failed")); } // A file the browser cannot read has no sentence of its own.
     finally { state.busy = false; filesInput.value = ""; sync(); }
   };
   const openDialog = async () => {
@@ -343,7 +343,7 @@ export function bindImport(page: PagesPage) {
     help(); sync(); dialog.showModal();
   };
   bench.querySelectorAll("[data-pages-import]").forEach((button) => button.addEventListener("click", () => {
-    void openDialog().catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
+    void openDialog().catch((error) => noteFailure(page, error));
   }));
   source.addEventListener("change", help);
   filesInput.addEventListener("change", () => { void prepare([...(filesInput.files ?? [])]); });
@@ -389,6 +389,6 @@ export function bindImport(page: PagesPage) {
       message(uiText.text("pages.import.project-changed"), true); return;
     }
     const imported = state.finished[0];
-    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { showFailure(error, uiText.text("pages.error.save")); } }
+    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { showFailure(error); } }
   });
 }

@@ -1,5 +1,5 @@
 import { redactText } from "@prologue/sdk";
-import { cutCharacters, cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** How much on the other side of a cut is looked at: more than the longest private key. */
 const AROUND = 16_384;
@@ -9,13 +9,9 @@ const AROUND = 16_384;
  * `keptStart` and `keptEnd` cut a text where that reading still finds in the part what it finds in the whole: a cut that hides a key from it goes back, or
  * on, word by word until it does not. A key may run over several words (a private key, `Bearer …`), so the nearest space alone is not enough.
  */
-export const keptStart = (text: string, characters: number): string => uncut(text, cutCharacters(text, characters));
-/** The same, of a text bounded by its length in memory (`L5-16`). */
-export const keptStartUnits = (text: string, limit: number): string => uncut(text, cutHead(text, limit));
-
-function uncut(text: string, start: string): string {
-  if (start.length === text.length) return text;
-  let kept = start;
+export function keptStart(text: string, characters: number): string {
+  let kept = cutCharacters(text, characters);
+  if (kept.length === text.length) return text;
   const whole = redactText(text.slice(0, kept.length + AROUND));
   while (!whole.startsWith(redactText(kept))) kept = withoutLastWord(kept);
   return kept;

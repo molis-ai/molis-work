@@ -225,7 +225,7 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
   let version: number, next: Snapshot;
   do {
     version = page.loadVersion;
-    next = await read<Snapshot>(page, "/", uiText.text("shelf.directory.could-not-read-the-shelf"), lifetime.signal);
+    next = await read<Snapshot>(page, "/", lifetime.signal);
     if (!lifetime.alive) return;
   } while (version !== page.loadVersion);
   const inHand = page.editing || page.editLoading || stageBusy(page);
@@ -251,21 +251,15 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
 
 export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {
   const version = ++page.loadVersion;
-  const message = uiText.text("shelf.directory.could-not-read-the-shelf");
   try {
-    const next = await read<Snapshot>(page, "/", message, signal);
+    const next = await read<Snapshot>(page, "/", signal);
     page.lifetime.assertCurrent(signal);
     if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
   } catch (error) {
     if (!signal) throw error;
     if (signal.aborted || version !== page.loadVersion || !page.lifetime.alive) return;
     const box = page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
-    retry.textContent = uiText.text("common.control.retry");
-    retry.onclick = () => { retry.disabled = true; void load(page, selectId, signal); };
-    box.replaceChildren(message, " ", retry);
+    molisWorkRequest.show(box, error, undefined, { read_again: () => void load(page, selectId, signal) });
     box.hidden = false;
   }
 }

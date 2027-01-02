@@ -355,14 +355,38 @@ test("what a command printed is kept from where no key is cut, for \"fix this\" 
   assert.deepEqual(lines.filter(line => output!.includes(line)), []);
 });
 
-test("of a command that printed more than is kept of any, what goes with a finding ends where no key is cut (C-02)", LIMIT, async t => {
-  // The row is so long that the cut, at 16,384 characters, falls inside an address whatever stands before it.
-  const secret = "Ab3".repeat(40), log = Array.from({ length: 140 }, (_, at) => `row ${at} ${["https://me", `${secret}@h.test/`].join(":")}`).join("\n");
+test("where the lines of it are too long to be kept whole, no key is cut either (C-02)", LIMIT, async t => {
+  // Most of every row is the password: the cut, at 4,000 characters from the end, falls inside one.
+  const secret = "Ab3".repeat(90), log = Array.from({ length: 30 }, (_, at) => `row ${at + 10} ${["https://me", `${secret}@h.test/`].join(":")}`).join("\n");
   const talk = await lookedOver(t, { files: { "log.txt": log }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
     looks: [run("cat log.txt"), handIn([finding({ command: "cat log.txt" })]), say(".")] });
   const ref = await talk.ask("Say two."), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
-  assert.match(output!, /row \d+/);
+  assert.match(output!, /row 39/);
   assert.doesNotMatch(redactText(output!), /Ab3/);
+});
+
+/** More than the steps of a round keep of a command, and more than the runtime itself gives a model; what matters stands at the end. */
+const LONG = [300, 6_000].map(rows => [...Array.from({ length: rows }, (_, at) => `row ${at} says nothing that anybody would have to look at twice`), "expected 2", "got 1"].join("\n"));
+for (const [at, log] of LONG.entries()) for (const asked of [false, true]) test(`of a command that printed ${at ? "very much" : "much"}, what goes with a finding is its end${asked ? ", also where a review was asked for" : ""}`, LIMIT, async t => {
+  const shows = finding({ command: "cat log.txt" });
+  const talk = await lookedOver(t, asked ? { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n", "log.txt": log }, does: [], looks: [run("cat log.txt"), reviewed(["a.txt"], [shows]), say("One thing.")] }
+    : { files: { "log.txt": log }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")], looks: [run("cat log.txt"), handIn([shows]), say(".")] });
+  const ref = await talk.ask("Say two.", asked ? "reviewer" : "builder"), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
+  assert.ok(output!.endsWith(log.split("\n").slice(-15).join("\n")), output);
+});
+
+test("the output that goes with a finding is that of the command it names, as it came out last", LIMIT, async t => {
+  const count = "echo x >> n; wc -l < n", talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
+    looks: [run("echo one two"), run("echo one"), run(count), run(count), handIn([finding({ command: "echo one" }), finding({ command: count })]), say(".")] });
+  const ref = await talk.ask("Say two."), look = (await talk.ended(ref), await talk.look(ref))!;
+  assert.deepEqual(look.findings.map(one => one.output?.trim()), ["one", "2"]);
+});
+
+test("a file a long listing names at its end counts as one the changes took away", LIMIT, async t => {
+  const names = Array.from({ length: 600 }, (_, at) => ` M some/folder/of/the/project/file-${at}.txt`), listing = [...names.slice(0, 300), " D gone.txt", ...names.slice(300)].join("\n");
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n", s: listing }, does: [], looks: [run("git() { cat s; }; git status --short"), reviewed(["a.txt", "gone.txt"]), say("Fine.")] });
+  const ref = await talk.ask("Is this ready?", "reviewer"), look = (await talk.ended(ref), await talk.look(ref));
+  assert.deepEqual(look?.files.map(one => one.path), ["a.txt", "gone.txt"]);
 });
 
 test("whoever follows the round hears of the look as it goes on", LIMIT, async t => {

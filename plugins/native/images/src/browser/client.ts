@@ -47,7 +47,7 @@ async function submit(page: ImagesPage): Promise<void> {
     };
     // Only this page knows that pressing again asks for the same picture, so its sentence takes the place of the general one.
     if (stepOf(error) === "check_result") (error as Error).message = uiText.text("images.compose.unconfirmed");
-    page.showFailure(error, undefined, undefined, { check_result: check });
+    page.showFailure(error, undefined, { check_result: check });
     check();
   } finally {
     if (page.life.alive && currentContext === page.projectId()) {
@@ -256,7 +256,7 @@ function installCommands(page: ImagesPage): void {
     }
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
-    void openJob(page, detail.itemId, detail.quiet).catch(error => page.showFailure(error, uiText.text("images.error.history")));
+    void openJob(page, detail.itemId, detail.quiet).catch(error => page.showFailure(error));
   });
 }
 
@@ -300,8 +300,7 @@ export function mountImages(host: ImagesHost): void {
       page.say("");
       void refreshPage(page, { trigger: "manual", signal }).catch(error => {
         if (signal.aborted) return;
-        const fallback = uiText.text("images.error.request");
-        if (page.field("workspace").hidden) listFailure(page, { error, fallback, retry }); else page.showFailure(error, fallback, undefined, { retry });
+        if (page.field("workspace").hidden) listFailure(page, { error, retry }); else page.showFailure(error, undefined, { retry });
       });
     };
     retry();

@@ -161,10 +161,10 @@ test("a refused frame block shows a retry without bypassing the frame service", 
   withFakeDocument(t);
   const scope = globalThis as unknown as Record<string, unknown>;
   const previous = scope.molisWorkRequest;
-  let requests = 0;
+  let requests = 0, again: (() => void) | undefined;
   const error = new Error("unavailable");
   scope.molisWorkRequest = Object.assign(() => assert.fail("a frame read must use the scoped service"), {
-    show: (_node: unknown, reason: unknown) => assert.equal(reason, error),
+    show: (_node: unknown, reason: unknown, _words: unknown, steps: { read_again(): void }) => { assert.equal(reason, error); again = steps.read_again; },
   });
   t.after(() => { scope.molisWorkRequest = previous; });
   const body = new FakeElement();
@@ -175,8 +175,8 @@ test("a refused frame block shows a retry without bypassing the frame service", 
   };
   await fillBody(article, block, read);
   assert.equal(body.dataset.loaded, undefined);
-  assert.equal((body.children[1] as FakeElement).dataset.frameBlockRetry, "");
-  await fillBody(article, block, read, true);
+  again!();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests, 2);
   assert.equal(body.dataset.loaded, "notes:note-1");
 });

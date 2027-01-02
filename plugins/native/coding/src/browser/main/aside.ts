@@ -72,7 +72,7 @@ async function ask(page: Page, aside: Aside, one: Asked): Promise<void> {
   try {
     // Nothing is kept of a question: one without its answer is no save that leaving has to wait for, nor one that may have been done.
     const { answer, kept } = await molisWorkRequest<AgentConversationAskResult>(page.host.pluginRoute(sessionPath(aside.id) + "/ask"),
-      { body: { question: one.question, earlier }, readOnly: true, scope: page.lifetime, signal: aside.over.signal, fallback: uiText.text("coding.error.request") });
+      { body: { question: one.question, earlier }, readOnly: true, scope: page.lifetime, signal: aside.over.signal });
     one.answer = answer;
     delete one.earlier;
     if (kept === "truncated") one.cut = true;

@@ -3,7 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { DiffOp } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
-import { personalSupplement, stepsInOrder, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalSupplement, stepsInOrder, type AgentCommandOutput, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentDeeperLook, AgentLookActivity, AgentLookAngle, AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookLine, AgentLookPart, AgentLookResult, AgentLookWish, AgentLookedFile, AgentRefuteResult, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
 import { keptEnd } from "../adapters/whole-keys.js";
@@ -134,7 +134,9 @@ const cutShort = (name: string) => name.length > 1 && name.endsWith("…");
 const spaced = (command: string) => command.replace(/\s+/gu, " ").trim();
 /** A command line as the look names it, by a part of it, against how the record has it: that one may be cut, and carries the shell it ran in. */
 const sameCommand = (said: string, kept: string) => { const one = spaced(said), other = spaced(kept); return other.includes(one) || cutShort(other) && one.startsWith(other.slice(0, -1)); };
-const ranBy = (command: string, activity: readonly AgentLookActivity[]) => activity.find(item => item.activity_kind === "command" && item.command_end !== undefined && sameCommand(command, item.target));
+/** The command of the look's that it names: of several with that in them the one that has least beside it, and of the same one run again the newest, which is what it came to. */
+const ranBy = (command: string, activity: readonly AgentLookActivity[]) => activity.filter(item => item.activity_kind === "command" && item.command_end !== undefined && sameCommand(command, item.target))
+  .reduce<AgentLookActivity | undefined>((best, item) => best && spaced(best.target).length < spaced(item.target).length ? best : item, undefined);
 
 /** Why a result does not stand: a finding that points past the changes, or names a command the look never ran. `findings`: how many it answers to, the second time. */
 export function lookProblem({ findings }: AgentLookResult, changes: readonly FileChange[], activity: readonly AgentLookActivity[], earlier = 0): string | undefined {
@@ -156,11 +158,13 @@ const noSuchCommand = (at: number, command: string) => `Finding ${at + 1}: no co
  * What a round that was asked to review hands in (`AgentRoleDeclaration.reviews`), as it is kept: about the files it names, as they are now. Or why it does not
  * stand. A file somebody changed after the round began counts as changed since: nobody can tell which of the two it read.
  */
-export async function reviewedBy(folder: string, { files: named, committed, findings, covered, unverified }: AgentReviewResult, { started_at, activity }: Pick<AgentRunView, "started_at"> & { readonly activity: readonly AgentLookActivity[] }, ended_at: string): Promise<{ readonly problem: string } | { readonly look: AgentSecondLook }> {
-  const at = (path: string) => inFolder(folder, path) ?? path;
+export async function reviewedBy(folder: string, { files: named, committed, findings, covered, unverified }: AgentReviewResult, { started_at, activity: steps }: Pick<AgentRunView, "started_at"> & { readonly activity: readonly AgentLookActivity[] }, printed: ReadPrinted, ended_at: string): Promise<{ readonly problem: string } | { readonly look: AgentSecondLook }> {
+  const at = (path: string) => inFolder(folder, path) ?? path, shows = shownBy(findings, steps);
+  // What git lists is read for the files it names, and a long list names some of them at its end.
+  const activity = await withPrinted(steps, item => shows(item) || /\bgit\b/u.test(item.target), printed);
   const commands = activity.filter(item => item.activity_kind === "command" && item.command_end !== undefined);
   /** A file the changes took away is not there to be read: git names it. One that is there and may not be read is no such file. */
-  const gone = (path: string) => commands.some(({ target, output = "" }) => /\bgit\b/u.test(target) && output.includes(path));
+  const gone = (path: string) => [...commands, ...steps].some(({ activity_kind, command_end, target, output = "" }) => activity_kind === "command" && command_end !== undefined && /\bgit\b/u.test(target) && output.includes(path));
   const files = await Promise.all([...new Set(named.map(at))].map(async (path): Promise<FileChange & { readonly file: AgentLookedFile; readonly there: boolean; readonly gone: boolean; readonly length?: number }> => {
     const bytes = await bytesOf(folder, path), text = bytes && !bytes.includes(0) ? bytes.toString("utf8").split("\n") : undefined;
     const since = bytes ? (await stat(join(folder, path)).catch(() => undefined))?.mtimeMs : undefined;
@@ -178,6 +182,24 @@ export async function reviewedBy(folder: string, { files: named, committed, find
   const changed = files.flatMap(({ path, file, there }) => there && file.digest === undefined ? [path] : []);
   return { look: { state: "done", review: committed === undefined ? {} : { committed }, looks: [], started_at, ended_at, files: files.map(({ file }) => file), findings: findings.map(one => keptFinding({ ...one, file: at(one.file) }, "left", activity, files)), covered, unverified, ...(changed.length ? { changed_since: changed } : {}) } };
 }
+
+/** What a command printed, by its receipt. */
+export type ReadPrinted = (call_id: string) => Promise<Pick<AgentCommandOutput, "stdout" | "stderr">>;
+/**
+ * With all that the commands `of` printed: of a long output the round's steps keep the first part only, or what the runtime gave the model, and what a failing
+ * check says stands at its end. One whose receipt cannot be read has no output then, for its first part would be taken for the end.
+ */
+export const withPrinted = (activity: readonly AgentLookActivity[], of: (item: AgentLookActivity) => boolean, read: ReadPrinted): Promise<readonly AgentLookActivity[]> =>
+  Promise.all(activity.map(async (item): Promise<AgentLookActivity> => {
+    if (item.activity_kind !== "command" || !of(item)) return item;
+    const { output: _part, ...step } = item, all = await read(item.call_id).then(({ stdout, stderr }) => [stdout, stderr].map(one => one.trimEnd()).filter(Boolean).join("\n"), () => "");
+    return all ? { ...step, output: all } : step;
+  }));
+/** Whether a finding names this command as what shows it. */
+export const shownBy = (findings: readonly { readonly command?: string | undefined }[], activity: readonly AgentLookActivity[]) => {
+  const named = new Set(findings.flatMap(({ command }) => command === undefined ? [] : ranBy(command, activity)?.call_id ?? []));
+  return ({ call_id }: AgentLookActivity) => named.has(call_id);
+};
 
 /** How much of what a command printed is kept with a finding: a failing check says what failed at its end. */
 const PRINTED_LINES = 20, PRINTED_CHARS = 4_000;

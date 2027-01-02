@@ -21,7 +21,7 @@ import {
   type PrologueEvent,
   type PrologueStreamState,
 } from "./prologue-stream-state.js";
-import { keptStart } from "./whole-keys.js";
+import { keptStartUnits } from "./whole-keys.js";
 
 export {
   ACTIVITY_PREVIEW_CHARS,
@@ -135,7 +135,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined, said = answers && saidInStep(event.text, state.heard_answers), picked = answers && pickedInStep(event.text, state.heard_answers);
   // A refusal by the person is `ended_by`; the runtime's sentence about it is for the model and adds nothing a page could show.
   // What a command printed can go from here into the next round's task, with a finding it shows: where it is cut, no key may be (C-02).
-  const unsaid = failure.ended_by === "person-declined", output = unsaid ? "" : keptStart(event.text, ACTIVITY_PREVIEW_CHARS);
+  const unsaid = failure.ended_by === "person-declined", output = unsaid ? "" : keptStartUnits(event.text, ACTIVITY_PREVIEW_CHARS);
   state.activity[index] = {
     ...prior,
     ...(path !== undefined && event.outcome === "returned" && !event.errorCode ? { target: path } : {}),

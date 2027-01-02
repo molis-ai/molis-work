@@ -34,6 +34,8 @@ export function freshInput(usage: AssistantTokenUsage, includesCache: boolean | 
 
 /** What a model call outside any round used, kept beside the rounds of the conversation it was made for and not counted as one. */
 export const CALL_USE = "call:";
+/** Such a call that asks whether what changed is worth a look: it is the Assistant's own doing, and counts against what the person lets it use by itself (`ProactiveGate.used`). */
+export const GLANCE_USE = `${CALL_USE}glance:`;
 /** One such call, over every request it took. */
 export function callUsage(receipts: readonly Pick<PrologueUsageReceipt, "input" | "output" | "cacheRead" | "promptIncludesCache">[]): AssistantTokenUsage & { fresh?: number } {
   const told = (field: "input" | "output" | "cacheRead") => receipts.map(receipt => receipt[field]), sum = (field: "input" | "output" | "cacheRead") => told(field).reduce((all, { tokens = 0 }) => all + tokens, 0);

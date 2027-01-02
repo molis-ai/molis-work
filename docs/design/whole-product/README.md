@@ -100,6 +100,7 @@
 | 117-4 定时简报（**已确认**，用户 2026-12-29；[怎么做](#brief-117)，[源码](b-brief-117-4.js)） | 简报页打开就是最新一期，三句话是页面上最大的字。上面一行是节奏，点开就在原处改；下面是往期，没写成、错过、没变化都各占一行。首页只露最新一期，「自动」页能看能停 | `b4-off` `b4-wait` `b4-now` `b4-edit` `b4-add` `b4-two` `b4-week` `b4-write` `b4-ready` `b4-again` `b4-gap` `b4-make` `b4-quiet` `b4-miss` `b4-fail` `b4-model` `b4-raw` `b4-perm` `b4-me` `b4-meoff` `b4-dir` `b4-home` `b4-auto` `b4-tell` |
 | 117-5 主动帮手（**已确认**，用户 2026-12-30；[怎么做](#helper-117)，[源码](b-helper-117-5.js)） | 只在圆钮点开那一层出现：「等你」下面多一栏「建议」，不计数、圆不变橙，首页和别处都不放。有新的，助理从圆里升到输入框上方说一句，停几秒收回。九类各自能关，看得到依据，推测的标「推测」。设置一页：今天看过没有、用量默认不设限、停一天。「自动」页列得出、停得了 | `p5-off` `p5-come` `p5-come2` `p5-type` `p5-one` `p5-why` `p5-three` `p5-deep` `p5-tool` `p5-tool2` `p5-only` `p5-none` `p5-start` `p5-changed` `p5-gone` `p5-me` `p5-set` `p5-cap` `p5-pause` `p5-full` `p5-nous` `p5-nomodel` `p5-auto` `p5-run` `p5-skip` `p5-split` |
 | 117-6 认识一下（**已确认**，用户 2026-12-31 看过七幕后答「很棒，基于这个出个方案吧」；[怎么做](#know-117)，[源码](b-know-117-6.js)） | 第一次打开时的一段仪式。主角是开场那行「Molis Work_」末尾的光标：别的都退下去，只剩它在闪，它就是助理，还没有名字。人起了名，光标离开那行字、站起来、分成两只眼睛、长出身子，整屏跟着它的颜色淡淡地变。再挑它怎么说话，轮到人说称呼和自己，它留下记住的几句，最后像片尾一样写上我叫谁、你是谁、哪天认识。以后产品里就叫这个名字 | `k6-name` `k6-named` `k6-form` `k6-voice` `k6-you` `k6-intro` `k6-keep` `k6-end` `k6-next` `k6-chat` `k6-speak` `k6-set` `k6-rename` `k6-mem` `k6-nomodel` `k6-dup` `k6-skip` |
+| 117-7 有变化就看，跟到底（**已确认**，用户 2027-01-01；[怎么做](#changes-117)，[源码](b-helper-117-5.js)） | 项目开着时有变化，等改动停下来再看。点「暂不需要」以后多一个「明天再说」，第二天依据还成立才回来。点过「开始处理」还没办完的当旧事提醒，按钮回到原对话。设置里写明每个项目为什么没说话 | `p7-skip` `p7-late` `p7-back` `p7-stuck` `p7-why` `p7-off` `p7-auto` |
 | 117-10 助理里的终端（**已确认**，用户 2026-12-22，[决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111)；[怎么做](#terminal-117)，[源码](b-terminal-117.js)） | 对话右上角唤起一个普通终端，开在「任务」「信息」旁边，只有终端本身；你说话时助理才读，读了哪几行写在回话上；只有你能做的一步，助理给命令，你贴过去、按回车 | `term-from` `terminal` `term-ask` `term-pw` `term-done` `term-err` `term-hide` `term-busy` `term-split` `term-narrow` `term-nodir` |
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-source` `ob-model` `ob-preview` `ob-todos` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
@@ -471,6 +472,31 @@
 - 助理现在没有名字和样子这两项设置，要新加；`@` 列表、任务板、通知、讨论里也要用。
 - 几个人一起用的项目里，各人的助理名字不同，讨论里要写明是谁的（例如「阿笺 · 林禾的」），这里没画。
 - PWA-96 写的是「候选 + 用户确认」，这里是当场给人看、不对的划掉；PWA-97 的每日、每周更新不做。`117-6` 之后的 `120-4`、`121-3` 前置要重看。
+
+<a id="changes-117"></a>
+
+## 117-7 怎么做
+
+**已确认（用户 2027-01-01 看原型后答「定这版」）。** 口径是[决定 161](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-161)，方案见 [117-7](https://claude.ai/artifact/Kyjj3pL9v7nFdS5vwQVfU9)。画面接着 117-5 那一组改，都在 `b-helper-117-5.js`，中、英、日都写了，全部是模拟数据。
+
+**怎么摆**
+
+- **来的样子不变。** 有变化看出来的建议，照 117-5 在输入框上方说一声，收进圆钮的「建议」。没有新的入口。
+- **「明天再说」只在点了「暂不需要」以后出现**，和「撤销」并排。卡片上仍是三个按钮，不多一个选择。关掉整类以后不给，那时问的是另一件事。
+- **回来时写明是你昨天留下的**，并说刚重读过。依据已经改好的不再出现。
+- **点过还没办完的，不当新发现。** 第一条依据就是那段对话和它在等谁，主按钮是「回到原对话」，不另开一段。
+- **没说话也有交代。** 设置最上面一个项目一行：没有要紧的变化、你已经在办、依据不够。说过的写说了几件。
+- **打开之前先说清代价**：什么时候看，变化多就看得多，默认不设上限。
+
+**和 117-5 相比改了什么**
+
+| 改了什么 | 为什么 |
+| --- | --- |
+| 「每天看一两遍」改成「打开时看一遍，之后有变化再看」；「自动」页写「有变化时」，展开写清 10 分钟和 1 小时 | 决定 161 ① |
+| 圆钮里答过的一行，能再多放一个按钮（`b-circle-121.js` 的 `after`） | 放「明天再说」 |
+| 按钮改成产品里已经在用的「开始处理」「暂不需要」「不再提示此类」 | 原型还是旧词，和实际界面对不上 |
+
+**没有画的**：周报里的「建议后来怎样」是助理写的正文，照 117-4 的版式，不加新部件。
 
 <a id="terminal-117"></a>
 

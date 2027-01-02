@@ -345,6 +345,30 @@ test("what shows a finding is kept with it: what the command printed, or the lin
   assert.equal(look.looks[0]!.found, 2);
 });
 
+/** More than the steps of a round keep of a command, and more than the runtime itself gives a model; what matters stands at the end. */
+const LONG = [300, 6_000].map(rows => [...Array.from({ length: rows }, (_, at) => `row ${at} says nothing that anybody would have to look at twice`), "expected 2", "got 1"].join("\n"));
+for (const [at, log] of LONG.entries()) for (const asked of [false, true]) test(`of a command that printed ${at ? "very much" : "much"}, what goes with a finding is its end${asked ? ", also where a review was asked for" : ""}`, LIMIT, async t => {
+  const shows = finding({ command: "cat log.txt" });
+  const talk = await lookedOver(t, asked ? { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n", "log.txt": log }, does: [], looks: [run("cat log.txt"), reviewed(["a.txt"], [shows]), say("One thing.")] }
+    : { files: { "log.txt": log }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")], looks: [run("cat log.txt"), handIn([shows]), say(".")] });
+  const ref = await talk.ask("Say two.", asked ? "reviewer" : "builder"), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
+  assert.ok(output!.endsWith(log.split("\n").slice(-15).join("\n")), output);
+});
+
+test("the output that goes with a finding is that of the command it names, as it came out last", LIMIT, async t => {
+  const count = "echo x >> n; wc -l < n", talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
+    looks: [run("echo one two"), run("echo one"), run(count), run(count), handIn([finding({ command: "echo one" }), finding({ command: count })]), say(".")] });
+  const ref = await talk.ask("Say two."), look = (await talk.ended(ref), await talk.look(ref))!;
+  assert.deepEqual(look.findings.map(one => one.output?.trim()), ["one", "2"]);
+});
+
+test("a file a long listing names at its end counts as one the changes took away", LIMIT, async t => {
+  const names = Array.from({ length: 600 }, (_, at) => ` M some/folder/of/the/project/file-${at}.txt`), listing = [...names.slice(0, 300), " D gone.txt", ...names.slice(300)].join("\n");
+  const talk = await lookedOver(t, { declares: null, roles: [BUILDER, REVIEWER], files: { "a.txt": "one\n", s: listing }, does: [], looks: [run("git() { cat s; }; git status --short"), reviewed(["a.txt", "gone.txt"]), say("Fine.")] });
+  const ref = await talk.ask("Is this ready?", "reviewer"), look = (await talk.ended(ref), await talk.look(ref));
+  assert.deepEqual(look?.files.map(one => one.path), ["a.txt", "gone.txt"]);
+});
+
 test("whoever follows the round hears of the look as it goes on", LIMIT, async t => {
   const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say(".")] }), heard = new Set<string>();
   const ref = await talk.ask("Say one."), off = talk.adapter.observe(ref, view => { if (view.second_look) heard.add(view.second_look.state); });

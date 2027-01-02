@@ -102,10 +102,10 @@ test("120-4 the step that waits has a still clock and says what for, and a press
 
   await evaluate(`(() => { const last = sample.rounds.at(-1); last.written_by = "host"; last.trigger = "arrived"; last.text = "小王的报价"; last.turns = last.turns.map(turn => turn.kind === "user" ? { ...turn, text: "小王的报价" } : turn);
     last.arrived = [{ kind: "gmail_thread", id: "a:3", title: "小王的报价", icon: "mail", at: ${JSON.stringify(AT(6))}, opens: "read", what: "came" }]; show([]); })()`);
-  await waitFor("document.querySelector('[data-arrival]')");
+  await waitFor("document.querySelector('[data-came]')");
   assert.match(await evaluate<string>("document.querySelector('.assistant-arrivals').innerText"), /^到了：小王的报价，.*14:06$/u);
   assert.equal(await evaluate("document.querySelector('.assistant-msg--host')"), null, "what it waited for is not said a second time");
-  await evaluate("asked.length = 0"); await click("[data-arrival]");
-  await waitFor("asked.length === 1").catch(async error => { throw new Error(JSON.stringify(await evaluate("[asked, document.querySelector('.assistant-arrivals')?.outerHTML.slice(0, 500), document.body.dataset.sideOpen, [...document.querySelectorAll('.mw-toast')].map(one => one.innerText)]")), { cause: error }); });
+  await evaluate("asked.length = 0"); await click("[data-came]");
+  await waitFor("asked.length === 1");
   assert.deepEqual(await evaluate("asked[0][0]"), "/works/W/waited?kind=gmail_thread&id=a%3A3");
 });

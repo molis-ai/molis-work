@@ -129,9 +129,9 @@ export function createWaits({ session, api, host, thread, glyph, reload, removed
     arrived(round: HTMLElement, work: AssistantWork, arrivals: readonly AssistantArrival[] | undefined, put: Put): void {
       if (!arrivals?.length) { round.querySelector(':scope > [data-entry="arrived"]')?.remove(); return; }
       const box = keyed(round, "data-entry", "arrived", () => el("div", "assistant-arrivals"));
-      const html = arrivals.map((one, at) => { const words = `${glyphOf(one, glyph)}<span>${escapeHtml(arrivalText(one))}</span>`; return one.opens && one.what !== "gone" ? `<button type="button" data-arrival="${at}">${words}</button>` : `<p>${words}</p>`; }).join("");
+      const html = arrivals.map((one, at) => { const words = `${glyphOf(one, glyph)}<span>${escapeHtml(arrivalText(one))}</span>`; return one.opens && one.what !== "gone" ? `<button type="button" data-came="${at}">${words}</button>` : `<p>${words}</p>`; }).join("");
       if (box.dataset.drawn !== html) { box.dataset.drawn = html; box.innerHTML = html; }
-      box.onclick = event => { const at = (event.target as Element).closest<HTMLElement>("[data-arrival]")?.dataset.arrival; if (at !== undefined) press(box, work.work_id, () => open(work.work_id, arrivals[Number(at)]!)); };
+      box.onclick = event => { const at = (event.target as Element).closest<HTMLElement>("[data-came]")?.dataset.came; if (at !== undefined) press(box, work.work_id, () => open(work.work_id, arrivals[Number(at)]!)); };
       put(box);
     },
     /** Brings the line of the step that waits into view, from the board. Answers whether there is one. */

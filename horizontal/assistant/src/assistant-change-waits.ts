@@ -1,4 +1,5 @@
 import type { AssistantArrival, AssistantWaitedChange, AssistantWaitedObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionView, type ActionSubjectContext, findSubjectReaders, isSubjectReader, parseServiceSubjectId, platformErrorKind, SERVICE_REFUSAL_KEYS, serviceSubjectId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -233,7 +234,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   const serviceKinds = () => ports.services?.kinds() ?? [], serviceKind = (subject: Parameters<typeof kindOf>[1]) => kindOf(serviceKinds(), subject);
   /** What is read with one account of an outside service is read one after the other: some take few requests at once, and refuse the rest. `queued`: that may be a while later. */
   const asking_with = createKeyedQueue(), inTurn = <T>(subject: Subject, read: (queued: boolean) => Promise<T>): Promise<T> => { const account = serviceKind(subject) && parseServiceSubjectId(subject.id)?.account; return account ? asking_with.run(account, () => read(true)) : read(false); };
-  const failures = repeatingFailure("assistant", "change_wait_not_looked_at");
+  const failures = repeatingFailure("assistant", "change_wait_not_looked_at"), by_itself = AsyncLocalStorage.snapshot();
   /** One object as the person is told of it: what it is called, and how they see it. */
   const named = ({ subject, title, at }: Pick<ChangeWaitObject, "subject" | "title" | "at">, kinds: readonly ServiceKind[]): AssistantWaitedObject => { const { kind, id } = subject, thing = thingOf(kind), opens = thing ? thing.opens : "read", icon = kindOf(kinds, subject)?.icon; return { kind, id, ...(title ? { title } : {}), ...(icon ? { icon } : {}), at, ...(opens ? { opens } : {}) }; };
   /** Where it stands in its service's own word; none where that has no word for it. */
@@ -519,7 +520,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (stopped.signal.aborted || gathering.has(workId)) return;
     const timer = setTimeout(() => {
       gathering.delete(workId);
-      void queue.run(workId, () => look(workId)).catch(error => {
+      // Often asked for in a call that is over by then, such as the person's stop of a reply, whose authority would refuse all that is done here.
+      void by_itself(() => queue.run(workId, () => look(workId))).catch(error => {
         if (stopped.signal.aborted) return;
         failures.failed(workId, error);
         // Whether it still waits could not be told just now: what changed is kept, and looked at later.

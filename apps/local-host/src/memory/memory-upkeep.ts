@@ -175,7 +175,8 @@ function patternsTold(structured: unknown): PatternsTold | null {
 }
 
 /** Whether the names were changed in one way, and which show it. */
-const habitSchema = (ids: string) => ({ type: "object", properties: { habit: { type: "object", properties: { text: { type: "string" }, shown_by: { type: "array", items: { type: "string" }, description: ids } } } } }) satisfies PrologueStructuredRequest["schema"];
+/** `each` is for the model alone: told what was done to every one first, it makes no habit of two things that were done once. */
+const habitSchema = (ids: string) => ({ type: "object", properties: { each: { type: "array", items: { type: "object", properties: { id: { type: "string" }, done: { type: "string" } } } }, habit: { type: "object", properties: { text: { type: "string" }, shown_by: { type: "array", items: { type: "string" }, description: ids } } } } }) satisfies PrologueStructuredRequest["schema"];
 const habitFormed = compileActionSchema({ type: "object", required: ["text", "shown_by"], properties: { text: word, shown_by: { type: "array", minItems: 1, items: word } } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
 function habitTold(structured: unknown): HabitTold | null {
   if (!structured || typeof structured !== "object") return null;

@@ -21,6 +21,7 @@ import { learnedInSession } from "./forgetting.js";
 import { cardMemorySpaces, reachesPlugin, readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
 import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
+import { quotedFrom } from "./spoken.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
 const PENDING_PER_WORK = 3;
@@ -53,6 +54,11 @@ export interface MemoryCandidatesApi {
   accept(caller: MemoryCaller, candidateId: string, input?: Omit<MemoryCandidateDecision, "candidate_id">): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }>;
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }>;
   markKept(actorId: string, candidateId: string, memoryId: string): void;
+  /**
+   * What the person said became this memory, with these words of theirs behind it. A suggestion that waits with the same words, or that says no more than
+   * they did there, has nothing left to ask: an AI may have made it of the same message while it worked.
+   */
+  saidByThem(caller: MemoryCaller, memoryId: string, said: { text: string; quotes: readonly string[] }): Promise<void>;
 }
 
 /** SDK candidate facts, conditional proposal/accept/discard/expiry decisions and ledger projections. */
@@ -216,6 +222,15 @@ export function createMemoryCandidates(ports: {
   return {
     records,
     settle,
+    saidByThem: async ({ actor_id, project_id, operation_id, signal }, memory_id, { text, quotes }) => {
+      // Whoever learned it may not see what waits. The platform closes it, as it does one that has lapsed.
+      const keeper: MemoryCaller = { actor_id, project_id, consumer: "ui", person: true, ...(operation_id ? { operation_id } : {}), ...optSignal(signal) };
+      for (const one of await records(keeper)) {
+        if (one.state !== "pending" || one.candidate_id === memory_id || one.supersedes || !sameSpaces(one.spaces, [spaceOf(keeper)]) || !sameSuggestion(one, text, null) && !quotedFrom(one.text, quotes)) continue;
+        await ports.beforeEffect?.();
+        await settle({ ...keeper, work: one.work }, { ...one, memory_id }, "discarded");
+      }
+    },
     expire: async caller => {
       const canonical = new Map<string, MemoryBackendCandidate>(), listed = await ports.backend.withCaller(caller).candidates.list();
       const noted = new Set(ports.ledger.candidates(caller.actor_id).map(note => note.candidate_id));

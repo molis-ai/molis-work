@@ -11,7 +11,7 @@ import {
   type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { sameSuggestion } from "./candidates.js";
+import { type MemoryCandidatesApi, sameSuggestion } from "./candidates.js";
 import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords, workOf } from "./facts.js";
@@ -174,6 +174,7 @@ interface LearningPorts {
   };
   offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
     evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult>;
+  saidByThem: MemoryCandidatesApi["saidByThem"];
   beforeEffect?(): void | Promise<void>;
   bindFormationSources?(refs: readonly AgentMemorySourceRef[]): void | Promise<void>;
   sourceAllowed(actorId: string, refs: readonly AgentMemorySourceRef[]): boolean;
@@ -332,12 +333,14 @@ export function createMemoryLearning(ports: LearningPorts) {
           learned.push({ text: entry.text, outcome: "skipped", reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided", candidate_id: refused.candidate_id, memory_id: null });
           continue;
         }
-        if (twin) {
+        // By itself it takes effect whoever suggested the same before: the person has said it now.
+        const waits = formation.outcome !== "completed" && formation.outcome !== "partial" || !!record.hold_reason;
+        if (twin && waits) {
           learned.push({ text: entry.text, outcome: "skipped", reason: twinWaitingText(), candidate_id: twin.candidate_id, memory_id: null });
           continue;
         }
         if (!saved || stale) ports.ledger.saveCandidate(record);
-        if (formation.outcome !== "completed" && formation.outcome !== "partial" || record.hold_reason) {
+        if (waits) {
           learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? tryUiText("workbench.memory.hold.pending") ?? "Waiting for your approval", candidate_id: entry.candidate_id, memory_id: null });
           continue;
         }
@@ -345,6 +348,7 @@ export function createMemoryLearning(ports: LearningPorts) {
           text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
           evidence: [...mostTelling(quotedEvidence(entry), record.matter), ...(formed.work ? [{ kind: "work" as const, ...saidInWork(formed), at: record.created_at }] : [])], from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
         learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });
+        if (result.outcome === "written" && result.memory) await ports.saidByThem(ports.operations.child(receiptCaller, `said:${entry.candidate_id}`), result.memory.memory_id, { text: entry.text, quotes: quotesOf(entry.meta) });
       }
     } catch (error) {
       const value = errorCode(error);

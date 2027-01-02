@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -9,6 +10,8 @@ import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 
 /**
  * 115-2A · 2A-2 (decision 118): a plugin's AI looks up what the person's memory keeps and asks to keep something, under the person's own switches
@@ -18,26 +21,34 @@ const MEMORY_TOOLS = ["remember", "list-memories", "forget-memory", "erase-from-
 const offered = (request: CodingProviderRequest) => MEMORY_TOOLS.filter(name => request.tools?.some(tool => tool.name === name));
 const said = (request: CodingProviderRequest) => JSON.stringify(request.messages.at(-1));
 
+interface Extracted { sources: { id: string; text: string }[]; destinations: { replacement?: string; slots: Record<string, string> }[] }
+/** What a round's words are to be learned from, when that is what the request asks. */
+const extracted = (request: CodingProviderRequest): Extracted | undefined => {
+  const { content } = request.messages.at(-1)!, data = extractFencedMaterials(typeof content === "string" ? content : content.map(block => block.text ?? "").join("\n"))?.data as Partial<Extracted> | undefined;
+  return data?.sources && data.destinations ? data as Extracted : undefined;
+};
 type Step = (request: CodingProviderRequest) => { name: string; input: unknown } | undefined;
 
 /** Coding in one project, each round's model calls scripted in turn; `child` is what its subagent was sent, one per request: it looks up what is kept, then answers. */
-async function coding(t: TestContext) {
+async function coding(t: TestContext, learns?: (data: Extracted) => unknown) {
   let script: Step[] = [];
   const child: CodingProviderRequest[] = [];
   const f = await codingProductHost(t, request => {
+    const told = learns && extracted(request);
+    if (told) return cogniaScriptedResponse(undefined, JSON.stringify(learns(told)));
     if (!request.tools?.length) return cogniaScriptedResponse(undefined, "{}");
     // The parent hands the work out; only its subagent has the words without the tool that sent them.
     if (JSON.stringify(request.messages).includes("SUBAGENT_LOOKS") && !request.tools.some(tool => tool.name === "delegate-work")) return cogniaScriptedResponse(child.push(request) === 1 ? { name: "list-memories", input: { card_id: "unfiled" } } : undefined, "看过了。");
     return cogniaScriptedResponse(script.shift()?.(request), "好的。");
-  }, { memoryExtractAside: true });
+  }, { memoryExtractAside: !learns });
   const projectId = f.project.project_id, sessions = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
   const memory = bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId })), () => person);
-  const round = async (intent: string, steps: Step[]) => {
+  const round = async (intent: string, steps: Step[], task = "看看记着什么") => {
     script = steps;
     const session = await f.call<{ session: { session_id: string } }>(projectId, sessions, {});
     const started = await f.call<{ run: { ref: AgentRunRef } }>(projectId, `${sessions}/${session.body.session.session_id}/runs`,
-      { task: "看看记着什么", intent, workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+      { task, intent, workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...(learns ? { original_input: { input_id: randomUUID(), text: task } } : {}) });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     const run = await f.ended(started.body.run.ref);
     assert.equal(run.phase, "completed", run.stop_reason);
@@ -96,4 +107,18 @@ test("115-2A: a helper of the Assistant looks up with the Assistant's own look-u
   assert.deepEqual(await own.list(call), kept);
   // The Assistant's helper that goes on by itself: the look-up of a round just starting there is not its, and nobody would ask whether what it was shown still stands.
   for (const gone of [await given(undefined, lookups), await given(tools)]) await assert.rejects(gone.list(call), { code: "memory.unavailable" });
+});
+
+test("what a Coding AI only suggested of the person's words is settled once they are learned from them, whoever put it more exactly; what it suggested of its own goes on waiting", { timeout: 180_000 }, async t => {
+  // Each round: what the person said, what the AI handed over of it, and what it is learned as.
+  const ROUNDS = [["看看记着什么", "清掉 dist 再编一次能解决找不到模块"], ["以后这个项目装依赖统一用 pnpm", "这个项目装依赖统一用 pnpm", "这个项目装依赖统一用 pnpm。"], ["提交说明用中文写，以后都这样", "提交说明用中文写", "提交说明都用中文写。"]] as const;
+  const { memory, round } = await coding(t, ({ sources: [said], destinations }) => {
+    const kept = ROUNDS.find(([task]) => task === said!.text)?.[2];
+    return { drafts: kept ? [{ slot_id: destinations.find(one => !one.replacement)!.slots.convention, text: kept, suggested_basis: "explicit", evidence: [{ source_id: said!.id, quote: said!.text }] }] : [] };
+  });
+  const kept = async () => (await memory.invoke(memoryActions.list, {})).items.map(item => item.text).sort(), asks = async () => (await memory.invoke(memoryActions.candidates, {})).candidates.map(item => item.text);
+  for (const [task, handed] of ROUNDS) await round("discuss", [() => ({ name: "remember", input: { text: handed, said: task } })], task);
+  const both = ROUNDS.flatMap(([, , text]) => text ?? []).sort();
+  await untilSetup(async () => (await kept()).length === both.length && (await asks()).length === 1 || undefined, "both are kept, and nothing asks for them any more", 8_000);
+  assert.deepEqual([await kept(), await asks()], [both, [ROUNDS[0][1]]]);
 });

@@ -423,9 +423,9 @@ export function createRender(options: Options) {
     earlier.disabled = true;
     const { work_id: id } = work;
     try {
-      const page = await api<Pick<View, "rounds" | "objects" | "earlier_rounds">>(workApiPath(id, "/rounds?before=" + encodeURIComponent(before)), "GET", undefined, undefined, signal);
+      const page = await api<Pick<View, "rounds" | "looks" | "objects" | "earlier_rounds">>(workApiPath(id, "/rounds?before=" + encodeURIComponent(before)), "GET", undefined, undefined, signal);
       if (signal.aborted || session.curId !== id || session.view?.earlier_rounds !== before) return;
-      session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), objects: mergeObjects(session.view!.objects, page.objects), earlier_rounds: page.earlier_rounds };
+      session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), looks: [...page.looks ?? [], ...session.view!.looks ?? []], objects: mergeObjects(session.view!.objects, page.objects), earlier_rounds: page.earlier_rounds };
       render();
     } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
     finally { if (!signal.aborted) earlier.disabled = false; }

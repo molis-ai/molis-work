@@ -184,6 +184,8 @@ function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, s
 }
 
 interface Options {
+  /** What another AI found in what was handed out, under the answer it came back to. */
+  looks: ReturnType<typeof import("./part-looks.js").createPartLooks>;
   /** What the night added, under the latest answer. */
   nightly: Pick<ReturnType<typeof import("../memory/night-line.js").nightLine>, "under">;
   paintJump: (state: "following" | "detached") => void;
@@ -735,7 +737,7 @@ export function createConversation(options: Options) {
       // The browser beside the page is this project's: a conversation of another one's has its page there.
       undefined, live && work.state === "running" && work.scope.project_id === document.body.dataset.projectId ? () => { document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } })); } : undefined);
     for (const one of taken) put(one);
-    slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
+    slot("after", parts.after); slot("looks", options.looks.html(round)); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;
     slot("not-handed", missed?.length ? `<p class="assistant-muted">${escapeHtml(globalThis.t.text("workbench.assistant-name.not-handed", { who: globalThis.format.list.text(missed.map(one => one.title)) }))}</p>` : "");
     putQuestions(node, work, round.awaiting_input, () => round.run_id, put);

@@ -641,6 +641,8 @@ export interface AssistantWorkView {
   not_handed?: readonly AssistantNamed[];
   /** Only steps observed on this parent's board and still held by the delegated session. */
   delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; /** Who does it, where that is not the Assistant itself: the plugin it went to, or the role it was given to. */ by?: { readonly title: string; readonly plugin?: true; /** Another AI tool on this computer, and the session it works in once there is one: that is where the part is seen, as no work here is it. */ readonly tool?: { readonly entry_id: string; readonly session_key?: string; /** Whoever is at work in its folder, which it waits for: one at a time changes a folder. */ readonly behind?: string; /** Why it did not get done, in words. */ readonly problem?: string } }; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
+  /** What another AI found in the code of its parts, each under the answer it came back to. */
+  looks?: AssistantPartLook[];
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
   /** What it waits for, the longest first. */
@@ -673,6 +675,8 @@ export interface AssistantWorkView {
 /** GET /api/assistant/works/:work_id/rounds?before=<run_id>: the page of the Assistant's own rounds before that round, oldest first. */
 export interface AssistantRoundsPage {
   rounds: AssistantRound[];
+  /** As `AssistantWorkView.looks`, of these rounds. */
+  looks?: AssistantPartLook[];
   /** The objects these rounds made or were given, as their owners have them now. */
   objects: AssistantWorkObject[];
   /** Where the page before this one ends, as in `AssistantWorkView.earlier_rounds`; absent at the work's first round. */
@@ -702,6 +706,14 @@ export function folderQuestion(questions?: readonly import("./agent-interaction.
  * plugin that takes work, whose ways their words choose between, or `tool:<entry>` for another AI tool on this computer. It lets nothing happen by itself (S-agent-handover).
  */
 export interface AssistantNamed { id: string; title: string }
+
+/**
+ * What another AI found in the code a part of this work was about (115-8), as it stands now: a review the person had asked for, or what was still left when the
+ * part's own work had been looked over. `run_id`: the round it came back to, under whose answer it stands. `by`: who did the part, and who can put it right.
+ */
+export interface AssistantPartLook { run_id: string; work_id: string; by?: AssistantNamed; look: import("./agent-second-look.js").AgentSecondLook }
+/** The person's word on one finding of a part: to leave it as it is, or that it is to be put right after all. */
+export interface AssistantPartLookWord { part_id: string; finding: string; waived: boolean }
 
 /** One row of what @ offers: a role that works here, a plugin that takes work or a tool on this computer, each once. */
 export interface AssistantNameable extends AssistantNamed {

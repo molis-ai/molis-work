@@ -303,7 +303,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; workLifetimes: WorkLifetimes;
-  bindChildPromptDispatch(dispatch: ChildPromptDispatch): void; secondLook: NonNullable<AgentRuntimeAdapter["secondLook"]>; lookOver: NonNullable<AgentRuntimeAdapter["lookOver"]>; stopLook: NonNullable<AgentRuntimeAdapter["stopLook"]>; settleFinding: NonNullable<AgentRuntimeAdapter["settleFinding"]>;
+  bindChildPromptDispatch(dispatch: ChildPromptDispatch): void; secondLook: NonNullable<AgentRuntimeAdapter["secondLook"]>; lookOver: NonNullable<AgentRuntimeAdapter["lookOver"]>; stopLook: NonNullable<AgentRuntimeAdapter["stopLook"]>; settleFinding: NonNullable<AgentRuntimeAdapter["settleFinding"]>; reviewed: NonNullable<AgentRuntimeAdapter["reviewed"]>;
   activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
@@ -672,7 +672,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return written;
     } });
 
-  return Object.assign(adapter, { secondLook: looks.read, lookOver: looks.ask, stopLook: looks.stop, settleFinding: looks.settle, inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids),
+  return Object.assign(adapter, { secondLook: looks.read, lookOver: looks.ask, stopLook: looks.stop, settleFinding: looks.settle, reviewed: looks.reviewed, inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids),
     before: (run, commands) => workStandings.before(run, commands), cutOff: (run, activity) => Object.entries(backgroundEnds(runtime, run, activity)).flatMap(([id, end]) => end === "unknown" ? [id] : []) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
     roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);

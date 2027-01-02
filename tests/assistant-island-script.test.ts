@@ -691,6 +691,9 @@ test("CUI-19: the page cursor keeps the earlier rounds the person opened when th
   const subject = { kind: "pages_document", id: "d1" }, early = { ...pinned, made: [{ subject }] };
   const both = replaceWindow({ ...previous, rounds: [early, boundary], objects: [{ relation: "result", subject }], earlier_rounds: pinned.run_id }, { ...refreshed, rounds: [boundary], earlier_rounds: boundary.run_id, objects: [{ relation: "material", subject }] });
   assert.deepEqual(Array.from(both.objects, (object: { relation: string }) => object.relation), ["material", "result"]);
+  // What was found in what came back to an earlier round stays with it, and what the new view says of its own rounds is the newer word.
+  const found = (run_id: string, n: number) => ({ run_id, n }), looked = replaceWindow({ ...previous, looks: [found("opened-early", 1), found("boundary", 1)] }, { ...refreshed, looks: [found("boundary", 2)] });
+  assert.deepEqual(Array.from(looked.looks, ({ run_id, n }: { run_id: string; n: number }) => [run_id, n]), [["opened-early", 1], ["boundary", 2]]);
   assert.equal(replaceWindow(previous, { ...refreshed, rounds: [current], work: { ...work, work_id: "other" } }).rounds.length, 1);
 });
 
@@ -926,7 +929,7 @@ test("91-3: conversation re-render keeps the fold button right after its user su
     get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
   };
   const conv = assistantModule("conversation", globals).createConversation({
-    nightly: { under: () => [] },
+    nightly: { under: () => [] }, looks: { html: () => "" },
     paintJump: noop, reaskQuestion: async () => {}, showError: noop, reviews: { mountWorkReview: noop },
     adoptView: () => true, poll: noop, render: noop, reload: async () => {}, input: new MiniElement("textarea"),
     showWorkError: noop, connection: { reset: noop, connectionCard: noop }, api: async () => ({}), readText: t.text,

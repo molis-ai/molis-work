@@ -236,6 +236,11 @@ test("the call history shows the id of every row with a copy button, 未执行 f
     assert.doesNotMatch(byId(C), /· 你 ·/);
     assert.match(byId(B), /<span class="is-unavailable">失败<\/span>/);
     assert.match(byId(A), /诊断编号 a1b2c3d4/);
+    const lookup = byId(A).match(/href="([^"]+)"/)?.[1]!.replaceAll("&amp;", "&");
+    assert.equal(lookup, `/settings/diagnostics?call=a1b2c3d4&project=${projectId}`);
+    const result = await read(lookup);
+    assert.deepEqual(idsOf(result), [A]);
+    assert.ok(result.includes(`href="/settings/diagnostics?project=${projectId}"`));
     assert.match(history, /href="\/settings\/diagnostics[^"]*"/, "and the page says where to look an id up");
     assert.deepEqual(idsOf(await read("/settings/history")), [D]);
   });

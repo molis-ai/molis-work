@@ -53,7 +53,9 @@ export function replaceWindow(previous: View | null, view: View) {
   const nameOf = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), related = (object: View["objects"][number]) => object.relation + nameOf(object.subject), known = new Set(view.objects.map(related));
   const theirs = new Set(earlier.flatMap(round => [...(round.made ?? []).map(item => nameOf(item.subject)), ...round.materials.flatMap(item => item.object ? [nameOf(item.object)] : [])]));
   const objects = [...view.objects, ...previous.objects.filter(object => theirs.has(nameOf(object.subject)) && !known.has(related(object)))];
-  return { ...view, rounds, objects, earlier_rounds: previous.earlier_rounds };
+  // So does what was found in what came back to them.
+  const shown = new Set(earlier.map(round => round.run_id)), looks = [...(previous.looks ?? []).filter(one => shown.has(one.run_id)), ...view.looks ?? []];
+  return { ...view, rounds, objects, ...(looks.length ? { looks } : {}), earlier_rounds: previous.earlier_rounds };
 }
 
 interface Reader {

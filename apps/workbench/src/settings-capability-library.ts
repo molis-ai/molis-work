@@ -1,5 +1,5 @@
 import { actionRefusalText } from "./permission-words.js";
-import { icon, listArg, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, listArg, renderButton, renderSelect, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentRulePlace } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
@@ -59,7 +59,10 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
   const actionType = model.kind && !Object.hasOwn(categories, model.kind) ? model.kind : "";
   const projectOptions = `<option value="">${uiText("workbench.capabilities.global-capabilities")}</option>${projects.map(item => `<option value="${e(item.project_id)}"${project?.project_id === item.project_id ? " selected" : ""}>${e(item.display_name)}</option>`).join("")}`;
   function scopeForm(): string {
-    return `<form class="capability-filters" action="/settings/history" method="get"><label>${uiText("workbench.capabilities.scope")}<select name="project" aria-label="${uiText("workbench.capabilities.capability-scope")}">${projectOptions}</select></label><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.capabilities.update-list")}</button></form>`;
+    return `<form class="capability-filters" action="/settings/history" method="get"><label>${uiText("workbench.capabilities.scope")}${renderSelect({ name: "project", optionsHtml: projectOptions,
+      attrs: { "aria-label": uiText.text("workbench.capabilities.capability-scope") } })}</label>${renderButton({
+      label: uiText.text("workbench.capabilities.update-list"), type: "submit", variant: "secondary",
+    })}</form>`;
   }
   function libraryToolbar() {
     const title = uiText("workbench.kit.all-capabilities");
@@ -165,12 +168,20 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
   }
   function history(): string {
     const calls = model.calls ?? [];
-    const callList = calls.length ? `<div class="capability-history">${calls.map(row => renderCallRow(row, p)).join("")}</div>`
+    const views = [
+      { id: "actions", label: uiText.text("workbench.capabilities.actions-view"), count: calls.length },
+      { id: "judgments", label: uiText.text("workbench.capabilities.judgments"), count: model.history?.length ?? 0 },
+    ];
+    const callList = calls.length ? `<div class="capability-history">${calls.map(row => renderCallRow(row, p, undefined, project?.project_id)).join("")}</div>`
       : `<div class="settings-empty"><strong>${uiText("workbench.capabilities.no-operations-have-run-scope-yet")}</strong><span>${uiText("workbench.capabilities.operations-run-app-home-workflows-agent-mcp-appear")}</span></div>`;
     const judgments = model.history?.length ? `<div class="capability-history">${model.history.map(row => `<article><header><strong>${e(row.function_key)}</strong><span>${e(row.outcome)}</span></header><p>${e(row.use_id ?? uiText.text("workbench.capabilities.direct-call"))} · ${e(row.subject.id)}</p><time datetime="${e(row.created_at)}">${e(row.created_at)}</time>${row.error_code ? `<p>${uiText("workbench.capabilities.reason-failure", { code: row.error_code })}</p>` : ""}${row.suggested_behavior_ids.length ? `<p>${uiText("workbench.capabilities.recommendation", { ids: listArg(row.suggested_behavior_ids) })}</p>` : ""}</article>`).join("")}</div>`
       : `<div class="settings-empty"><strong>${uiText("workbench.capabilities.no-judgment-records-scope")}</strong><span>${uiText("workbench.capabilities.records-appear-here-after-rule-runs-saves-its")}</span></div>`;
     return `<section class="settings-document"><header class="settings-heading"><h1>${uiText("workbench.capabilities.call-history")}</h1><p>${uiText("workbench.capabilities.recent-operations-saved-judgments-only-who-called-what")}</p><p>${uiText("workbench.capabilities.each-record-has-diagnostic-id-copy-look-up", { link: "\uFFF0" }).replace("\uFFF0", `<a href="${e(p.settingsContextHref("/settings/diagnostics", project))}">${uiText("workbench.capabilities.settings-diagnostics")}</a>`)}</p>${scopeForm()}</header>`
-      + `${renderSettingsSection({ title: uiText.text("workbench.capabilities.action"), body: callList })}${renderSettingsSection({ title: uiText.text("workbench.capabilities.judgments"), body: judgments })}</section>`;
+      + `<div data-history-views><div class="mw-toggle-group settings-segmented" data-view-switch role="group" hidden aria-label="${uiText("workbench.capabilities.call-history")}">${views.map(({ id, label, count }) =>
+        renderButton({ label: uiText.text("workbench.capabilities.view-count", { label, count }), variant: "ghost",
+          attrs: { "data-history-view": id, "aria-pressed": String(id === "actions") } })).join("")}</div>
+        ${views.map(({ id, label }) => renderSettingsSection({ title: label, attrs: { "data-history-list": id },
+          body: id === "actions" ? callList : judgments })).join("")}</div></section>`;
   }
   return { library, history };
 }

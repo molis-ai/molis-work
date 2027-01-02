@@ -97,7 +97,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),
-  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, path => settingsContextHref(path, contextProject)),
+  update: ({ view }) => renderUpdateSettings(view),
   diagnostics: ({ view, primitives }) => renderDiagnosticsSettings(view, primitives),
 };
 

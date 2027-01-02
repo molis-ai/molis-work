@@ -366,8 +366,11 @@ export interface AgentHandout {
 /** Why a part could not be started, by the platform's own words for it; a refusal of another owner has its kind alone. */
 export type AgentUnstartedReason = Pick<import("../platform/action-errors-and-client.js").ActionError, "code" | "kind" | "text_key" | "text_args">;
 
-/** Endings and questions, by receipt, that a round was handed (`delivered`), or told of without being able to read them (`unread`). */
-export interface AgentHandedBack { delivered: string[]; unread: string[] }
+/**
+ * Endings and questions, by receipt, that a round was handed (`delivered`), or told of without being able to read them (`unread`). `run_id`: that round.
+ * `read`: those of `delivered` the round before it had read by itself already, and which round that was.
+ */
+export interface AgentHandedBack { delivered: string[]; unread: string[]; run_id?: string; read?: { run_id: string; delivered: string[] } }
 
 /** Where a plugin's conversation that was handed work got it: kept with that conversation (`SessionIndex.handed_from`). */
 export interface AgentHandedFrom {

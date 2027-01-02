@@ -50,21 +50,25 @@ test("114-1 B1 from one message to verified with the one model there is: nobody 
   assert.match(backend, /## Development standards/u);
 });
 
-test("114-1 what QA did not record is not done, a new build needs a new check, and only unchanged backend checks with prior execution can be reused", { timeout: 90_000 }, async t => {
+test("114-1 what QA did not record is not done, and a new build requires a fresh check even after a page-only edit", { timeout: 90_000 }, async t => {
   let draft = "", first = "";
   const world = await studioWorld(t, {
     lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "A", expected: "a" }, { via: "action", statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
       () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", () => ({ name: "read", input: { path: "src/client.ts" } }), () => file("src/client.ts", "export default function mount() {}"), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("again"), () => handTo("qa", "Verify what changed"), () => "Handed out."],
     qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: first = versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Saw a." }] }), () => "r1 passes.",
-      body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", evidence: "Unchanged since.", carried_from: first }, { requirement_id: "r2", result: "unverifiable", evidence: "Needs a real account." }] }), () => "r2 cannot be checked here."],
+      () => act("plugin_builder.sandbox.test", { build_uuid: draft }),
+      body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", evidence: "Unchanged since." }, { requirement_id: "r2", result: "unverifiable", evidence: "Needs a real account." }] }),
+      body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Re-verified on new build." }] }),
+      () => "r2 cannot be checked here."],
   });
   draft = (await world.draft("Two things")).build_uuid;
   await world.send(draft, "Do A and B");
   await world.until(async () => (await world.qa(draft)).requirements[0]?.result === "passed", 30_000);
   assert.equal((await world.qa(draft)).requirements[1]!.result, null, "nobody checked B");
   await world.until(async () => { const { version } = await world.qa(draft); return version !== null && first !== "" && version !== first; }, 30_000);
-  const state = await world.until(async () => { const now = await world.qa(draft); return now.requirements[1]?.result ? now : undefined; }, 30_000);
-  assert.deepEqual(state.requirements.map(({ result, carried_from }) => [result, carried_from]), [["passed", first], ["unverifiable", undefined]]);
+  const state = await world.until(async () => { const now = await world.qa(draft); return now.requirements[0]?.result === "passed" && now.requirements[1]?.result === "unverifiable" ? now : undefined; }, 30_000);
+  assert.deepEqual(state.requirements.map(({ result }) => result), ["passed", "unverifiable"]);
+  assert.ok(state.requirements[0]!.verification, "new build pass must come from a fresh run");
   await world.until(async () => { const { latest_run } = await world.session(draft); return latest_run?.ended_at && !world.slots.reserved((await world.parts(draft)).at(-1)!.part_id); }, 30_000);
   assert.notEqual((await world.goal(draft))?.state, "met", "what cannot be verified is never called done");
 });

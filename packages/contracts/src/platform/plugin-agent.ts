@@ -102,6 +102,12 @@ export interface AgentRoleDeclaration {
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
   result_schema?: Extract<JsonSchema, { type: "object" }>;
+  /**
+   * What a round of this role is asked for is a review (115-8). The Host has it hand in what it found in the one form every review has
+   * (`AgentSecondLook`), holds that to the files and to its own commands, and keeps it with the round: the person sees it as they see what another AI found in
+   * work that was done, there and wherever the round was asked for. The role then declares neither `submit-result` nor a `result_schema`.
+   */
+  reviews?: true;
 }
 
 /** Optional display words shared by the Host and the Manifest translation check. */

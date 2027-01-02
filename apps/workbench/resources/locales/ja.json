@@ -17304,6 +17304,8 @@
     "workbench.plugin-update.unchanged": "変更していません。今のバージョンのままです",
     "workbench.plugin-update.nothing-changed": "変更していません",
     "workbench.plugin-update.cleared": "以前のデータを削除しました。前のバージョンには戻せません",
+    "workbench.plugin-update.clear-held": "すべては削除できませんでした。理由は下のとおりです",
+    "workbench.plugin-update.clear-failed": "以前のデータは削除されていません",
     "workbench.plugin-update.earlier-title": "「{name}」の前のバージョン",
     "workbench.plugin-update.since": "{date}に今のバージョンに切り替えました。前のバージョンに戻せます",
     "workbench.plugin-update.went-back": "いま使っているのは、戻したバージョンです",

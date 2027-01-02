@@ -336,7 +336,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   }
   if (view.stage === "waiting") return `${band}<div class="${PART}result" data-tone="wait"><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><h3 role="status" tabindex="-1" data-install-focus>${escape(t("workbench.plugin-update.waiting-title"))}</h3>`
     + `<p>${escape(inUseWords(view.in_use ?? []))}</p><p>${escape(t("workbench.plugin-update.waiting-note"))}</p>${note}<div class="${PART}acts" data-framed-area-foot>${plain("leave", t("workbench.plugin-update.not-now"), "ghost")}${talkOf(view.in_use ?? []) === undefined ? "" : plain("talk", t("workbench.plugin-update.open-talk"))}${plain("now", t("workbench.plugin-update.switch-now"))}</div></div>`;
-  if (view.stage === "failed" && view.earlier !== undefined && !sheet) return result("bad", t("workbench.plugin-update.unchanged"), view.failure || t("common.error.unavailable"), "", button("dismiss", t("workbench.package-install-card.got-it")));
+  if (view.stage === "failed" && view.earlier !== undefined && !sheet) return result("bad", t(view.clearing ? "workbench.plugin-update.clear-failed" : "workbench.plugin-update.unchanged"), view.failure || t("common.error.unavailable"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   // Nothing became of keeping it: it is installed all the same, and still on trial.
   if (view.stage === "failed" && view.keep !== undefined) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   if (view.stage === "loading" || !sheet) {

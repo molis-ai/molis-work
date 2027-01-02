@@ -1,6 +1,6 @@
 import type { PluginEarlierKept } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { askGoBack } from "../../go-back.js";
-import { earlierLines, replaceLinesHtml, type ReplaceLine } from "../../../replace-details.js";
+import { clearOf, earlierLines, replaceLinesHtml, type ReplaceLine } from "../../../replace-details.js";
 import type { Plugin, PluginPage } from "./page.js";
 
 /** `actions.usages.plugin`, as one list (`installed/usages`). */
@@ -73,7 +73,8 @@ export function versionBefore(page: PluginPage, plugin: Plugin, { route, changed
   box.dataset.pluginBefore = "";
   // Only what is read says whether anything of an earlier version is there.
   box.hidden = !plugin.previous;
-  box.append(el("strong", "", read("workbench.plugin-update.earlier-group")));
+  const title = el("strong", "", read("workbench.plugin-update.earlier-group"));
+  box.append(title);
   const actions = el("div", "plugin-trust-actions");
   const back = button(read("workbench.plugin-update.restore"), "secondary");
   back.dataset.goBack = "";
@@ -86,33 +87,45 @@ export function versionBefore(page: PluginPage, plugin: Plugin, { route, changed
     } catch (failure) { fail(failure); }
     back.disabled = false;
   });
+  const draw = (kept: PluginEarlierKept, said?: HTMLElement) => {
+    box.replaceChildren(title, ...(said ? [said] : []));
+    box.insertAdjacentHTML("beforeend", replaceLinesHtml(earlierLines(kept)));
+    actions.replaceChildren(...(kept.previous && !kept.went_back ? [back] : []));
+    if (kept.clears) actions.append(clearing(kept));
+    box.append(actions);
+    said?.focus();
+  };
+  const clearing = (kept: PluginEarlierKept) => {
+    const clear = button(read("workbench.plugin-update.clear-old"), "ghost");
+    clear.addEventListener("click", () => {
+      const before = [...actions.childNodes], question = el("p", "", read("workbench.plugin-update.clear-ask")), yes = button(read("workbench.plugin-update.clear-old"), "danger"), no = button(read("workbench.plugin-update.keep-old"), "secondary");
+      question.tabIndex = -1;
+      yes.dataset.clearBefore = "";
+      no.addEventListener("click", () => { question.remove(); actions.replaceChildren(...before); clear.focus(); });
+      yes.addEventListener("click", async () => {
+        error.hidden = true; yes.disabled = no.disabled = true;
+        try {
+          const after = await api<PluginEarlierKept>("/installed/earlier/clear", clearOf(plugin_id, target, kept));
+          if (!after.held.length) { toast(read("workbench.plugin-update.cleared")); await changed(); return; }
+          // A space that did not let go of it keeps the rest: that is not done, and why is said right here.
+          const said = el("p", "settings-form-error", read("workbench.plugin-update.clear-held"));
+          said.tabIndex = -1; said.setAttribute("role", "alert");
+          draw(after, said);
+        } catch (failure) { yes.disabled = no.disabled = false; fail(failure); }
+      });
+      actions.replaceChildren(yes, no);
+      actions.before(question);
+      question.focus();
+    });
+    return clear;
+  };
   whenOpened(box, async () => {
     let kept: PluginEarlierKept;
     try { kept = await api<PluginEarlierKept>("/installed/earlier", { plugin_id, target }); }
     catch (failure) { const said = el("p", "settings-form-error"); molisWorkRequest.show(said, failure); box.append(said); box.hidden = false; return; }
     if (!kept.previous && !kept.clears && !kept.spaces.length && !kept.unopened) return;
     box.hidden = false;
-    box.insertAdjacentHTML("beforeend", replaceLinesHtml(earlierLines(kept)));
-    if (kept.previous && !kept.went_back) actions.append(back);
-    if (kept.clears) {
-      const clear = button(read("workbench.plugin-update.clear-old"), "ghost");
-      clear.addEventListener("click", () => {
-        const question = el("p", "", read("workbench.plugin-update.clear-ask")), yes = button(read("workbench.plugin-update.clear-old"), "danger"), no = button(read("workbench.plugin-update.keep-old"), "secondary");
-        question.tabIndex = -1;
-        yes.dataset.clearBefore = "";
-        no.addEventListener("click", () => { question.remove(); actions.replaceChildren(...(kept.previous && !kept.went_back ? [back] : []), clear); clear.focus(); });
-        yes.addEventListener("click", async () => {
-          error.hidden = true; yes.disabled = no.disabled = true;
-          try { await api("/installed/earlier/clear", { plugin_id, target }); toast(read("workbench.plugin-update.cleared")); await changed(); }
-          catch (failure) { yes.disabled = no.disabled = false; fail(failure); }
-        });
-        actions.replaceChildren(yes, no);
-        actions.before(question);
-        question.focus();
-      });
-      actions.append(clear);
-    }
-    box.append(actions);
+    draw(kept);
   });
   return box;
 }

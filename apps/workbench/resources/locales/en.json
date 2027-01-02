@@ -19134,6 +19134,8 @@
     "workbench.plugin-update.unchanged": "Nothing changed. Still on the current version",
     "workbench.plugin-update.nothing-changed": "Nothing changed",
     "workbench.plugin-update.cleared": "The old copy is deleted. You can no longer go back",
+    "workbench.plugin-update.clear-held": "Not all of it was deleted. The reasons are below",
+    "workbench.plugin-update.clear-failed": "The old copy wasn’t deleted",
     "workbench.plugin-update.earlier-title": "{name}: the version before this one",
     "workbench.plugin-update.since": "You switched on {date}, and can go back",
     "workbench.plugin-update.went-back": "You’re on the version you went back to",

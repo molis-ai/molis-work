@@ -1,4 +1,4 @@
-import type { PluginEarlierKept, PluginInUseBy, PluginReplaceEffects } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginEarlierKept, PluginInUseBy, PluginReplaceEffects, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { escapeHtml as escape, format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -131,6 +131,9 @@ export function earlierLines(kept: PluginEarlierKept): ReplaceLine[] {
   for (const reason of new Set(held.map(one => one.reason))) lines.push({ part: "held", icon: "lock", text: say(HELD[reason]) });
   return lines;
 }
+
+/** What the press that clears the old copy is for: the installation they were shown, and the version kept from before it, or that none was. */
+export const clearOf = (plugin_id: string, target: PluginUninstallTarget, { previous }: PluginEarlierKept) => ({ plugin_id, target, replaced_at: previous?.replaced_at ?? null });
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 export function replaceLinesHtml(lines: readonly ReplaceLine[]): string {

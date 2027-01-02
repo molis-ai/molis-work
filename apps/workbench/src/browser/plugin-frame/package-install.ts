@@ -4,7 +4,7 @@ import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginEarlierKept, PluginInUseBy, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { installOnceFree } from "../install-once-free.js";
-import { talkOf } from "../../replace-details.js";
+import { clearOf, talkOf } from "../../replace-details.js";
 import { openTalk } from "../open-talk.js";
 import { offerPackage } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -18,7 +18,7 @@ export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 type Confirmed = { plugin_id: string; open_surface?: string; in_use?: readonly PluginInUseBy[] };
 /** What the Host says is kept of the version before an installed one. `target`: the very installation it was read of. */
 type Before = { readonly name: string; readonly target: PluginUninstallTarget; readonly kept: PluginEarlierKept };
-const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", transfer: "workbench.kit.package-not-retained" } as const;
+const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", held: "workbench.plugin-update.clear-held", transfer: "workbench.kit.package-not-retained" } as const;
 const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed", trying: "workbench.package-install-card.still-trying", kept: "workbench.package-install-card.kept",
   unchanged: "workbench.plugin-update.unchanged", closed: "workbench.plugin-update.nothing-changed", cleared: "workbench.plugin-update.cleared" } as const;
 interface Entry extends PackageInstallView {
@@ -169,8 +169,12 @@ function createInstallFlow(
   const clear = async (entry: Entry) => {
     entry.busy = true;
     try {
-      await settings("installed/earlier/clear", { plugin_id: entry.earlier, target: entry.before!.target });
-      if (isLive(entry)) fold(entry, "cleared", { status: "cleared", plugin_id: entry.earlier! });
+      const { target } = entry.before!, kept = await settings<PluginEarlierKept>("installed/earlier/clear", clearOf(entry.earlier!, target, entry.before!.kept));
+      if (!isLive(entry)) return;
+      if (!kept.held.length) { fold(entry, "cleared", { status: "cleared", plugin_id: entry.earlier! }); return; }
+      // A space that did not let go of it keeps the rest: that is not done, and the sheet says why.
+      Object.assign(entry, { before: { ...entry.before!, kept }, clearing: false, note: "held", busy: false });
+      draw(entry, true);
     } catch (error) {
       if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);

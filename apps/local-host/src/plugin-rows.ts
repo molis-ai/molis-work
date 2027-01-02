@@ -49,6 +49,9 @@ export function rowsLeft(db: ReadOnly, library: Library, step: RowMove, arrived:
   return { places, rows };
 }
 
+/** SQLite gives these rows their numbers, and the number of one that is gone to the next: after a version went back and forth, one number may be two entries. */
+export const isNumbered = (columns: readonly { readonly name: string; readonly type: string; readonly pk: number }[], key: string): boolean => columns.some(({ name, type, pk }) => pk && fold(name) === fold(key) && /^integer$/iu.test(type));
+
 export const onlyKey = (columns: readonly { readonly name: string; readonly pk: number }[]) => { const keys = columns.filter(({ pk }) => pk); return keys.length === 1 ? keys[0]!.name : undefined; };
 
 /** The tables of a library, and the ids of their rows. */

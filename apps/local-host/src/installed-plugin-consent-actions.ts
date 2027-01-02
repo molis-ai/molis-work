@@ -59,8 +59,11 @@ export type PluginPermissionsInput = InferActionInput<typeof permissionsInput>;
 /** What is kept of the version before the installed one, asked for or cleared for exactly the installation a row named. */
 export const earlierInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;
 export type PluginEarlierInput = InferActionInput<typeof earlierInput>;
-/** `replaced_at`: of the version before that they were shown as kept (`previous`), which another press or a trial's renewal may have put another one in the place of. */
-export const clearEarlierInput = { ...earlierInput, properties: { ...earlierInput.properties, replaced_at: { type: "string", minLength: 1, maxLength: 40 } } } as const;
+/**
+ * `replaced_at`: of the version before that they were shown as kept (`previous`), which another press or a trial's renewal may have put another one in the
+ * place of; null where none was, as when a clearing goes on that could not finish. Whoever clears says which: what is left out is not taken for none.
+ */
+export const clearEarlierInput = { ...earlierInput, required: [...earlierInput.required, "replaced_at"], properties: { ...earlierInput.properties, replaced_at: { type: ["string", "null"], minLength: 1, maxLength: 40 } } } as const;
 export type PluginClearEarlierInput = InferActionInput<typeof clearEarlierInput>;
 
 export const trialKeepInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;

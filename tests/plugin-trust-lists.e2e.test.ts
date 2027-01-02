@@ -243,3 +243,45 @@ test("114-4 taking data out goes on where the settings redraw its row, calls nob
     done: [true, true, true], cancelled: [true, true, true], none: true, failed: [1, 2], readAgain: 5,
   });
 });
+
+test("114-4 a clearing that a space held back is not called done: the settings say so, with why, and name the version they clear", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user");
+  if (!browser) return;
+  const url = browser.origin + "/projects/" + browser.projectId + "/settings/plugins";
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-trust-settings]')?.dataset.pluginTrustBound === '1'");
+  const observed = await browser.evaluate(`(async () => {
+    const original = document.querySelector("[data-plugin-trust-settings]"), root = original.cloneNode(true), previous = globalThis.molisWorkRequest, asked = [], state = {};
+    delete root.dataset.pluginTrustBound;
+    for (const name of ["list", "home"]) root.querySelector("[data-plugin-trust-" + name + "]").replaceChildren();
+    original.replaceWith(root);
+    const target = { install_id: "money", installation_generation: "one", manifest_digest: "a".repeat(64) }, since = { replaced_at: "2026-12-28T09:00:00.000Z" };
+    const row = { plugin_id: "money", install_id: "money", name: "Money", state: "running", uninstall_target: target, manifest_available: true, permissions: [], jobs: [], consents: [], pending_defaults: [], previous: since };
+    const moved = { project_id: "p", name: "Trip", state: "moved", tables: [{ table: "entries", to: "entries_2", rows: 2, left: 0 }] };
+    globalThis.molisWorkRequest = Object.assign((path, options) => {
+      if (path.endsWith("/bundled/list")) return Promise.resolve({ plugins: [], refused: [] });
+      if (path.endsWith("/overview")) return Promise.resolve({ plugins: [row] });
+      if (path === "/api/settings/plugin-permissions/list") return Promise.resolve({ plugins: [] });
+      if (path.endsWith("/installed/usages")) return Promise.resolve({ places: [], unknown: [], not_open: [] });
+      if (path.endsWith("/installed/earlier")) return Promise.resolve({ previous: since, spaces: [moved], held: [], clears: true });
+      if (path.endsWith("/installed/earlier/clear")) { asked.push(options.body); return Promise.resolve({ spaces: [{ ...moved, state: "unreadable", tables: [] }], held: [{ reason: "unreadable", project_id: "p" }], clears: false }); }
+      return previous(path, options);
+    }, previous);
+    globalThis.molisWorkBindPluginTrustSettings(root);
+    const until = async what => { for (let turn = 0; !what() && turn < 200; turn += 1) await new Promise(resolve => setTimeout(resolve, 10)); return what(); };
+    const word = key => globalThis.t.text("workbench.plugin-update." + key), before = () => root.querySelector("[data-plugin-before]");
+    await until(() => root.querySelector("details.plugin-trust-item"));
+    root.querySelector("details.plugin-trust-item").open = true;
+    const button = key => [...before().querySelectorAll("button")].find(one => one.textContent === word(key));
+    await until(() => before() && button("clear-old"));
+    button("clear-old").click();
+    before().querySelector("[data-clear-before]").click();
+    await until(() => before().querySelector("[role=alert]"));
+    state.asked = asked.map(({ plugin_id, replaced_at }) => [plugin_id, replaced_at]);
+    state.said = [before().querySelector("[role=alert]").textContent === word("clear-held"), before().textContent.includes(word("held-unreadable"))];
+    state.left = [Boolean(button("restore")), Boolean(button("clear-old"))];
+    globalThis.molisWorkRequest = previous;
+    return state;
+  })()`);
+  assert.deepEqual(observed, { asked: [["money", "2026-12-28T09:00:00.000Z"]], said: [true, true], left: [false, false] });
+});

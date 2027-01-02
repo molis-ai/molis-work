@@ -15,6 +15,8 @@ import { unlinkSync } from "node:fs";
 import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
+import { SECOND } from "./fixtures/studio-change.js";
+import { library, moneyPackages, rowsIn } from "./fixtures/studio-money.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -325,6 +327,39 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
     await p.staged("done");
     assert.ok(await p.installed());
     assert.deepEqual(await notes("notes.list"), [{ id: "1", text: "Kept across reinstall" }], "reinstalled UUID package reuses its kept note");
+  }
+});
+
+test("S-plugin-earlier-version the press that clears the old copy does clear it, on the sheet over a page and in the settings", { ...sandboxTimeout, timeout: 300_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser } = p, project = browser.projectId!, base = `/projects/${project}/api/plugin-trust`;
+  const host = browser.localHost!, client = host.actionClient(molisWorkHostProjectReference({ projectId: project, databasePath: browser.databasePath }));
+  for (const by of ["sheet", "settings"] as const) {
+    const { plugin_uuid: id, bundles } = await moneyPackages(t, {}, SECOND);
+    const list = () => client.invoke({ ...person(project), permissions: ["money:read", "money:write"] }, { capability_id: "money.list", provider_id: id }, {}) as Promise<{ items: { id: string }[] }>;
+    const put = async (bundle: object) => { const { preview_id } = await p.client.post<{ preview_id: string }>(base + "/install/preview", { bundle }); await p.client.post(base + "/install/confirm", { preview_id, consent: true }); };
+    const old = () => rowsIn(library(browser.homeDirectory, id, project)).find(([name]) => name === "entries")![1].length;
+    await put(bundles[0]!);
+    for (const entry of ["one", "two"]) await client.invoke({ ...person(project), permissions: ["money:read", "money:write"] }, { capability_id: "money.add", provider_id: id }, { id: entry, title: entry, amount: 1 });
+    await put(bundles[1]!);
+    assert.equal((await list()).items.length, 2);
+    assert.equal(old(), 2, "what was copied from is there still");
+    if (by === "sheet") {
+      await p.child.evaluate(`(() => { const element = document.body.appendChild(document.createElement("div")); element.style.cssText = "position:fixed;z-index:2147483647;left:4px;top:4px;width:min(660px,calc(100% - 8px))";
+        pageHost.packageInstall(element, { earlier: ${JSON.stringify(id)} }).then(outcome => { window.cleared = JSON.stringify(outcome); }, error => { window.cleared = "refused: " + error.message; }); })()`);
+      await p.staged("earlier"); await p.ready(); await p.press(p.control("ask-clear"));
+      await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("clear"))})`); await p.ready(); await p.press(p.control("clear"));
+      await p.staged("line");
+      assert.equal(await p.child.evaluate("window.cleared"), JSON.stringify({ status: "cleared", plugin_id: id }));
+    } else {
+      await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${project}/settings/plugins?plugin=${id}` }, browser.sessionId));
+      const group = `document.querySelector('[data-project-plugin="${id}"]').closest("details").querySelector("[data-plugin-before]")`;
+      await browser.waitFor(`document.querySelector('[data-project-plugin="${id}"]') && [...${group}.querySelectorAll("button")].some(button => button.matches(".mw-btn--ghost"))`);
+      await browser.evaluate(`${group}.querySelector(".mw-btn--ghost").click()`);
+      await browser.evaluate(`${group}.querySelector("[data-clear-before]").click()`);
+      await browser.waitFor(`document.querySelector('[data-project-plugin="${id}"]') && !document.querySelector("[data-clear-before]")`);
+    }
+    assert.deepEqual([old(), (await list()).items.length, new PluginPackageStore(browser.homeDirectory).record(id)!.previous], [0, 2, undefined], `${by}: the old copy is gone, and what they use stays`);
   }
 });
 

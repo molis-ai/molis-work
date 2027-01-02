@@ -66,7 +66,7 @@ export function turnContext({ adapter, request, session, character, picks, skill
     work,
     role: () => character ? { title: character.title, instructions: character.instructions } : null,
     workspace: () => directory ? { name: path.basename(directory.canonical_path), path: directory.canonical_path } : null,
-    plan: () => plan ? { title: plan.title, acceptance: null, steps: plan.steps.map(step => ({ id: step.id, title: step.title, acceptance: step.acceptance })) } : null,
+    plan: () => plan ? { title: plan.title, acceptance: null, steps: plan.steps.map(step => ({ id: step.id, title: step.title, acceptance: step.acceptance ?? null })) } : null,
     turn: async () => ({ model_id: (await adapter.readSession(session.session)).latest_run?.frozen.model_id ?? null,
       reply_language: replyLanguage ?? null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   };

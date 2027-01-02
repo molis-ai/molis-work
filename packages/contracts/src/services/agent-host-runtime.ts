@@ -677,18 +677,6 @@ export interface AgentStepReportAuthor {
   title?: string;
 }
 
-export interface AgentStepProgressSummary {
-  /** Weighted completion percentage (0..100), clamped below 100 while any in-scope leaf is incomplete (CHO-33). Null when zero in-scope leaves carry story points. */
-  weighted_percent: number | null;
-  completed_points: number;
-  total_points: number;
-  estimated_leaves: number;
-  unestimated_leaves: number;
-  completed_unestimated_leaves: number;
-  removed_scope_leaves: number;
-  removed_scope_points: number;
-}
-
 /**
  * One round's plan as it stands on its conversation's board: the cells of plan `plan` on board `taskboard_id`. Rounds that
  * continue that plan read the same cells, so (`taskboard_id`, `plan`) is the plan's identity across rounds.
@@ -701,7 +689,6 @@ export interface AgentStepBoard {
   version: number;
   /** Every cell of this plan has ended (the board itself never ends). */
   terminal: boolean;
-  progress_summary?: AgentStepProgressSummary;
   /** In execution order: dependencies first, the original plan order breaking ties. */
   nodes: Array<{
     id: string;
@@ -719,19 +706,11 @@ export interface AgentStepBoard {
     /** The SDK node title; a person's inserted step carries its own. */
     title?: string;
     depends_on?: string[];
-    parent_id?: string;
     /** Added by a person during the run, not part of the confirmed plan. */
     inserted?: { acceptance?: string; author: { kind: "person"; actor_id: string } };
-    /** Positive story points (the plugin picks its own scale) or null when unestimated (CHO-29). */
-    story_points?: import("./agent-host-start.js").AgentStoryPoints | null;
-    estimate_source?: import("./agent-host-start.js").AgentEstimateSource;
-    estimate_reason?: string;
-    /** Leaf completion fraction 0..1; succeeded is 1, running/stopped preserve reported progress < 1 (CHO-31..33). */
-    progress?: number;
-    progress_basis?: string;
-    /** Explicitly skipped by a person (remains in active denominator, unlike scope_removed) (CHO-32). */
+    /** The person let it go undone, and the plan still counts it (unlike `scope_removed`). */
     skipped?: true;
-    /** Explicitly removed from scope (excluded from denominator, unlike unfinished stopped steps) (CHO-32). */
+    /** The person took it off: the plan no longer counts it. */
     scope_removed?: true;
     /** A command in this step ended with an unknown outcome; excluded from completion until a person checks it (BL-222). */
     unknown_outcome?: true;
@@ -761,11 +740,7 @@ export type AgentBoardChange =
   /** Not done, but still asked for (unlike `remove`, it stays in the plan's count); on a failed step, the work goes on past it. */
   | { kind: "skip"; node: string; reason?: string }
   /** Settle a step whose command outcome is unknown: it was done, or it runs again (BL-222). */
-  | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note?: string }
-  /** Set or clear a plan step's story points (CHO-29, CHO-35). */
-  | { kind: "estimate"; node: string; story_points: import("./agent-host-start.js").AgentStoryPoints | null; reason?: string }
-  /** Record partial progress (0..1) on a plan step, and what it is based on (CHO-32). */
-  | { kind: "progress"; node: string; progress: number; basis?: string };
+  | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note?: string };
 
 /** What became of a change: the step as the board has it now (the new one, when words were changed or a step added), and whether a running round was told. */
 export interface AgentBoardChangeResult {

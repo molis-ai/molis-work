@@ -11,6 +11,7 @@ import { codingDrafts } from "./drafts.js";
 import { excerptRoutes } from "./excerpts.js";
 import { codingRoundGoal } from "./goal-context.js";
 import { codingOnboarding } from "./onboarding-take.js";
+import { planRoutes } from "./routes-plan.js";
 import { goalsRoutes, setupRoutes, worktreesRoutes } from "./routes-setup.js";
 import { sessionsRoutes } from "./routes-sessions.js";
 import { timelineRoutes, codingCardErrors, codingCardPorts, landRoundOffers, sessionCards } from "./routes-timeline.js";
@@ -80,7 +81,7 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   const actions: ActionHandlerBinding[] = [];
   const execution: CodingExecution = { sessions, models: codingModels(context), goalTitles, characters: codingCharacters(context), savedHistoryView: context.services?.savedHistory?.view };
   const activation = startCodingActivation(context, execution, actions, failure);
-  const routes = [subtaskConversationRoutes, worktreesRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, besideRoutes, timelineRoutes, cardsRoutes, imageRoutes, excerptRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
+  const routes = [subtaskConversationRoutes, worktreesRoutes, changesetsRoutes, goalsRoutes, setupRoutes, planRoutes, sessionsRoutes, besideRoutes, timelineRoutes, cardsRoutes, imageRoutes, excerptRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
   // The work-executor roles have no route: they answer through the handlers just made.
   codingExecutor(activation);
   codingDrafts(activation);

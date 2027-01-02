@@ -1,6 +1,6 @@
 import type { AgentConversationCompactions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentUsageFieldCoverage, combineAgentUsageCoverage, type AgentRunUsage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { submittedPlan } from "./active-steps.js";
+import { hasProposal } from "./plan-content.js";
 import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
@@ -37,7 +37,7 @@ export interface CodingRunSummary {
 export function codingRunSummary(run: CodingRunView): CodingRunSummary {
   const task = roundTask(run).trim();
   return {
-    ...(submittedPlan(run) ? { has_plan_proposal: true as const } : {}),
+    ...(hasProposal(run) ? { has_plan_proposal: true as const } : {}),
     light: true, ref: run.ref, phase: run.phase, started_at: run.started_at, ended_at: run.ended_at ?? null,
     task: task.length > 300 ? cutHead(task, 300) + "…" : task,
     frozen: { role_id: run.frozen.role_id, model_id: run.frozen.model_id, ...(run.frozen.character ? { character: { title: run.frozen.character.title } } : {}),

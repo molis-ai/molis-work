@@ -12,16 +12,16 @@ import type { Page } from "./page.js";
 import { closeReport, uncoverConversation } from "./report.js";
 import { keepSaying, mountVerdict, verdictHtml, type ReadStep } from "./step-verdict.js";
 import { hasRecord } from "../../active-steps.js";
-import { planStepOf } from "../../page/recovery-parts.js";
+import { drawPlanTab } from "./plan.js";
 
-/** What a record shows: a subtask's own conversation, a round of this one, the plan a round carries out, or the task board itself. */
+/** What a record shows: a subtask's own conversation, a round of this one, or what the right column shows where there is room beside: the plan, the task board. */
 export type RecordTarget =
   | { readonly kind: "child"; readonly run: string; readonly child: string }
-  | { readonly kind: "round" | "plan"; readonly run: string }
-  | { readonly kind: "board" };
+  | { readonly kind: "round"; readonly run: string }
+  | { readonly kind: "plan" | "board" };
 
-/** One tab beside the conversation's own: what it shows, the task (and its verified binding / plan step) it was opened for, what in the conversation it was opened from, and where the reader was in it. */
-export interface RecordTab { readonly key: string; readonly title: string; readonly target: RecordTarget; readonly task?: string; readonly binding?: string; readonly step?: string; readonly from?: HTMLElement; top?: number }
+/** One tab beside the conversation's own: what it shows, the task (and its verified binding) it was opened for, what in the conversation it was opened from, and where the reader was in it. */
+export interface RecordTab { readonly key: string; readonly title: string; readonly target: RecordTarget; readonly task?: string; readonly binding?: string; readonly from?: HTMLElement; top?: number }
 
 const taskBinding = (task: AgentBoardTask) => JSON.stringify([
   task.generation,
@@ -30,7 +30,7 @@ const taskBinding = (task: AgentBoardTask) => JSON.stringify([
   task.attempt?.run_id,
 ]);
 
-// Tasks done in one round, or steps of one plan, each have a tab: what they share is only where they are read.
+// Tasks done in one round each have a tab: what they share is only where they are read.
 const keyOf = (target: RecordTarget, task?: string) => JSON.stringify([target, target.kind === "child" ? undefined : task]);
 const tabOf = (page: Page) => page.s.records.find(tab => tab.key === page.s.record);
 
@@ -72,8 +72,8 @@ function drawPath(page: Page, tab: RecordTab | undefined) {
     above.unshift(task);
     at = task.parent;
   }
-  const plan = tab?.task && tab.target.kind !== "plan" ? planOf(page, tab.task) : undefined, name = plan?.entry.plan?.content.title;
-  const html = tab && tab.target.kind !== "board" ? renderRecordPath({ label: uiText.text("coding.records.path"), steps: [{ label: uiText.text("coding.records.talk"), attrs: { "data-record-tab": "" } }, ...(plan && name ? [{ label: name, attrs: { "data-coding-plan-record": plan.run, "data-title": name } }] : []),
+  const plan = tab?.task ? planOf(page, tab.task) : undefined, name = plan?.entry.plan?.content.title;
+  const html = tab && tab.target.kind !== "board" && tab.target.kind !== "plan" ? renderRecordPath({ label: uiText.text("coding.records.path"), steps: [{ label: uiText.text("coding.records.talk"), attrs: { "data-record-tab": "" } }, ...(plan && name ? [{ label: name, attrs: { "data-coding-plan-open": plan.run } }] : []),
     ...above.map(task => ({ label: task.title, ...(hasRecord(task) ? { attrs: { "data-coding-record-task": task.id } } : {}) })), { label: tab.title }] }) : "";
   if (place.dataset.drawn !== html) { place.dataset.drawn = html; place.innerHTML = html; }
   place.hidden = !html;
@@ -108,7 +108,7 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
       // A page that went out of sight broke the reading off: it is read when the page is drawn again.
       error => { if (isAbort(error)) delete next.revision; else next.failed = true; }).finally(() => { if (s.stepWork === next && next.revision !== undefined && page.lifetime.alive) drawRecords(page); });
   }
-  const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && planStepOf(plan.entry.plan, plan.node).acceptance;
+  const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && (plan.node.inserted ?? plan.entry.plan?.content.steps.find(step => step.id === plan.node.id))?.acceptance;
   // What the person says of a step is taken only while the board is at hand.
   const { work, failed } = next, verdict = work && boardVerified(page) ? verdictHtml(page, task, work) : "";
   const html = work || failed ? renderStepWork({ title: task.title, who: whoOf(page, task), ...(acceptance ? { acceptance } : {}), ...(verdict ? { verdict } : {}), ...(there ? { there: { plugin: there.title,
@@ -136,7 +136,7 @@ export function drawRecords(page: Page) {
   // What a round did at a step that is over is all in its record; while it is under way it is followed below.
   // With no board to read it from there is no record, and the round is all there is to show.
   root.dataset.codingShowing = target?.kind === "round" && task?.ended_at_ms !== undefined && s.board?.state.kind === "board" ? "step" : target?.kind ?? "";
-  drawWork(page, target?.kind === "board" ? undefined : task);
+  drawWork(page, task);
   const blocked = Boolean(tab?.task && !verified);
   const missing = Boolean(tab?.task && verified && !task);
   const sameChild = target?.kind === "child" && task ? childIdOf(task) === target.child : false;
@@ -144,28 +144,13 @@ export function drawRecords(page: Page) {
   const disabled = blocked || missing || stale;
   root.toggleAttribute("data-record-blocked", disabled);
   const childBox = page.q("[data-coding-record-child]");
-  const recordBox = page.q("[data-coding-record]");
   childBox.inert = target?.kind === "child" && disabled;
-  recordBox.inert = target?.kind === "plan" && disabled;
   turns.inert = target?.kind === "round" && disabled;
   for (const block of turns.querySelectorAll<HTMLElement>(":scope > [data-run]")) block.toggleAttribute("data-record-item", target?.kind === "round" && block.dataset.run === target.run);
   const child = target?.kind === "child" && !missing && !stale ? target : undefined;
   refs.subtaskRecord.show(child ? { session: s.current, run: child.run, child: child.child } : null);
-  const place = recordBox, step = target?.kind === "plan" ? tab?.step : undefined, run = target?.kind === "plan" ? s.allRuns.find(item => item.ref.run_id === target.run) : undefined;
-  if (run && target?.kind === "plan") {
-    const entry = s.planEntries.find(item => item.run_id === target.run), last = run === s.allRuns.at(-1);
-    const later = s.allRuns.slice(s.allRuns.indexOf(run) + 1), latest = later.every(item => isTerminalOrReconcilingAgentPhase(item.phase) && !s.planEntries.some(plan => plan.run_id === item.ref.run_id));
-    // A card that left the place for another tab keeps what was being written in it.
-    const card = refs.planProgress.render(run, entry, last && !isTerminalOrReconcilingAgentPhase(run.phase), latest)
-      ?? Object.assign(document.createElement("p"), { textContent: entry?.error || entry?.board_error || uiText.text("coding.records.plan-unreadable") });
-    const fresh = place.dataset.shown !== tab!.key;
-    place.dataset.shown = tab!.key;
-    for (const other of [...place.children] as HTMLElement[]) if (other !== card) { if (other.dataset.codingPlanProgress) other.hidden = true; else other.remove(); }
-    card.hidden = false;
-    if (card.parentElement !== place) place.append(card);
-    if (fresh && step) card.querySelector(`[data-step="${CSS.escape(step)}"]`)?.scrollIntoView({ block: "center" });
-  } else delete place.dataset.shown;
   if (target?.kind === "board") drawBoardTab(page);
+  if (target?.kind === "plan") drawPlanTab(page);
   tellColumn(page);
 }
 
@@ -198,8 +183,8 @@ export function closeRecord(page: Page, key: string) {
   if (!s.records.length && !page.turns.contains(document.activeElement)) page.turns.focus({ preventScroll: true });
 }
 
-/** Opens a record in its own tab of the conversation, or brings back the tab it already has. `of` names the task, and the plan's step, it is of. */
-export async function openRecord(page: Page, target: RecordTarget, title: string, of: { readonly task?: string; readonly step?: string } = {}) {
+/** Opens a record in its own tab of the conversation, or brings back the tab it already has. `of` names the task it is of. */
+export async function openRecord(page: Page, target: RecordTarget, title: string, of: { readonly task?: string } = {}) {
   const { s, turns } = page, key = keyOf(target, of.task), from = document.activeElement;
   const bound = of.task ? tasksOf(page).find(one => one.id === of.task) : undefined;
   const binding = bound ? taskBinding(bound) : undefined;
@@ -219,7 +204,6 @@ export const talkPlace = (page: Page): number | null => page.s.record ? page.s.t
 /** The conversation another one takes the place of keeps none of its records open. */
 export function forgetRecords(page: Page) {
   const { s } = page;
-  page.q("[data-coding-record]").replaceChildren();
   s.records = [];
   s.record = "";
   s.stepSaying = "";

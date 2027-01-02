@@ -19,7 +19,7 @@ import { runPrep } from "./prep-fold.js";
 import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
 import { roundGiven, turnNode } from "./run-turn.js";
 import { roundPictures } from "./run-pictures.js";
-import { planProposalCard } from "../plans.js";
+import { planCard } from "./plan.js";
 import { forkLine } from "./forks.js";
 import { sendBeside } from "./composer-mount.js";
 
@@ -290,7 +290,7 @@ function placeOpeningLines(page: Page, block: HTMLElement, run: RunView, all: re
   const under = opening === undefined ? 0 : ordered.filter(node => node.dataset.turn === opening || node.dataset.codingMsgMore === opening).length;
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
   ordered.splice(under, 0, ...[roundGiven(page, block, run), runPrep(page, block, run, run === all.at(-1))].filter(node => node !== null), process);
-  placeLine(block, ordered, "data-coding-round-plan", ordered.indexOf(process), !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
+  placeLine(block, ordered, "data-coding-round-plan", ordered.indexOf(process), !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanOpen: run.ref.run_id })], problem || title);
   const goal = run.round?.goal_changed ? uiText.text("coding.turn.goal-changed") : run.round?.goal_passed_over ? uiText.text("coding.turn.goal-passed-over") : "";
   placeLine(block, ordered, "data-coding-goal-changed", ordered.indexOf(process), goal ? [goal] : [], goal);
 }
@@ -428,7 +428,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   markWriting(run, all, ordered);
   placeSources(page, block, run, ordered);
   placePictures(page, block, run, ordered);
-  const branch = forkLine(page, block, run), cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
+  const branch = forkLine(page, block, run), cards = renderCards(block, run), proposal = planCard(page, run, block.querySelector(":scope > .coding-plan-way"));
   ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
   if (branch) ordered.push(branch);
   if (last) ordered.push(...keptPlace(page, block, over, all));

@@ -9,7 +9,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CodingSessionRecord } from "./store.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { activeLeafSteps } from "./active-steps.js";
+import { activeSteps } from "./active-steps.js";
 import { roundTaskText, type CodingRunView } from "./rounds.js";
 
 type SkillFacts = { ref?: { run_id?: string }; frozen?: { skills?: Array<{ ref: SkillSelection; name: string; named: boolean }> }; skill_reads?: Array<{ ref: SkillSelection; name: string }> };
@@ -121,7 +121,7 @@ interface ContinuationInput {
 
 export function codingContinuation(input: ContinuationInput): { intent: string; line: string } {
   const { run } = input;
-  const left = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length;
+  const left = activeSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length;
   if (!(["failed", "stopped", "cancelled"].includes(run.phase) || run.phase === "completed" && input.plan_unfinished && left)) {
     throw run.phase === "completed"
       ? codingErrors.invalid("Cannot resume a completed round", { key: "coding.server.continue-already-done" })

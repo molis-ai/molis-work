@@ -4,7 +4,7 @@ import type { AuthorizedRoot, ModelRequestObserved, ExactRef, ResolveBatchChecks
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TOOL_PROMPTS, WAIT_CHANGE, WAIT_FILE, WAIT_QUERY, WAIT_SESSION, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { resultReaders, STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
+import { resultReaders, worksInFolder } from "../tool-catalog.js";
 import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, CHANGE_ARRIVED_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
@@ -43,7 +43,6 @@ type Guide = Readonly<Record<string, OwnedPrompt>> & { readonly description: Own
 
 const guides = new Map<string, Guide>([
   ...Object.entries(GATEWAY_GUIDES),
-  [STEP_PROGRESS_TOOL, { description: TOOL_PROMPTS.progress, step_id: TOOL_PROMPTS.progressStep, basis: TOOL_PROMPTS.progressBasis }],
   [SUBMIT_RESULT_TOOL, { description: TOOL_PROMPTS.submitResult }],
   [ROUND_TEXT_READER, { description: TOOL_PROMPTS.readText }],
   [READ_ROLE_PROMPT, { description: TOOL_PROMPTS.readRole }],
@@ -142,7 +141,7 @@ function toolClauses(request: ModelRequestObserved, effects?: ActionLabels): Own
 /** What a round is put together from before it starts: its checks, its materials and board, its side panel, and its Character with its tools. */
 
 /** The action pack and round-local tools register their own implementations; a tool that works in a folder only in a round given one. */
-const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL && tool !== SUBMIT_RESULT_TOOL
+const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== SUBMIT_RESULT_TOOL
   && (input.root_path !== undefined || !worksInFolder(tool)));
 
 export const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, string>, excluded?: ReadonlySet<string>) =>
@@ -187,7 +186,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   // step a person inserted, skipped or reordered — rather than starting over.
   let stepBoard: PlanPlace | undefined;
   if (plan && continued) stepBoard = await stepBoards.resume({ session_id: input.session_id, run_id: continued });
-  else if (plan) stepBoard = await stepBoards.admit(plan, session.ref, latestPlan(index) + 1);
+  else if (plan) stepBoard = await stepBoards.admit(plan, session.ref, latestPlan(index) + 1, index.owner.actor_id ?? "user");
   // A round without a plan of its own still starts knowing where the conversation's unfinished plan stands.
   const earlierAttempt = plan ? undefined : [...index.attempts].reverse().find(attempt => attempt.plan_revision !== undefined && attempt.frozen.execution_plan);
   const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
@@ -365,7 +364,7 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...resultReaders(hostSystemTools(input), mcpTools.length > 0), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
-    ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
+    ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   prepareToolClauses(tools, input.selectPrompt, parts.actionTools?.effects);
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => [...role.host_tools.map(prologueToolName), ...resultReaders(role.host_tools)])])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).

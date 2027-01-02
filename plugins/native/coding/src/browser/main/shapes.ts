@@ -21,7 +21,7 @@ import type { RunCard } from "../actions.js";
 import type { CharacterRef } from "../composer-model.js";
 import type { ModelChoice } from "../composer-model.js";
 import type { UsageData } from "../usage-meter.js";
-import type { PlanDraft } from "../plans.js";
+import type { CodingPlanView } from "../../routes-plan.js";
 import type { PlanEntry } from "../dom.js";
 import type { SubagentGroup } from "../subagents.js";
 
@@ -199,7 +199,6 @@ export interface RunView {
     terminal: boolean;
     nodes: {
       id?: string;
-      parent_id?: string;
       state: string;
       skipped?: boolean;
       scope_removed?: boolean;
@@ -288,7 +287,6 @@ export interface SessionConfiguration {
 export interface SessionData extends UsageData {
   readonly held_drafts?: readonly import("../../inputs.js").CodingHeldMessage[];
   readonly input_revision: number;
-  readonly plan_revision: number;
   readonly saved_history?: import("./read.js").SavedHistory;
   /** Of a branch: the conversation it is of (null: this project has it no more), how many of its rounds came along, and whether the two work in folders of their own. */
   readonly forked_from?: { readonly session: Pick<SessionRecord, "session_id" | "title" | "untitled" | "archived"> | null; readonly rounds: number; readonly apart: boolean };
@@ -320,7 +318,7 @@ export interface SessionData extends UsageData {
   readonly skills?: readonly SkillSelection[];
   readonly question_drafts?: Readonly<Record<string, unknown>>;
   readonly draft?: string;
-  readonly plan?: PlanDraft | null;
+  readonly plan?: CodingPlanView | null;
   readonly round_plans?: readonly PlanEntry[];
   readonly subagents?: readonly SubagentGroup[];
   readonly error?: string;

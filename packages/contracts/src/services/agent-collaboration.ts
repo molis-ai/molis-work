@@ -544,7 +544,6 @@ const STEP = { type: "string", minLength: 1, maxLength: 200 } as const;
 const WORDS = { type: "string", minLength: 1, pattern: "\\S" } as const;
 /** What the person may add in words, or leave empty. */
 const SAID = { type: "string" } as const;
-const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] } as const;
 /** One person's change, each kind with exactly its own fields (`AgentBoardChange`). */
 export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "title"],
@@ -559,10 +558,6 @@ export const AGENT_BOARD_CHANGE_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "node"], properties: { kind: { const: "skip" }, node: STEP, reason: SAID } },
   { type: "object", required: ["kind", "node", "action"],
     properties: { kind: { const: "reconcile" }, node: STEP, action: { enum: ["confirm-done", "rerun"] }, note: SAID } },
-  { type: "object", required: ["kind", "node", "story_points"],
-    properties: { kind: { const: "estimate" }, node: STEP, story_points: STORY_POINTS, reason: SAID } },
-  { type: "object", required: ["kind", "node", "progress"],
-    properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: SAID } },
 ] } as const;
 
 /** Read and control the project's waits. */

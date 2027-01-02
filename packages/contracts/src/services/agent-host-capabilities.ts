@@ -113,16 +113,12 @@ const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { inp
 const questionOutput = shape(["pending_id", "kind", "prompt", "options"], { pending_id: string, pending_revision: number, sequence: number, kind: string, prompt: string,
   options: list(shape(["value", "label"], { value: string, label: string })), questions: objects, answerable: { type: "boolean" }, parked: { const: true }, unavailable_reason: string, unavailable_code: { enum: AGENT_QUESTION_UNAVAILABLE_CODES } });
 const stepBoardOutput = shape(["taskboard_id", "plan", "version", "terminal", "nodes"], { taskboard_id: string, plan: count, version: number, terminal: { type: "boolean" },
-  progress_summary: shape(["weighted_percent", "completed_points", "total_points", "estimated_leaves", "unestimated_leaves", "completed_unestimated_leaves", "removed_scope_leaves", "removed_scope_points"], {
-    weighted_percent: { type: ["number", "null"] }, completed_points: number, total_points: number, estimated_leaves: number, unestimated_leaves: number,
-    completed_unestimated_leaves: number, removed_scope_leaves: number, removed_scope_points: number }),
   nodes: list(shape(["id", "state", "reports"], {
     id: string, state: { enum: ["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"] },
     reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
     owner: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "none", "other"] }, label: string, title: string, subagent_id: string, actor_id: string, expired: { const: true } }),
-    title: string, depends_on: strings, parent_id: string, inserted: shape(["acceptance", "author"], { acceptance: string, author: shape(["kind", "actor_id"], { kind: { const: "person" }, actor_id: string }) }),
-    story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string,
-    progress: number, progress_basis: string, skipped: { const: true }, scope_removed: { const: true }, unknown_outcome: { const: true } })) });
+    title: string, depends_on: strings, inserted: shape(["acceptance", "author"], { acceptance: string, author: shape(["kind", "actor_id"], { kind: { const: "person" }, actor_id: string }) }),
+    skipped: { const: true }, scope_removed: { const: true }, unknown_outcome: { const: true } })) });
 const memoryRef = shape(["memory_id", "version"], { memory_id: string, version: number });
 const materialDelivery = { enum: ["full", "clipped", "on-demand"] } as const;
 const materialChars = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } as const;
@@ -232,9 +228,8 @@ const startInput = { type: "object", required: ["session", "task"], properties: 
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
   reask: { const: true }, action_gateway: { type: "boolean" },
   execution_plan: { type: "object", required: ["source", "title", "steps"], properties: { source: artifactInput, title: string,
-    steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
-      id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
-      story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
+    steps: { type: "array", items: { type: "object", required: ["id", "title"], properties: {
+      id: entryId, title: string, acceptance: string, depends_on: ids, held_by: { const: "person" } } } } } },
   continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: sessionItem,
   ...CHOSEN_CHARACTER_PROPERTIES, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },

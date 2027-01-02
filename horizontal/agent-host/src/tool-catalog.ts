@@ -1,19 +1,17 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { agentErrors } from "./errors.js";
-import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, executionWithin, SUBMIT_RESULT_TOOL, type AgentHostTool, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS, SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { RESULT_READERS, ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
 
-export { isValidStoryPoints };
-
 /** A plan round reads its conversation board, takes each cell up (board-open) and reports on the one it holds. */
 export const STEP_TOOLS = ["board-read", "board-open", "board-report"];
 
-/** Host tool attached to rounds that carry a confirmed plan. */
-export const STEP_PROGRESS_TOOL = "step-progress";
+/** A plan step's name (`AgentExecutionStep.id`). `user-` names are given to the steps a person adds while the plan runs. */
+const STEP_ID = /^(?!user-)[a-z]+-[1-9]\d*$/u;
 
 /** The caller owns plan semantics; Host binds its steps to a frozen material. */
 export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionPlan | undefined {
@@ -25,12 +23,10 @@ export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionP
     || !request.text_materials?.some(material => material.source_version_uuid === plan.source.version_uuid)
     || !Array.isArray(plan.steps) || !plan.steps.length) throw invalid();
   const earlier = new Set<string>();
-  for (const [index, step] of plan.steps.entries()) {
-    if (!step || step.id !== `step-${index + 1}` || !text(step.title) || !text(step.acceptance)
-      || step.parent_id !== undefined && !earlier.has(step.parent_id)
-      || step.story_points !== undefined && step.story_points !== null && !isValidStoryPoints(step.story_points)
-      || step.estimate_source !== undefined && step.estimate_source !== "agent" && step.estimate_source !== "human"
-      || step.estimate_reason !== undefined && !text(step.estimate_reason)
+  for (const step of plan.steps) {
+    if (!step || typeof step.id !== "string" || !STEP_ID.test(step.id) || earlier.has(step.id) || !text(step.title)
+      || step.acceptance !== undefined && !text(step.acceptance)
+      || step.held_by !== undefined && step.held_by !== "person"
       || step.depends_on !== undefined && (!Array.isArray(step.depends_on) || new Set(step.depends_on).size !== step.depends_on.length
         || step.depends_on.some(id => !earlier.has(id)))) throw invalid();
     earlier.add(step.id);
@@ -121,7 +117,6 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("find-symbol", "file-read", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
   ...entriesOf(CONVERSATION).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "conversation", ...more })),
   ...entriesOf(SUBAGENT).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "subagent", ...more })),
-  host(STEP_PROGRESS_TOOL, "plan-step", "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
   host(SUBMIT_RESULT_TOOL, "role-result", "result", false, "Submit this round's result using its role's schema."),
   host(GATEWAY_TOOLS.find, "gateway", "capability-lookup", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", "capability-read", false, "Run a capability that only reads."),

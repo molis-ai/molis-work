@@ -96,7 +96,6 @@ const TOOL_WORDS: Readonly<Record<string, { title: string; description: string }
   "session-send": { title: "workbench.kit.tool-title.session-send", description: "workbench.kit.tool-description.session-send" },
   "start-command": { title: "workbench.kit.tool-title.start-command", description: "workbench.kit.tool-description.start-command" },
   "steer-subagent": { title: "workbench.kit.tool-title.steer-subagent", description: "workbench.kit.tool-description.steer-subagent" },
-  "step-progress": { title: "workbench.kit.tool-title.step-progress", description: "workbench.kit.tool-description.step-progress" },
   "stop-delegated-work": { title: "workbench.kit.tool-title.stop-delegated-work", description: "workbench.kit.tool-description.stop-delegated-work" },
   "submit-result": { title: "workbench.kit.tool-title.submit-result", description: "workbench.kit.tool-description.submit-result" },
   "suggest-action": { title: "workbench.kit.tool-title.suggest-action", description: "workbench.kit.tool-description.suggest-action" },

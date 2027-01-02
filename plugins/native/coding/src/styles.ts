@@ -16,7 +16,6 @@ export const CODING_STYLES = `
 .coding-compare-column pre { max-width:100%; overflow:auto; }
 [data-coding-subagents] .mw-field { display:grid; gap:4px; margin:12px 0 8px; }
 [data-coding-subagents] textarea { width:100%; resize:vertical; }
-.coding-plan-after { color:var(--muted); font-size:12px; }
 .coding-material pre { max-height:14rem; max-width:100%; overflow:auto; white-space:pre; font-size:12px; }
 [data-coding-workbench] { container: molis-coding / inline-size; --coding-reading: var(--mw-page-width, var(--mw-bar-column, 680px)); }
 .coding-layout { height:100%; min-height:0; }
@@ -31,35 +30,6 @@ export const CODING_STYLES = `
 .coding-home [data-coding-home-kept] { padding:0; background:none; }
 .coding-home [data-coding-home-kept] [aria-expanded=true] svg { transform:rotate(90deg); }
 .coding-layout .coding-stage { min-width:0; }
-/* A plan's steps: the Goal list's row grammar — 28px rows, indented by depth, with state, prerequisites and who holds each. */
-.coding-board-entry { display:grid; column-gap:12px; align-items:center; }
-.coding-board-tree { margin:0; padding:0; list-style:none; }
-.coding-board-entry { position:relative; min-height:var(--compact-h); padding:0 8px; border-radius:6px; }
-.coding-board-entry:hover, .coding-board-entry:focus-within { background:var(--nav-hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
-.coding-board-lead { display:flex; align-items:center; gap:4px; min-width:0; padding-left:calc(var(--board-depth, 0) * 16px); }
-.coding-board-guide { flex:none; display:grid; place-items:center; width:16px; height:28px; padding:0; border:0; background:transparent; color:var(--muted); }
-.coding-board-node { display:flex; align-items:center; gap:8px; flex:1; min-width:0; height:28px; padding:0; border:0; background:transparent; color:var(--ink); text-align:left; cursor:pointer; }
-.coding-board-node strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight: var(--weight-control, 500); line-height:18px; }
-.coding-board-node:focus-visible { outline:var(--focus-stroke, 2px solid var(--blue)); outline-offset:2px; border-radius:4px; }
-.coding-board-key { flex:none; min-width:1.8em; color:var(--faint); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; font-variant-numeric:tabular-nums; }
-.coding-board-item[style*="--board-depth:0"] > .coding-board-entry .coding-board-node strong { font-weight:500; }
-.coding-board-state { display:inline-flex; align-items:center; gap:4px; min-width:0; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; }
-.coding-board-state > span:last-child { overflow:hidden; text-overflow:ellipsis; }
-.coding-board-state svg { flex:none; width:12px; height:12px; }
-.coding-board-state[data-tone="done"], .coding-board-state[data-tone="accepted"] { color:var(--green); }
-.coding-board-state[data-tone="blocked"] { color:var(--red); }
-.coding-board-state[data-tone="attention"] { color:var(--amber); }
-.coding-board-state[data-tone="progress"] { color:var(--accent-strong); }
-.coding-board-state[data-tone="ready"] { color:var(--ink-soft, var(--ink)); }
-.coding-board-state[data-tone="quiet"], .coding-board-state[data-tone="idle"] { color:var(--faint); }
-.coding-board-deps { position:relative; min-width:0; font-size:11px; color:var(--muted); }
-.coding-board-deps.is-empty { visibility:hidden; }
-.coding-board-meta { display:inline-flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0; }
-.coding-board-time { min-width:5ch; color:var(--muted); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
-.coding-board-time.is-empty { visibility:hidden; }
-.coding-board-avatar { flex:none; display:grid; place-items:center; width:18px; height:18px; border-radius:50%; font-size:11px; line-height:1; color:var(--ink); background:var(--rail); }
-.coding-board-avatar.is-unknown { background:color-mix(in srgb, var(--muted) 14%, var(--paper)); box-shadow:inset 0 0 0 1px var(--line); }
-.coding-board-avatar svg { width:12px; height:12px; color:var(--muted); }
 .coding-queued { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; padding:8px 12px; border-radius:var(--radius-item, 8px); background:color-mix(in srgb, var(--amber) 12%, var(--paper)); }
 .coding-queued p { margin:0; font-size:13px; color:var(--ink); }
 .coding-queued-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
@@ -139,15 +109,8 @@ export const CODING_STYLES = `
 .coding-export > strong { display:block; padding:2px 8px 8px; font-size:13px; font-weight:var(--weight-title,600); }
 .coding-export > p { margin:8px 8px 4px; color:var(--muted); font-size:12px; line-height:1.6; }
 @media (prefers-reduced-motion:reduce) { .coding-overlap { animation:none; } .coding-fork-line [data-coding-fork-round],[data-coding-fork-fold] svg,[data-coding-fork-earlier] > .coding-saved-round { transition:none; } }
-.coding-board-tools { position:absolute; right:8px; inset-block:0; display:none; align-items:center; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
-.coding-board-tools svg { width:12px; height:12px; }
-.coding-board-entry:hover .coding-board-tools, .coding-board-entry:focus-within .coding-board-tools { display:inline-flex; }
-@container molis-coding (max-width:760px) {
-  .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; min-height:max(32px,var(--compact-h)); row-gap:0; }
-  .coding-board-deps, .coding-board-time { display:none; }
-}
-/* A record takes the place of the conversation: a subtask's own conversation, a round alone, the plan a round carries out, or the task
-   board where it has no room beside (records.ts). The tabs stand in the conversation's head, where its title was. */
+/* A record takes the place of the conversation: a subtask's own conversation, a round alone, or the plan or the task
+   board where there is no room beside (records.ts). The tabs stand in the conversation's head, where its title was. */
 .coding-records { flex:1 1 auto; min-width:0; }
 [data-coding-workbench][data-coding-tabs] .coding-identity { flex:none; }
 [data-coding-workbench][data-coding-tabs] .coding-identity-copy { display:none; }
@@ -170,7 +133,7 @@ export const CODING_STYLES = `
 .coding-record-child .mw-subtask__context:not(:has([data-subtask-action])) { display:none; }
 .coding-record-child .mw-subtask__thread { padding-block:16px 32px; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
 [data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board],[data-coding-showing=step]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
-[data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
+[data-coding-workbench][data-coding-showing=plan] .coding-record-plan, [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
 [data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
 [data-coding-workbench][data-coding-showing=round] [data-coding-turns] > :not([data-record-item]) { display:none; }
 [data-coding-workbench][data-coding-showing=round] .mw-turn-index { display:none; }
@@ -191,7 +154,6 @@ export const CODING_STYLES = `
 .coding-tasks .mw-task-line[data-step] { padding-block:12px; }
 .coding-tasks .mw-task-line__close { grid-area:1/3; }
 .coding-tasks .mw-step-words { grid-column:2; grid-row:1; }
-.coding-plan-step > .mw-task-line[data-step] { padding-inline-start:24px; }
 .coding-tasks :is(.mw-task-line__by,.mw-task-line__note) { grid-column:2/-1; max-width:none; margin:0; padding:0; white-space:normal; }
 .coding-tasks .mw-task-line[data-phase] { grid-template-columns:minmax(0,1fr) auto; align-items:baseline; font-size:16px; }
 .coding-tasks .mw-task-line[data-phase] .mw-task-line__name { grid-column:1; font-weight:var(--weight-title); }
@@ -726,30 +688,86 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-turn.is-continuation summary svg { width:12px; height:12px; flex:none; }
 .coding-continuation-facts { margin:8px 0 0; padding:12px 16px; border-left:2px solid var(--line); color:var(--muted); font-size:13px; line-height:1.7; }
 
-
-/* Running plan: the round's own step graph under the task, with the person's controls while it runs. */
-.coding-plan-progress { max-width:76ch; margin:0 auto 24px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); font-size:13px; animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-plan-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; color:var(--ink); }
-.coding-plan-head svg { width:14px; height:14px; color:var(--muted); flex:none; }
-.coding-plan-head strong { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
-.coding-plan-count { flex:none; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
-.coding-plan-weighted { flex:none; font-size:11px; color:var(--ink-soft,var(--muted)); font-variant-numeric:tabular-nums; }
-.coding-plan-revision { flex:none; font-size:11px; color:var(--faint); }
-.coding-plan-points { display:inline-flex; align-items:center; margin-left:6px; padding:0 6px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--line) 45%,transparent); color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.coding-plan-points[data-pending=true] { background:transparent; border:1px dashed var(--line); color:var(--faint); }
-/* The plan card in the conversation uses the TaskBoard's rows, without the progress column. */
-.coding-plan-steps { margin:4px 0 0; }
-.coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) 7.5rem 7rem auto; padding:0 8px; }
-.coding-plan-step[data-state=running] .coding-board-node strong { font-weight:500; }
-.coding-plan-step:is([data-state=skipped],[data-state=cancelled]) .coding-board-node strong { color:var(--faint); text-decoration:line-through; }
-.coding-plan-step[data-inserted=true] .coding-board-node strong::after { content:attr(data-inserted-label); margin-left:8px; padding:0 8px; border-radius:var(--r-tag); background:var(--accent-soft); color:var(--accent-strong); font-size:11px; text-decoration:none; }
-.coding-plan-form { display:grid; gap:8px; margin:4px 0 8px 32px; padding:8px; border:1px solid var(--line); border-radius:8px; }
-.coding-plan-form .mw-input { height:30px; font-size:13px; }
-.coding-plan-form-actions { display:flex; justify-content:flex-end; gap:8px; }
-.coding-plan-form-actions .mw-btn { font-size:12px; }
-.coding-plan-foot { margin:8px 0 0; font-size:12px; color:var(--faint); }
-@media (hover:none) { .coding-board-tools { display:inline-flex; } }
-@container molis-coding (max-width:760px) { .coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) auto; } .coding-board--compact :is(.coding-board-deps,.coding-board-meta) { display:none; } .coding-board-tools { display:inline-flex; position:static; box-shadow:none; } }
+/* The plan (plan-view.ts), beside the conversation or in a tab of it: one line a step, and what is the person's right under the step it decides. */
+.coding-plan-side { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:4px 26px 0; scroll-padding-block:16px 90px; }
+.coding-record-plan { padding-block-end:0; }
+.coding-plan-page { container:coding-plan / inline-size; display:flex; flex-direction:column; min-height:100%; overflow-wrap:anywhere; }
+.coding-plan-page > header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 16px; align-items:start; }
+.coding-plan-page h2 { margin:0; font-size:22px; line-height:1.35; font-weight:var(--weight-title); text-wrap:balance; }
+.coding-plan-docs { display:flex; gap:4px; }
+.coding-plan-docs:empty { display:none; }
+.coding-plan-summary { grid-column:1/-1; max-width:56ch; margin:8px 0 0; color:var(--muted); font-size:15px; line-height:1.7; }
+.coding-plan-standing { grid-column:1/-1; margin:14px 0 0; font-size:14px; line-height:1.7; }
+.coding-plan-steps { display:grid; gap:2px; margin:20px 0 0; padding:0; list-style:none; }
+.coding-plan-step { scroll-margin:80px; }
+.coding-plan-row { display:grid; grid-template-columns:20px 24px minmax(0,1fr) auto; align-items:start; }
+.coding-plan-box, .coding-plan-number { display:grid; place-items:center; min-height:38px; }
+.coding-plan-number { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.coding-plan-title { display:block; width:100%; min-width:0; padding:7px 0 7px 4px; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.coding-plan-title b { display:block; font-size:15px; line-height:24px; font-weight:var(--weight-control); text-decoration:underline transparent; text-underline-offset:4px; transition:text-decoration-color var(--dur-hover); }
+.coding-plan-title:is(:hover,[aria-expanded=true]) b { text-decoration-color:var(--line); }
+.coding-plan-title small { display:block; color:var(--muted); font-size:13px; line-height:20px; }
+.coding-plan-title:focus-visible, .coding-plan-quiet:focus-visible { outline:var(--focus-stroke); outline-offset:2px; border-radius:6px; }
+.coding-plan-step[data-off] .coding-plan-title b { color:var(--muted); font-weight:400; text-decoration:line-through var(--line); }
+.coding-plan-tag { padding-inline-start:16px; color:var(--muted); font-size:13px; line-height:38px; white-space:nowrap; }
+.coding-plan-tag[data-new] { color:var(--accent-strong); }
+.coding-plan-name { margin:3px 0; }
+.coding-plan-under { padding-inline-start:48px; }
+/* Opened: what each part is on the left, and the part itself. */
+.coding-plan-inside { display:grid; grid-template-columns:64px minmax(0,1fr); gap:12px 16px; margin:4px 0 18px; font-size:14px; line-height:24px; animation:craft-rise var(--dur-move) var(--ease-quint); }
+.coding-plan-inside > dt { color:var(--muted); font-size:13px; }
+.coding-plan-inside > dd { min-width:0; margin:0; }
+.coding-plan-inside s { display:block; color:var(--muted); text-decoration-color:var(--line); }
+.coding-plan-line { display:block; box-sizing:border-box; width:100%; min-height:24px; padding:0; border:0; border-radius:4px; background:none; color:inherit; font:inherit; resize:none; field-sizing:content; }
+.coding-plan-line:hover { box-shadow:0 1px 0 var(--line); }
+.coding-plan-line:focus { outline:none; box-shadow:0 1.5px 0 var(--ink); }
+.coding-plan-note { width:100%; min-height:38px; resize:none; field-sizing:content; }
+.coding-plan-code + .coding-plan-code { margin-top:10px; }
+.coding-plan-code p, .coding-plan-low { margin:0; color:var(--muted); font-size:13px; }
+.coding-plan-code pre { max-height:22rem; margin:4px 0 0; padding:10px 0; overflow:auto; border-radius:10px; background:var(--surface-soft); font:12.5px/1.65 var(--font-mono); }
+.coding-plan-code pre:focus-visible { outline:var(--focus-stroke); outline-offset:2px; }
+.coding-plan-code code { display:grid; width:max-content; min-width:100%; font:inherit; }
+.coding-plan-code code > span { padding:0 14px; white-space:pre; }
+.coding-plan-code code i { display:inline-block; width:2ch; color:var(--muted); font-style:normal; user-select:none; }
+.coding-plan-code [data-kind=insert] { background:color-mix(in srgb,var(--green) 9%,transparent); }
+.coding-plan-code [data-kind=delete] { background:color-mix(in srgb,var(--red) 9%,transparent); }
+.coding-plan-quiets { display:flex; flex-wrap:wrap; align-items:center; gap:4px 18px; margin-top:6px; color:var(--muted); font-size:13px; }
+.coding-plan-quiet { display:inline-flex; align-items:center; gap:8px; min-height:28px; padding:0; border:0; background:none; color:var(--muted); font:inherit; font-size:13px; cursor:pointer; }
+.coding-plan-quiets .coding-plan-quiet { text-decoration:underline var(--line); text-underline-offset:4px; }
+.coding-plan-quiet:hover:enabled { color:var(--ink); }
+.coding-plan-quiet:disabled { opacity:.45; cursor:default; }
+.coding-plan-quiet svg { width:13px; height:13px; }
+/* What is the person's to settle is the one thing on the page with a ground of its own. */
+.coding-plan-ask { margin:4px 0 14px; padding:14px 16px; border-radius:14px; background:var(--surface-soft); }
+.coding-plan-ask h4 { margin:0; font-size:15px; line-height:24px; font-weight:var(--weight-title); }
+.coding-plan-ask > p { margin:2px 0 0; color:var(--muted); font-size:13px; line-height:20px; }
+.coding-plan-ask > :is(.mw-ix-options,.mw-choice-group,.coding-plan-note) { margin-top:10px; }
+.coding-plan-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.coding-plan-said { max-width:60ch; margin:2px 0 8px; font-size:14px; line-height:22px; }
+.coding-plan-said > span { margin-inline-end:8px; color:var(--muted); font-size:13px; }
+.coding-plan-reply { margin-bottom:12px; }
+.coding-plan-add { margin:6px 0 0 48px; }
+.coding-plan-add .coding-plan-quiet { min-height:32px; }
+/* The one thing to press stays in reach however long the plan is. */
+.coding-plan-foot { position:sticky; z-index:2; bottom:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; margin-top:auto; padding:16px 0; background:var(--paper); }
+.coding-plan-foot::before { content:""; position:absolute; inset:auto 0 100%; height:16px; background:linear-gradient(transparent,var(--paper)); pointer-events:none; }
+.coding-plan-foot p { margin:0; color:var(--muted); font-size:13px; line-height:20px; }
+.coding-plan-way { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; max-width:var(--coding-reading); margin:0 auto 16px; color:var(--muted); font-size:13px; }
+.coding-plan-way p { margin:0; }
+@container coding-plan (max-width:540px) {
+  .coding-plan-inside { grid-template-columns:minmax(0,1fr); gap:2px; }
+  .coding-plan-inside > dd { margin-bottom:10px; }
+  .coding-plan-under { padding-inline-start:0; }
+  .coding-plan-add { margin-inline-start:0; }
+}
+@media (max-width:760px), (pointer:coarse) {
+  .coding-plan-box, .coding-plan-number { min-height:44px; }
+  .coding-plan-title { padding-block:10px; }
+  .coding-plan-tag { line-height:44px; }
+  .coding-plan-quiet, .coding-plan-foot .mw-btn { min-height:44px; }
+}
+@media (hover:none) { .coding-plan-title b { text-decoration-color:var(--line); } }
+@media (prefers-reduced-motion:reduce) { .coding-plan-inside { animation:none; } }
 
 /* Integration: each child file as a folded diff; a conflict opens a three-way merge a person finishes. */
 /* Reading diffs and finishing a merge needs room: the integration dialog is wide, and nothing in it widens it further. */
@@ -792,8 +810,6 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-rules__error, .coding-rules__note { margin:0; font-size:12px; line-height:1.5; color:var(--red,var(--danger)); }
 .coding-rules__note { color:var(--muted); }
 .coding-env-checklist, .coding-round-materials, .coding-material-recovery { box-sizing:border-box; min-width:0; width:min(100%,var(--coding-reading)); margin:0 auto 10px; overflow-wrap:anywhere; }
-
-
 
 /* The platform's one-line card about the page or the computer, where the round stands. */
 .coding-surface-place { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 16px; }

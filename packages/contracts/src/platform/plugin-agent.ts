@@ -55,7 +55,7 @@ export const AGENT_HOST_TOOLS = {
   "run-command": "operate", "start-command": "operate", "command-stop": "operate", ...anyRole(["command-output", "await-commands"]),
   // The resources of external MCP servers the round was given.
   ...anyRole(["list-mcp-resources", "read-mcp-resource"]),
-  ...anyRole(CONVERSATION_HOST_TOOLS), ...anyRole(SUBAGENT_HOST_TOOLS), ...anyRole(["session-send", "step-progress", SUBMIT_RESULT_TOOL]),
+  ...anyRole(CONVERSATION_HOST_TOOLS), ...anyRole(SUBAGENT_HOST_TOOLS), ...anyRole(["session-send", SUBMIT_RESULT_TOOL]),
   // Of what finds and uses the space, offering the person a change to click is a role's to ask for. The rest the platform gives a round by itself.
   "suggest-action": "operate",
 } as const satisfies Record<string, AgentRoleExecution>;

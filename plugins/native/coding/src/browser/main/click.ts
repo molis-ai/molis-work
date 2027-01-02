@@ -13,7 +13,8 @@ import { ASIDE_CLICKS } from "./aside.js";
 import { EXPORT_CLICKS } from "./export-talk.js";
 import { FORK_CLICKS } from "./forks.js";
 import { loadArchived, renderHome, toggleFold } from "./home.js";
-import { backToTalk, closeRecord, openRecord, showRecord } from "./records.js";
+import { openPlan } from "./plan.js";
+import { backToTalk, closeRecord, showRecord } from "./records.js";
 import { select } from "./select.js";
 import { closeReport, loadReportOutput, showReport } from "./report.js";
 import type { CardNode } from "../actions.js";
@@ -136,7 +137,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   ["[data-coding-record-close]", (page, target) => closeRecord(page, target.dataset.codingRecordClose!)],
   ["[data-coding-record-task]", (page, target) => openTask(page, target.dataset.codingRecordTask!)],
   ["[data-run] [data-coding-child-conversation]", (page, target) => openChild(page, target.closest<HTMLElement>("[data-run]")!.dataset.run!, target.dataset.codingChildConversation!)],
-  ["[data-coding-plan-record]", (page, target) => openRecord(page, { kind: "plan", run: target.dataset.codingPlanRecord! }, target.dataset.title!)],
+  ["[data-coding-plan-open]", (page, target) => openPlan(page, target.dataset.codingPlanOpen)],
   ["[data-coding-goal-visit]", (page, target) => {
     const surface = page.host.surfaceFor?.("goal");
     if (target.dataset.goalId && surface) page.host.openItem(surface, target.dataset.goalId, target.dataset.goalTitle || "");

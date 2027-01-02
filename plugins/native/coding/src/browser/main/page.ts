@@ -14,8 +14,7 @@ import type { SessionMailClient } from "../session-mail.js";
 import type { InputEditor } from "../draft.js";
 import type { CodingDraft } from "../draft.js";
 import type { InputReceipts } from "../input-receipts.js";
-import type { PlanProgress } from "../plan-progress.js";
-import type { PlansClient } from "../plans.js";
+import type { PlanPage } from "../plan-view.js";
 import type { PlanEntry } from "../dom.js";
 import type { SubagentGroup, SubagentGroups } from "../subagents.js";
 import type { SubtaskRecord } from "../subagents.js";
@@ -141,6 +140,15 @@ export interface State {
   pageLoading: boolean;
   paintFrame: number;
   planEntries: PlanEntry[];
+  /** The plan is on show beside the conversation, and what it waits to hear. */
+  planBeside: boolean;
+  planAsk: { readonly request_id: string; readonly known: string } | null;
+  /** An earlier plan the person opened, in place of the session's own. */
+  planShown: import("./plan.js").PlanShown | null;
+  /** The round whose plan is being taken in, so that it is asked for once. */
+  planTaking: string;
+  /** The plan a document was just asked of, until the platform says what it made. */
+  planSaving: { readonly session: string; readonly run: string; readonly of: string } | null;
   ports: PagePorts;
   progressSaving: boolean;
   progressTicket: number;
@@ -225,12 +233,12 @@ export interface Refs {
   mail: SessionMailClient;
   paintBlock: ReturnType<typeof createCodingCodePaint>["paintBlock"];
   paintRows: ReturnType<typeof createCodingCodePaint>["paintRows"];
-  planProgress: PlanProgress;
   /** What `@` names in the composer: the workspace's files and their definitions (mentions.ts). */
   mentions: ((query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>) & { forget(): void };
   /** Opens the choice of the Character the next round is given. */
   openCharacter: () => void;
-  plans: PlansClient;
+  /** The plan in the conversation's own tab. */
+  plan: PlanPage;
   renderCards: ReturnType<typeof cardRenderer>;
   subagents: SubagentGroups;
   /** The subtask whose conversation a record tab shows. */
@@ -256,7 +264,7 @@ export interface PageHooks {
   /** Draws rounds on show again without the rest of the page. */
   drawRounds(page: Page, runs: readonly RunView[]): void;
   drawRecords(page: Page): void;
-  openRecord(page: Page, target: import("./records.js").RecordTarget, title: string, opts?: { readonly task?: string; readonly step?: string }): Promise<void>;
+  openRecord(page: Page, target: import("./records.js").RecordTarget, title: string, opts?: { readonly task?: string }): Promise<void>;
   showRecord(page: Page, key: string): void;
   followBoard(page: Page, session: import("./shapes.js").SessionRecord): void;
   surfaceChanged(page: Page, id: string): void;

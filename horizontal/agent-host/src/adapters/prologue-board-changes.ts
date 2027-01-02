@@ -3,7 +3,6 @@ import type { Runtime } from "@prologue/sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { isValidStoryPoints } from "../tool-catalog.js";
 import { BOARD_CHANGED, hostNote } from "../run-prompts.js";
 import { canonicalLocalId, finished, fullId, stepChain, stepTitle, type OpenPlan } from "./prologue-confirmed-plan.js";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
@@ -142,11 +141,6 @@ export function createBoardChanges(deps: {
       return { id, local };
     };
     const authored = (acceptance?: string): StepFact => ({ kind: "insert", at_ms: Date.now(), insertion: { ...(acceptance ? { acceptance } : {}), author: { kind: "person", actor_id: actor } } });
-    const planned = () => {
-      if (!plan || !key) throw refused("Step is not in a confirmed plan", "workbench.agent-host.error.step-not-planned");
-      if (finished(board(), plan.place, plan.facts, plan.unknown)) throw refused("Plan has ended", "workbench.agent-host.error.step-ended");
-      return { plan, key };
-    };
     const words = (title: string) => { const text = title.trim(); if (!text) throw agentErrors.plan_input_invalid("Step has no words", { key: "workbench.agent-host.error.step-title" }); return text; };
 
     switch (change.kind) {
@@ -174,11 +168,9 @@ export function createBoardChanges(deps: {
         await pass(before.id, [made.id], waiting(before.id).filter(id => id !== made.id));
         await rewire(made.id, before.dependsOn);
         await fact({ kind: "remove-scope", at_ms: Date.now() });
-        // Only its words changed: what counts as done, and what it was estimated at, stay.
+        // Only its words changed: what counts as done stays.
         const acceptance = confirmed?.acceptance ?? facts?.find(one => one.kind === "insert")?.insertion.acceptance;
-        const estimate = facts?.filter(one => one.kind === "estimate").at(-1) ?? (confirmed?.story_points === undefined ? undefined : { story_points: confirmed.story_points, reason: confirmed.estimate_reason, source: confirmed.estimate_source ?? "agent" as const });
         await fact(authored(acceptance), made.local);
-        if (estimate) await fact({ kind: "estimate", at_ms: Date.now(), story_points: estimate.story_points, ...(estimate.reason ? { reason: estimate.reason } : {}), ...(estimate.source ? { source: estimate.source } : {}) }, made.local);
         if (acceptance) await report(made.id, tryUiText("workbench.agent-host.plan.acceptance", { acceptance }) ?? `Acceptance criteria: ${acceptance}`);
         node = made.id;
         break;
@@ -256,22 +248,6 @@ export function createBoardChanges(deps: {
         const settled = await settle(change.action, said(change.note));
         node = settled.node;
         await fact(settled.fact);
-        break;
-      }
-      case "estimate": {
-        const of = planned(), { story_points } = change, reason = said(change.reason), at_ms = Date.now();
-        if (story_points !== null && !isValidStoryPoints(story_points)) throw agentErrors.plan_input_invalid("Story point estimate must be positive or null", { key: "workbench.agent-host.error.step-estimate" });
-        await report(node, story_points === null ? noted("workbench.agent-host.plan.estimate-cleared", "workbench.agent-host.plan.estimate-cleared-reason", reason, "User cleared the estimate") : noted("workbench.agent-host.plan.estimate-set", "workbench.agent-host.plan.estimate-set-reason", reason, `User updated estimate to ${story_points} points`, { points: String(story_points) }), undefined, at_ms);
-        await fact({ kind: "estimate", at_ms, story_points, ...(reason ? { reason } : {}) }, of.key);
-        break;
-      }
-      case "progress": {
-        const of = planned(), basis = said(change.basis), at_ms = Date.now();
-        if (typeof change.progress !== "number" || !(change.progress >= 0 && change.progress <= 1)) throw agentErrors.plan_input_invalid("Step progress must be between zero and one", { key: "workbench.agent-host.error.step-progress" });
-        if (ENDED_CELL.includes(target!.state)) throw refused("Cannot update progress on a finished step", "workbench.agent-host.error.step-ended");
-        const percent = Math.min(99, Math.round(change.progress * 100));
-        await report(node, noted("workbench.agent-host.plan.progress-updated", "workbench.agent-host.plan.progress-updated-note", basis, `Progress update (${percent}%)`, { percent: String(percent) }), undefined, at_ms);
-        await fact({ kind: "progress", at_ms, progress: percent / 100, ...(basis ? { basis } : {}) }, of.key);
         break;
       }
     }

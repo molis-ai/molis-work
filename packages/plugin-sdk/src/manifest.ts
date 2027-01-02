@@ -318,6 +318,9 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
     if (view.context_binding !== undefined && (view.slot !== "side" || view.context_binding !== "focused-object")) {
       problems.push(`View ${view.view_id} context_binding only supports focused-object on side views`);
     }
+    if (view.side_width !== undefined && (view.slot !== "side" || view.side_width !== "half")) {
+      problems.push(`View ${view.view_id} side_width must be half on a side view`);
+    }
     if (view.home_height !== undefined && (view.slot !== "home" || !UI_HOME_VIEW_HEIGHTS.includes(view.home_height))) {
       problems.push(`View ${view.view_id} home_height must be ${UI_HOME_VIEW_HEIGHTS.join(", ")} on a home view`);
     }

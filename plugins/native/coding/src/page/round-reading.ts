@@ -30,7 +30,7 @@ export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunVi
   readonly memory_carried?: readonly string[];
   readonly turns?: readonly (SaidTurn & { readonly at?: string | null })[];
   readonly frozen?: { readonly role_id?: string; readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
-  readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly parent_id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
+  readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
   /** The commits the repository gained while the round ran, by whoever made them; absent when that cannot be said. */
   readonly commits?: RoundCommits;
   readonly file_review?: FileReview;
@@ -153,12 +153,11 @@ function compactionWords({ compaction, output }: Pick<RoundStep, "compaction" | 
 /** A call that was not in its tool's form, and the same tool, or the same capability, called properly after it: on the same object, where the first one named any. */
 const writtenAgain = (item: RoundStep, activity: readonly RoundStep[]) => isMiswrittenCall(item) && capabilityStepName(item) !== "" && activity.slice(activity.indexOf(item) + 1).some(later => later.name === item.name && (!item.target || later.target === item.target) && capabilityStepName(later) === capabilityStepName(item) && !isMiswrittenCall(later));
 
-/** A round's unfinished plan steps: the leaves that neither succeeded nor were taken out. */
+/** A round's unfinished plan steps: those that neither succeeded nor were taken out. */
 function planLeft(run: ReadRun): number {
   const { step_board: board } = run;
   if (!board || board.terminal) return 0;
-  const parents = new Set(board.nodes.flatMap(node => node.parent_id ? [node.parent_id] : []));
-  return board.nodes.filter(node => (!node.id || !parents.has(node.id)) && !node.skipped && !node.scope_removed && (node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state))).length;
+  return board.nodes.filter(node => !node.skipped && !node.scope_removed && (node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state))).length;
 }
 
 /** When the round stopped. One cut off by a restart has no end time: its last recorded moment is when, and one that kept none after its start says no duration. */

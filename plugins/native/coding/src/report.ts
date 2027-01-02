@@ -7,14 +7,14 @@ import { roundRequest, type CodingRunView } from "./rounds.js";
 import { checkWords, helperFiles, ownCheckLines, pendingWords, uncheckedLines } from "./round-checks.js";
 import { coveredWords, lookWords } from "./round-look.js";
 import { setAside } from "./round-reminded.js";
-import { activeLeafSteps, doneAgain, stepOfTask, verdictStands, type StepVerdict } from "./active-steps.js";
+import { activeSteps, doneAgain, stepOfTask, verdictStands, type StepVerdict } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPrivateStorage, PluginStartContext, PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport, type CodingChangeSet, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
-import { executionSteps } from "./active-steps.js";
+import { executionSteps } from "./plan-content.js";
 import { codingResultDocument, type CodingResultDocument } from "./contract.js";
 import { codingChangeSetPreview } from "./changeset.js";
 
@@ -140,7 +140,7 @@ export function createCodingExecutionReport(input: {
   const cancelledCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
   const failedCmdCount = shellCommands.filter(({ output }) => Boolean(output && (output.timed_out || (!output.cancelled && output.exit_code !== null && output.exit_code !== 0)))).length;
   const passedCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && !output.cancelled && output.exit_code === 0)).length;
-  const openSteps = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state));
+  const openSteps = activeSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state));
   const deliveredSummary = changedFiles.length
     ? codingText("coding.report.doc.delivered", { count: changedFiles.length, files: listArg(changedFiles.slice(0, 12)),
       more: changedFiles.length > 12 ? codingText("coding.report.doc.delivered-more", { count: changedFiles.length }) : "" })

@@ -28,6 +28,8 @@ export interface SideTab {
   readonly keys?: string;
   readonly onRequest?: true;
   readonly follows?: string;
+  /** It takes half the window, and keeps a width of its own. */
+  readonly half?: true;
   readonly mount: { readonly page: SidePage } | { readonly src: string };
 }
 
@@ -608,10 +610,10 @@ export const SIDE_HELP_SCRIPT = readFileSync(new URL("../dist/side-help-client.j
 
 /** A plugin's declared side view as a tab; `src` is where the Host serves its document. */
 export function pluginSideTab(view: { readonly plugin_id: string; readonly view_id: string; readonly title: string; readonly icon?: string | null;
-  readonly order?: number; readonly keys?: string; readonly context_binding?: "focused-object" }, src: string): SideTab {
+  readonly order?: number; readonly keys?: string; readonly context_binding?: "focused-object"; readonly side_width?: "half" }, src: string): SideTab {
   return {
     key: `${view.plugin_id}/${view.view_id}`, title: view.title, icon: (view.icon ?? "package") as PluginIconName, order: view.order ?? 100,
-    ...(view.keys ? { keys: view.keys } : {}), ...(view.context_binding ? { follows: view.plugin_id } : {}), mount: { src },
+    ...(view.keys ? { keys: view.keys } : {}), ...(view.context_binding ? { follows: view.plugin_id } : {}), ...(view.side_width ? { half: true } : {}), mount: { src },
   };
 }
 
@@ -635,6 +637,7 @@ export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: Side
       icon: entry.icon, label: entry.title, attrs: {
         "data-side-tool": id, ...keys, ...(page ? {} : { "data-side-plugin": entry.key }),
         ...(entry.follows ? { "data-side-context-owner": entry.follows, "data-side-context-surface": entry.follows } : {}),
+        ...(entry.half ? { "data-side-half": "" } : {}),
         ...(entry.onRequest ? { "data-side-on-request": "" } : {}), ...(entry.onRequest || entry.follows ? { hidden: true } : {}),
       },
     };

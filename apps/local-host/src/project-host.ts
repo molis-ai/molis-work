@@ -58,6 +58,7 @@ import { releasePluginStudioPageActivation } from "./plugin-page-http.js";
 import { closePluginStudioQaBrowser } from "./plugin-studio/qa-browser.js";
 import { closePluginStudioSandbox } from "./plugin-studio/sandbox.js";
 import { closeHomeAppearance, resolveConfiguredHome } from "./product-home.js";
+import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { registerProjectCapabilities, type WorkspacePathCheck } from "./project-capabilities.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-hooks.js";
@@ -312,7 +313,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       }
       this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, shelf: () => this.shelf, catalog: () => this.catalog.runner, servicePermits: projectId => servicePermission(() => this.permissions?.service, projectId) };
       const platform = buildHostPlatformProviders({ localHost: this, host: this.host, options, plugins: this.plugins, catalogRunner: () => this.catalog.runner, agents: () => this.agents?.service, recommendations: this.recommendations, assistantStore: this.assistantStore, projectMcp: this.projectMcp, connectorMcp: () => this.connectorMcp });
-      const workspaceProviders = registerProjectCapabilities(this.host, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, prepareDirectory: options.prepareDirectory, checkWorkspacePath: this.checkWorkspacePath }, home);
+      const workspaceProviders = registerProjectCapabilities(this.host, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, prepareDirectory: options.prepareDirectory, checkWorkspacePath: this.checkWorkspacePath,
+        worktreesOf: (projectId, folder) => readDerivedDirectories(folder.canonical_path, this.projectPluginInstalls(projectId)) }, home);
       this.projectCatalogActions = registerHostPlatformProviders(this.host, platform, catalogOwner, () => this.actions.prepareHomeActions(), this.callReports, [...workspaceProviders, ...(this.recommendations ? [automationRecommendationProvider()] : [])], (caller, enabled) => this.recordEnabledConsent(caller, enabled));
       if (evaluationEnabled(options)) this.mountEvaluation();
       if (home) {

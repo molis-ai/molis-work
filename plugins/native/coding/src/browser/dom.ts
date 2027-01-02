@@ -1,9 +1,9 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFailureSteps, UiClientScope, UiClientTranslate } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AgentStepBoard, AgentStepProgressSummary, AgentStepReportAuthor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStepBoard, AgentStepReportAuthor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { StepVerdict } from "../active-steps.js";
-import type { CodingPlanLookup } from "../page/recovery-parts.js";
+import type { CodingFixedPlan } from "../plans.js";
 import { sessionTitleText, type SessionTitleSource } from "../words.js";
 
 /** A new element with the given text (none: empty) and class. */
@@ -81,19 +81,11 @@ export type StepReportAuthor = AgentStepReportAuthor;
 
 export interface StepReport { readonly by?: StepReportAuthor; readonly note: string; readonly at_ms?: number }
 
-export type BoardProgressSummary = AgentStepProgressSummary;
-
 export interface StepNode {
   readonly id: string;
   readonly title?: string;
   readonly state: string;
   readonly inserted?: AgentStepBoard["nodes"][number]["inserted"];
-  readonly parent_id?: string;
-  readonly story_points?: number | null;
-  readonly estimate_source?: "agent" | "human";
-  readonly estimate_reason?: string;
-  readonly progress?: number;
-  readonly progress_basis?: string;
   readonly skipped?: boolean;
   readonly scope_removed?: boolean;
   readonly unknown_outcome?: boolean;
@@ -107,8 +99,8 @@ export interface PlanEntry {
   readonly revision: number;
   readonly board_error?: string;
   readonly error?: string;
-  readonly board?: { readonly taskboard_id: string; readonly plan: number; readonly version: number; readonly terminal?: boolean; readonly nodes: readonly StepNode[]; readonly progress_summary?: BoardProgressSummary };
-  readonly plan?: CodingPlanLookup;
+  readonly board?: { readonly taskboard_id: string; readonly plan: number; readonly version: number; readonly terminal?: boolean; readonly nodes: readonly StepNode[] };
+  readonly plan?: CodingFixedPlan | null;
   readonly verdicts?: Readonly<Record<string, StepVerdict>>;
 }
 

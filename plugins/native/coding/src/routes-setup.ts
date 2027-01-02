@@ -1,19 +1,14 @@
 import { SECOND_LOOK_SETTING } from "./contract.js";
-import { artifactReferenceOf, workspaceFileIndex, workspaceFileReader, workspacePick } from "./materials.js";
-import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
+import { workspaceFileIndex, workspaceFileReader, workspacePick } from "./materials.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { workspaceReadActions, parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { withRound } from "./rounds.js";
-import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
-import { parseCodingPlan } from "./active-steps.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingRouteActions } from "./route-actions.js";
 import { bodyOf, codingActions, codingActionControl, projectFolders } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
 import { libraryRuntime, limitsCharacters, runtimeDirectory } from "./runtime-choice.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isDeepStrictEqual } from "node:util";
+import { agentHostCapabilities as agent, type AgentMcpServerInput, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors, codingRefusalText } from "./words.js";
 import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, keepGoalContext } from "./goal-context.js";
 import { savedRoundReport } from "./routes-changesets.js";
@@ -23,7 +18,7 @@ import { nextUpdatedAt } from "./store.js";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 
-/** Coding routes for what the next round takes: materials, MCP servers, plans, Characters, and the files, folders and definitions named with @. */
+/** Coding routes for what the next round takes: materials, MCP servers, Characters, and the files, folders and definitions named with @. */
 
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
 
@@ -64,76 +59,6 @@ const ROUTES: RouteMaker[] = [
       const runtime = libraryRuntime(await runtimeDirectory(codingActions(context, beforeWrite), api!), "mcp");
       await codingActions(context, beforeWrite).invoke(agent.controlMcp, [runtime.runtime_id, text(request.params.serverId,"coding.field.mcp-server"), action as "connect" | "disconnect" | "cancel" | "remove"]);
       return { accepted: true };
-    });
-  },
-  (a) => {
-    const { context, projectId, route } = a;
-    return route("coding.read-plan", async (request, _api, execution) => {
-      const record = selected(a, request, execution);
-      if (request.query?.version_uuid !== undefined || request.query?.revision !== undefined) {
-        const revision = request.query.revision === undefined ? undefined : Number(request.query.revision);
-        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) throw codingErrors.invalid("Invalid plan revision", { key: "common.error.invalid" });
-        const version = request.query.version_uuid;
-        return { plan: confirmedPlan(context, record.session_id, revision, artifactReferenceOf({ version_uuid: version })), fixed: true };
-      }
-      return { plan: execution.sessions.plan(projectId, record.session_id),plan_revision:execution.sessions.planRevision(projectId,record.session_id) };
-    });
-  },
-  (a) => {
-    const { projectId, busy, route } = a;
-    return route("coding.save-plan", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution), body = bodyOf(request);
-      const notStarting = () => { if (busy.has(record.session_id)) throw codingErrors.invalid("Cannot edit a plan while a round is starting", { key: "coding.server.busy-plan-adjust" }); };
-      notStarting();
-      const current = execution.sessions.plan(projectId, record.session_id);
-      let proposal;
-      if (body.run_id !== undefined) {
-        if (!record.runtime_session_id) throw codingErrors.invalid("No planning round to read", { key: "coding.server.no-planning-turn" });
-        const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-        const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-        const ref = snapshot.runs.find(run => run.run_id === body.run_id);
-        if (!ref) throw codingErrors.invalid("Planning round does not belong to this session", { key: "coding.server.planning-turn-elsewhere" });
-        // The planning rounds just before this one, back to the round that started planning, give the plan its task.
-        const earlier: AgentRunView[] = [];
-        for (let at = snapshot.runs.indexOf(ref) - 1; at >= 0; at--) {
-          const view = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, snapshot.runs[at]!]);
-          if (view.frozen.role_id !== "planner") break;
-          earlier.unshift(withRound(a.context, view));
-        }
-        proposal = planFromRun(record.session_id, withRound(a.context, await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])), earlier);
-      } else {
-        if (!current) throw codingErrors.invalid("No plan draft from a planning round", { key: "coding.server.plan-from-turn" });
-        proposal = { source: current.source, content: parseCodingPlan(body.content) };
-      }
-      await beforeWrite(); beforeWrite.assert_current();
-      notStarting();
-      // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
-      const plan = await execution.sessions.savePlan(beforeWrite, projectId, record.session_id, undefined, {
-        ...proposal, revision: 0, confirmed: null,
-      }, notStarting);
-      return { plan };
-    });
-  },
-  (a) => {
-    const { context, projectId, busy, route } = a;
-    return route("coding.confirm-plan", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution), draft = execution.sessions.plan(projectId, record.session_id);
-      const notStarting = () => { if (busy.has(record.session_id)) throw codingErrors.invalid("Cannot confirm a plan while a round is starting", { key: "coding.server.busy-plan-confirm" }); };
-      notStarting();
-      if (!draft || draft.revision !== bodyOf(request).expected_revision) throw codingErrors.invalid("Plan revision changed", { key: "coding.server.plan-changed-view" });
-      if (draft.content.blockers) throw codingErrors.invalid("Plan has unresolved blockers", { key: "coding.server.plan-blocked" });
-      if (draft.confirmed) return { plan: draft };
-      const line = planLine(record.session_id, draft.revision), items = context.services!.processItems!;
-      const payload = portableCodingPlan(draft);
-      const { version_uuid } = items.head(line) ?? items.record({ artifact_id: line, version: 1, artifact_type_id: CODING_PLAN_TYPE, schema_version: CODING_PLAN_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify(payload)) },
-        metadata: { title: draft.content.title, session_id: record.session_id, run_id: draft.source.run_id } }).artifact;
-      const fixed = { ...draft, confirmed: { version_uuid } };
-      const saved = confirmedPlan(context, record.session_id, draft.revision, fixed.confirmed);
-      if (!isDeepStrictEqual(saved, { ...payload, confirmed: fixed.confirmed })) throw codingErrors.invalid("Fixed plan differs from the current draft", { key: "common.error.invalid" });
-      planMaterial(saved);
-      // Checked inside the write: a round started while the write waited on `beforeWrite` is still refused.
-      return { plan: await execution.sessions.confirmPlan(beforeWrite, projectId, record.session_id, fixed, notStarting) };
     });
   },
   (a) => {

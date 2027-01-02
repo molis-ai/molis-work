@@ -13,11 +13,12 @@ import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied }
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedSkills, mcpSources } from "./route-entry.js";
 import { savedConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
+import { planView } from "./routes-plan.js";
 import { codingRoundPlans, readStepVerdict, saidOfLater, saveStepVerdict } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isValidFibonacciStoryPoints, stepOfTask, type StepVerdict } from "./active-steps.js";
+import { stepOfTask, type StepVerdict } from "./active-steps.js";
 import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { CodingSessionRecord } from "./store.js";
 
@@ -83,8 +84,7 @@ const ROUTES: RouteMaker[] = [
       if (record.goal_id) await execution.goalTitles.read([record.goal_id], beforeWrite);
       const saved = savedCharacter(context, record.session_id), character = saved && saved !== "unreadable" ? saved.ref : null;
       const character_title = saved === "unreadable" ? codingText("coding.server.character-gone") : saved ? saved.title : null;
-      const plan = execution.sessions.plan(projectId, record.session_id);
-      const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
+      const saved_plan = execution.sessions.plan(projectId, record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision,held_drafts=execution.sessions.inputs.held(record.session_id);
       const chosen = savedConfiguration(execution.sessions.configuration(record.session_id));
       const configuration = chosen && await withoutRemovedWorktree(context, chosen, beforeWrite);
@@ -97,7 +97,7 @@ const ROUTES: RouteMaker[] = [
       const wait = await a.waits.openWaitOf(record).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }), queuedView = wait ? waitViewOf(wait) : null, priority = priorityOf(a, record.session_id);
       // Looked at before the rounds are: one that has just begun is then either among them or still named here.
       const submitting = a.busy.has(record.session_id) ? { submitting: true as const } : {};
-      if (!record.runtime_session_id) return { saved_history:await codingSavedHistoryPage(execution,projectId,record.session_id,undefined,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, ...submitting, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };
+      if (!record.runtime_session_id) return { saved_history:await codingSavedHistoryPage(execution,projectId,record.session_id,undefined,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, ...submitting, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan: await planView(a, record, saved_plan, [], beforeWrite) };
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       try {
         const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
@@ -123,7 +123,7 @@ const ROUTES: RouteMaker[] = [
         const word = snapshot.unsettled_write || snapshot.unsettled_below ? { unsettled_write: true as const } : {};
         const state = snapshot.recovery || waitsForWord(word, last?.phase) ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
         const carried = await carriedOver(a, snapshot, beforeWrite), updated = { ...record, state, ...(carried ? { forked_from: carried.forked_from } : {}) };
-        return { ...(carried ? { forked_from: carried.from } : {}), saved_history:await codingSavedHistoryPage(execution,projectId,record.session_id,carried?.rounds,undefined,Number(request.query?.window??20),request.query?.history), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
+        return { ...(carried ? { forked_from: carried.from } : {}), saved_history:await codingSavedHistoryPage(execution,projectId,record.session_id,carried?.rounds,undefined,Number(request.query?.window??20),request.query?.history), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan: await planView(a, record, saved_plan, snapshot.runs, beforeWrite), checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
           usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], snapshot.compactions),
@@ -138,7 +138,7 @@ const ROUTES: RouteMaker[] = [
         // Never replace a lost runtime reference with a new session: that would
         // silently lose history and could repeat effects after a restart.
         const session = { ...record, priority, state: "reconcile-required" as const };
-        return { session, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true, unreadable: true,
+        return { session, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, brought, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan: await planView(a, { ...record, runtime_session_id: null }, saved_plan, [], beforeWrite), recovery_required: true, unreadable: true,
           error: errorCode(error) === "agent.session_unknown"
             ? codingText("coding.server.record-not-restored")
             : codingText("coding.server.record-unreadable") };
@@ -187,13 +187,12 @@ const ROUTES: RouteMaker[] = [
     return route("coding.step-outcomes", async (request, _api, execution, beforeWrite): Promise<RoundOutcomes> =>
       ({ steps: await codingActions(a.context, beforeWrite).invoke(agent.checkSteps, [boardOf(selected(a, request, execution)), text(request.params.runId, "coding.field.run")]) }));
   },
-  // The person changes a step of the conversation's board. The Host checks and applies it, and tells a running round; the scale of points is Coding's own.
+  // The person changes a step of the conversation's board. The Host checks and applies it, and tells a running round;
   // It goes with the request itself: only the person changes a step, and that is how the Host knows the page asks.
   (a) => {
     const { context, route } = a;
     return route("coding.change-step", async (request, _api, execution) => {
       const change = bodyOf(request).change as AgentBoardChange;
-      if (change?.kind === "estimate" && change.story_points !== null && !isValidFibonacciStoryPoints(change.story_points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
       return context.services!.actions!.invoke(agentCollaborationActions.revise, { ...boardOf(selected(a, request, execution)), change }, request.execution);
     });
   },

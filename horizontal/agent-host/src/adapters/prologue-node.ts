@@ -184,7 +184,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       session: saved.ref,
       ...(mergedFacts && Object.keys(mergedFacts).length ? { step_facts: mergedFacts } : {}),
     };
-  }, recordFact, async (run, text) => {
+  }, async (run, text) => {
     // Only a round still running hears about changes; a settled one reads the graph when it next starts.
     const active = state.activeRuns.get(run.run_id);
     if (!active?.live()) return false;

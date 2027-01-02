@@ -116,6 +116,10 @@ export function pluginMemoryPreview(manifest: Pick<PluginManifest, "plugin_uuid"
     goes_by: [...cards.values()].map(read => ({ card: at(read).category?.cards.find(card => card.card_id === read.card_id)?.shown.name ?? read.card_id, reason: read.shown })) };
 }
 
+/** What a version asks of memories, by what they are and in the order the sheet has them: what its AI reads and what its prompts go by. */
+export const memoryAsked = ({ memory, prompts }: Pick<PluginManifest, "memory" | "prompts">): { readonly reads: readonly string[]; readonly goes_by: readonly string[] } =>
+  ({ reads: (memory?.reads ?? []).map(({ provider_id, category_id }) => `${provider_id}/${category_id}`), goes_by: [...cardsGoneBy(prompts, original => original).keys()] });
+
 const ASSISTANT_KEY = subjectKeyOf({ kind: "assistant" });
 const keyOf = (reader: { plugin_id?: string | null; consumer?: string }): string | undefined =>
   reader.plugin_id ? isPluginUuid(reader.plugin_id) ? pluginSubjectKey(reader.plugin_id) : undefined : reader.consumer === "mcp" ? undefined : ASSISTANT_KEY;

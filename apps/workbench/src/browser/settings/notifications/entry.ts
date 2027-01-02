@@ -111,7 +111,7 @@ export function mount(root: HTMLElement): void {
     };
     off.addEventListener("click", event => {
       const target = event.target as Element;
-      if (target.closest("[data-system-settings]")) system.openSettings().catch(failure => window.molisToast?.(String(failure)));
+      if (target.closest("[data-system-settings]")) system.openSettings().catch(() => window.molisToast?.(t.text("workbench.native-notice.settings-failed")));
       else if (target.closest("[data-system-leave]")) { left = true; off.hidden = true; kinds.querySelector<HTMLElement>("button[data-kind]")?.focus({ preventScroll: true }); }
     });
     const back = new MutationObserver(() => { if (!root.isConnected) back.disconnect(); else if (document.documentElement.dataset.windowActive === "true") void show(); });

@@ -37,7 +37,7 @@ import { bindNavigation, bindPluginNotifications, sideFrameFrom } from "./pane-m
 import { createPlacement } from "./placement.js";
 import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
-import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
+import { bindPluginGoBack, bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
 import { changedElsewhere, subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
@@ -799,5 +799,6 @@ export function mountShell(ui: ShellUi) {
   });
   bindProjectReferenceDialog(route, pageLifetime);
   bindPluginRestart(route, pluginMembership);
+  bindPluginGoBack(route, pluginMembership);
   bindPluginRepair(route);
 }

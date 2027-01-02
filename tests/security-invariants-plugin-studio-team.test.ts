@@ -61,6 +61,25 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
   assert.equal(world.drafts.list().length, 2);
 });
 
+test("S-studio-sandbox-contained: the creation assistant asks the person what may go in its own turn, a member may not ask, and neither answers for them", { timeout: 90_000 }, async t => {
+  let draft = "";
+  const told: string[] = [], part = { kind: "action" as const, id: "book.pdf" }, ask = () => act("plugin_builder.removals.ask", { build_uuid: draft, parts: [part] }), say = (body: Parameters<StudioTurn>[0]) => { told.push(answer(body.messages).replaceAll("\\", "")); };
+  const world = await studioWorld(t, {
+    lead: [() => openStep("work"), () => handTo("backend", "Look"), () => "Handed out.", () => ask(), body => { say(body); return act("plugin_builder.removals.decide", { build_uuid: draft, parts: [part], agree: true }); }, body => { say(body); return finish(body); }],
+    backend: [() => ask(), body => { say(body); return "Not mine to ask."; }],
+  }, { catalog: () => ({ ...STUDIO_CATALOG, installed: () => ({ manifest: {}, trial: false, content: "one", off: [] }) as never, parts: () => [{ ...part, name: "Save as PDF" }], current: () => false }) as never, installed: () => ({ usedBy: async () => ({ places: [], not_open: [], unknown: [] }), times: async () => null }) as never });
+  draft = (await world.draft("Book")).build_uuid;
+  const open = async () => (await world.call<{ parts: { id: string; state: string }[] }>("removals.get", { build_uuid: draft })).parts.map(({ id, state }) => [id, state]);
+  await world.send(draft, "I never use the PDF");
+  await world.until(() => told.length === 3);
+  assert.doesNotMatch(told[0]!, /"state":"asked"/u, "a member");
+  assert.match(told[1]!, /"state":"asked"/u, "the creation assistant");
+  assert.doesNotMatch(told[2]!, /"ok":true/u, "and it does not answer");
+  assert.deepEqual(await open(), [["book.pdf", "asked"]]);
+  await world.call("removals.decide", { build_uuid: draft, parts: [part], agree: true });
+  assert.deepEqual(await open(), [["book.pdf", "agreed"]]);
+});
+
 test("S-studio-sandbox-contained: what the person says while the team goes on by itself unlocks nothing in that turn: it ends there, and their words begin the next", { timeout: 90_000 }, async t => {
   let draft = "", release = () => {}, reached = () => {}, verify = () => {}, told = "";
   const held = new Promise<void>(resolve => { release = resolve; }), over = new Promise<void>(resolve => { verify = resolve; }), alone = new Promise<void>(resolve => { reached = resolve; });
@@ -241,7 +260,7 @@ async function trialWorld(t: TestContext, script: (turns: { build: StudioTurn; c
   const pass = () => { qa().record(draft, version(), "s", [{ requirement_id: qa().requirements(draft)[0]!.requirement_id, result: "passed", evidence: "Seen." }]); };
   const change = () => { writeFileSync(join(held.world!.drafts.folders(draft).draft, "src/index.ts"), `${STUDIO_SERVER}// ${count += 1}\nglobalThis.console.debug(${count});\n`); };
   const world = held.world = await studioWorld(t, script({ build: () => { change(); return act("plugin_builder.build", { build_uuid: draft }); }, checked: say => () => { pass(); return say; } }), {
-    catalog: () => ({ ...STUDIO_CATALOG, installed: () => ({ manifest: {}, trial: true, content: "one", off: [] }) }) as never,
+    catalog: () => ({ ...STUDIO_CATALOG, parts: () => [], installed: () => ({ manifest: {}, trial: true, content: "one", off: [] }) }) as never,
     trials: () => ({ current: () => false, renew: async () => { replaced.push(version()); return null; } }) as never,
   });
   const { build_uuid } = await world.draft("Counter"), outside: ActionCallContext = { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") };

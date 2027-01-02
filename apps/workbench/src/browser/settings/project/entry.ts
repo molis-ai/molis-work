@@ -120,7 +120,15 @@ const bindRuntime = (scope: SettingsContainer) => {
       select.value = state.selected || "";
       error.textContent = state.problem || "";
       error.hidden = !state.problem;
+      select.disabled = false;
     };
+    const read = (): Promise<void> => molisWorkRequest<Runtime>(path).then(show, (caught: unknown) => {
+      // Without an answer there is nothing to choose from, and whether there is a choice is not known: the section says so.
+      root.hidden = false;
+      select.disabled = true;
+      molisWorkRequest.show(error, caught, undefined, { retry: () => void read() });
+      error.hidden = false;
+    });
     select.addEventListener("change", async () => {
       if (!revision) return;
       select.disabled = true;
@@ -143,7 +151,7 @@ const bindRuntime = (scope: SettingsContainer) => {
         select.disabled = false;
       }
     });
-    void molisWorkRequest<Runtime>(path).then(show, () => null);
+    void read();
   });
 };
 

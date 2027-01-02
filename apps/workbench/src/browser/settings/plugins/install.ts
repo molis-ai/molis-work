@@ -1,6 +1,9 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { blocksInstall, installDetails } from "../../../install-details.js";
 import { HANDED_PACKAGE_KEY, installApi, turnOnDependency, type InstallSpace } from "../../install-target.js";
+import type { PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { inUseWords, replaceLines, replaceLinesHtml, replaceNote } from "../../../replace-details.js";
+import { installOnceFree } from "../../install-once-free.js";
 import { runBusy } from "../../browser-utils.js";
 import { seesWorkKey } from "../../../permission-words.js";
 import { element as el } from "../elements.js";
@@ -86,6 +89,11 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
   }
   if (shown.replacing_author !== undefined)
     panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
+  if (shown.replacing) {
+    panel.insertAdjacentHTML("beforeend", replaceLinesHtml(replaceLines(shown)));
+    const note = replaceNote(shown);
+    if (note) panel.append(el("p", "settings-muted", note));
+  }
   if (shown.replacing)
     panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
   else if (shown.takes_over_uninstalled) {
@@ -181,6 +189,15 @@ function finishInstall(ctrl: ReviewController, shown: Preview, selected: Install
   toast(readText("workbench.install-review.complete", { plugin: shown.name, space: selected.display_name }) + together);
   if (!shown.skills?.length || shown.already_installed) ctrl.close();
   else return enableSkills(ctrl.preview, selected.project_id, shown.preview.plugin_id, ctrl.close).catch(failure => { ctrl.close(); fail(failure); });
+}
+
+/** Who is waited for, and beside it the two ways out of the wait. */
+function waitingBox({ button }: PluginPage, by: readonly PluginInUseBy[], press: { now(): void; leave(): void }): HTMLElement {
+  const readText = globalThis.t.text, box = el("div", "plugin-trust-waits"), now = button(readText("workbench.plugin-update.switch-now"), "secondary"), leave = button(readText("workbench.plugin-update.not-now"), "ghost");
+  box.setAttribute("role", "status");
+  box.append(el("strong", "", readText("workbench.plugin-update.waiting-title")), el("p", "", inUseWords(by)), el("p", "settings-muted", readText("workbench.plugin-update.waiting-note")), now, leave);
+  for (const [control, take] of [[now, press.now], [leave, press.leave]] as const) control.addEventListener("click", () => { now.disabled = leave.disabled = true; take(); });
+  return box;
 }
 
 async function openInstallReview(
@@ -284,12 +301,23 @@ async function openInstallReview(
       }
       footer.append(install);
       install.addEventListener("click", () => void act(install, async () => {
-        await targetApi("/install/confirm", {
-          preview_id: shown.preview_id, consent: true,
+        const { preview_id } = shown, body = {
+          preview_id, consent: true,
           ...(inheritPredecessorCheckbox?.checked ? { inherit_predecessor_grants: true } : {}),
           ...(!shown.already_installed && !shown.replacing && shown.closed_permissions?.length ? { reopen_permissions: true } : {}),
+        };
+        // Who is in the middle of something with it is waited for, here where the press was.
+        let waits: HTMLElement | undefined;
+        const press = installOnceFree<object>({
+          confirm: at_once => targetApi<{ in_use?: readonly PluginInUseBy[] }>("/install/confirm", { ...body, ...(at_once ? {} : { unless_in_use: true }) }),
+          wait: signal => targetApi("/install/wait", { preview_id }, signal),
+          stands: () => live() && sheet.isConnected,
+          waiting: by => { if (waits) waits.querySelector("p")!.textContent = inUseWords(by); else { waits = waitingBox(ctrl.page, by, press); footer.before(waits); waits.querySelector("button")?.focus({ preventScroll: true }); } },
         });
+        let done: object | null;
+        try { done = await press.done; } finally { waits?.remove(); }
         if (!live()) return;
+        if (!done) { ctrl.page.toast(readText("workbench.plugin-update.unchanged")); return; }
         await finishInstall(ctrl, shown, selected);
       }));
     }

@@ -60,18 +60,65 @@ function checkColumn(page: string, box: Edges, left: number, right: number) {
   assert.ok(box.overflow <= 1, `${page} overflows horizontally by ${box.overflow}`);
 }
 
+type Page = { evaluate<T>(expression: string): Promise<T> };
+
+/**
+ * Reads a plugin's frame and the page inside it as they are at one moment. They are two documents: when a side opens or the window
+ * changes, the frame stays where it was until its page is ready, then moves, and the page learns its new width a little later. Two
+ * reads on either side of that disagree by what the frame moved (240px for the directory). The document list case below checks every
+ * frame the page draws on the way. A frame that never fills its pane, or a page that never gets its width, fails here; where the page
+ * stands is still for the caller to check.
+ */
+async function readFrame<T>(b: Page, page: Page, id: string, read: string): Promise<{ parent: Edges; child: T }> {
+  const frame = `iframe[data-plugin-frame="${id}"]`;
+  const edges = () => b.evaluate<Edges & { fills: boolean }>(`(() => {
+    const node = [...document.querySelectorAll(${JSON.stringify(frame)})].find(el => el.checkVisibility() && el.getBoundingClientRect().width);
+    const box = ${measure(frame)}, pane = node.offsetParent.getBoundingClientRect();
+    return { ...box, fills: Math.abs(box.left - pane.left) < 1 && Math.abs(box.right - pane.right) < 1 };
+  })()`);
+  const deadline = Date.now() + 5_000;
+  let parent = await edges();
+  for (;;) {
+    const { inner, child } = await page.evaluate<{ inner: number; child: T }>(`({ inner: innerWidth, child: ${read} })`);
+    const now = await edges();
+    const still = now.left === parent.left && now.right === parent.right;
+    if (still && now.fills && Math.abs(now.right - now.left - inner) < 1) return { parent, child };
+    assert.ok(Date.now() < deadline, `the page is ${inner} wide in a frame at ${now.left}–${now.right}${now.fills ? "" : ", which does not fill its pane"}`);
+    parent = now;
+  }
+}
+
+const sides = (b: Page) => b.evaluate<{ directory: boolean; side: boolean }>(`({
+  directory: document.querySelector('[data-workspace]').dataset.directory === 'open',
+  side: document.body.dataset.sideOpen === 'true' })`);
+
+/** The workbench remembers what stands open, so a page whose check stopped halfway would fail the pages after it too. */
+async function closeSides(b: Browser) {
+  await b.setViewport(1800, 990);
+  await b.evaluate(settle);
+  const open = await sides(b);
+  if (open.directory) await b.click(directory);
+  if (open.side) await b.click(side);
+  await b.evaluate(settle);
+  assert.deepEqual(await sides(b), { directory: false, side: false });
+}
+
 async function checkSides(
-  b: { click(selector: string): Promise<void>; evaluate<T>(expression: string): Promise<T> },
+  b: Page & { click(selector: string): Promise<void> },
   check: () => Promise<void>,
 ) {
   const seen = new Set<string>();
+  let before = await sides(b);
   for (const control of [null, directory, side, directory, side]) {
     if (control) await b.click(control);
     await b.evaluate(settle);
-    seen.add(
-      await b.evaluate<string>(`[document.querySelector('[data-workspace]').dataset.directory,
-      document.body.dataset.sideOpen === 'true'].join("/")`),
-    );
+    const now = await sides(b);
+    assert.deepEqual(now, {
+      directory: before.directory !== (control === directory),
+      side: before.side !== (control === side),
+    }, `after pressing ${control ?? "nothing"}`);
+    before = now;
+    seen.add(JSON.stringify(now));
     await check();
   }
   assert.equal(seen.size, 4, "the page was checked with both sides closed, each open, and both open together");
@@ -88,6 +135,7 @@ async function moveDivider(b: Browser, selector: string, key: string) {
 async function widenSide(b: Browser) {
   const width = () => b.evaluate<number>("document.querySelector('[data-side-panel]').getBoundingClientRect().width");
   let current = await width();
+  assert.ok(current > 0, "the right panel must be open");
   while (current < 300) {
     await moveDivider(b, ".side-panel-divider", "ArrowLeft");
     const next = await width();
@@ -220,7 +268,8 @@ test("workbench columns in platform pages keep their axis with and without the d
     matters: ".mt-head",
     "work-item": ".mt-face",
   })) {
-    await t.test(id, async () => {
+    await t.test(id, async (sub) => {
+      sub.after(() => closeSides(b));
       if (id === "matters") {
         await show(b, "home");
         await b.click("[data-bar-menu=projects]");
@@ -315,7 +364,8 @@ test("workbench columns in the project chooser, a published reference and an eve
       }
     }
   });
-  await t.test("artifact version", async () => {
+  await t.test("artifact version", async (sub) => {
+    sub.after(() => closeSides(b));
     const prefix = "/projects/" + b.projectId;
     const { version_uuid } = await b.web.post<{ version_uuid: string }>(prefix + "/api/artifacts/import", {
       source: "file", filename: "brief.md", content: "Prepare the studio.",
@@ -329,7 +379,8 @@ test("workbench columns in the project chooser, a published reference and an eve
       checkColumn("version", await b.evaluate<Edges>(measure("[data-artifact-detail] .artifact-detail")), 420, 1380);
     });
   });
-  await t.test("published reference", async () => {
+  await t.test("published reference", async (sub) => {
+    sub.after(() => closeSides(b));
     const pages = builtinPluginUuid("pages");
     await enablePersonalPlugin(b.web, pages);
     const { document: guide } = await b.web.post<{ document: { id: string } }>(
@@ -349,7 +400,8 @@ test("workbench columns in the project chooser, a published reference and an eve
       checkColumn("reference", await b.evaluate<Edges>(measure(".publish-page__body > article")), 560, 1240);
     });
   });
-  await t.test("event page", async () => {
+  await t.test("event page", async (sub) => {
+    sub.after(() => closeSides(b));
     const store = openTodoStore(b.homeDirectory, undefined, b.projectId!);
     const title = "Check the sound";
     let id: string;
@@ -393,10 +445,11 @@ test("workbench columns in a split use each pane's own middle, including after r
   const frames = await Promise.all(ids.map((id) => pluginFrameBrowser(t, b, id)));
   for (const frame of frames) await frame.waitFor("document.querySelector('.plugin-stage-list')?.checkVisibility()");
   await checkSides(b, async () => {
-    for (const frame of frames) {
-      const width = await frame.evaluate<number>("innerWidth");
+    for (const [i, frame] of frames.entries()) {
+      const { parent, child } = await readFrame<Edges>(b, frame, ids[i]!, measure(".plugin-stage-list"));
+      const width = parent.right - parent.left;
       const inset = Math.max(12, (width - 680) / 2);
-      checkColumn("split", await frame.evaluate<Edges>(measure(".plugin-stage-list")), inset, width - inset);
+      checkColumn("split", child, inset, width - inset);
     }
   });
 });
@@ -496,11 +549,11 @@ test("a to-do's follow-up panel and the workbench tools use the margins before m
   await todo.click("[data-todo-nudge]");
   await todo.waitFor("document.querySelector('[data-todo-side]')?.checkVisibility()");
   await checkSides(b, async () => {
-    const stage = await b.evaluate<Edges>(measure("[data-plugin-stage]"));
-    const panel = await todo.evaluate<Edges>(measure("[data-todo-side]"));
-    const list = await todo.evaluate<Edges>(measure("[data-todo-rows]"));
+    const { parent, child: [panel, list] } = await readFrame<[Edges, Edges]>(
+      b, todo, id, `[${measure("[data-todo-side]")}, ${measure("[data-todo-rows]")}]`,
+    );
     // The list leaves 12px of padding and a 4px gap before the panel.
-    const right = Math.min(1240 - stage.left, panel.left - 16);
+    const right = Math.min(1240 - parent.left, panel.left - 16);
     checkColumn("waiting", list, right - 680, right);
   });
   await todo.click("[data-todo-side-close]");
@@ -520,9 +573,8 @@ test("Coding keeps the response on the input axis when the turn index appears", 
   }
   await frame.waitFor("document.querySelector('.mw-turn-index')?.checkVisibility()");
   await checkSides(page, async () => {
-    const stage = await page.evaluate<Edges>(measure("[data-plugin-stage]"));
-    const answer = await frame.evaluate<Edges>(measure(reply));
-    checkColumn("Coding reply", answer, 560 - stage.left, 1240 - stage.left);
+    const { parent, child } = await readFrame<Edges>(page, frame, builtinPluginUuid("coding"), measure(reply));
+    checkColumn("Coding reply", child, 560 - parent.left, 1240 - parent.left);
   });
 });
 
@@ -538,6 +590,7 @@ test("standalone empty pages keep their icon, words and action on the window axi
     ["artifacts", "", "[data-artifact-list-empty]", ""],
   ] as const) {
     await t.test(name, async (sub) => {
+      sub.after(() => closeSides(b));
       await b.setViewport(1513, 946);
       const id = name === "artifacts" ? name : builtinPluginUuid(name);
       await show(b, id);
@@ -555,15 +608,17 @@ test("standalone empty pages keep their icon, words and action on the window axi
       }
       const parts = [".mw-empty__mark", ":is(strong,h2)", "p", ...(action ? [action] : [])];
       const check = async (width: number) => {
-        const offset = frame ? (await b.evaluate<Edges>(measure(`iframe[data-plugin-frame="${id}"]`))).left : 0;
         // A full-width block can be centered while all its words still sit on the left.
-        const edges = await doc.evaluate<[number, number][]>(`${JSON.stringify(parts)}.map(selector => {
+        const read = `${JSON.stringify(parts)}.map(selector => {
           const node = document.querySelector('${empty}').querySelector(selector);
           const range = document.createRange();
           range.selectNodeContents(node);
           const rect = node.matches('strong,h2,p') ? range.getBoundingClientRect() : node.getBoundingClientRect();
           return [rect.left, rect.right];
-        })`);
+        })`;
+        const { offset, edges } = frame
+          ? await readFrame<[number, number][]>(b, frame, id, read).then(({ parent, child }) => ({ offset: parent.left, edges: child }))
+          : { offset: 0, edges: await b.evaluate<[number, number][]>(read) };
         for (const [i, [left, right]] of edges.entries()) {
           const center = offset + (left + right) / 2;
           assert.ok(right > left && Math.abs(center - width / 2) <= 1, `${name} ${parts[i]} at ${center} in ${width}`);
@@ -616,6 +671,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
   );
   for (const [name, id] of [...pages, ["studio", BUILDER_PLUGIN_ID] as const]) {
     await t.test(name, async (sub) => {
+      sub.after(() => closeSides(b));
       await show(b, id);
       const frame = await pluginFrameBrowser(sub, b, id);
       await frame.clientReady();
@@ -625,8 +681,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         `[...document.querySelectorAll(${JSON.stringify(selector)})].some(el => el.checkVisibility())`,
       );
       const bounds = async (target: string) => {
-        const parent = await b.evaluate<Edges>(measure(`iframe[data-plugin-frame="${id}"]`));
-        const child = await frame.evaluate<Edges>(measure(target));
+        const { parent, child } = await readFrame<Edges>(b, frame, id, measure(target));
         return { parent, box: { ...child, left: parent.left + child.left, right: parent.left + child.right } };
       };
       await checkSides(b, async () => {

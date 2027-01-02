@@ -231,13 +231,14 @@ export function installLoad(page: LingguangPage): void {
       return false;
     };
     const listed = () => s.records.some(item => item.id === id);
+    let unlisted: unknown;
     const shown = Promise.resolve().then(async () => {
       if (!current()) return false;
       if (!listed()) {
         await (s.loadingFor ?? page.loadList().catch(error => {
           if (current() && s.wantedByLink !== "quiet") page.listFailed(error);
           throw error;
-        }));
+        })).catch((error: unknown) => { unlisted = error; throw error; });
         if (!current()) return false;
         if (!listed()) return missing();
       }
@@ -254,7 +255,8 @@ export function installLoad(page: LingguangPage): void {
     }).catch((error: Failure) => {
       if (!current() || isAbort(error)) return false;
       if (error.status === 403 || error.status === 404) unreadable();
-      if (s.wantedByLink !== "quiet") page.showFailure(error);
+      // The list says it where it is, when it is on the page.
+      if (s.wantedByLink !== "quiet" && !(error === unlisted && el.rowsEl.checkVisibility())) page.showFailure(error);
       return false;
     }).finally(() => {
       if (opening?.shown !== shown) return;

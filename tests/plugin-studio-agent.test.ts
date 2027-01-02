@@ -79,6 +79,14 @@ test("114-1 every chapter a member works by is a Skill the platform ships, and n
   }
 });
 
+test("114-4 every action of the Studio's that a role's instructions name is one that role may use", () => {
+  const named = (...ids: string[]) => ids.flatMap(id => PLUGIN_STUDIO_PROMPTS.find(({ prompt_id }) => prompt_id === id)!.body.match(/plugin_builder\.[a-z_]+(?:\.[a-z_]+)*/gu) ?? []);
+  const shared = named("plugin-studio-standards", "plugin-studio-base");
+  // QA changes nothing, and so makes no build: that line of what all are told is for the others.
+  for (const { prompt_id, actions } of [{ prompt_id: "plugin-builder", actions: STUDIO_LEAD.actions }, ...STUDIO_MEMBERS]) assert.deepEqual([...shared.filter(action => prompt_id !== "plugin-studio-qa" || action !== "plugin_builder.build"), ...named(prompt_id)].filter(action => !actions.includes(action)), [], prompt_id);
+  assert.ok(named("plugin-builder").includes("plugin_builder.removals.ask"));
+});
+
 test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
   try {

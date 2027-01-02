@@ -3057,6 +3057,8 @@
     "workbench.catalog-onboarding.title": "引导组件",
     "workbench.catalog-onboarding.hint": "引导页专属组件：助理引导语、行内可编辑项、逐项进度清单与工作台缩略预览。",
     "workbench.catalog-onboarding.spoken": "助理引导语与选项组",
+    "workbench.catalog-onboarding.faces": "助理的样子：八种形状，大小两档",
+    "workbench.catalog-onboarding.look": "挑样子：形状、图片、颜色",
     "workbench.catalog-onboarding.plan": "语句中的行内可编辑项",
     "workbench.catalog-onboarding.ticks": "进度清单：已完成、进行中、待开始、失败",
     "workbench.catalog-onboarding.mini": "工作台缩略预览：按完成进度逐步点亮",

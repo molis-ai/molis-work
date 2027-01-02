@@ -103,7 +103,7 @@ test("an erase finished later stays the Assistant's own, and leaves the copy as 
   assert.deepEqual(await service.resumeUnfinished(person()), { finished: 1, waiting: 0, failures: [] });
   assert.deepEqual([await f.left(), await f.waiting()], [["Deploys wait for the tests"], []]);
   const erased = (await service.changes(person(), { spaces: ["project-a"] })).find(change => change.memory_id === copy.memory_id && change.by === "assistant")!;
-  assert.deepEqual([erased.kind, erased.text, erased.work], ["edited", "Deploys wait for the ••••", work]);
+  assert.deepEqual([erased.kind, erased.text, erased.work], ["edited", "Deploys wait for the ••••", { work_id: work.work_id }]);
   assert.deepEqual(await f.storedBodies(memory.memory_id), []);
 });
 

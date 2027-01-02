@@ -1,0 +1,221 @@
+{
+  "sampleSha256": "c7bd03c0e54397e5b655255f4c22a946ce3b1de0be67f8b60b82f7a2ca05d34e",
+  "samples": [
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 33,
+      "output": 74,
+      "hit": 0,
+      "v4Input": 33,
+      "v4Output": 74
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 33,
+      "output": 106,
+      "hit": 0,
+      "v4Input": 33,
+      "v4Output": 106
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 30,
+      "output": 149,
+      "hit": 0,
+      "v4Input": 30,
+      "v4Output": 149
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 30,
+      "output": 146,
+      "hit": 0,
+      "v4Input": 30,
+      "v4Output": 146
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 37,
+      "output": 384,
+      "hit": 0,
+      "v4Input": 37,
+      "v4Output": 384
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 37,
+      "output": 244,
+      "hit": 0,
+      "v4Input": 37,
+      "v4Output": 244
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 33,
+      "output": 251,
+      "hit": 0,
+      "v4Input": 33,
+      "v4Output": 251
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 33,
+      "output": 345,
+      "hit": 0,
+      "v4Input": 33,
+      "v4Output": 345
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 25,
+      "output": 253,
+      "hit": 0,
+      "v4Input": 25,
+      "v4Output": 253
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 25,
+      "output": 253,
+      "hit": 0,
+      "v4Input": 25,
+      "v4Output": 253
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 40,
+      "output": 271,
+      "hit": 0,
+      "v4Input": 40,
+      "v4Output": 271
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 40,
+      "output": 347,
+      "hit": 0,
+      "v4Input": 40,
+      "v4Output": 347
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 36,
+      "output": 349,
+      "hit": 0,
+      "v4Input": 36,
+      "v4Output": 349
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 36,
+      "output": 272,
+      "hit": 0,
+      "v4Input": 36,
+      "v4Output": 272
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 36,
+      "output": 271,
+      "hit": 0,
+      "v4Input": 36,
+      "v4Output": 271
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 36,
+      "output": 360,
+      "hit": 0,
+      "v4Input": 36,
+      "v4Output": 360
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": true,
+      "prompt": 49,
+      "output": 135,
+      "hit": 0,
+      "v4Input": 23,
+      "v4Output": 134
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": true,
+      "prompt": 102,
+      "output": 299,
+      "hit": 0,
+      "v4Input": 23,
+      "v4Output": 298
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 22,
+      "output": 64,
+      "hit": 0,
+      "v4Input": 22,
+      "v4Output": 64
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 22,
+      "output": 64,
+      "hit": 0,
+      "v4Input": 22,
+      "v4Output": 64
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 22,
+      "output": 128,
+      "hit": 0,
+      "v4Input": 22,
+      "v4Output": 128
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 22,
+      "output": 128,
+      "hit": 0,
+      "v4Input": 22,
+      "v4Output": 128
+    },
+    {
+      "model": "molis/deepseek-flash",
+      "thinking": false,
+      "prompt": 22,
+      "output": 256,
+      "hit": 0,
+      "v4Input": 22,
+      "v4Output": 256
+    },
+    {
+      "model": "molis/deepseek-v4-pro",
+      "thinking": false,
+      "prompt": 22,
+      "output": 256,
+      "hit": 0,
+      "v4Input": 22,
+      "v4Output": 256
+    }
+  ]
+}

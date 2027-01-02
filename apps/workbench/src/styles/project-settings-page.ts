@@ -70,7 +70,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   .project-scene-link svg { width: 14px; height: 14px; color: var(--muted); }
   .project-missing-plugin .mw-setting-row__copy > strong { overflow-wrap: anywhere; }
   :is(.project-preferences-page, .settings-stage) {
-    & :is(input:not([type=checkbox]):not([type=radio]):not(.mw-input):not([data-settings-nav-filter]), select:not(.mw-select), textarea:not(.mw-textarea)) { max-width: 100%; min-height: var(--control-h, 32px); padding: 6px 10px; border: 1px solid var(--control-input, var(--line-strong)); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
+    & :is(input:not([type=checkbox]):not([type=radio]):not(.mw-input):not([data-settings-nav-filter]):where(:not([data-mw-plain-input])), select:not(.mw-select), textarea:not(.mw-textarea)) { max-width: 100%; min-height: var(--control-h, 32px); padding: 6px 10px; border: 1px solid var(--control-input, var(--line-strong)); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
     & select:not(.mw-select) { padding-right: 32px; }
     & textarea { width: 100%; resize: vertical; line-height: 1.65; }
     & button:not(.mw-btn) { font-size: 12px; font-weight: 400; }

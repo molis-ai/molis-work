@@ -6,6 +6,7 @@ import { frameEnvironment, frameLanguage } from "./appearance.js";
 import { installFrameFailures } from "./child.js";
 import { framePage, frameRequests, pageDrafts } from "./frame-io.js";
 import { sanitizeFrameToastOptions } from "./parent-shell.js";
+import { SANDBOX_ENDED } from "./sandbox-ended.js";
 import { SKETCH_REQUEST } from "./sketch.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { pageRefreshTransport, readFrameData, replyPageData } from "./view.js";
@@ -123,6 +124,20 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
     };
     frame.contentWindow!.postMessage({ type: "studio-sandbox-init", challenge: page.challenge, config: { ...config, initial } satisfies FrameConfig }, "*", [port2]);
   };
+
+  // On a copy of the person's data, which goes once no page has looked at it for a while: this one says that it does, whether or not the draft's own
+  // wants to hear of changes. A stream that breaks is asked for again at once, and where there is none any more, the workbench is told.
+  if (new URLSearchParams(location.search).get("i")?.startsWith("copy-")) {
+    let stream: EventSource;
+    const follow = () => {
+      let opened = false;
+      stream = new EventSource(page.events);
+      stream.addEventListener("open", () => { opened = true; });
+      stream.addEventListener("error", () => { stream.close(); if (!scope.alive) return; if (opened) follow(); else window.parent.postMessage({ type: SANDBOX_ENDED }, location.origin); });
+    };
+    follow();
+    scope.own(() => stream.close());
+  }
 
   // The workbench around this page asks what the draft's page looks like: the frame that has it answers.
   scope.listen(window, "message", incoming => {

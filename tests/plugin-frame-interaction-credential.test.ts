@@ -871,7 +871,7 @@ test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, 
   install("t", { text: (key: string, args?: Record<string, unknown>) => args ? `${key}:${Object.values(args).join("|")}` : key });
   install("say", { text: (ref: { literal?: string; key?: string }) => ref.literal ?? ref.key });
   install("format", { number: String, list: (items: readonly string[]) => items.join(", ") });
-  install("document", { body: { dataset: {} } });
+  install("document", { body: { dataset: {} }, querySelector: () => null });
   try {
     const page = "../apps/workbench/src/browser/onboarding/";
     const [{ askView }, { materialsView }, { modelView, talkView }, { planView }, { createSelection }, { Choices, Page, Progress, Selection }] = await Promise.all([

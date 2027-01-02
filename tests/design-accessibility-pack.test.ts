@@ -107,7 +107,8 @@ test("08-10 BL-165 the signed pack carries only its own matching Chinese, Englis
         assert.equal(text, source.value.messages[key], key);
         // Method metadata is English. Translated names come from the pack, never the machine id.
         if (names.has(key)) assert.notEqual(text, names.get(key), key);
-        else if (locale === (key.includes(".directory.") ? "zh" : "en")) assert.equal(text, expected.get(key), key);
+        // The name the person gave the Assistant goes in the slot; the Manifest's own line has the ordinary word.
+        else if (locale === (key.includes(".directory.") ? "zh" : "en")) assert.equal(text.replaceAll("{assistant}", "助理"), expected.get(key), key);
         if (locale === "en") assert.doesNotMatch(text, /\p{Script=Han}/u, key);
       }
     }

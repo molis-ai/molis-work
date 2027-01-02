@@ -24,6 +24,10 @@ const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", name: "Co
   keeps: "Habits from talking to the Assistant and asking it for things.", keeps_text: { key: "workbench.memory-cards.conversation-keeps" },
   open_when: "When working with the person on anything that is not a plugin's own work.", open_when_text: { key: "workbench.memory-cards.conversation-open" },
   cards: [
+    // What the person says of themselves (117-6). What the Assistant calls them is a setting of its own, not a memory.
+    { card_id: "about-you", name: "About you", name_text: { key: "workbench.memory-cards.about-you" },
+      keeps: "Who they are, what they do, and the people and terms they often mention.", keeps_text: { key: "workbench.memory-cards.about-you-keeps" },
+      open_when: "Before doing anything for them.", open_when_text: { key: "workbench.memory-cards.about-you-open" } },
     { card_id: "notices", name: "Writing notices", name_text: { key: "workbench.memory-cards.notices" },
       keeps: "How notices, emails and posters for others should read. One-off requests don't count.", keeps_text: { key: "workbench.memory-cards.notices-keeps" },
       open_when: "Before writing something people outside will read.", open_when_text: { key: "workbench.memory-cards.notices-open" } },
@@ -37,8 +41,10 @@ const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", name: "Co
       keeps: "How they travel, the routes they take, and habits about time.", keeps_text: { key: "workbench.memory-cards.getting-around-keeps" },
       open_when: "When arranging a route, a trip or a day.", open_when_text: { key: "workbench.memory-cards.getting-around-open" } },
   ] }] } satisfies PluginMemoryDeclaration;
+/** The card for what the person says of themselves, by its whole id. */
+export const ABOUT_YOU_CARD = `${ASSISTANT_PLUGIN_ID}/conversation/about-you`;
 /** Those of them that start out always given (`MemoryCard.always`): they hold whatever the person is working on. Only how they start; the person switches it on any card. */
-const START_ALWAYS: ReadonlySet<string> = new Set(["working"]);
+const START_ALWAYS: ReadonlySet<string> = new Set(["about-you", "working"]);
 
 type Words = { name: string; name_text?: TextRef; keeps: string; keeps_text?: TextRef; open_when: string; open_when_text?: TextRef; suggested_scope?: "everywhere" };
 const guide = (words: Words, say: (original: string, ref: TextRef | undefined) => string): BroughtGuide => ({ suggests_everywhere: words.suggested_scope === "everywhere",

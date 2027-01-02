@@ -210,9 +210,9 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
   }
   if (parts.length === 1 && parts[0] === "tidied") {
-    const [{ changes }, { pairs }] = await Promise.all([call(memoryActions.changes, { limit: 30 }) as Promise<Pick<MemoryTidied, "changes">>, call(memoryActions.pairs, {}) as Promise<Pick<MemoryTidied, "pairs">>]);
+    const [{ changes }, { pairs }] = await Promise.all([call(memoryActions.changes, { limit: 30, not_mine: true }) as Promise<Pick<MemoryTidied, "changes">>, call(memoryActions.pairs, {}) as Promise<Pick<MemoryTidied, "pairs">>]);
     const { service } = hostOf()!, { failed, ...asked } = service.askedLast(LOCAL_PERSON) ?? {} as Partial<MemoryNightCalls>, why = failed && resolveActionErrorText(new ActionError(failed.code, "The model gave no answer", { text_key: failed.text_key ?? "common.error.unavailable" }));
-    return { status: 200, body: { changes: changes.filter(one => one.by !== "person"), pairs, last_upkeep: service.lastUpkeep(LOCAL_PERSON), asked: asked.night === undefined || asked.calls === undefined ? null : { ...asked, night: asked.night, calls: asked.calls, ...(why ? { failed: why } : {}) } } satisfies MemoryTidied };
+    return { status: 200, body: { changes, pairs, last_upkeep: service.lastUpkeep(LOCAL_PERSON), asked: asked.night === undefined || asked.calls === undefined ? null : { ...asked, night: asked.night, calls: asked.calls, ...(why ? { failed: why } : {}) } } satisfies MemoryTidied };
   }
   // 「设置 › 记忆」: the switches of this scope, who may use memories and what of them each opens, and what a stop left half done. One
   // stopped before it was decided forgot nothing: those memories are all still there, and the person asks again if they want to.

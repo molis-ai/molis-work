@@ -183,7 +183,7 @@ const packOwner = (pack: UiLocalePack): TextOwner | null => pack.owner === WORKB
  * A document answers only from the packs the Host projected into this realm, in the one language it was opened in. `select` adds packs that
  * arrive later (a settings panel or a home's word grants); switching language reloads the document instead.
  */
-export function installLanguageText(locale: string, initialPacks: readonly UiLocalePack[], intlLocale?: (tag: string) => string | undefined) {
+export function installLanguageText(locale: string, initialPacks: readonly UiLocalePack[], intlLocale?: (tag: string) => string | undefined, assistant?: () => string | undefined) {
   let packs = initialPacks;
   let prefixes: ReadonlyMap<string, string> = new Map<string, string>();
   const select = (projection: readonly UiLocalePack[]) => {
@@ -201,6 +201,7 @@ export function installLanguageText(locale: string, initialPacks: readonly UiLoc
       return words && Object.hasOwn(words, key) ? words[key]! : null;
     },
     defaultLocale: owner => packs.find(pack => pack.owner === owner)?.locale ?? null,
+    assistantName: () => assistant?.() ?? "",
   });
   Object.assign(globalThis, { t: uiText, say, format, listArg, numberArg });
   return { select };

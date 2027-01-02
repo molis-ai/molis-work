@@ -376,6 +376,7 @@ function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTok
   const details = typeof record.details === "object" && record.details !== null ? record.details as Record<string, unknown> : {};
   const status = typeof record.status === "number" ? record.status : undefined;
   const gateway = typeof record.gateway === "object" && record.gateway !== null ? record.gateway as Record<string, unknown> : {};
+  if (gateway.code === "UPSTREAM_CHARGED") return interruptedAfterSpendError(error);
   const text = [
     typeof record.message === "string" ? record.message : "",
     typeof record.code === "string" ? record.code : "",
@@ -624,7 +625,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       let completed: PrologueTextResult;
       try { completed = await infer(initial); }
       catch (error) {
-        if (answered || readStarted || !modelContextOverflow(error)) throw error;
+        if (managedLease || answered || readStarted || !modelContextOverflow(error)) throw error;
         // A provider may have a smaller window than it advertised. Retry once only if delivery changes.
         await checkAuthority();
         // The provider only reports that the assembled request is too large.

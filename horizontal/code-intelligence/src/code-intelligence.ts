@@ -10,7 +10,7 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentWriteCheckError, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -50,6 +50,8 @@ export interface SymbolCall {
 
 /** What the server finds in one file as it is on disk, without the errors it had before this round changed any. */
 export interface LandedFile { readonly path: string; readonly diagnostics: AgentWriteChecks["diagnostics"] }
+/** By file, the errors the work before this round brought about and left standing. */
+export type LeftErrors = ReadonlyMap<string, readonly AgentWriteCheckError[]>;
 
 export interface CodeIntelligence {
   /** The `coding.symbol-index` executor; the official coding pack's `coding.find-symbol` calls it. */
@@ -60,7 +62,7 @@ export interface CodeIntelligence {
    * The files this round has written, looked at together once they are on disk: while they were being written, one could not know of the others
    * (115-7). Undefined: another write began meanwhile, so this says nothing any more.
    */
-  checkLanded(): Promise<readonly LandedFile[] | undefined>;
+  checkLanded(left?: LeftErrors): Promise<readonly LandedFile[] | undefined>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
   readiness(): ReturnType<typeof codeIntelligenceReadiness>;
   close(): Promise<void>;
@@ -500,7 +502,7 @@ export function createCodeIntelligence(input: {
   };
 
   /** One look at the files this round has written, all of them held meanwhile. */
-  const lookAtWritten = (signal: AbortSignal): Promise<readonly LandedFile[]> => {
+  const lookAtWritten = (signal: AbortSignal, before?: LeftErrors): Promise<readonly LandedFile[]> => {
     // A server is not handed more than a round may hold open.
     const all = [...written.values()], known = all.slice(-MAX_OPEN_DOCUMENTS), left = all.slice(0, -MAX_OPEN_DOCUMENTS);
     return withDocuments(known.map(one => one.absolute), async () => {
@@ -512,7 +514,7 @@ export function createCodeIntelligence(input: {
         const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
         // By the same program as it runs now: the next write may have started it again. A look starts none.
         const client = clients.get(one.server.key), server = client?.alive ? { ...one.server, client, capabilities: abilities.get(client) ?? {} } : undefined;
-        return { one, landed: { ...one, text: text === undefined || text.length > MAX_TEXT_CHARS ? undefined : text, server } as LandedText };
+        return { one, landed: { ...one, text: text === undefined || text.length > MAX_TEXT_CHARS ? undefined : text, server, left: before?.get(one.path) } as LandedText };
       }));
       signal.throwIfAborted();
       try {
@@ -542,7 +544,7 @@ export function createCodeIntelligence(input: {
       if (at) written.set(absolute, { absolute, path: path.posix.normalize(requested), server: at, before: first ? first.before : before, ...(first?.had ? { had: first.had } : {}), ...(first?.missed ? { missed: true } : {}) });
       return checked;
     },
-    async checkLanded() {
+    async checkLanded(left) {
       landing?.abort();
       const from = writes, turn = ++looks, over = () => lifetime.signal.aborted || writes !== from || looks !== turn;
       for (;;) {
@@ -550,7 +552,7 @@ export function createCodeIntelligence(input: {
         for (const until = performance.now() + LOOKUP_WAIT_MS; lookups.size && !over() && performance.now() < until;) await Promise.race([Promise.allSettled(lookups), new Promise(resolve => setTimeout(resolve, LOOKUP_WAIT_MS).unref())]);
         if (lookups.size || over()) return undefined;
         const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
-        const current = lookAtWritten(signal);
+        const current = lookAtWritten(signal, left);
         landed = current.catch(() => undefined);
         try { return await current; }
         catch (error) { if (!signal.aborted) throw error; if (over()) return undefined; }

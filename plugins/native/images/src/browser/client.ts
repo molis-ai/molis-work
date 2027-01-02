@@ -83,9 +83,13 @@ async function deleteJob(page: ImagesPage, target: HTMLButtonElement, id: string
     await page.request("DELETE", `/jobs/${encodeURIComponent(id)}`);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.listSeq++;
-    s.jobs = s.jobs.filter((item) => item.id !== id);
-    if (s.jobId === id) back(page);
+    const index = s.jobs.findIndex(item => item.id === id);
+    if (index >= 0) {
+      s.jobs.splice(index, 1);
+      if (s.openerJobId === id) s.openerJobId = (s.jobs[index] ?? s.jobs[index - 1])?.id;
+    }
     paintList(page);
+    if (s.jobId === id) back(page);
     page.saveDraft();
     await loadJobs(page);
   });

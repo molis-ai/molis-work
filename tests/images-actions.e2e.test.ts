@@ -222,6 +222,14 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await waitFor("document.querySelector('[data-images-prompt]')?.checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "New draft");
   assert.equal(await visibleSettings(), 1);
+  if (compare) {
+    await click("[data-images-back]");
+    await click("[data-images-job]");
+    await click("#images-workspace-more-button");
+    await click("[data-images-delete-job]");
+    await click("dialog[data-page-dialog=confirm] button[type=submit]");
+    await waitFor("!document.querySelector('[data-images-job]') && document.hasFocus() && document.activeElement.matches('[data-images-new]')");
+  }
   assert.equal(calls, 1);
 });
 

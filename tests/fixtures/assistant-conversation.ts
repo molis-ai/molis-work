@@ -10,6 +10,7 @@ import { openWaits } from "@molis-ai/molis-work-contracts/services/agent-collabo
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
 import { setProjectDefaultFolder } from "./project-directories-http.js";
 import { recordingTextModel, type ModelWire } from "./recording-text-model.js";
+import { closeInOrder, type CleanupStep } from "./ordered-cleanup.js";
 import { openTestHome } from "./test-home.js";
 
 export type Call = { name: string; input: object };
@@ -39,9 +40,12 @@ export async function until<T>(what: string, read: () => T | Promise<T>, stands:
  */
 export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [], own_location = false }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[]; /** The project works in its own default location and not in `work`. */ own_location?: boolean } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
-  t.after(() => rm(home, { recursive: true, force: true }));
+  // node:test runs after hooks in registration order. Close every Host before its model and temporary Home.
+  const steps: CleanupStep[] = [["Home", () => rm(home, { recursive: true, force: true })]];
+  const scope = (name: string) => ({ after(release: () => unknown) { steps.unshift([name, release]); } });
+  t.after(() => closeInOrder("Assistant conversation", steps));
   const seen: string[] = [];
-  await recordingTextModel(t, home, async (body: ModelWire) => {
+  await recordingTextModel(scope("model"), home, async (body: ModelWire) => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
     const said = JSON.stringify(body.messages);
     if (judge && said.includes("waits_for") && (body.tools as unknown[]).length < 4) return cogniaScriptedResponse({ name: (body.tools as { name: string }[])[0]!.name, input: judge(said) });
@@ -55,7 +59,7 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
   });
   await mkdir(folder);
   const opened = async () => {
-    const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined } }), { agentHost, ready } = ensureSystemAgentService(f.host, home);
+    const f = await openTestHome(scope("Host"), { homeDirectory: home, host: { completeText: undefined } }), { agentHost, ready } = ensureSystemAgentService(f.host, home);
     await ready;
     return { f, agentHost };
   };

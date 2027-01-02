@@ -317,6 +317,17 @@ test("what the person's check said of a sub-task's change is there for the page 
   assert.deepEqual((await round.helper())!.checks?.runs.map(one => [one.display_name, one.state, one.exit_code]), [["Types", "failed", 1]]);
 });
 
+/** The person asks the sub-task something once it is over, and it has answered. */
+async function ask(round: Awaited<ReturnType<typeof handedOut>>) {
+  const { subagent_id, child_run } = (await round.helper())!, text = "What did you change?";
+  await round.adapter.subagents!.command!(round.ref, subagent_id, { kind: "continue", child_run: child_run!, text, request_id: "again" }, { actor_id: "user", by_person: true, original_text: text, execution: {} } as never);
+  for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 20))) {
+    const now = (await round.helper())!;
+    if (now.child_run!.run_id !== child_run!.run_id && now.state === "completed") return;
+    assert.ok(Date.now() < until, now.state);
+  }
+}
+
 test("the attempts of a sub-task are told apart: a check stands at the step it followed, and a file goes by its path", () => {
   const item = (call_id: string, name: string, kind: "file-change" | "file-read" | "command", target: string, more: object = {}) => ({ call_id, name, activity_kind: kind, target, state: "completed", ...more }) as TrailActivity;
   const check = (state: "failed" | "passed", call_id: string) => ({ run_id: `${state}-${call_id}`, check_id: "types", display_name: "Types", when: "after-changes", origin: "own", pace: "batch", files: ["a.ts"], state, call_id, at: "" }) as AgentCheckRun;
@@ -330,15 +341,19 @@ test("the attempts of a sub-task are told apart: a check stands at the step it f
 test("a sub-task that is asked something once it was over still has what it left before to answer for", LIMIT, async t => {
   const round = await handedOut(t, { step: [note("a.txt"), { name: "read", input: { path: "a.txt" } }, { name: "run-command", input: { executable: "false", argv: [] } }], checks: [{ display_name: "Types", when: "after-changes", command: "exit 1" }] });
   const left = async () => { const view = await over(round), { failed, helped, own } = roundChecks(view, [{ session_id: (await round.helper())!.child_run!.session_id, run: childWork((await round.helper())!) }]); return { failed, helped: helped.map(one => [one.command, one.end, one.failed_before]), own: own.map(one => [one.name, one.state]) }; };
-  const first = await left(), { subagent_id, child_run } = (await round.helper())!;
+  const first = await left();
   assert.deepEqual(first, { failed: [], helped: [["false", 1, false]], own: [["Types", "failed"]] });
-  await round.adapter.subagents!.command!(round.ref, subagent_id, { kind: "continue", child_run: child_run!, text: "What did you change?", request_id: "again" }, { actor_id: "user", by_person: true, original_text: "What did you change?", execution: {} } as never);
-  for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 20))) {
-    const now = (await round.helper())!;
-    if (now.child_run!.run_id !== child_run!.run_id && now.state === "completed") break;
-    assert.ok(Date.now() < until, now.state);
-  }
+  await ask(round);
   assert.deepEqual([(await round.helper())!.activity?.some(item => item.activity_kind === "command"), await left()], [false, first]);
+});
+
+test("nor is what it had put right before said to have failed again", LIMIT, async t => {
+  // The check of its first reply stands at the last call of that one, which changed nothing itself.
+  const round = await handedOut(t, { step: [[note("a.txt"), { name: "read", input: { path: "a.txt" } }], note("b.txt")], checks: [{ display_name: "Types", when: "after-changes", command: "test -e b.txt" }] });
+  const judged = async () => { const view = await over(round), child = (await round.helper())!, { own, clear } = roundChecks(view, [{ session_id: child.child_run!.session_id, run: childWork(child) }]); return [childWork(child).checks?.runs.map(one => one.state), own.map(one => one.state), clear]; };
+  assert.deepEqual(await judged(), [["failed", "passed"], ["passed"], true]);
+  await ask(round);
+  assert.deepEqual(await judged(), [["failed", "passed"], ["passed"], true]);
 });
 
 /** Stops the sub-task once `held` is there, by the person's hand or the Host's. */

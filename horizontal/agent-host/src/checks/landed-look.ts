@@ -66,13 +66,14 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
   let before: Promise<LeftStanding> | undefined, going: Promise<void> | undefined, replies = 0, seen = 0, shown = false, over = false, call: string | undefined, tells = 0;
   /** By file, the errors of this piece of work as the last look at it found them; and the files this round has settled. */
   let standing: Map<string, Standing> | undefined;
-  const told = new Set<string>(), settled = new Set<string>();
+  /** `telling`: told of, or about to be; `told`: what it really was told of, for the round after this one. */
+  const told = new Set<string>(), telling = new Set<string>(), settled = new Set<string>();
   const start = () => {
     const look = deps.lookOf(session);
     if (!look || over) return;
     const at = new Date().toISOString(), from = Date.now(), of = replies;
     const mine: Promise<void> = going = (before ??= deps.left()).then(was => {
-      if (!standing) { standing = new Map(was.piece); for (const mark of was.told) told.add(mark); }
+      if (!standing) { standing = new Map(was.piece); for (const mark of was.told) { told.add(mark); telling.add(mark); } }
       // What the piece left before is looked at with what is changed now: that may have mended it, and nothing else would say so.
       return look(was.all, [...standing.keys()]);
     }).then(async found => {
@@ -96,7 +97,8 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
       if (!shown && !mended && !(looked.length && errors.length)) return;
       shown = true;
       // What is new is told whatever older ones the record has room for, that of the file written last before the rest.
-      const fresh = listed([...known].reverse().flat().filter(one => !told.has(markOf(one)))), unsaid = count - new Set([...errors, ...fresh]).size;
+      const fresh = listed([...known].reverse().flat().filter(one => !telling.has(markOf(one)))), unsaid = count - new Set([...errors, ...fresh]).size;
+      for (const one of fresh) telling.add(markOf(one));
       const keep = () => deps.keep({ files: [...settled], told: [...told], standing: Object.fromEntries([...held].map(([path, { tally, first }]) => { const said = errors.filter(one => one.path === path).map(({ path: _path, ...one }) => one); return [path, { tally, first: said.length ? said : first.slice(0, 1) }]; })) });
       await keep();
       const language_server = [...new Set(looked.map(({ diagnostics }) => (diagnostics as { readonly source: string }).source))].join(", ") || LANGUAGE_SERVER_CHECK;
@@ -108,7 +110,7 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
       if (!fresh.length || over) return;
       tells += 1;
       await deps.tell({ language_server, errors: fresh, ...(unsaid ? { more: unsaid } : {}) });
-      // Only what it was really told is not told again.
+      // A round that ended before it was told leaves it to the next one.
       for (const one of fresh) told.add(markOf(one));
       await keep();
     }).catch(() => undefined);

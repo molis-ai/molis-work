@@ -210,6 +210,16 @@ test("a look that a write cut short is made before the round may end, and one of
   assert.equal(told.length, 1);
 });
 
+test("an error is told once though another look ends while it is being told, and is the next round's to tell where this one ended before it was", async () => {
+  const told: unknown[] = [], kept: (readonly string[])[] = [], sending = Promise.withResolvers<void>(), sent = Promise.withResolvers<void>();
+  const look = createLandedLook({ ...alone, keep: async now => { kept.push(now.told); }, lookOf: () => async () => [at("a.go", [1, "x"])], record: async () => {}, tell: async facts => { told.push(facts); sending.resolve(); await sent.promise; } }, "s");
+  look.landed("one"); look.look(); await sending.promise;
+  look.landed("two"); look.look(); await look.settled();
+  assert.deepEqual([told.length, kept.map(one => one.length)], [1, [0, 0]], "nobody has it yet");
+  sent.resolve(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([told.length, kept.at(-1)?.length], [1, 1]);
+});
+
 test("what a reply changed while the one before was being looked at is looked at too, once nothing of it changes files any more", async () => {
   const first = Promise.withResolvers<[]>(), runs: AgentCheckRun[] = [];
   let looks = 0;
@@ -232,8 +242,8 @@ function conversation(t: TestContext, entries: readonly object[] = SERVERS) {
   const root = mkdtempSync(join(tmpdir(), "molis-piece-")), record: NonNullable<Parameters<typeof leftStanding>[0][number]>[] = [];
   mkdirSync(join(root, "src"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  /** `goes_on`: the platform went on by itself. `meanwhile`: what a command did before the look. */
-  return async (files: Record<string, string>, { goes_on = false, meanwhile = (_root: string) => {} } = {}) => {
+  /** `goes_on`: the platform went on by itself. `meanwhile`: what a command did before the look. `looks`: how many replies it has. */
+  return async (files: Record<string, string>, { goes_on = false, meanwhile = (_root: string) => {}, looks = 1 } = {}) => {
     const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: name => name, servers: languageServersFrom({ servers: entries }), rootPath: root });
     const run_id = `r${record.length}`, runs: AgentCheckRun[] = [], told: string[] = [], round: { -readonly [Key in keyof typeof record[number]]: typeof record[number][Key] } = { run_id, ...(goes_on ? { by_itself: true } : {}), frozen: { directory: { canonical_path: root } } };
     record.push(round);
@@ -243,8 +253,9 @@ function conversation(t: TestContext, entries: readonly object[] = SERVERS) {
       writeFileSync(join(root, path), text);
     }
     meanwhile(root);
-    look.landed("call"); look.look();
-    const held = await look.settled(), last = runs.at(-1);
+    let held = false;
+    for (let reply = 0; reply < looks; reply++) { look.landed("call"); look.look(); held = await look.settled() || held; }
+    const last = runs.at(-1);
     await intelligence.close();
     return { told, held, said: last && [last.state, last.errors?.count ?? 0, last.errors?.first.path] };
   };
@@ -278,7 +289,7 @@ test("a file that is there and cannot be looked at is as it was left; one that i
   if (process.getuid?.()) assert.deepEqual(await hidden({ "src/c.go": "fine too\n" }, { goes_on: true, meanwhile: root => { writeFileSync(join(root, "src/a.go"), "BAD\n"); chmodSync(join(root, "src/a.go"), 0); } }), left);
   const linked = conversation(t);
   await linked({ "src/a.go": "BAD\n" }, { meanwhile: root => symlinkSync(join(root, "src"), join(root, "also")) });
-  assert.deepEqual((await linked({ "also/a.go": "BAD\nmore\n" }, { goes_on: true })).said, ["failed", 1, "also/a.go"]);
+  assert.deepEqual((await linked({ "also/a.go": "BAD\nmore\n" }, { goes_on: true, looks: 2 })).said, ["failed", 1, "also/a.go"], "at every look of the round");
 });
 
 test("more errors than are told of are all still the work's own in the next round: mended but for a few, those are left", { timeout: 240_000 }, async t => {

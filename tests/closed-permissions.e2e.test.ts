@@ -45,11 +45,11 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   const all = "[data-open-all-permissions]";
   const press = async (control: string, failed = false) => {
     const selector = `${NOTICE} ${control}`, before = await writes();
-    // Wait for a full steady window on the same notice without pressing. A gap between observations starts it again.
+    // Wait for a full steady window on the same notice without pressing, with nothing over any of it, such as the toast of what was just undone. A gap between observations starts it again.
     await browser.evaluate("window.permissionReady = undefined");
     await browser.waitFor(`(() => {
       const button = document.querySelector('${selector}:enabled'), now = performance.now();
-      if (!button?.checkVisibility()) { window.permissionReady = undefined; return false; }
+      if (!button?.checkVisibility() || !button.closest('${NOTICE}').hasAttribute('data-cover-settled')) { window.permissionReady = undefined; return false; }
       const box = button.closest('${NOTICE}').getBoundingClientRect(), at = window.permissionReady;
       const rect = [box.x, box.y, box.width, box.height].join();
       if (!at || at.button !== button || at.rect !== rect || now - at.last >= ${STEADY_MS}) {

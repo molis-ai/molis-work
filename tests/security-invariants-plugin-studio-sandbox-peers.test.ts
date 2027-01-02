@@ -239,8 +239,8 @@ test("the team is shown what the plugins of this computer offer though the perso
   assert.ok(todo, "the to-do plugin comes with the app");
   assert.equal(todo.untried, undefined);
   const marks = (all: readonly StudioCapability[]) => Object.fromEntries(all.map(({ capability_id, untried }) => [capability_id, untried === true]));
-  // The network, and what reads this computer: neither can be tried, and the list is told so before it is saved.
-  assert.deepEqual(marks(await find("mainline.items.create", "connectors.web_search.query", "sessions.list")), { "mainline.items.create": false, "connectors.web_search.query": true, "sessions.list": true });
+  // The network, what reads this computer and what looks into the other spaces: none can be tried, and the list is told so before it is saved.
+  assert.deepEqual(marks(await find("mainline.items.create", "connectors.web_search.query", "sessions.list", "mainline.elsewhere.project")), { "mainline.items.create": false, "connectors.web_search.query": true, "sessions.list": true, "mainline.elsewhere.project": true });
 });
 
 test("S-studio-sandbox-contained: the sandbox asks the person's model with the draft's own words, and what would go out or tell them something is only kept", { timeout: 180_000 }, async t => {

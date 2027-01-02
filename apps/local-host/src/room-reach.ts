@@ -38,8 +38,8 @@ const KEEPS_TO_ITS_HOME: ReadonlySet<string> = new Set([MAINLINE_PROVIDER_ID, AR
 
 /**
  * Whether nothing of what an action does can be tried in a room: it leaves the room or looks at this computer, it is about more than the one space
- * a room has (`space`), or it is not the person's to call, in whose name a room is asked.
+ * a room has (`space`, or a look from the personal space into the others), or it is not the person's to call, in whose name a room is asked.
  */
 export const untriedInRoom = (view: ActionView): boolean => roomExternalReachOf(view) !== null || view.action.permissions.some(closedInRoom)
   || view.provider.kind === "system" && (!KEEPS_TO_ITS_HOME.has(view.provider.provider_id) || view.action.permissions.some(permission => permission.startsWith("workspace:")))
-  || view.action.space !== undefined || !view.action.audiences.includes("user");
+  || view.action.space !== undefined || view.capability_id.startsWith("mainline.elsewhere.") || !view.action.audiences.includes("user");

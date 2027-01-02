@@ -1161,14 +1161,14 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
           || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw studioErrors.qa_unfounded("The requirement, table or sandbox changed during verification", { key: "workbench.plugin-studio.error.qa-changed" }, { version });
       };
       current();
-      const prior = qa.state(build_uuid, version).requirements, manifest = drafts.description(build_uuid, "work")?.manifest, declared = manifest ?? {};
+      const manifest = drafts.description(build_uuid, "work")?.manifest, declared = manifest ?? {};
       /** Why a finding can be neither run nor recorded as it is written. A receipt the caller supplies is never copied into the record. */
       const wrong = ({ requirement_id, result, run }: typeof findings[number]): string | undefined => {
-        const need = requirements.find(item => item.requirement_id === requirement_id), last = prior.find(item => item.requirement_id === requirement_id);
+        const need = requirements.find(item => item.requirement_id === requirement_id);
         if (!need) return "It is not on the requirement list";
         if (seen.has(requirement_id)) return "Give one finding for each requirement";
         if (result !== "passed" && run) return "A run is for the host to judge: send it with result passed, or leave it out and say in evidence what you saw";
-        if (!run && last?.verification && last.result === "failed") return "The host measured this one on this build: run it again in place of writing over what it found";
+        if (!run && qa.measuredFailure(build_uuid, requirement_id, version)) return "The host measured this one on this build: run it again in place of writing over what it found";
         if (result !== "passed") return undefined;
         if (!run) return "A pass needs a run, the steps the host is to carry out now";
         return wrongWith(need, run, declared, own.tables !== undefined) ?? (instance === null ? "Your sandbox does not run this build: start it with plugin_builder.sandbox.test, set up what the run needs and send it again" : undefined);

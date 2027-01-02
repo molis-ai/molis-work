@@ -133,6 +133,13 @@ export class StudioQa {
     };
   }
 
+  /** Whether the last run of it on this build that came to an end failed, by what the Host saw. One that was cut off since takes nothing of that back. */
+  measuredFailure(buildUuid: string, requirementId: string, version: string): boolean {
+    const last = this.db(({ reader }) => reader.prepare(`SELECT result, verification FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ? AND result != 'checking'
+      ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "verification"> | undefined;
+    return last?.result === "failed" && last.verification !== null;
+  }
+
   /** The person has said something, or answered: how often a requirement failed is counted anew. */
   anew(buildUuid: string): void {
     this.db(({ writer }) => writer.prepare(`INSERT INTO plugin_studio_tries (build_uuid, after_record)

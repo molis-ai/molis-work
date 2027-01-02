@@ -61,7 +61,7 @@ async function list(t: TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-ways-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const { build_uuid } = await new StudioDrafts(home, () => join(home, "projects", "personal")).create("Units"), qa = new StudioQa(home);
-  return { qa, save: (...given: Entry[]) => qa.save(build_uuid, given), state: (version = "1") => qa.state(build_uuid, version).requirements,
+  return { qa, build_uuid, save: (...given: Entry[]) => qa.save(build_uuid, given), state: (version = "1") => qa.state(build_uuid, version).requirements,
     record: (requirement_id: string, result: "passed" | "failed", session = "qa", version = "1") => qa.record(build_uuid, version, session, [{ requirement_id, result, evidence: "Seen" }]) };
 }
 
@@ -88,6 +88,20 @@ test("met in another way, a requirement is the same one, and has to be checked a
   assert.equal(state()[0]!.result, null, "a failure that was mended comes back with nothing");
   // What the person is to get is another requirement once it is worded otherwise.
   assert.deepEqual(save(entry({ expected: "Anything" }), other).map(({ requirement_id }) => requirement_id), ["r3", "r2"]);
+});
+
+test("a run that was cut off hides nothing that was measured before it", async t => {
+  const { qa, build_uuid, save } = await list(t), failed = () => qa.measuredFailure(build_uuid, "r1", "1"), run = () => qa.begin(build_uuid, "1", "qa", "r1", "sandbox");
+  save(entry());
+  assert.equal(failed(), false);
+  run().keep({ instance: "sandbox", steps: [] }, { result: "failed", evidence: "It was gone" });
+  assert.equal(failed(), true);
+  run();
+  assert.equal(failed(), true, "begun and never finished");
+  save(entry({ where: "The page, said otherwise" }));
+  assert.equal(failed(), true);
+  run().keep({ instance: "sandbox", steps: [] }, { result: "passed", evidence: "It stayed" });
+  assert.equal(failed(), false);
 });
 
 test("changing the way starts no new count of how often it failed", async t => {

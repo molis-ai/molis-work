@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, PLUGIN_STOP_HOOK_MS, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, PluginPackageStore, PLUGIN_STOP_HOOK_MS, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -13,6 +14,8 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { studioHome } from "./fixtures/studio-home.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
 
 /*
  * BL-367 (specs/visual-ui-experience/work-items/batch27-runtime-contracts/spec.md): the Host waits PLUGIN_STOP_HOOK_MS (2 s, user
@@ -111,6 +114,21 @@ test("B27-STOP-04 controls: a hook that returns in time logs nothing; one that t
   const failed = record();
   assert.equal(failed.last_error_code, "plugin.executor_failed", "按时抛错照原路径记故障");
   assert.equal(lines().length, 0, "也不是超时");
+});
+
+test("B27-STOP-01 an installed plugin whose stop hook never gives its thread back is taken off after the time limit, and the Host goes on meanwhile", { timeout: 120_000 }, async t => {
+  const h = await studioHome(t), lines = timeoutLines(t);
+  const draft = await h.built("Loops", `export default { start() { return { actions: [{ capability_id: "loops.read", handle() { return { ok: true }; } }] }; }, stop() { for (;;) {} } };\n`, { permissions: [], actions: [declaredAction("loops.read", { query: true })] });
+  await h.install((await h.drafts.package(draft.build_uuid)).bundle);
+  assert.deepEqual(await h.installed(draft.plugin_uuid, "loops.read"), { ok: true });
+  const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(draft.plugin_uuid)!;
+  let last = performance.now(), held = 0;
+  const ticks = setInterval(() => { const now = performance.now(); held = Math.max(held, now - last); last = now; }, 20);
+  t.after(() => clearInterval(ticks));
+  const { value } = await watched("卸载", h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: draft.plugin_uuid, keep_data: true, target: { install_id, installation_generation, manifest_digest } } }));
+  assert.equal(value.status, 200);
+  assert.ok(held < PLUGIN_STOP_HOOK_MS, `宿主自己停了 ${Math.round(held)} 毫秒`);
+  assert.equal(lines().length, 1);
 });
 
 /** A project plugin on the Host's project executor, under a real Runtime and a real project database. */

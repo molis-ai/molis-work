@@ -33,6 +33,9 @@ export const standsAs = (row: CalendarRow): string => row.status === CALLED_OFF 
 /** The person put it there, and nobody invited them. */
 const isOwn = (row: CalendarRow): boolean => asRecord(row.organizer)?.self === true || asRecord(row.creator)?.self === true && !asList(row.attendees).some(guest => asRecord(guest)?.self === true);
 
+/** It repeats until some day or so many times (RFC 5545), and not for good. */
+const hasEnd = (row: CalendarRow): boolean => asList(row.recurrence).some(rule => /^RRULE:(?:.*;)?(?:UNTIL|COUNT)=/u.test(text(rule)));
+
 /** One day of what repeats goes by the name of all of it and that day. */
 const seriesOf = (id: string): string | undefined => /^(.+)_\d{8}(?:T\d{6}Z)?$/u.exec(id)?.[1];
 /** Where it was changed "from this day on", Google keeps the rest under a name of its own. */
@@ -114,9 +117,10 @@ async function against(before: Cursor, rows: readonly CalendarRow[], asking_for:
       if (all && (all.status === CALLED_OFF || row && (lately(all, "updated") || all_new && !remembered.has(of!)) && follows(row, all))) { once(of!, all, all_new && is_new(all)); if (all.status === CALLED_OFF || fresh) anew.add(of!); }
       else if (row) once(id, row, !!fresh && is_new(row));
     }
-    // A day that is no more there went with all of it where that was called off, or where its days go by other names now. Where it ends from some day on, the first of them says so.
+    // A day that is no more there went with all of it where that was called off, or where its days go by other names now. Where all of it has an end since, the first of those behind it says so.
     const gone = left.filter(({ id, row }) => !row && ![seriesOf(id), series].some(of => of && anew.has(of))).sort((a, b) => before.seen[a.id]![1] - before.seen[b.id]![1]);
-    const ended = gone.length > 1 && rows.every(row => text(row.recurringEventId) !== seriesOf(gone[0]!.id) || timeOf(row.end) < before.seen[gone[0]!.id]![1]);
+    const of_gone = gone.length > 1 ? seriesOf(gone[0]!.id) : undefined, repeats = of_gone ? await ask(of_gone) : undefined;
+    const ended = !!repeats && lately(repeats, "updated") && hasEnd(repeats) && rows.every(row => text(row.recurringEventId) !== of_gone || timeOf(row.end) < before.seen[gone[0]!.id]![1]);
     for (const { id } of ended ? gone.slice(0, 1) : gone) once(id, await ask(id) ?? { id, status: CALLED_OFF });
   }
   return news;

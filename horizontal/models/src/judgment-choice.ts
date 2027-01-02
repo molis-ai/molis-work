@@ -8,7 +8,7 @@ import {
 } from "./configured-models.js";
 import { environmentTextModelId } from "./host-complete-text.js";
 import { imageModelStatusFrom } from "./image-models.js";
-import { readManagedPreferences, type ManagedPreferences } from "./managed-models.js";
+import { managedSpaceOf, readManagedPreferences, type ManagedPreferences } from "./managed-models.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { readModelSettingSnapshots, resolveModelChoiceSnapshot, savedJudgmentModel } from "./model-settings.js";
 
@@ -52,14 +52,15 @@ function readJudgmentTargetsIn(
     selection: { provider_id: row.provider.provider_id, model_id: row.model_id }, typesafe: true });
   let gone: string | undefined;
   const providers = preloaded?.providers ?? store?.list() ?? [];
-  const typesafe = preloaded?.typesafe ?? (store ? typeSafeModelsIn(home, store, preloaded) : []);
+  const team = managedSpaceOf(home).spaceKind === "team";
+  const typesafe = team ? [] : preloaded?.typesafe ?? (store ? typeSafeModelsIn(home, store, preloaded) : []);
   const first = store && selectConfiguredTextModel(home, store, undefined, preloaded);
   // Development and tests: a text model named by the environment, when no service is configured.
-  const environment = first || providers.length ? undefined : environmentTextModelId();
+  const environment = team || first || providers.length ? undefined : environmentTextModelId();
   const fallback: JudgmentTarget | null = first ? { option: { provider_id: first.provider.provider_id, model_id: first.model.model_id, label: first.model.display_name ?? first.model.model_id, probabilities: false }, connection_id: first.connection_id }
     : environment ? { option: { provider_id: "environment", model_id: environment, label: environment, probabilities: false }, connection_id: null } : null;
   const default_label = fallback?.option.label ?? null;
-  if (pick) {
+  if (!team && pick) {
     const judging = typesafe.find(row => optionKey({ provider_id: row.provider.provider_id, model_id: row.model_id }) === optionKey(pick));
     const text = judging ? undefined : store && selectConfiguredTextModel(home, store, pick, preloaded);
     const target: JudgmentTarget | undefined = judging ? typeSafeTarget(judging)
@@ -78,7 +79,7 @@ function readJudgmentTargetsIn(
 
 /** The choice as it is now. A caller that asks one question reads it once, so one call never mixes two models. */
 export function readJudgmentTargets(home: string): JudgmentTargets {
-  const pick = pickOf(home);
+  const pick = managedSpaceOf(home).spaceKind === "team" ? null : pickOf(home);
   const opened = openConfiguredModels(home);
   try {
     return readJudgmentTargetsIn(home, opened?.store, pick);

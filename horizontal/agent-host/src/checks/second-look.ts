@@ -80,11 +80,11 @@ function saidIn(run: AgentRunView): Said[] {
     ...run.activity.flatMap((item, at) => item.answers?.length && !item.answered_by_parent ? [{ at: item.sequence ?? at, said: { question: item.target, text: item.answers.flatMap(({ values }) => values).join("\n") } }] : [])];
   return [...run.original_input?.written_by === "person" ? [{ text: run.original_input.text }] : [], ...later.sort((a, b) => a.at - b.at).map(({ said }) => said)];
 }
-/** What was asked for, oldest first: `now` is what this piece of work answers. Work nobody typed (a plugin's, or what another conversation handed over) is given as its task, which is not the person's words. */
+/** What was asked for, oldest first: `now` is what this piece of work answers. Work the person did not open in their own words (a plugin's, or what another conversation handed over) has its task given first, as what it is. */
 function asked(earlier: readonly AgentRunView[], piece: readonly ReadRound[]) {
-  const now = piece.flatMap(({ run }) => saidIn(run)), task = piece[0]?.run.turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
+  const now = piece.flatMap(({ run }) => saidIn(run)), first = piece[0]?.run, task = first?.original_input?.written_by === "person" ? undefined : first?.turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
   const mark = (said: Said, more: object = {}) => ({ from: "person" as const, ...said, ...more });
-  return [...earlier.flatMap(run => saidIn(run).map(said => mark(said))), ...(!now.length && task ? [{ from: "handed-over" as const, text: task, now: true as const }] : []), ...now.map(said => mark(said, { now: true }))];
+  return [...earlier.flatMap(run => saidIn(run).map(said => mark(said))), ...(task ? [{ from: "handed-over" as const, text: task, now: true as const }] : []), ...now.map(said => mark(said, { now: true }))];
 }
 
 /** How each command of the piece ended when it last ran, and whether a file changed after that; and what the person's checks came to. */
@@ -142,14 +142,16 @@ const material = (material_id: string, title: string, text: string): AgentTextMa
 /** What the round is to be told. `untold`: it could not be, so what was found is left for the person as it is. */
 export interface LookToTell { readonly findings: readonly AgentLookFinding[]; untold(): Promise<void> }
 
-/** The notice of what was found in this piece of work, as the round stands to it: read once a reply was made with it. */
-const noticeIn = (piece: readonly ReadRound[]) => piece.flatMap(({ run }) => run.turns.filter(turn => turn.reminder?.kind === "second-look")).at(-1)?.steer?.state;
+/** Whether the round is still to read something the person added, or what was found: it goes on with that, and is looked at again as it ends. */
+const unreadIn = (run: AgentRunView | undefined) => run?.turns.some(turn => (turn.steer?.state === "received" || turn.steer?.state === "applied") && (turn.reminder?.kind === "second-look" || personalSupplement(turn) !== undefined)) === true;
+/** Whether what was found in this piece of work was read by the AI that did it. */
+const heardIn = (piece: readonly ReadRound[]) => piece.flatMap(({ run }) => run.turns.filter(turn => turn.reminder?.kind === "second-look")).at(-1)?.steer?.state === "read";
 /** Whether the person added something to the work after this time: what that brought about is work of its own. */
 const addedSince = (piece: readonly ReadRound[], then: string) => piece.some(({ run }) => run.turns.some(turn => personalSupplement(turn) !== undefined && turn.at !== null && Date.parse(turn.at) > Date.parse(then)));
 
 /**
  * Looks at the piece of work this round is about to end, where that is still to be done. `look`: asks the other AI. Answers what the round is to be told;
- * `"waits"`: it was told and has not read it yet, so it goes on; undefined: it may end. Nothing is written once `signal` is aborted (C-09): a record left in
+ * `"waits"`: it has something to read yet, so it goes on; undefined: it may end. Nothing is written once `signal` is aborted (C-09): a record left in
  * the middle reads as one that was stopped (`settledLook`).
  */
 export async function secondLook(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLookAsked) => Promise<AgentLookAnswer>, signal: AbortSignal): Promise<LookToTell | "waits" | undefined> {
@@ -164,6 +166,7 @@ export async function secondLook(ports: LookPorts, of: AgentRunRef, look: (asked
   const whole = (path: string) => path.endsWith("…") ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
   const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
   if (!paths.length) return undefined;
+  if (unreadIn(piece.at(-1)?.run)) return "waits";
   const keep = async (run: AgentRunRef, kept: AgentSecondLook) => { if (!signal.aborted) await ports.keep(run, kept); };
   let held: { readonly run: AgentRunRef; readonly look: AgentSecondLook } | undefined;
   for (const { run } of piece) { const kept = await ports.kept(run.ref); if (kept) held = { run: run.ref, look: kept }; }
@@ -177,18 +180,19 @@ export async function secondLook(ports: LookPorts, of: AgentRunRef, look: (asked
       if (moved.length && JSON.stringify(moved) !== JSON.stringify(before.changed_since)) await keep(held.run, { ...before, changed_since: moved });
       return undefined;
     }
-    const notice = noticeIn(piece);
-    if (notice === "received" || notice === "applied") return "waits";
-    if (notice !== "read" || !moved.length) { await keep(held.run, leftAsItIs(before)); return undefined; }
+    if (!heardIn(piece) || !moved.length) { await keep(held.run, leftAsItIs(before)); return undefined; }
   }
   const run = before ? held!.run : of;
+  // What was found before and is not put right is asked about by number, also where more was asked for since: none of it may drop out of sight.
+  const settled = held?.look.findings.filter(one => one.stands === "fixed") ?? [], due = held?.look.findings.filter(one => one.stands !== "fixed") ?? [];
 
   const changes = (await Promise.all(paths.map(async path => fileChange(path, written.find(one => one.path === path)?.before, await textOf(folder, path))))).filter(change => before || !change.same);
   // All of it was put back as it was.
   if (!changes.length) return undefined;
   const shape = structure(piece), earlier = before ? [] : await Promise.all(rounds.slice(Math.max(0, from - EARLIER_ROUNDS), from).flatMap(one => one.run_id ? [ports.rounds.read({ session_id, run_id: one.run_id })] : []));
   const materials = [
-    ...(before ? [material("findings", "Your findings", JSON.stringify(toldFindings(open)))] : [material("asked", "What was asked for", JSON.stringify(asked(earlier, piece)))]),
+    ...(before ? [] : [material("asked", "What was asked for", JSON.stringify(asked(earlier, piece)))]),
+    ...(due.length ? [material("findings", "Your findings", JSON.stringify(toldFindings(due)))] : []),
     material("changes", "The changes", changes.map(change => change.text).join("\n\n")),
     material("ran", "What was run", JSON.stringify(ranSoFar(piece))),
     ...(shape.length && !before ? [material("structure", "Packages and dependencies the changes added", JSON.stringify(shape))] : []),
@@ -196,21 +200,21 @@ export async function secondLook(ports: LookPorts, of: AgentRunRef, look: (asked
 
   // What was asked for since is looked at in the same place: it has seen the rest.
   const there = held?.look.session_id, { missing: _missing, changed_since: _changed, ...was }: AgentSecondLook = before ? { ...before, again: true }
-    : { state: "looking", files, run_ids: held?.look.run_ids ?? [], findings: [], unverified: [], started_at: ports.now(), ...(there ? { session_id: there } : {}) };
+    : { state: "looking", files, run_ids: held?.look.run_ids ?? [], findings: held?.look.findings ?? [], unverified: [], started_at: ports.now(), ...(there ? { session_id: there } : {}) };
   let record: AgentSecondLook = { ...was, state: "looking", files };
   await keep(run, record);
-  const answer = await look({ of, ...(there ? { session_id: there } : {}), again: before !== undefined, materials, signal, refuse: (result, activity) => lookProblem(result, changes, activity, open.length),
+  const answer = await look({ of, ...(there ? { session_id: there } : {}), again: before !== undefined, materials, signal, refuse: (result, activity) => lookProblem(result, changes, activity, due.length),
     opened: async id => { record = { ...record, session_id: id }; await keep(run, record); },
     began: async ref => { record = { ...record, run_ids: [...record.run_ids, ref.run_id] }; await keep(run, record); } });
   const ended_at = ports.now();
   if ("missing" in answer) { await keep(run, cameToNothing(record, answer.missing, ended_at)); return undefined; }
   const { result, activity } = answer, meanwhile = changedSince(files, await Promise.all(paths.map(path => digestOf(folder, path))));
   const still = new Map(result.findings.flatMap(one => one.earlier === undefined ? [] : [[one.earlier, one] as const]));
-  const findings = before
-    ? [...open.map((one, n): AgentLookFinding => { const now = still.get(n + 1); return now ? keptFinding(now, "left", activity) : { ...one, stands: "fixed" }; }),
-      ...result.findings.filter(one => one.earlier === undefined).map(one => keptFinding(one, "left", activity))]
-    : result.findings.map(one => keptFinding(one, "open", activity));
+  // One the round has answered already is not told to it again.
+  const next = before ? "left" : "open";
+  const findings = [...settled, ...due.map((one, n): AgentLookFinding => { const now = still.get(n + 1); return now ? keptFinding(now, one.stands === "left" || heardIn(piece) ? "left" : next, activity) : { ...one, stands: "fixed" }; }),
+    ...result.findings.filter(one => one.earlier === undefined).map(one => keptFinding(one, next, activity))], tell = findings.filter(one => one.stands === "open");
   const done: AgentSecondLook = { ...record, state: "done", ended_at, findings, covered: result.covered, unverified: result.unverified, ...(meanwhile.length ? { changed_since: meanwhile } : {}) };
   await keep(run, done);
-  return before || !findings.length || signal.aborted ? undefined : { findings, untold: () => keep(run, leftAsItIs(done)) };
+  return !tell.length || signal.aborted ? undefined : { findings: tell, untold: () => keep(run, leftAsItIs(done)) };
 }

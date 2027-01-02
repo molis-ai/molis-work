@@ -43,6 +43,12 @@ const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
 
 const overWith = async (deps: SessionsPortDeps, { owner, conversation, ref }: SessionIndex) => { await deps.surfaces()?.over(owner.project_id, conversation ?? ref.id); };
 
+/** The conversations another AI looked over this one's work in. Each began with a record on a round of it, so without one there is none to look for. */
+async function looksAt({ index }: Pick<SessionsPortDeps, "index">, one: SessionIndex): Promise<SessionIndex[]> {
+  if (!one.attempts.some(attempt => attempt.second_look)) return [];
+  return (await index.listOf([one.owner])).found.flatMap(found => "index" in found && found.index.looks_over === one.ref.id ? [found.index] : []);
+}
+
 async function openIndexedSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
   if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
   const index = await deps.index.read(ref.session_id);
@@ -268,7 +274,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
     async remove(ref) {
       const { index } = await openIndexedSession(deps, ref), ended = await end(ref);
       // Those of the sessions it went on from are this conversation's as well.
-      for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
+      for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) for (const one of [at, ...await looksAt(deps, at)]) await forgetKept(deps.runtime, one);
       if (index.continued_by) return ended;
       await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
       await deps.conversationBoards.remove(ref.session_id);
@@ -280,14 +286,14 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       const index = await deps.index.read(ref.session_id);
       if (!index) return;
       if (index.continues || index.continued_by) throw agentErrors.session_busy("Conversation spans several sessions", { key: "workbench.handoff.closed" });
-      const its = [index], looks = (await deps.index.ownedBy(index.owner.project_id)).filter(one => one.looks_over !== undefined);
+      const its = [index];
       // Its sub-tasks, and what another AI said of its work as it looked that over.
       for (const one of its) {
         for (const id of one.attempts.flatMap(attempt => (attempt.child_openings ?? []).map(({ session }) => session.id))) {
           const child = its.some(known => known.ref.id === id) ? undefined : await deps.index.read(id);
           if (child) its.push(child);
         }
-        its.push(...looks.filter(look => look.looks_over === one.ref.id));
+        its.push(...await looksAt(deps, one));
       }
       // As in `remove`: what another plugin took of it goes on, and stays offline where this one was.
       const state = (await deps.runtime.sessions.open(index.ref))?.state;

@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { hostToolWithin, SECOND_LOOK_ROLE_ID, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentSessionOwner, type AgentSessionRef, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_LOOK_RESULT_SCHEMA, type AgentLookResult } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { startedLike, type AgentDeclaration, type AgentRole } from "./rounds/going-on.js";
-import { SECOND_LOOK, SECOND_LOOK_AGAIN } from "./run-prompts.js";
+import { SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_LANGUAGE, SECOND_LOOK_TASK } from "./run-prompts.js";
 
 /** What a look may hold, for what it needs to see: it reads, and runs what shows whether something holds. Nothing here edits a file, asks the person or hands work out. */
 const LOOKS_WITH = ["context-remaining", "read-file", "list", "search", "find-symbol", "run-command"] as const;
@@ -38,12 +39,12 @@ export function secondLooker(host: AgentHost, runtimeId: string, owner: AgentSes
       assertBeforeStart: () => { signal.throwIfAborted(); given.assertBeforeDispatch?.(); given.assertMayStart?.(); } };
     let run: AgentRunRef | undefined;
     try {
+      signal.throwIfAborted();
       // In the round's place and on the model the person has it on by now.
       const { directory, model_selection, reasoning_effort } = startedLike(await adapter.read(of), rules);
       const at = session_id === undefined ? await host.createSession(runtimeId, { ...owner, title: role.name, role_id: role.role_id, asked_in: session.session_id, looks_over: session.session_id, ...(directory ? { directory } : {}) }, authority) : { runtime_id: runtimeId, session_id };
       await opened(at.session_id);
-      // What is handed in is read by the person, and a tool's arguments do not follow the reply's language by themselves.
-      const task = `${again ? "Look at what was done about your findings." : "Look over these changes."}${given.reply_language ? ` Hand in every sentence in ${given.reply_language.name}.` : ""}`;
+      const task = composePrompt((again ? SECOND_LOOK_AGAIN_TASK : SECOND_LOOK_TASK).body, ...(given.reply_language ? [fillPrompt(SECOND_LOOK_LANGUAGE.body, { language: given.reply_language.name })] : []));
       run = (await host.start(runtimeId, { ...owner, session: at, role_id: role.role_id, ...(directory ? { directory } : {}), ...(model_selection ? { model_selection } : {}), ...(reasoning_effort ? { reasoning_effort } : {}), auto_skills: false, action_gateway: false, queued: "carry", task,
         original_input: { input_id: randomUUID(), text: task, written_by: "host", occurred_at: new Date().toISOString() }, text_materials: [...materials] }, authority)).ref;
       await began(run);

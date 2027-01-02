@@ -25,7 +25,7 @@ import { errorMessage, requireSynchronous } from "@molis-ai/molis-work-contracts
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers, gatewayStreamErrors } from "./prologue-gateway-answers.js";
@@ -657,7 +657,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       await queue.refresh(project);
       const found = await secondLook({ rounds: workRounds, now: () => new Date().toISOString(), kept: async run => attemptOf(await index.read(run.session_id), run)?.second_look,
         keep: async (run, look) => { await index.update(run.session_id, saved => { const attempt = attemptOf(saved, run); if (attempt) attempt.second_look = look; }); },
-        written: runs => queue.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && runs.some(({ run_id }) => run_id === run.run_id) ? [{ path: document.target_path, before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) }, ref, ask, signal);
+        written: runs => queue.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && runs.some(({ run_id }) => run_id === run.run_id) ? [{ path: document.workspace_path ? join(document.workspace_path, document.target_path) : document.target_path, before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) }, ref, ask, signal);
       if (found === undefined || found === "waits") return found === "waits";
       const told = await active.steer(hostNote(SECOND_LOOK_FOUND, { source: "second-look", findings: toldFindings(found.findings) }), SECOND_LOOK_FOUND, { reminder: { kind: "second-look", findings: found.findings.length } }).then(() => true, () => false);
       if (!told) await found.untold();

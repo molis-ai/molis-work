@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
-import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { fileChange, lookProblem } from "@molis-ai/molis-work-service-agent-host/testing";
+import { test, type TestContext } from "node:test";
+import { agentHostNoticeText, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { createSessionIndexStore, fileChange, lookProblem } from "@molis-ai/molis-work-service-agent-host/testing";
 import { LIMIT, run, say, write } from "./fixtures/after-write-round.ts";
 import { handOut, step, world } from "./fixtures/dispatch-world.ts";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { finding, handIn, lookedOver, type Sent } from "./fixtures/second-look-round.ts";
+
+const { createNodeHost } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk/node"));
 
 // 115-8: once a piece of work is about to reach the person, another AI looks over what it changed. What it finds goes back to the AI that did the work
 // once, and what that changes is looked at once more.
@@ -232,20 +235,77 @@ test("the look is given what the person answered, with what they were asked", LI
   assert.match(given, /\\+"text\\+":\\+"The second\\+"/);
 });
 
-test("what a role was handed is looked over where it was done, against the task it was given", LIMIT, async t => {
-  const space = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."],
-    part: [() => ({ name: "write", input: { path: "figures.txt", text: "1\n" } }), () => "Checked.", () => ({ name: "submit-result", input: { findings: [], covered: "The figures.", unverified: [] } }), () => "."] });
+/** A space whose agent hands work out, and the look at what came of it: of the part's where there is one, else of the round's own. Writes the person is asked about are allowed on the way. */
+async function inSpace(t: TestContext, script: Parameters<typeof world>[1], task: string, meanwhile: (space: Awaited<ReturnType<typeof world>>, ref: AgentRunRef) => Promise<unknown> = async () => {}) {
+  const space = await world(t, script);
   space.holds({ manifest: { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: ["ask-user", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait", "read-file", "write", "dispatch-subagent", "await-subagents", "steer-subagent"] }], conversation: { second_look: {} } } });
-  const { ref } = await space.start("WRITE_THE_REPORT"), { reviews } = space.host;
-  await space.ended(ref);
-  const looked = async () => {
+  const { ref } = await space.start(task), { reviews } = space.host;
+  const look = await until(async () => {
     for (const review of reviews!.list("space", "pending")) await reviews!.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" }).catch(() => undefined);
-    for (const part of await space.parts()) for (const round of await space.rounds(part.part_id)) { const look = await space.adapter.secondLook(round.ref); if (look && look.state !== "looking") return look; }
+    await meanwhile(space, ref);
+    for (const round of [ref, ...(await Promise.all((await space.parts()).map(part => space.rounds(part.part_id)))).flat().map(view => view.ref)]) { const found = await space.adapter.secondLook(round); if (found && found.state !== "looking") return found; }
     return undefined;
-  };
-  const look = await until(looked, "the part's look");
+  });
+  return { space, look };
+}
+const figures = () => ({ name: "write", input: { path: "figures.txt", text: "1\n" } }), nothingFound = () => ({ name: "submit-result", input: { findings: [], covered: "The figures.", unverified: [] } });
+const handedTask = (words: string) => new RegExp(`\\\\+"from\\\\+":\\\\+"handed-over\\\\+"[^}]*${words}`, "u");
+
+test("what a role was handed is looked over where it was done, against the task it was given", LIMIT, async t => {
+  const { space, look } = await inSpace(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [figures, () => "Checked.", nothingFound, () => "."] }, "WRITE_THE_REPORT");
   assert.deepEqual([look.state, look.covered, look.files.map(file => file.path)], ["done", "The figures.", ["figures.txt"]]);
-  assert.match(JSON.stringify(space.seen.part[2]), /\\+"from\\+":\\+"handed-over\\+"[^}]*CHECK_THE_FIGURES/);
+  assert.match(JSON.stringify(space.seen.part[2]), handedTask("CHECK_THE_FIGURES"));
+});
+
+test("a part is not looked over once the plugin's leave to run Agents was taken back", LIMIT, async t => {
+  const leave = { take: () => {} };
+  const { space, look } = await inSpace(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [figures, () => { leave.take(); return "Checked."; }] }, "WRITE_THE_REPORT", async space => { leave.take = () => { space.letStart(false); }; });
+  assert.deepEqual([look.state, look.missing, space.seen.part.length], ["not-done", "failed", 2]);
+});
+
+test("work nobody typed is looked over against its task, also where the person answered something in it", LIMIT, async t => {
+  const ask = () => ({ name: "ask-user", input: { why: "It was not said.", questions: [{ id: "which", type: "choice", prompt: "Which number?", options: [{ id: "one", label: "The first" }, { id: "two", label: "The second" }] }] } });
+  const { space } = await inSpace(t, { parent: [ask, figures, () => "Done.", nothingFound, () => "."], part: [] }, "WRITE_THE_REPORT in metric units", async ({ adapter }, ref) => {
+    const question = (await adapter.read(ref)).awaiting_input.find(item => item.answerable);
+    if (question) await adapter.control(ref, { kind: "answer", pending_id: question.pending_id, pending_revision: question.pending_revision, answers: [{ question: 0, indexes: [1] }] });
+  });
+  const given = JSON.stringify(space.seen.parent[3]);
+  assert.match(given, handedTask("metric units"));
+  assert.match(given, /Which number\?/);
+});
+
+test("what the person adds as the last reply is written is read before anybody looks", LIMIT, async t => {
+  const adds: { send?: () => Promise<unknown> } = {};
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), async () => { await adds.send!(); return say("Done."); }, write("b.txt", "b\n"), run("true"), say("Both.")], looks: [handIn([]), say(".")] });
+  const ref = await talk.ask("Say one.");
+  adds.send = () => talk.adapter.inputs!.send(ref, { text: "Also b.txt.", key: `send.${randomUUID()}`, source: "person" });
+  const view = await talk.ended(ref), look = await talk.look(ref);
+  assert.deepEqual([view.phase, look?.files.map(file => file.path), look?.run_ids.length, look?.changed_since], ["completed", ["a.txt", "b.txt"], 1, undefined]);
+});
+
+test("what was found stays on the record when the person adds something while it is put right", LIMIT, async t => {
+  const adds: { send?: () => Promise<unknown> } = {};
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), async () => { await adds.send!(); return read("a.txt"); }, write("a.txt", "two\n"), write("b.txt", "b\n"), run("true"), say("Both.")],
+    looks: [handIn([finding(), finding({ problem: "No full stop." })]), say("."), handIn([finding({ problem: "Still no full stop.", earlier: 2 })]), say(".")] });
+  const ref = await talk.ask("Say two.");
+  adds.send = () => talk.adapter.inputs!.send(ref, { text: "Also b.txt.", key: `send.${randomUUID()}`, source: "person" });
+  const view = await talk.ended(ref), look = await talk.look(ref);
+  assert.match(text(talk.looking[2]), /Also b\.txt\./);
+  assert.match(text(talk.looking[2]), /No full stop\./);
+  assert.deepEqual([view.phase, look?.findings.map(one => [one.problem, one.stands]), talk.doing.length], ["completed", [["It says one.", "fixed"], ["Still no full stop.", "left"]], 8]);
+});
+
+test("another conversation's record that cannot be read keeps none from being erased", LIMIT, async t => {
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say(".")] });
+  const ref = await talk.ask("Say one."), look = (await talk.ended(ref), await talk.look(ref))!;
+  await talk.adapter.close();
+  const host = createNodeHost({ storageRoot: join(dirname(talk.project), "sdk") });
+  await createSessionIndexStore(host, "molis.second-look.test").save({ schema: 1, ref: { kind: "session", id: "broken" }, title: 5, attempts: [], owner: talk.owner } as never);
+  await host.close?.();
+  const { sessionLifecycle } = await talk.again();
+  await sessionLifecycle!.erase(talk.session);
+  assert.equal(await sessionLifecycle!.readOwner!(talk.session), undefined);
+  assert.equal(await sessionLifecycle!.readOwner!({ runtime_id: "prologue", session_id: look.session_id! }), undefined);
 });
 
 test("a finding may point at a changed line or one beside it, as the file is now", () => {

@@ -126,13 +126,13 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
 });
 
 test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's permissions, in memory, and no service that reaches outside it", async () => {
-  const home = realpathSync(mkdtempSync(join(scratch, "home-"))), data = realpathSync(mkdtempSync(join(scratch, "data-")));
+  const home = realpathSync(mkdtempSync(join(scratch, "home-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   const host = new ExtensionHost({ launch, silenceMs: 5_000 });
   try {
-    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
     const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
     const draft = await drafts.create("Probe");
     const folders = drafts.folders(draft.build_uuid);
@@ -148,7 +148,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
       { capability_id: "probe.rank", version: 1, handle() { return context.services.retrieval.rank("salary", ["weather", "salary table"]); } },
     ] }; } };\n`);
     await drafts.build(draft.build_uuid);
-    const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
+    // All there is in the Home but for the two folders of the sandbox itself: the staged code, and its own data.
+    const homeFiles = () => files(home).filter(path => ![`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`, "cache/plugin-studio-sandbox/"].some(own => path.startsWith(own)) && !/-(wal|shm|journal)$/u.test(path)), before = homeFiles();
     const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
     const report: StudioSandboxReport = await sandbox.start(where);
     assert.equal(report.ok, true, JSON.stringify(report.problems));
@@ -160,7 +161,7 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
       assert.equal(refused.ok, false, capability);
       assert.equal(refused.error?.code, "plugin.grant_denied", capability);
     }
-    assert.deepEqual(files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path)), before,
+    assert.deepEqual(homeFiles(), before,
       "no grant, consent, partition or library of the Home was written");
   } finally {
     await closePluginStudioSandbox(home).catch(() => undefined);
@@ -169,13 +170,13 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
 });
 
 test("a tool without a page names what it can do in the words of its own language files", async () => {
-  const home = realpathSync(mkdtempSync(join(scratch, "home-words-"))), data = realpathSync(mkdtempSync(join(scratch, "data-words-")));
+  const home = realpathSync(mkdtempSync(join(scratch, "home-words-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   const host = new ExtensionHost({ launch, silenceMs: 5_000 });
   try {
-    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
     const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Units"), folders = drafts.folders(draft.build_uuid);
     const manifest = JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), convert = declaredAction("units.convert"), list = declaredAction("units.list");
     manifest.ui.locales = { default: "en", available: ["en", "zh"], text_prefix: "units" };
@@ -204,14 +205,14 @@ test("a tool without a page names what it can do in the words of its own languag
 });
 
 test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isolates srcdoc without allow-same-origin (C-10), routes invoke only to sandbox (C-11), and revokes immediately on reset (C-09)", async () => {
-  const home = realpathSync(mkdtempSync(join(scratch, "home-preview-"))), data = realpathSync(mkdtempSync(join(scratch, "data-preview-")));
+  const home = realpathSync(mkdtempSync(join(scratch, "home-preview-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   const host = new ExtensionHost({ launch, silenceMs: 5_000 });
   let server: ReturnType<typeof createServer> | undefined;
   try {
-    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host });
     const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
     const draft = await drafts.create("Preview Probe");
     const folders = drafts.folders(draft.build_uuid);

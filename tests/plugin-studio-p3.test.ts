@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { collectRetained, closePluginStudioSandbox, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { collectRetained } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   drawnIn, effectiveStudioSettings, placeSheet, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider,
   pluginStudioActions, StudioDrafts, StudioImports, StudioQa, type PluginStudioPorts, type StudioRound,
@@ -252,50 +250,6 @@ test("#28 StudioImports.begin clears stale moved flag so interrupted re-import p
     assert.equal(after!.begun, true);
     assert.equal(after!.moved, undefined, "begin() must clear stale moved flag");
   });
-});
-
-test("#29 clearLeftovers removes dead crashed sandbox directories from other Homes without touching live ones", async t => {
-  const dataRoot = realpathSync(mkdtempSync(join(tmpdir(), "studio-p3-dataroot-")));
-  const homeA = realpathSync(mkdtempSync(join(tmpdir(), "studio-p3-homeA-")));
-  const homeB = realpathSync(mkdtempSync(join(tmpdir(), "studio-p3-homeB-")));
-  const homeC = realpathSync(mkdtempSync(join(tmpdir(), "studio-p3-homeC-")));
-  t.after(async () => {
-    await closePluginStudioSandbox(homeA).catch(() => undefined);
-    rmSync(dataRoot, { recursive: true, force: true });
-    rmSync(homeA, { recursive: true, force: true });
-    rmSync(homeB, { recursive: true, force: true });
-    rmSync(homeC, { recursive: true, force: true });
-  });
-  const hashOf = (dir: string) => createHash("sha256").update(realpathSync(dir)).digest("hex").slice(0, 16);
-  // Dead other-Home directory (PID from an already-exited child process)
-  const deadPidNum = spawnSync(process.execPath, ["-e", ""]).pid!;
-  const deadName = `molis-work-studio-sandbox-${hashOf(homeB)}-dead01`;
-  const deadDir = join(dataRoot, deadName);
-  const deadPid = join(dataRoot, `.molis-work-studio-pid-${deadName}`);
-  mkdirSync(join(deadDir, "draft-1"), { recursive: true });
-  writeFileSync(deadPid, `${deadPidNum}\n`);
-  // Live other-Home directory (current process PID is alive)
-  const liveName = `molis-work-studio-sandbox-${hashOf(homeC)}-live01`;
-  const liveDir = join(dataRoot, liveName);
-  const livePid = join(dataRoot, `.molis-work-studio-pid-${liveName}`);
-  mkdirSync(join(liveDir, "draft-2"), { recursive: true });
-  writeFileSync(livePid, `${process.pid}\n`);
-  // Malformed PID file must be ignored rather than partially parsed
-  const badPidName = `molis-work-studio-sandbox-${hashOf(homeC)}-badpid`;
-  const badPidDir = join(dataRoot, badPidName);
-  const badPidFile = join(dataRoot, `.molis-work-studio-pid-${badPidName}`);
-  mkdirSync(join(badPidDir, "draft-3"), { recursive: true });
-  writeFileSync(badPidFile, `${deadPidNum}abc\n`);
-  // Non-sandbox test helper dir matching prefix without 16-hex home hash must stay untouched
-  const helperDir = join(dataRoot, "molis-work-studio-sandbox-home-keepme");
-  mkdirSync(helperDir, { recursive: true });
-
-  pluginStudioSandboxFor(homeA, { dataRoot });
-  assert.equal(existsSync(deadDir), false, "crashed other-Home sandbox dir must be cleaned");
-  assert.equal(existsSync(deadPid), false, "crashed other-Home pid marker must be cleaned");
-  assert.equal(existsSync(liveDir), true, "live process sandbox dir must not be deleted");
-  assert.equal(existsSync(badPidDir), true, "non-numeric pid file must not trigger deletion");
-  assert.equal(existsSync(helperDir), true, "non-sandbox helper dir must not be deleted");
 });
 
 test("#31 concurrent collectRetained calls for the same projectId and installId do not cross-talk", async () => {

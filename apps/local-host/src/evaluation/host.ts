@@ -84,7 +84,7 @@ export const ROOM_PREFIX = "molis-eval-room-", OWN_PREFIX = "molis-eval-user-", 
 
 /**
  * What the process is started with: what a program needs to run at all, the machine's proxy (never credentials), an empty home directory that is
- * not the person's, and a temporary folder of its own: builds, sandboxes and a browser's profile are in it, and go with it however the process ends.
+ * not the person's, and a temporary folder of its own: builds and a browser's profile are in it, and go with it however the process ends.
  */
 export function benchEnvironment(own: string, temporary: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const passed = Object.fromEntries(["PATH", "LANG", "LC_ALL", "SystemRoot", "ELECTRON_RUN_AS_NODE", ...inheritedNetworkNames(env)].flatMap(name => env[name] ? [[name, env[name]!]] : []));

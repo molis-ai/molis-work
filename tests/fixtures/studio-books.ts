@@ -45,12 +45,12 @@ export default { async start({ services, requireGrant }: any) {
 
 /** QA at work on a draft that keeps books, in a sandbox of a Home of its own. What the page calls is a real call of the preview's page; `page` says what it then shows. */
 export async function checksBooks(t: TestContext, needs: readonly Omit<StudioRequirement, "requirement_id">[], page: { readonly calls?: { capability_id: string; input: object }; readonly answers?: "met" | "unmet" | "already" } = {}) {
-  const [home, data] = ["home", "data"].map(kind => realpathSync(mkdtempSync(join(tmpdir(), `molis-studio-books-${kind}-`)))) as [string, string];
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-books-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
   const host = new ExtensionHost({ launch: process.platform === "win32" ? { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY } : await extensionHostLaunch(roots), silenceMs: 5_000 });
-  t.after(async () => { await closePluginStudioSandbox(home); await host.stop(); for (const folder of [home, data]) rmSync(folder, { recursive: true, force: true }); });
-  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), qa = new StudioQa(home);
+  t.after(async () => { await closePluginStudioSandbox(home); await host.stop(); rmSync(home, { recursive: true, force: true }); });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host }), drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), qa = new StudioQa(home);
   const draft = await drafts.create("Books"), { build_uuid } = draft, folder = drafts.folders(build_uuid).draft;
   const build = async (starts = "") => { writeFileSync(join(folder, "src/index.ts"), BOOKS.plugin(starts)); assert.deepEqual((await drafts.build(build_uuid)).errors, []); };
   writeFileSync(join(folder, "manifest.json"), JSON.stringify(BOOKS.manifest(draft.plugin_uuid)));

@@ -3,15 +3,14 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { setTouchInput } from "./fixtures/touch-input.js";
 
-const chrome = sharedGoalChrome();
-type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
+type Browser = NonNullable<Awaited<ReturnType<typeof openProject>>>;
 type Page = Browser | Awaited<ReturnType<typeof pluginFrameBrowser>>;
 
 async function click(page: Page, selector: string) {
@@ -81,7 +80,7 @@ async function settingsAndBack(b: Browser, page: Page, action: string, field: st
 }
 
 test("workflows keeps settings actions below the hint and returns to the same form", async t => {
-  const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["workflows", "feed", "inbox", "pages"] });
+  const b = await openProject(t, undefined, { projectPlugins: ["workflows", "feed", "inbox", "pages"] });
   if (!b) return;
   const id = builtinPluginUuid("workflows"), page = await pluginFrameBrowser(t, b, id);
   const { workflow } = await b.web.post<{ workflow: { workflow_id: string } }>(`/projects/${b.projectId}/api/plugins/${id}/workflows`, { title: "周报", steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: "写三句话", uses: [] }] });
@@ -94,7 +93,7 @@ test("workflows keeps settings actions below the hint and returns to the same fo
 });
 
 test("125-4b schedule goes to the model settings from its one line and returns to the form that was open", async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["schedule"] });
+  const b = await openProject(t, null, { projectPlugins: ["schedule"] });
   if (!b) return;
   const id = builtinPluginUuid("schedule"), page = await pluginFrameBrowser(t, b, id);
   const client = typedActionClient(b.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! })));
@@ -108,7 +107,7 @@ test("125-4b schedule goes to the model settings from its one line and returns t
 });
 
 test("project knowledge keeps the setting action clear of the pending import notice", async t => {
-  const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  const b = await openProject(t);
   if (!b) return;
   const open = () => b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   await b.setViewport(1440, 960);

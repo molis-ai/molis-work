@@ -180,7 +180,7 @@ export function createTurnActs(options: Options) {
       return read.changes.map(change => (read.changes.length > 1 || what === "files" ? `<p class="assistant-change-name">${escapeHtml(change.name)}</p>` : "") + difference(change)).join("");
     },
     words: { loading: readText("workbench.assistant-tabs.loading"),
-      failed: error => molisWorkRequest.text(error, readText("workbench.assistant-reading.changes-failed")), empty: readText("workbench.assistant-reading.no-changes") },
+      empty: readText("workbench.assistant-reading.no-changes") },
   });
   bindDiffFolds(thread, { signal: session.signal });
   session.signal.addEventListener("abort", () => { changes.dispose(); listed?.destroy(); menu.remove(); }, { once: true });

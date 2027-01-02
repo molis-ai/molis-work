@@ -699,7 +699,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 **每个 PR 做完的标准**：第 4 节里归它的每一行都有用例；5.3 里归它的都红过一次；三语在真页面里看过；手册和代码一致；独立评审没有剩下的 P0～P2。
 
-**114-5 开工前要先定的一件**：样例是应用带来的，不是本人做的。「让 AI 改」以后怎么算成本人的、旧数据怎么留着，决定 150 没有覆盖。
+**样例改完算哪一个**：2027-01-02 已定（[决定 165](../post-anticorruption-roadmap/reference/decisions.md#decision-165)）。点开样例，得到的就是本人自己的一份，之后照决定 150 改，旧数据留在原处。做法见 [114-5](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-5-plan)。
 
 ## 7. 怎么验
 

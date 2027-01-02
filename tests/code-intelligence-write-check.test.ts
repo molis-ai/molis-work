@@ -54,6 +54,13 @@ test("A4-2 CLS-01: a write is formatted before review and only the errors it bri
     "the error the file already had is not new; the one the change brings is, on its line, with the first line of its message");
 });
 
+test("115-7: a long error is cut where no key is, for it goes on into the conversation and the copy of it (C-02)", async (t) => {
+  const { root, intelligence } = round(t, { FAKE_LSP_MESSAGE: `${"wrong ".repeat(46)}https://me:${"hunter2".repeat(3)}@example.test/` });
+  writeFileSync(join(root, "src/a.go"), "package a\n");
+  const { diagnostics } = (await intelligence.checkWrite({ path: "src/a.go", before: "package a\n", after: "package a\nBAD new\n" })).checks;
+  assert.deepEqual(diagnostics.state === "errors" && diagnostics.errors.map(one => one.text), [`${"wrong ".repeat(46).trim()}…`]);
+});
+
 test("A4-2: elsewhere only the lines the change touched are formatted; a clean change says so", async (t) => {
   const { root, intelligence } = round(t, { FAKE_LSP_PULL: "1" });
   writeFileSync(join(root, "src/b.ts"), "keep  \nold\n");

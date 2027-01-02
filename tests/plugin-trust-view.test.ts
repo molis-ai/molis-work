@@ -427,6 +427,7 @@ test("every package from elsewhere says plugins are not fully separated, whateve
     "asks for much": { ...plain, permissions: [{ permission: "model:invoke", reason: "Sum up", fresh: false }], local_access: { files: true, network: true, reason: "Sync" } },
     replaces: { ...plain, replacing: true },
     "joins another space": { ...plain, already_installed: true, installed_elsewhere: true },
+    "joins another space and asks there": { ...plain, permissions: [{ permission: "vcs:run", reason: "Show what changed", fresh: true }], already_installed: true, installed_elsewhere: true, asks_here: ["vcs:run"] },
     "a page's word that it is on trial": { ...plain, trial: { state: "starts", renews: false } },
   };
   const own: PackageInstallSheet = { ...plain, trial: { state: "starts", renews: false }, own_work: true };
@@ -656,5 +657,17 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     for (let i = 0; i < 10 && !elements.get("preview")!.querySelector("[data-install-confirm]"); i++) await new Promise(resolve => setImmediate(resolve));
     assert.ok(elements.get("preview")!.querySelector("[data-install-confirm]"));
     assert.deepEqual(notes(), []);
+  });
+});
+
+test("the sheet that adds an installed plugin to one more space lists what it still asks there, and says there is nothing to confirm only where there is not", () => {
+  installHostUiText();
+  const sheet: PackageInstallSheet = { preview_id: "p", plugin_id: "notes", name: "Notes", replacing: false, runtime_scope: "project", publisher: { label: "" }, already_installed: false, installed_elsewhere: true, jobs: [],
+    permissions: [{ permission: "storage:private", reason: "", fresh: false }, { permission: "vcs:run", reason: "Show what changed", fresh: true }], local_access: { files: false, network: true, reason: "Look up rates" } };
+  const drawn = (asks_here?: string[]) => packageInstallHtml(uiText.text, "Studio", { stage: "review", sheet: { ...sheet, ...(asks_here ? { asks_here } : {}) }, step: 0, note: "", busy: false, answered: false });
+  for (const lang of ["zh", "en", "ja"] as const) runWithLocale(lang, () => {
+    const nothing = escapeHtml(uiText.text("workbench.package-install-card.already-installed-join")), asks = drawn(["vcs:run", "local:network"]), none = drawn();
+    assert.deepEqual([asks.includes("Show what changed"), asks.includes("Look up rates"), asks.match(/class="install-tile"/gu)?.length, asks.includes(nothing)], [true, true, 2, false], lang);
+    assert.deepEqual([none.includes("install-tile"), none.includes(nothing)], [false, true], lang);
   });
 });

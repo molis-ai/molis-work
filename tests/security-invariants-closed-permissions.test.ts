@@ -305,6 +305,29 @@ test("C-09 C-11 the sheet of a version that takes the installed one's place turn
   assert.deepEqual([await off(), f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec")], [["vcs:run"], false]);
 });
 
+test("C-09 C-11 adding the installed plugin to one more space agrees for that space alone: the sheet lists what it still asks there, and every other space is as it was", sandboxTimeout, async t => {
+  const f = await person(t, []), publisher = packageAuthor(), id = PACKAGE_PLUGIN_ID, service = f.home.host.permissions!.service;
+  const make = async (name: string) => (await f.home.createProject(name, [])).project_id, other = await make("Another one"), third = await make("A third one"), fourth = await make("A fourth one");
+  const at = (project: string) => `/projects/${encodeURIComponent(project)}/api/plugin-trust`;
+  const rowIn = async (project: string) => (await f.home.web.get<Overview>(at(project) + "/overview")).plugins.find(item => item.plugin_id === id && item.state !== "uninstalled")!;
+  const show = (project: string, bundle: object) => f.home.web.post<{ preview_id: string; asks_here?: string[]; already_installed: boolean; replacing: boolean }>(at(project) + "/install/preview", { bundle });
+  const put = async (project: string, bundle: object) => { const shown = await show(project, bundle); await f.home.web.post(at(project) + "/install/confirm", { preview_id: shown.preview_id, consent: true }); return shown; };
+  const first = asking(publisher, "1"), second = asking(publisher, "2", "commands:read", "vcs:run");
+  const held = (project: string) => ["commands:read", "vcs:run"].filter(permission => service.holdsService({ plugin_uuid: id, space: project, permission, effect: "exec" }));
+  const home = () => service.listGrantsSync({ subjectKey: `plugin:${id}` }).filter(grant => grant.scope.kind === "home").length;
+  await put(f.project, first); await put(other, first);
+  await put(f.project, second);
+  const before = { unagreed: (await rowIn(other)).unagreed_permissions?.toSorted(), held: held(other), home: home() };
+  assert.deepEqual(before, { unagreed: ["commands:read", "vcs:run"], held: [], home: before.home });
+  const added = await put(third, second);
+  assert.deepEqual([added.already_installed, added.replacing, added.asks_here?.toSorted()], [true, false, ["commands:read", "vcs:run"]], "it is the one installed already, and what it asks here is on the sheet");
+  assert.deepEqual([held(third), (await rowIn(third)).unagreed_permissions], [["commands:read", "vcs:run"], undefined]);
+  assert.deepEqual({ unagreed: (await rowIn(other)).unagreed_permissions?.toSorted(), held: held(other), home: home() }, before, "where the person did not press, nothing was agreed to");
+  // What the person takes back in the space it is added to stays off, and is not asked for as if it were new.
+  service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: fourth }, { scope: { kind: "partition", partitionId: fourth }, subjectKey: `plugin:${id}`, capability: "service:vcs:run", enabled: false });
+  assert.deepEqual([(await put(fourth, second)).asks_here, held(fourth)], [["commands:read"], ["commands:read"]]);
+});
+
 test("C-05 C-09 C-11 what a version asks for besides is agreed to where the person pressed; elsewhere its row names it, and only their press there gives it, there alone", sandboxTimeout, async t => {
   const f = await person(t, []), publisher = packageAuthor(), id = PACKAGE_PLUGIN_ID, service = f.home.host.permissions!.service;
   const other = (await f.home.createProject("Another one", [])).project_id, at = (project: string) => `/projects/${encodeURIComponent(project)}/api/plugin-trust`;

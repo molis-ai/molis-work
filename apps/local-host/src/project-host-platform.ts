@@ -1,4 +1,3 @@
-import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
@@ -9,7 +8,7 @@ import { assistantPersonActions } from "./assistant/assistant-action-policy.js";
 import {
   ActionError, PERSONAL_SPACE_PROJECT_ID,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionReference,
-  LOCAL_PERSON_ACTOR_ID, requireSynchronous,
+  LOCAL_PERSON_ACTOR_ID,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
@@ -66,6 +65,7 @@ import { personalAccessSettingsProvider } from "./personal-access-http.js";
 import { voiceInputProvider, voiceSettingsProvider } from "./voice/voice-http.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { pluginInstallProviderFor, pluginTrialRenewalOf } from "./plugin-install-composition.js";
+import { pluginStudioInstalled } from "./plugin-studio/installed.js";
 import { pluginStudioTrials } from "./plugin-studio/trials.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -227,6 +227,7 @@ export function buildHostPlatformProviders(parts: {
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {
+    const studioInstalled = pluginStudioInstalled(home, localHost, async projectId => await resolveProject(projectId) ?? null);
     const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost), () => studioSandboxPreviewHandle(home)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, person: (space, signal) => localHost.localPersonContext(space, signal), permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
@@ -238,18 +239,7 @@ export function buildHostPlatformProviders(parts: {
       syncStatusActionsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home),
         catalog: () => studioCatalog, attachments: () => studioAttachments, questions: () => pluginInteraction, trials: () => studioTrials,
-        // As the person, in their own space, for what only the person asks of the Studio (`plugin_builder.tables.move`).
-        installed: () => ({ call: async (caller, plugin, capability_id, input) => {
-          const reference = await resolveProject(PERSONAL_SPACE_PROJECT_ID);
-          if (!reference) throw new ActionError("actions.scope_mismatch", "The personal space is not open", { text_key: "common.error.unavailable" });
-          const own = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, caller.signal, { assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.()); } });
-          return localHost.actionClient(reference).invoke(own, { capability_id, provider_id: plugin }, input);
-        }, join: async (caller, plugin, space) => {
-          const reference = await resolveProject(space);
-          if (!reference) throw new ActionError("actions.missing", "The person has no such space", { text_key: "common.error.not-found" });
-          const own = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, caller.signal, { assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.()); } });
-          await localHost.actionClient(reference).invoke(own, { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, { changes: [{ plugin_id: plugin, enabled: true }] });
-        } }) }),
+        installed: () => studioInstalled }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),

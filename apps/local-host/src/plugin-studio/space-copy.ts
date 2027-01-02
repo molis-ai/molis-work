@@ -14,7 +14,7 @@ import { spaceName } from "../personal-space.js";
 import { readProjectArrival } from "../project-arrival.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { projectPluginJudge } from "../project-plugin-state.js";
-import { catalogAuthorities, visibleProjects } from "../team-project-scope.js";
+import { catalogAuthorities, mayKnow, visibleProjects } from "../team-project-scope.js";
 import { pluginPackageText } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";
 import { packageWords } from "./package-words.js";
@@ -46,7 +46,7 @@ export async function openSpaces(home: string, locale: string | null, plugins: r
 
 /** Whether they may open it still. What cannot be found out is no. */
 export function mayOpen(home: string, partitionId: string): boolean {
-  try { return readPartitionReachSync(home, partitionId)?.recycled === false && visibleProjects(home, [{ project_id: partitionId }]).length > 0; }
+  try { return readPartitionReachSync(home, partitionId)?.recycled === false && mayKnow(home, partitionId); }
   catch { return false; }
 }
 

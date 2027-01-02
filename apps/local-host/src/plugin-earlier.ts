@@ -1,9 +1,11 @@
 import { existsSync, lstatSync } from "node:fs";
 import { declaresOnly, type PluginEarlierVersion, type PluginInstanceRecord, type PluginManifest, type RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginEarlierKept, PluginEarlierSpace } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginEarlierKept, PluginEarlierRows, PluginEarlierSpace } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FIRST_RUN, movedOperation, movedRuns } from "@molis-ai/molis-work-plugin-sdk";
-import { describeSqliteSchema, openSqliteConnection, readDatabaseSpace, readSqliteStore, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readDatabaseSpace, readSqliteStore, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { spaceName } from "./personal-space.js";
 import { requestKeys } from "./plugin-requests.js";
+import { mayKnow } from "./team-project-scope.js";
 import { fold, hasTable, type InstalledPlugin, type Library, libraryOf, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
 
 // What an installed plugin's version before leaves behind (batch 114-4, S-plugin-earlier-version): its package, and in every space the tables from which the
@@ -72,12 +74,28 @@ function heldBy(db: ReadOnly, steps: readonly RowMove[], wentBack: boolean): Pic
   return trigger && { reason: "referred_to", table: trigger.name };
 }
 
+/** Of a space the person may not open now: whether anything of old tables is there, and whether it keeps them from being emptied. Nothing else is told of it. */
+function unseen(home: string, library: Library, steps: readonly RowMove[], wentBack: boolean): "none" | "settled" | "holds" {
+  try {
+    if (!existsSync(library.file)) return "none";
+    return onLibrary(home, library, db => { const { state, tables } = movedIn(db, library, steps); return !tables.length ? "none" : state === "moved" && !heldBy(db, steps, wentBack) ? "settled" : "holds"; });
+  } catch { return "holds"; }
+}
+
 /** What there is of the version before, what of its data came along in each space, and what keeps the rest of it from being cleared. */
 export function earlierKept(home: string, record: PluginInstanceRecord, manifest: PluginManifest): PluginEarlierKept {
   const plugin: InstalledPlugin = { plugin_uuid: record.plugin_id, install_id: record.install_id }, steps = stepsOf(manifest), held: PluginEarlierKept["held"][number][] = [], spaces: PluginEarlierSpace[] = [];
+  let unopened = 0;
   if (record.went_back === "is") held.push({ reason: "went_back" });
   for (const { partition_id, name, recycled } of steps.length ? spacesKept(home, plugin) : []) {
-    const space = { project_id: partition_id, name, ...(recycled ? { recycled: true as const } : {}) };
+    if (!mayKnow(home, partition_id)) {
+      const found = unseen(home, libraryOf(home, partition_id, plugin), steps, record.went_back === "was");
+      if (found === "none") continue;
+      unopened += 1;
+      if (found === "holds") held.push({ reason: "not_open" });
+      continue;
+    }
+    const space = { project_id: partition_id, name: spaceName({ project_id: partition_id, display_name: name }), ...(recycled ? { recycled: true as const } : {}) };
     try {
       const library = libraryOf(home, partition_id, plugin);
       if (!existsSync(library.file)) continue;
@@ -95,7 +113,25 @@ export function earlierKept(home: string, record: PluginInstanceRecord, manifest
     }
   }
   const { previous } = record;
-  return { ...(previous ? { previous: { replaced_at: previous.replaced_at } } : {}), ...(record.went_back === "is" ? { went_back: true as const } : {}), spaces, held, clears: !held.length && (previous !== undefined || spaces.length > 0) };
+  return { ...(unopened ? { unopened } : {}), ...(previous ? { previous: { replaced_at: previous.replaced_at } } : {}), ...(record.went_back === "is" ? { went_back: true as const } : {}), spaces, held, clears: !held.length && (previous !== undefined || spaces.length > 0 || unopened > 0) };
+}
+
+/** Whether an old table that this version's steps copy from goes by numbers SQLite counts: one given out again after going back is another entry by the same number. */
+export function countsEntries(manifest: PluginManifest): boolean {
+  const declared = manifest.databases?.partition, steps = declared?.moved ?? [];
+  if (!declared || !steps.length) return false;
+  const { tables } = describeSqliteBaseline(declared);
+  return steps.some(({ from, key }) => Object.entries(tables).some(([name, { columns }]) => fold(name) === fold(from) && columns.some(column => column.pk && fold(column.name) === fold(key) && /^integer$/iu.test(column.type))));
+}
+
+/** What the rows say that did not come along in one space: the first of each old table, for the person to read. */
+export function rowsBehind(home: string, record: PluginInstanceRecord, manifest: PluginManifest, partition_id: string): PluginEarlierRows {
+  const library = libraryOf(home, partition_id, { plugin_uuid: record.plugin_id, install_id: record.install_id });
+  if (!mayKnow(home, partition_id) || !existsSync(library.file)) return { tables: [] };
+  return onLibrary(home, library, db => ({ tables: stepsOf(manifest).flatMap(step => {
+    const { places, rows } = rowsLeft(db, library, step);
+    return places.length ? [{ table: step.from, left: places.length, rows: rows.map(row => Object.fromEntries(Object.entries(row).filter(([, value]) => !(value instanceof Uint8Array)).map(([name, value]) => [name, typeof value === "bigint" ? String(value) : value as string | number | null]))) }] : [];
+  }) }));
 }
 
 /** Empties these old tables in one connection's library. What was in them is written over, not only let go. */
@@ -123,10 +159,10 @@ export function clearEarlier(home: string, record: PluginInstanceRecord, manifes
         const there = db as unknown as ReadOnly;
         emptyTables(db, steps, () => {
           const why = movedIn(there, library, steps).state !== "moved" ? { reason: "not_all_moved" as const } : heldBy(there, steps, record.went_back === "was");
-          if (why) { held.push({ ...why, project_id: partition_id }); throw new Held(); }
+          if (why) { held.push(mayKnow(home, partition_id) ? { ...why, project_id: partition_id } : { reason: "not_open" }); throw new Held(); }
         });
       }, true);
-    } catch (error) { if (!(error instanceof Held)) held.push({ reason: "unreadable", project_id: partition_id }); }
+    } catch (error) { if (!(error instanceof Held)) held.push(mayKnow(home, partition_id) ? { reason: "unreadable", project_id: partition_id } : { reason: "not_open" }); }
   }
   return held;
 }

@@ -29,11 +29,11 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   const ports = {
     // The Host says when the work a message is for is done (`StudioCall.finished`).
     agent: () => ({ speaker: () => speaker, lastSaid: () => said, async send(round: StudioRound) { finished = round.finished ?? (() => {}); said = round.person ? round.task : null; return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
-    catalog: () => ({ installed: () => ({ manifest: given.keeps ? { databases: { partition: given.keeps } } : {}, trial: given.trial ?? true, content: "one", off: [] }), ...given.names }),
+    catalog: () => ({ parts: () => [], left: () => undefined, installed: () => ({ manifest: given.keeps ? { databases: { partition: given.keeps } } : {}, trial: given.trial ?? true, content: "one", off: [] }), ...given.names }),
     sandbox: () => ({ async preview({ build, build_uuid, plugin_uuid }: SandboxDraftRef) {
       const report = JSON.parse(await readFile(join(build, "build-result.json"), "utf8"));
       return { build_uuid, plugin_uuid, ok: report.ok, version: report.version, has_client: report.outputs.includes("client.mjs"), actions: [], views: [], problems: [] };
-    }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, alike = ok, reason = "", code = "read-failed" } = given.rehearsal ?? { ok: true }; if (!alike) queueMicrotask(settled); return { ok, alike, problems: alike ? [] : [{ code, text: reason }], spaces: alike ? [] : [{ place: 1, findings: [{ code }] }] }; } }),
+    }, triedFor: () => "", async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, alike = ok, reason = "", code = "read-failed" } = given.rehearsal ?? { ok: true }; if (!alike) queueMicrotask(settled); return { ok, alike, problems: alike ? [] : [{ code, text: reason }], spaces: alike ? [] : [{ place: 1, findings: [{ code }] }] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   const provider = pluginStudioActionProvider(home, partition, ports);
@@ -49,7 +49,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     bare: (name: string, input: object, signal: AbortSignal) => provider.handlers.find(({ capability_id }) => capability_id === `plugin_builder.${name}`)!.handle({ ...caller("user", "en"), signal } as never, input as never),
     reviewing: (test: Pick<PluginStudioPorts, "sandbox" | "browser">) => {
       Object.assign(ports, test);
-      speaker = { build_uuid, session_id: "lead", words: null, member: { role_id: "qa", session_id: "isolated" } };
+      speaker = { build_uuid, session_id: "lead", words: null, theirs: false, member: { role_id: "qa", session_id: "isolated" } };
     },
     requirement_id: one!.requirement_id, manifest: join(drafts.folders(build_uuid).draft, "manifest.json"),
     onAnswer: (work: () => Promise<void>) => { beforeAnswer = work; },
@@ -371,7 +371,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   h.reviewing({
     sandbox: () => ({
       observePage: async (_own, id, check) => ({ visible: await check(), completed: id === "expenses.add" && !loseOnRestart }),
-      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused, spaces: unused, trySpace: unused, leaveSpace: unused,
+      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused, readRehearsal: () => null, triedFor: () => "", spaces: unused, trySpace: unused, leaveSpace: unused,
       preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance }),
       invoke: async (own, call) => {
         assert.equal(own.conversation, "isolated");

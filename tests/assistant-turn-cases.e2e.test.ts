@@ -245,3 +245,17 @@ test("CUI-27: in a round that made a document and edited it, the menu says which
   await waitFor("one('[data-round=case-1] .mw-made__item').innerText.includes('撤销了其中 1 次')");
   await said("撤销新建");
 });
+
+test("what can be done with a made thing, when it could not be read, is said to be unread and not to be nothing", { timeout: 90_000 }, async t => {
+  const page = await open(t); if (!page) return;
+  const { evaluate, waitFor, click } = page, toast = "document.querySelector('[data-toast]')";
+  await evaluate(`(() => { const original = window.fetch.bind(window);
+    window.unread = 0;
+    window.fetch = (input, init) => new URL(input instanceof Request ? input.url : input, location.href).pathname.endsWith("/surfaces") ? (window.unread++, Promise.reject(new TypeError("offline"))) : original(input, init);
+    sample.undoable = [];
+    show([round(1, "写一份", "写好了。", { made: [made("d1", "交接", "created", ["c1"])], activity: [step("c1", 5, "新建文档", "completed", "d1")] })], [doc("d1", "交接")]); })()`);
+  await click("[data-assistant-thread] [data-round=case-1] [data-made-more]");
+  await waitFor(`window.unread > 0 && ${toast}?.checkVisibility() && ${toast}.textContent.trim() !== ''`);
+  assert.doesNotMatch(await evaluate<string>(`${toast}.textContent`), /没有其他可用操作/u);
+  assert.equal(await evaluate("document.querySelector('.assistant-made-menu').matches(':popover-open')"), false);
+});

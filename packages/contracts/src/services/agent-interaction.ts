@@ -120,12 +120,30 @@ export function writtenAnswers(questions: readonly { readonly index: number; rea
   });
 }
 
+/**
+ * Of an answer, the options picked on a choice question, as the person read them. An object, a date or a number is no option, and one the asker had
+ * picked beforehand is not the person's pick: they may have sent the card without looking at it.
+ */
+export function pickedOptions(questions: readonly { readonly index: number; readonly type?: string; readonly default?: unknown; readonly options?: readonly Pick<AgentQuestionOption, "index" | "label">[] }[], answer: Pick<AgentAnswerControl, "answers">): { question: number; label: string }[] {
+  return (answer.answers ?? []).flatMap(({ question, indexes }) => {
+    const asked = questions.find(one => one.index === question), preset = [asked?.default].flat();
+    return (asked?.type ?? "choice") === "choice" ? (indexes ?? []).filter(index => !preset.includes(index)).flatMap(index => asked?.options?.filter(one => one.index === index).map(({ label }) => ({ question, label })) ?? []) : [];
+  });
+}
+
 /** What a plugin page sends the Host as the person's words on one card, which the Host holds the answer against. Each answer stands apart: run together, one could be told as two. */
 export const answerWords = (written: readonly Pick<AgentSaidAnswer, "text">[]): string => written.map(one => one.text).join("\u001e");
 
 /** All the person wrote on question cards that one round was given. An answer to an earlier round counts once the model had it, as a supplement does. */
 export const saidAnswersIn = (view: { readonly activity: readonly { readonly said?: readonly AgentSaidAnswer[] }[]; readonly turns: readonly { readonly said?: readonly AgentSaidAnswer[]; readonly steer?: { readonly state: string } }[] }): AgentSaidAnswer[] =>
   [...view.activity, ...view.turns.filter(({ steer }) => steer && ["applied", "read"].includes(steer.state))].flatMap(({ said }) => said ?? []);
+
+/**
+ * All the options the person picked on question cards that one round was given. They are the asker's words, which the person agreed to: enough for what
+ * only needs their choice, and never what they said (`saidAnswersIn`).
+ */
+export const pickedOptionsIn = (view: { readonly activity: readonly { readonly picked?: readonly string[] }[]; readonly turns: readonly { readonly picked?: readonly string[]; readonly steer?: { readonly state: string } }[] }): string[] =>
+  [...view.activity, ...view.turns.filter(({ steer }) => steer && ["applied", "read"].includes(steer.state))].flatMap(({ picked }) => picked ?? []);
 
 /** R8 protocol catalog: states the runtime can report for an unavailable question. */
 export const AGENT_QUESTION_UNAVAILABLE_CODES = ["loading", "unreadable", "closed", "offline"] as const;

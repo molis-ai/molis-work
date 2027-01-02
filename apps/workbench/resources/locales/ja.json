@@ -14641,6 +14641,7 @@
     "workbench.package-install-specimens.kept-for-good": "試用のあと、正式に使う",
     "workbench.package-install-specimens.into-the-personal-space": "マイワークベンチへインストール",
     "workbench.package-install-specimens.already-installed-elsewhere": "ほかのスペースにインストール済み · そのまま追加",
+    "workbench.package-install-specimens.installed-elsewhere-asks": "別のスペースでインストール済み（ここではまだ同意していない権限あり）",
     "workbench.package-install-specimens.takes-over-uninstalled": "前回のアンインストール時に残したデータと許可を引き継ぐ",
     "workbench.settings-sections.running-and-updates": "実行とアップデート",
     "workbench.settings-sections.external-ai-tools": "外部 AI ツール",

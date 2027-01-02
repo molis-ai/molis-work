@@ -16165,6 +16165,7 @@
     "workbench.package-install-specimens.kept-for-good": "Keeping it after the trial",
     "workbench.package-install-specimens.into-the-personal-space": "Install in My Workbench",
     "workbench.package-install-specimens.already-installed-elsewhere": "Already installed elsewhere · add directly",
+    "workbench.package-install-specimens.installed-elsewhere-asks": "Installed elsewhere, with permissions still to agree to here",
     "workbench.package-install-specimens.takes-over-uninstalled": "Reuse data and permissions kept after uninstalling",
     "workbench.settings-sections.running-and-updates": "Running and updates",
     "workbench.settings-sections.external-ai-tools": "External AI tools",

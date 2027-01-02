@@ -659,3 +659,15 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     assert.deepEqual(notes(), []);
   });
 });
+
+test("the sheet that adds an installed plugin to one more space lists what it still asks there, and says there is nothing to confirm only where there is not", () => {
+  installHostUiText();
+  const sheet: PackageInstallSheet = { preview_id: "p", plugin_id: "notes", name: "Notes", replacing: false, runtime_scope: "project", publisher: { label: "" }, already_installed: false, installed_elsewhere: true, jobs: [],
+    permissions: [{ permission: "storage:private", reason: "", fresh: false }, { permission: "vcs:run", reason: "Show what changed", fresh: true }], local_access: { files: false, network: true, reason: "Look up rates" } };
+  const drawn = (asks_here?: string[]) => packageInstallHtml(uiText.text, "Studio", { stage: "review", sheet: { ...sheet, ...(asks_here ? { asks_here } : {}) }, step: 0, note: "", busy: false, answered: false });
+  for (const lang of ["zh", "en", "ja"] as const) runWithLocale(lang, () => {
+    const nothing = escapeHtml(uiText.text("workbench.package-install-card.already-installed-join")), asks = drawn(["vcs:run", "local:network"]), none = drawn();
+    assert.deepEqual([asks.includes("Show what changed"), asks.includes("Look up rates"), asks.match(/class="install-tile"/gu)?.length, asks.includes(nothing)], [true, true, 2, false], lang);
+    assert.deepEqual([none.includes("install-tile"), none.includes(nothing)], [false, true], lang);
+  });
+});

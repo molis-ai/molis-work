@@ -70,9 +70,9 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   .project-scene-link svg { width: 14px; height: 14px; color: var(--muted); }
   .project-missing-plugin .mw-setting-row__copy > strong { overflow-wrap: anywhere; }
   :is(.project-preferences-page, .settings-stage) {
-    & :is(input:not([type=checkbox]):not([type=radio]):not(.mw-input):not([data-settings-nav-filter]):where(:not([data-mw-plain-input])), select:not(.mw-select), textarea:not(.mw-textarea)) { max-width: 100%; min-height: var(--control-h, 32px); padding: 6px 10px; border: 1px solid var(--control-input, var(--line-strong)); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
+    & :is(input:not([type=checkbox]):not([type=radio]):not(.mw-input):not([data-settings-nav-filter]):where(:not([data-mw-plain-input])), select:not(.mw-select), textarea:not(.mw-textarea):where(:not([data-mw-plain-input]))) { max-width: 100%; min-height: var(--control-h, 32px); padding: 6px 10px; border: 1px solid var(--control-input, var(--line-strong)); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
     & select:not(.mw-select) { padding-right: 32px; }
-    & textarea { width: 100%; resize: vertical; line-height: 1.65; }
+    & textarea:where(:not([data-mw-plain-input])) { width: 100%; resize: vertical; line-height: 1.65; }
     & button:not(.mw-btn) { font-size: 12px; font-weight: 400; }
     & :is(button, a, input, select, textarea, summary) { transition: background-color var(--dur-hover, 130ms) var(--ease-quint), border-color var(--dur-hover, 130ms) var(--ease-quint), color var(--dur-hover, 130ms) var(--ease-quint); }
     & :is(button, a, input, select, textarea, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
@@ -198,7 +198,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-name-form .mw-setting-row__control { flex: 1 1 100%; flex-wrap: nowrap; }
     .project-name-form .mw-setting-row__control input { flex: 1; width: auto; }
     :is(.project-preferences-page, .settings-stage) {
-      & :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { font-size: 16px; min-height: 44px; }
+      & :is(input:not([type=checkbox]):not([type=radio]), select, textarea):where(:not(.meet *)) { font-size: 16px; min-height: 44px; }
       & button { min-height: var(--compact-h); }
       & .settings-save-footer { flex-direction: column; align-items: stretch; }
       & .guidance-page-header { flex-direction: row; }

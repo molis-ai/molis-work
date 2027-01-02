@@ -247,6 +247,12 @@ test("CUI-26: a saved copy can distinguish two files with one safe name and a la
   }
 });
 
+test("115-7: a saved copy whose notes, or what stood before its round, are not what was written is refused", () => {
+  const told = (item: unknown) => ({ told: { s: { kind: "unsettled", items: [item] } } }), check = { what: "check", check_id: "types", name: "Types", state: "failed" };
+  assert.doesNotThrow(() => savedRound([{ type: "completed" }], { ...told(check), before: { changed: true, commands: { c: "own" } }, cut_off: ["c"] }));
+  for (const wrong of [told({ ...check, state: "bogus" }), told({ what: "command", command: "x", end: "bogus" }), told(null), { told: { s: { kind: "macro", changes: [] } } }, { before: { commands: { c: "mine" } } }, { before: null }, { cut_off: [1] }]) assert.throws(() => savedRound([{ type: "completed" }], wrong), { code: "agent.history_invalid" }, JSON.stringify(wrong));
+});
+
 test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in fileNumbers and binds write_file_numbers", async () => {
   const first = "src/sk-settings.ts", second = "src/sk-checkout.ts";
   const rawEvents = [

@@ -74,6 +74,10 @@ test("the execution report says of the person's checks what the conversation say
     assert.match(theirs, /pnpm test · 未通过 · 退出码 1 · 子任务跑的/, "the report has what the page has");
     assert.match(theirs, /本轮记录了 2 个写入文件：a\.ts、b\.ts（子任务写的）/); assert.match(theirs, /本轮记录了 2 个改动文件/);
     assert.match(theirs, /首次改动后的检查摘要/);
+    const again = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [], run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [{ call_id: "t", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1, summary: "", at: null }], awaiting_input: [], command_outputs: [],
+      before: { changed: true, commands: { "pnpm test": "own" } }, frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+      usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } as never }).body_markdown;
+    assert.match(again, /pnpm test · 未通过 · 退出码 1/); assert.match(again, /检查摘要（列出仍未通过/); assert.doesNotMatch(again, /首次改动后/);
   });
 });
 

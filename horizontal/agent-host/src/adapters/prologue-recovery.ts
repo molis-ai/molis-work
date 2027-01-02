@@ -8,7 +8,7 @@ import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
 import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentExecutionReminderFacts } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
+import type { AgentExecutionReminderFacts, AgentUnsettledItem } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -402,21 +402,35 @@ async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["atte
     ...(Object.keys(refused).length ? { failures: refused } : {}), ...(Object.keys(ends).length ? { ends } : {}), ...(capability_words ? { capability_words: words } : {}), ...(timing ? { timing } : {}), ...(attempt.checks ? { checks: checksToTake(attempt.checks) } : {}) };
 }
 
-/** Of the Host's notes to the model only that it was told what was left goes along: its facts, and no key in them (C-02). */
-function savedNotes(index: Pick<SessionIndexStore, "supplement">, session: string, events: readonly ModelEvent[]): Pick<SavedRoundRecord, "told"> {
-  const told = events.flatMap(event => {
-    if (event.type !== "prompt" || event.role !== "user" || event.source !== "app" || !event.steerId) return [];
-    const { reminder } = shownHostInput(event, identity => index.supplement(session, identity));
-    return reminder?.kind === "unsettled" ? [[event.steerId, JSON.parse(JSON.stringify(reminder), (_key, value: unknown) => typeof value === "string" ? redactText(value) : value) as AgentExecutionReminderFacts] as const] : [];
+/** The steps of a round as its events tell them. */
+const stepsIn = (run: AgentRunRef, started_at: string, events: readonly ModelEvent[]) => restorePrologueRun({ ref: run, started_at, task: "", frozen: { skills: [], text_materials: [] }, events: events as PrologueEvent[] }).state.activity;
+
+/** A note of the Host's to the model. Nobody is shown its wording, which quotes lines that were cut before any key was taken out of them: it stays here (C-02). */
+const withoutWording = (event: ModelEvent): ModelEvent => event.type === "prompt" && event.role === "user" && event.source === "app" && takenUpAnswer(event) === undefined ? { ...event, text: "" } : event;
+
+/**
+ * Of those notes only that the model was told what was left goes along, with its facts. A command goes by the name its step has in the copy; one that has
+ * no step there, a sub-task's or an earlier round's, is among those that were not named.
+ */
+function savedNotes(index: Pick<SessionIndexStore, "supplement">, run: AgentRunRef, started_at: string, events: readonly ModelEvent[], copied: readonly ModelEvent[]): Pick<SavedRoundRecord, "told"> {
+  const notes = events.flatMap(event => {
+    const { reminder } = event.type === "prompt" && event.role === "user" && event.source === "app" ? shownHostInput(event, identity => index.supplement(run.session_id, identity)) : {};
+    return reminder?.kind === "unsettled" && event.type === "prompt" && event.steerId ? [[event.steerId, reminder] as const] : [];
   });
-  return told.length ? { told: Object.fromEntries(told) } : {};
+  if (!notes.length) return {};
+  const there = stepsIn(run, started_at, copied), names = new Map(stepsIn(run, started_at, events).flatMap(({ activity_kind, target }, at) => activity_kind === "command" && there[at] ? [[target, there[at].target] as const] : []));
+  return { told: Object.fromEntries(notes.map(([id, note]) => {
+    const items = note.items.flatMap((item): AgentUnsettledItem[] => item.what === "command" ? names.has(item.command) ? [{ ...item, command: names.get(item.command)! }] : [] : [item.what === "check" ? { ...item, name: redactText(item.name) } : item]), more = (note.more ?? 0) + note.items.length - items.length;
+    return [id, { kind: "unsettled" as const, items, ...(more ? { more } : {}) }];
+  })) };
 }
+const isEnd = (end: unknown) => Number.isInteger(end) || end === "timed-out" || end === "signal";
 const isNote = (facts: AgentExecutionReminderFacts | null) => facts?.kind === "unsettled" && optional(facts.more, Number.isSafeInteger) && Array.isArray(facts.items)
-  && facts.items.every(item => item?.what === "command" ? text(item.command) : item?.what === "check" ? text(item.check_id) && text(item.name) : item?.what === "unchecked" && Number.isSafeInteger(item.files));
+  && facts.items.every((item: AgentUnsettledItem | null) => item?.what === "command" ? text(item.command) && isEnd(item.end) : item?.what === "check" ? text(item.check_id) && text(item.name) && ["failed", "not-run", "stale"].includes(item.state) && optional(item.end, isEnd) : item?.what === "unchecked" && Number.isSafeInteger(item.files));
 
 /** How the round's commands stood before it, and which of them were cut off. Read from its events as they were written: what they name is known here by its whole words. */
 async function savedStandings(run: AgentRunRef, started_at: string, events: readonly ModelEvent[], reads: SavedRoundReads): Promise<Pick<SavedRoundRecord, "before" | "cut_off">> {
-  const activity = restorePrologueRun({ ref: run, started_at, task: "", frozen: { skills: [], text_materials: [] }, events: events as PrologueEvent[] }).state.activity.filter(item => item.activity_kind === "command" && item.target);
+  const activity = stepsIn(run, started_at, events).filter(item => item.activity_kind === "command" && item.target);
   const { changed, commands = {} } = await reads.before(run, activity.map(item => item.target)) ?? {};
   const stood = activity.flatMap(({ call_id, target }) => Object.hasOwn(commands, target) ? [[redactText(call_id), commands[target]!] as const] : []), cut = reads.cutOff(run, activity).map(redactText);
   return { ...(changed || stood.length ? { before: { ...(changed ? { changed } : {}), ...(stood.length ? { commands: Object.fromEntries(stood) } : {}) } } : {}), ...(cut.length ? { cut_off: cut } : {}) };
@@ -522,7 +536,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    runs.push({runId:run.runId,events:kept});
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
-  const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
+  const portable=buildExport({sessionId:exported.sessionId,runs:runs.map(run=>({...run,events:run.events.map(withoutWording)})),...(exported.entries?{entries:exported.entries}:{})});
   const settlementsOf = new Map<string, ReturnType<typeof readSettlements>>();
   const openings = new Set<string>();
   const rounds=[];for(const run of portable.runs){
@@ -533,7 +547,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
    const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
      .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);
-   rounds.push({...run,round:{...round,...await savedStandings({session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,reads),...savedNotes(index,own.ref.id,runs[rounds.length]!.events),...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
+   rounds.push({...run,round:{...round,...await savedStandings({session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,reads),...savedNotes(index,{session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,run.events),...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
   }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;

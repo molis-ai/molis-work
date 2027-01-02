@@ -152,6 +152,19 @@ test("the copy another device reads says whose a failure is, and that a command 
   assert.deepEqual(await bothWays(left, await left.again(), ref), [cut, cut]);
 });
 
+test("a command whose line names a file of this computer, or has a key where it was cut, is known as told in the copy, and the key stays here", LIMIT, async t => {
+  const key = "hunter2".repeat(3), { length } = "bash -c 'false # https://me:", long = `false # ${"x".repeat(190 - length)} https://me:${key}@example.test/`;
+  const elsewhere = { tool: "run-command", input: { executable: "false", argv: ["/Users/me/app/test.js"] } } as const;
+  for (const failing of [run(long), elsewhere]) {
+    const round = await open(t, [write("a.txt", "one"), failing, say("Done."), say("It fails.")]), { ref } = await round.start(TOOLS, 20);
+    await done(round, ref);
+    const [here, copy] = await bothWays(round, round, ref), { project_id, plugin_id, actor_id } = OWNER;
+    assert.deepEqual([here!.failed.map(one => one.slice(1)), copy!.failed.map(one => one.slice(1)), copy!.notes.length], [[[1, false, true]], [[1, false, true]], 1]);
+    const json = await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {});
+    assert.ok(!json.includes("hunter2") && !json.includes("/Users/me") && !json.includes("You are about to end your turn"), json);
+  }
+});
+
 test("a later round of the person's starts afresh: what an earlier one left is not brought up again", LIMIT, async t => {
   const round = await open(t, [write("a.txt", "one"), say("Done."), say("Nothing to run."), say("It is a text file.")]);
   await done(round, (await round.start(TOOLS, 20)).ref);

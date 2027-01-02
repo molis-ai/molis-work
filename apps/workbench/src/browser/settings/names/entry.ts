@@ -44,12 +44,12 @@ export function mount(root: HTMLElement): void {
     body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { retry: () => void read().catch(failed) });
   };
   /** `said`: what it is told as, with the way back to what stood before. */
-  const save = (part: Partial<AssistantIdentity>, said?: string) => {
+  const save = (part: Partial<AssistantIdentity>, said?: string, typed?: "name" | "call") => {
     const before = identity!, back = Object.fromEntries(Object.keys(part).map(key => [key, before[key as keyof AssistantIdentity]])) as Partial<AssistantIdentity>;
     void client.save(part).then(now => {
       identity = now; draw(); tell(now);
       if (said) window.molisToast?.(said, { undo: () => save(back) });
-    }, failed);
+    }, failure => { if (typed) body.querySelector<HTMLInputElement>(`[data-names="${typed}"]`)!.ariaInvalid = "true"; failed(failure); });
   };
   /** Before its first look is kept, the one the name in the field gives it: that name may be on its way. */
   const face = () => identity!.face ?? faceOfName(body.querySelector<HTMLInputElement>('[data-names="name"]')!.value.trim());
@@ -59,9 +59,9 @@ export function mount(root: HTMLElement): void {
     field.ariaInvalid = fits ? null : "true";
     if (!fits) return void window.molisToast?.(t.text("workbench.names.too-long"), true);
     if (!identity || value === identity[which]) { field.value = identity?.[which] ?? ""; return; }
-    if (which === "call") return save({ call: value }, t.text("workbench.names.kept"));
+    if (which === "call") return save({ call: value }, t.text("workbench.names.kept"), which);
     // Its look comes from its first name; a later one leaves it as it is.
-    save({ name: value, ...(value && !identity.face ? { face: faceOfName(value) } : {}) }, value ? t.text("workbench.names.named", { name: value }) : t.text("workbench.names.unnamed"));
+    save({ name: value, ...(value && !identity.face ? { face: faceOfName(value) } : {}) }, value ? t.text("workbench.names.named", { name: value }) : t.text("workbench.names.unnamed"), which);
   };
   root.addEventListener("focusout", event => { if (!drawing && event.target instanceof HTMLInputElement && event.target.dataset.names) settle(event.target); });
   root.addEventListener("keydown", event => {

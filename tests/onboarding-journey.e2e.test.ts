@@ -515,25 +515,28 @@ test("117-6 in Settings and in the meeting nothing the person wrote is lost: a s
   await type("这句没存上"); await refusing("/api/memory/items", "POST");
   await click(".meet [data-meet=skip]"); await waitFor("document.querySelector('.meet-refused').hidden === false");
   assert.equal(await evaluate("document.querySelector('#meet-about').value"), "这句没存上");
+  // Enter tries again, and is not the same button once more: the keyboard is back where they wrote.
+  await waitFor("document.activeElement?.id === 'meet-about'"); await press("Enter"); await waitFor("document.querySelector('.meet-refused').hidden === false"); assert.equal(await evaluate(act("about")), true);
   await type("，改一改"); await click(".meet [data-meet=skip]"); await waitFor("document.querySelector('.meet-go').disabled === false && document.querySelector('.meet-refused').hidden === false");
   await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')"); await answering();
 
-  // The meeting goes on from the act without an answer. Gone back from, what they wrote is there again; taken away, it is not kept.
-  await click("[data-names-meet]"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
+  assert.ok((await kept()).met_on, "what could not be kept of them holds the day back no longer");
+
+  // Gone back from, what they wrote is there again; taken away, it is not kept.
+  const through = async (...acts: string[]) => { await click("[data-names-meet]"); await waitFor(act("name")); for (const next of acts) { await press("Enter"); await waitFor(act(next)); } };
+  await through("form", "voice", "you", "about");
   await type("这句不要了"); await press("Escape"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
   await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.value === '这句不要了'`);
   await evaluate("document.activeElement.select()"); await press("Backspace"); await press("Escape"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
   await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.value === ''`);
   await type(INTRO); await click(".meet [data-meet=skip]"); await waitFor("!document.querySelector('.meet')");
-  assert.doesNotMatch(await evaluate("document.querySelector('.names-you').textContent") as string, /这句/u);
   await waitFor(`document.querySelector('.names-you').textContent.includes('${INTRO}')`);
-  const { call, met_on } = await kept();
-  assert.equal(call, "林禾"); assert.ok(met_on);
+  assert.doesNotMatch(await evaluate("document.querySelector('.names-you').textContent") as string, /这句/u);
+  assert.equal((await kept()).call, "林禾");
 
   // Gone through again, the day is still the one they first met.
   await evaluate(`${identity}.then(one => molisWorkRequest("/api/assistant/preferences", { body: { key: one.key, layer: "personal", expected_revision: one.revision, change: { set: { ...one.value, met_on: "2020-03-04" } }, request_id: crypto.randomUUID() } }))`);
-  await click("[data-names-meet]"); await waitFor(act("name"));
-  for (const next of ["form", "voice", "you", "about", "end"]) { await press("Enter"); await waitFor(act(next)); }
+  await through("form", "voice", "you", "about", "end");
   assert.match(await evaluate("document.querySelector('.meet-credits > div:last-child span').textContent") as string, /2020.*3.*4/u);
 });
 

@@ -173,6 +173,8 @@ export interface EvaluationMade {
   readonly checks: readonly { readonly passed: number; readonly failed: number; readonly unverifiable: number }[];
   /** Where it is not done: the creation assistant's own last words, and why its last round ended if not by itself. What the person would find in the Studio. */
   readonly last_said?: string;
+  /** How the conversation stood when it was taken for over and the work was not done: what it waited for then, so that one taken for over too soon can be told. */
+  readonly stood?: { readonly phase?: string; readonly recovery?: true; readonly resting?: true; readonly stopped?: true; readonly waits: readonly { readonly state: string; readonly goes_on?: string; readonly reason?: string }[] };
   readonly stopped?: { readonly category: AgentStopCategory; readonly model_failure?: ModelProviderCheckReason };
   readonly took_ms: number;
   /** What making it cost. The run's own `usage` is what using it cost. */

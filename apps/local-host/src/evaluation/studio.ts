@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { EvaluationMade, EvaluationMakeEnd, EvaluationMakeTable, EvaluationMakeTask } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  asked, type AskedQuestion, builderManifest, latestRound, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, type StudioDraft, type StudioPlanState, type StudioProgress, StudioQa, type StudioQaState, studioQaVerdict, toPick, tried, working,
+  asked, type AskedQuestion, builderManifest, latestRound, studioTeamCheck, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, type StudioDraft, type StudioPlanState, type StudioProgress, StudioQa, type StudioQaState, studioQaVerdict, toPick, tried, working,
 } from "@molis-ai/molis-work-plugin-studio";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -22,6 +23,8 @@ const LOOK_AGAIN_MS = 2_000;
 const COUNT_COST_MS = 60_000;
 /** A team between two rounds has nothing under way for a moment. It is done only when it still has nothing after this long. */
 const SETTLED_MS = 5_000;
+/** Where something is left that nobody checked, it is given longer: a team that hands a check over may be between the two for a while on a busy computer. */
+const LEFT_OPEN_MS = 30_000;
 
 /**
  * A round that stopped on the model, as the Host classed it: the provider failed the call, or gave nothing in time. Any other stop is the
@@ -50,6 +53,12 @@ export function connectionBreaks(): (last: Pick<AgentRunView, "ref" | "phase" | 
     return "go_on";
   };
 }
+
+/** What a conversation that is taken for over had still to wait for, and why that does not go on by itself. */
+const stoodAt = ({ session, waits, resting, stopped }: StudioProgress & { readonly stopped?: boolean }): NonNullable<EvaluationMade["stood"]> => ({
+  ...(session?.latest_run ? { phase: session.latest_run.phase } : {}), ...(session?.recovery ? { recovery: true } : {}), ...(resting ? { resting } : {}), ...(stopped ? { stopped } : {}),
+  waits: openWaits(waits ?? undefined).map(({ wait, continuation }) => ({ state: wait.state, ...(continuation ? { goes_on: continuation.state } : {}), ...(continuation?.reason ? { reason: continuation.reason.code } : {}) })),
+});
 
 /** The last thing the Studio said in words. */
 const lastSaid = (run: AgentRunView | null): string | undefined => run?.turns.filter(({ kind, text }) => kind === "assistant" && text.trim()).at(-1)?.text.trim();
@@ -106,7 +115,7 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
   const say = (text: string, refs: unknown[] = []) => call(pluginStudioActions.sessionSend, { build_uuid, text, request_id: randomUUID(), ...(refs.length ? { attachments: refs } : {}) } as never);
   await say(make.words, attachments);
 
-  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, last: AgentRunView | null = null, replied = false;
+  let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, last: AgentRunView | null = null, replied = false, stood: EvaluationMade["stood"];
   const breaks = connectionBreaks();
   let counted = began;
   while (!ended) {
@@ -142,7 +151,9 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
         quiet = undefined;
       } else if (Date.now() - (quiet ??= Date.now()) > SETTLED_MS) {
         // It ended its turn with nothing begun, so it waits for a word in the conversation itself: the person gives it, once.
-        const { version, requirements } = await call(pluginStudioActions.requirementsGet, { build_uuid }) as StudioQaState;
+        const state = await call(pluginStudioActions.requirementsGet, { build_uuid }) as StudioQaState, { version, requirements } = state;
+        if (studioTeamCheck(state) === "continue" && requirements.some(({ result }) => result === null) && Date.now() - quiet < LEFT_OPEN_MS) { await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS)); continue; }
+        stood = stoodAt(facts);
         if (replied || last?.phase !== "completed" || version !== null || requirements.length) break;
         replied = true;
         answered.push({ asked: lastSaid(last) ?? "", answer: words });
@@ -159,7 +170,7 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
   const now = await call(pluginStudioActions.get, { build_uuid }), done = ended === "made" || ended === "to_try";
   const last_said = done ? undefined : lastSaid(last);
   const made = { plugin_id: plugin_uuid, name: now.draft.title, ended, answered, took_ms: Date.now() - began,
-    ...(last_said ? { last_said } : {}), ...(!done && last?.stop_category ? { stopped: { category: last.stop_category, ...(last.model_failure ? { model_failure: last.model_failure } : {}) } } : {}),
+    ...(last_said ? { last_said } : {}), ...(!done && stood ? { stood } : {}), ...(!done && last?.stop_category ? { stopped: { category: last.stop_category, ...(last.model_failure ? { model_failure: last.model_failure } : {}) } } : {}),
     checks: new StudioQa(home).checks(build_uuid).map(({ passed, failed, unverifiable }) => ({ passed, failed, unverifiable })),
     requirements: qa.requirements.map(({ statement, expected, result, evidence }) => ({ statement, expected, result, ...(evidence === undefined ? {} : { evidence }) })) };
   if (ended === "asked" || ended === "timed_out") return { made: { ...made, installed: false } };

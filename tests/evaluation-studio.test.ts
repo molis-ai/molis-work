@@ -112,6 +112,7 @@ test("114-3b what the Studio asks in plain words before it begins is answered on
   const again = await room(t, () => ({ lead: [() => "你平时记哪些？", () => "要提醒吗？"] }));
   const { answer: open } = await again.answer({ make, turns: ["记一笔。"] });
   assert.deepEqual([open.made?.ended, open.made?.answered.length, open.made?.last_said], ["unfinished", 1, "要提醒吗？"]);
+  assert.deepEqual(open.made?.stood, { phase: "completed", waits: [] }, "taken for over, it says what it still waited for");
 });
 
 test("114-3b stopping a question that is being made ends its team with it", { timeout: 120_000 }, async t => {

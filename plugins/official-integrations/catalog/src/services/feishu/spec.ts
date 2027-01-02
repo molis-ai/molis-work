@@ -1,5 +1,6 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { get, spec, homeAccount } from "../../catalog-entry.js";
+import { chatThings } from "../feishu-lark-things.js";
 import { feishuLocales } from "../../locale-files.js";
 import { serviceWords } from "../../provider-words.js";
 
@@ -18,4 +19,5 @@ export default spec("feishu", "飞书", "chat", { key: "feishu.connection.summar
   },
   source_available: false,
   feed: { async collect() { return []; } },
+  things: chatThings("feishu"),
 });

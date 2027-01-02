@@ -279,7 +279,8 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
       }
       if (refusal) throw new CatalogLiveError("needs_auth", response.status, "Catalog credentials refused");
       if (!response.ok) {
-        throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status");
+        const said = asRecord(await response.json().catch(() => undefined));
+        throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status", undefined, undefined, text(said?.error, said?.code) || undefined);
       }
       let json: unknown;
       try { json = exactJson(await response.text()); }

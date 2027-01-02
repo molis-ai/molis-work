@@ -1,8 +1,10 @@
-import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, arraySchema, objectSchema, serviceAction, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { externalDocumentErrors, isHost, record, string, type DocumentLocation, type DocumentRequests, type DocumentSourceReading } from "../document-import.js";
 import { catalogFallback } from "../fallback-text.js";
 import type { ServiceActions } from "../service-actions.js";
 import { accessFailures, cursor, jsonContentTypeHeader as headers, segment, str, stringSchema as text } from "./action-helpers.js";
+import { isChatId, isFromOthers, isMessageId, kindsOf, wordsOf } from "./feishu-lark-things.js";
+import { inLine, parts, quoted } from "./thing-text.js";
 
 const code = { type: "integer" } as const;
 const chat = objectSchema({ chat_id: str, name: text });
@@ -41,10 +43,33 @@ async function deliver(path: string, input: unknown, { request, refuse }: Servic
   return { message_id: data.data.message_id };
 }
 
+/** What a person lets an app read for them: groups, direct messages, and the search for either. */
+const groupScopes = ["im:message:readonly", "im:message.group_msg:get_as_user"], personScopes = ["im:message.p2p_msg:get_as_user", "search:message"];
+const LATEST = 20, PEOPLE = 12;
+const line = objectSchema({ message_id: str, create_time: str, msg_type: str, deleted: { type: "boolean" }, chat_id: text, sender: objectSchema({ id: text, sender_type: text }, []), mentions: arraySchema(objectSchema({ key: text, name: text }, [])), body: objectSchema({ content: text }, []) }, ["message_id", "create_time", "msg_type"]);
+type Line = { message_id: string; create_time: string; msg_type: string; deleted?: boolean; chat_id?: string; sender?: { id?: string; sender_type?: string }; mentions?: { key?: string; name?: string }[]; body?: { content?: string } };
+/** One answer of the service. It says with a 400 that there is no such thing, or none for this account. */
+async function asked(path: string, { request, refuse }: Pick<ServiceCall, "request" | "refuse">): Promise<Line[]> {
+  const { data } = await request(path, { response: objectSchema({ code, data: objectSchema({ items: arraySchema(line) }, []) }, ["code"]) }).catch((error: unknown) => actionErrorKind(error) === "invalid" ? refuse("not_found") : Promise.reject(error));
+  return data.code === 0 ? data.data?.items ?? [] : refuse(readFailure(data.code));
+}
+/** The messages as a model reads them, oldest first, and the latest of them that somebody else wrote. */
+async function told(all: readonly Line[], { request }: Pick<ServiceCall, "request">) {
+  const ask = async (path: string, field: "open_id" | "name") => {
+    // An app has no person's name, and may not be let read those of others.
+    try { const { data } = await request(path, { response: objectSchema({ code, data: objectSchema({ open_id: text, name: text, user: objectSchema({ name: text }, []) }, []) }, ["code"]) }); return data.code === 0 ? data.data?.user?.name ?? data.data?.[field] ?? "" : ""; }
+    catch (error) { if (["invalid", "forbidden", "not_found"].includes(actionErrorKind(error) ?? "")) return ""; throw error; }
+  };
+  const me = await ask("/open-apis/authen/v1/user_info", "open_id"), names = new Map<string, string>();
+  for (const id of [...new Set(all.flatMap(({ sender }) => sender?.sender_type === "user" && sender.id ? [sender.id] : []))].slice(-PEOPLE)) names.set(id, inLine(await ask(`/open-apis/contact/v3/users/${encodeURIComponent(id)}?user_id_type=open_id`, "name")));
+  const who = ({ sender }: Line) => sender?.sender_type === "user" ? `${names.get(sender.id ?? "") || "somebody"} (${sender.id}${me && sender.id === me ? ", the person" : ""})` : `an app (${sender?.id ?? "unknown"})`;
+  return { text: all.map(one => { const words = wordsOf(one).trim(); return `- ${new Date(Number(one.create_time)).toISOString()} ${who(one)}: ${words ? `\n${quoted(words)}` : "(no words)"}`; }).join("\n"), latest: all.filter(one => isFromOthers(one, me)).at(-1)?.message_id ?? "none" };
+}
+
 type Words = Pick<Parameters<typeof serviceAction>[1], "title" | "description" | "title_text" | "description_text">;
 
 export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
-  words: Record<"chats" | "history" | "read" | "send" | "reply" | "create", Words>): ServiceActions {
+  words: Record<"chats" | "history" | "inChat" | "toThePerson" | "read" | "send" | "reply" | "create", Words>): ServiceActions {
   // The tenant token reports no grants. The provider checks the app's chat, message history and document permissions.
   const account = { service_id, methods: ["token"] } as const;
   const chats = serviceAction(service_id + ".chat.list", {
@@ -58,6 +83,20 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
   }, ({ chat_id }, call) => list("/open-apis/im/v1/messages",
     // Newest first, as every chat here is read. The service answers oldest first unless asked.
     new URLSearchParams({ container_id_type: "chat", container_id: chat_id, sort_type: "ByCreateTimeDesc", page_size: "50" }), message, call));
+
+  const kinds = kindsOf(service_id);
+  const inChat = serviceSubject(service_id + ".chat.context", kinds.chat, { ...words.inChat, account: { service_id, methods: ["token", "oauth"], scopes: groupScopes } }, async (name, call) => {
+    if (!isChatId(name)) return call.refuse("not_found");
+    const said = (await asked(`/open-apis/im/v1/messages?${new URLSearchParams({ container_id_type: "chat", container_id: name, sort_type: "ByCreateTimeDesc", page_size: "50" })}`, call)).filter(({ deleted, msg_type }) => !deleted && msg_type !== "system");
+    const { text, latest } = await told(said.slice(0, LATEST).reverse(), call);
+    return { title: name, revision: latest, content: parts(`The latest messages in the group ${name}:`, said.length > LATEST ? "Earlier ones are not here." : null, text || "Nobody has written anything yet.") };
+  });
+  const toThePerson = serviceSubject(service_id + ".message.context", kinds.message, { ...words.toThePerson, account: { service_id, methods: ["oauth"], scopes: [...groupScopes, ...personScopes] } }, async (name, call) => {
+    if (!isMessageId(name)) return call.refuse("not_found");
+    const [one] = await asked(`/open-apis/im/v1/messages/${name}?user_id_type=open_id`, call);
+    if (!one || one.deleted) return call.refuse("not_found");
+    return { title: inLine(wordsOf(one)).slice(0, 80) || name, revision: name, content: parts(`A message that was written to the person, directly or by mentioning them or everybody, in the conversation ${one.chat_id ?? "?"}:`, (await told([one], call)).text) };
+  });
 
   const read = serviceAction(service_id + ".document.read", {
     ...words.read, account, effect: "read",
@@ -89,7 +128,7 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
     return { document_id: data.data.document.document_id };
   });
 
-  return { actions: [chats, history, read, post, respond, add], additional_scopes: [...scopes, createScope], scope_upgrade: "reconnect" };
+  return { actions: [chats, history, inChat, toThePerson, read, post, respond, add], additional_scopes: [...scopes, createScope, ...groupScopes, ...personScopes], scope_upgrade: "reconnect" };
 }
 
 const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;

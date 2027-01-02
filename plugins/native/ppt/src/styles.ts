@@ -34,10 +34,15 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
     }
     @container plugin-stage (max-width: 540px) {
       gap: 3px;
-      > .plugin-stage-back span, .ppt-export-menu > summary span { display: none; }
+      > .plugin-stage-back::after, .ppt-export-menu > summary span { display: none; }
       [data-ppt-editor-status]:not([data-mw-state="failed"]) { display: none; }
-      .ppt-export-menu > summary { padding-inline: 6px; }
+      .ppt-export-menu > summary { padding-inline: 6px; min-width: var(--compact-h); border-color: transparent; }
       [data-stage-discard-new] { margin-inline-start: auto; }
+    }
+    @container plugin-stage (370px < width <= 540px) { > .plugin-stage-back span { display: none; } }
+    @container plugin-stage (max-width: 370px) {
+      > .plugin-stage-about { order: 1; flex: 1 0 100%; }
+      .ppt-export-menu { margin-inline-start: auto; }
     }
   }
   [data-ppt-stage-workspace] summary { list-style: none; cursor: pointer; &::-webkit-details-marker { display: none; } }
@@ -51,10 +56,10 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
   .ppt-meta { display: flex; gap: 8px; align-items: start; padding-top: 4px; textarea { flex: 1; min-width: 0; } }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
   .ppt-tools, .ppt-slides-head { display: flex; align-items: center; min-height: 54px; gap: 4px; font-size: 13px; color: var(--muted); }
-  .ppt-tools { position: relative; z-index: 2; margin-inline: -8px; gap: 2px; }
+  .ppt-tools { position: relative; z-index: 2; flex-wrap: wrap; gap: 6px; }
   .ppt-tools > *, .ppt-tools summary { flex: none; }
   .ppt-tools [data-ppt-outline-open] { margin-inline-end: 8px; position: relative; }
-  .ppt-tools [data-ppt-outline-open]::after { content: ""; position: absolute; right: -5px; height: 14px; width: 1px; background: var(--line-strong); }
+  .ppt-tools [data-ppt-outline-open]::after { content: ""; position: absolute; right: -8px; height: 14px; width: 1px; background: var(--line-strong); }
   .ppt-slide-editor .ppt-page-menu { margin-inline-start: auto; }
   .ppt-colors {
     position: absolute; top: 100%; right: 0; box-sizing: border-box; max-width: 100%; width: 380px; padding: 16px;
@@ -115,10 +120,12 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
     .ppt-tools { min-height: 46px; }
   }
   @container plugin-stage (max-width: 540px) {
-    .ppt-tools .ppt-media { padding-inline: 6px; span { display: none; } }
+    .ppt-tools { gap: 2px; }
+    .ppt-tools [data-ppt-outline-open]::after { right: -6px; }
+    .ppt-tools .mw-btn.ppt-media { min-width: max(36px, var(--compact-h)); padding-inline: 6px; border-color: transparent; span { display: none; } }
   }
   @container plugin-stage (max-width: 370px) {
-    .ppt-tools [data-ppt-outline-open] span { display: none; }
+    .ppt-tools [data-ppt-outline-open].mw-btn { min-width: max(36px, var(--compact-h)); border-color: transparent; span { display: none; } }
     .ppt-tools .mw-btn { padding-inline: 5px; }
   }
   .ppt-visuals { display: grid; gap: 12px; min-width: 0; }

@@ -416,7 +416,8 @@ export async function conversationRoot(runtime: Runtime, index: Pick<SessionInde
   const held = heldRoot(runtime, index, path), posture = readOnly ? { posture: "read-only" as const } : {}, now = await runtime.workspace.authorize({ path, ...posture });
   if (!held || registeredAs(held) === registeredAs(now)) return held ?? now;
   const handedOn = index.attempts.some(attempt => attempt.child_openings?.length && sameRef(attempt.root_ref, held.ref));
-  return handedOn && readOnly && held.posture !== "read-only" ? now : runtime.workspace.adopt(held, posture);
+  // Said in words, also where it is the runtime's own default: a handle on a folder that was only read takes writes again only when asked to.
+  return handedOn && readOnly && held.posture !== "read-only" ? now : runtime.workspace.adopt(held, { posture: now.posture });
 }
 
 /**

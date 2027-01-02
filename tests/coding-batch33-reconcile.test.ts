@@ -533,7 +533,7 @@ test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED 
 });
 
 interface ReconcileSdkRuntime {
-  workspace: { authorize(input: { path: string; posture: "read-write" }): Promise<{ ref: unknown }> };
+  workspace: { authorize(input: { path: string; posture: "workspace-write" }): Promise<{ ref: unknown }> };
   sessions: { create(input: { title: string }): Promise<unknown> };
   startAgentRun(input: {
     session: unknown;
@@ -647,7 +647,7 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
       app: { appId: "io.molis.reconcile-test", appVersion: "1.0.0" },
     });
     try {
-      const root = await runtime.workspace.authorize({ path: "/workspace", posture: "read-write" });
+      const root = await runtime.workspace.authorize({ path: "/workspace", posture: "workspace-write" });
       const session = await runtime.sessions.create({ title: `reconcile-${mode}` });
       let started: Awaited<ReturnType<ReconcileSdkRuntime["startAgentRun"]>> | undefined;
       started = await runtime.startAgentRun({

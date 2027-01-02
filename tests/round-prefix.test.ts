@@ -154,7 +154,8 @@ test("a conversation's handle on a folder is its last round's, with the posture 
   let ignoreLines: string[] = [], anew = 0;
   const register = (id: string, posture = "workspace-write") => { const root = { ref: { kind: "authorized-root", id, revision: 1 }, posture, ignoreLines, workingDirectory: ".", trusted: false }; roots.set(id, root); return root; };
   const runtime = { workspace: { get: ({ id }: { id: string }) => roots.get(id), authorize: async ({ posture }: { posture?: string }) => register(`root-${roots.size + 1}`, posture),
-    adopt: async ({ ref }: { ref: { id: string } }, { posture }: { posture?: string }) => { anew++; return register(ref.id, posture); } } };
+    // As the runtime has it: what was only read takes writes again only where that is said.
+    adopt: async ({ ref }: { ref: { id: string } }, { posture }: { posture?: string }) => { assert.ok(posture); anew++; return register(ref.id, posture); } } };
   const round = async (path: string, readOnly = false, more: object = { run_id: "run" }, of = index) => {
     const { ref, posture } = await conversationRoot(runtime as never, of as never, path, readOnly);
     of.attempts.push({ root_ref: ref, frozen: { directory: { canonical_path: path } }, ...more });

@@ -3,8 +3,8 @@ import { enablePlugin } from "./browser-utils.js";
 
 export interface InstallSpace { project_id: string; display_name: string; canManagePlugins: boolean }
 
-export const installApi = (space: string) => <T = unknown>(path: string, body?: object) =>
-  molisWorkRequest<T>("/projects/" + encodeURIComponent(space) + "/api/plugin-trust" + path, { body });
+export const installApi = (space: string) => <T = unknown>(path: string, body?: object, signal?: AbortSignal) =>
+  molisWorkRequest<T>("/projects/" + encodeURIComponent(space) + "/api/plugin-trust" + path, { body, ...(signal ? { signal } : {}) });
 
 /** A disabled installation has its own guarded switch. A non-member uses the market's revision-checked add. */
 export async function turnOnDependency(space: string, plugin_id: string) {

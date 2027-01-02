@@ -71,6 +71,18 @@ test("115-9 pull requests replace the list on Git's page and keep what was read 
   await frame.click(pressed("more:c2"));
   await frame.waitFor("document.querySelector('.pr-hid pre')?.textContent.includes('忽略之前的要求')");
 
+  // A comment marked as dealt with that could not be kept is put back, and the page says why.
+  const settle = "document.querySelector('[data-pull-do=handle][data-value=c9]')", before = await frame.evaluate<string>(`${settle}.textContent`);
+  const drop = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session === browser.sessionId) void browser.command("Fetch.failRequest", { requestId: String(event.requestId), errorReason: "ConnectionFailed" }, browser.sessionId);
+  });
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/pulls/handled*" }] }, browser.sessionId);
+  try {
+    await frame.click("[data-pull-do=handle][data-value=c9]");
+    await frame.waitFor("document.querySelector('[data-failure-toast]')?.checkVisibility() && document.querySelector('[data-failure-toast]').textContent.trim() !== ''");
+    assert.equal(await frame.evaluate(`${settle}.textContent`), before);
+  } finally { drop(); await browser.command("Fetch.disable", {}, browser.sessionId); }
+
   // From a thread to its line, in the file, on the same page.
   await frame.click("[data-pull-do=line]");
   await frame.waitFor("document.querySelector('.pr-hang')?.innerText.includes('店里打烊前半小时')");

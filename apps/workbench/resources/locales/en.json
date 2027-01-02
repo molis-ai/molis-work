@@ -3818,7 +3818,7 @@
     "workbench.plugin-studio.error.round-draft": "This turn can only change the draft you started with. Start a new turn in the draft you want to edit.",
     "workbench.plugin-studio.error.not-installed": "Start the trial first, then import the table.",
     "workbench.plugin-studio.error.rehearsal-differs": "The new version shows some things differently. Take a look before you switch.",
-    "workbench.plugin-studio.error.rehearsal-import-forgotten": "If you update, the tables you provided are imported again and their figures count twice.",
+    "workbench.plugin-studio.error.rehearsal-import-forgotten": "If you switch, the tables you provided are imported again and their figures count twice.",
     "workbench.plugin-studio.error.rehearsal-no-room": "There is not enough space to try it on a copy first. {mb} MB more is needed.",
     "workbench.plugin-studio.error.rehearsal-not-tried": "It could not be tried on a copy first, so nothing was switched.",
     "workbench.plugin-studio.error.rehearsal-start-untold": "The new version couldn’t start on a copy. The copy may only be missing something it needs, or the new version may be unable to read the existing data.",
@@ -18907,6 +18907,275 @@
     "workbench.connection-service.mcp-bearer.token": "Bearer token",
     "workbench.settings-call-diagnostics.home-directory": "Home directory",
     "workbench.settings-call-diagnostics.release-directory": "Release directory",
-    "workbench.settings-update.open-page": "Open {name}"
+    "workbench.settings-update.open-page": "Open {name}",
+    "workbench.plugin-update.title": "Switch {name} to the new version?",
+    "workbench.plugin-update.back-title": "Restore the previous version of {name}?",
+    "workbench.plugin-update.stop-title": "{name} can’t switch to the new version yet",
+    "workbench.plugin-update.stop-note": "Yours is untouched. Keep using it, and switch once this is fixed.",
+    "workbench.plugin-update.you-asked": "You asked for: {said}",
+    "workbench.plugin-update.field-of": "{name} in {of}",
+    "workbench.plugin-update.removed": "Not in the new version: {parts}",
+    "workbench.plugin-update.back-removed": "Not in the previous version: {parts}",
+    "workbench.plugin-update.place-count": "{place} ({count})",
+    "workbench.plugin-update.place-differs": "{place} ({before} now, {after} after)",
+    "workbench.plugin-update.place-kept": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{place} uses the new version, and its {count} item comes along",
+        "other": "{place} uses the new version, and all {count} items come along"
+      }
+    },
+    "workbench.plugin-update.place-all": "Uses the new version: {place}",
+    "workbench.plugin-update.places": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} place uses the new version: {places}",
+        "other": "{count} places use the new version: {places}"
+      }
+    },
+    "workbench.plugin-update.later-places": "This one changes now. The others carry their data over when next opened",
+    "workbench.plugin-update.back-places": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} place goes back: {places}",
+        "other": "{count} places go back together: {places}"
+      }
+    },
+    "workbench.plugin-update.in-place": "{place}: {text}",
+    "workbench.plugin-update.affected-gone": "{who} uses something that goes away, and will stop there",
+    "workbench.plugin-update.affected-changed": "{who} uses something that changes, so check it again",
+    "workbench.plugin-update.not-open": "{places} can’t be checked while closed, so something there may use it",
+    "workbench.plugin-update.closed-stay": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} permission you turned off stays off",
+        "other": "{count} permissions you turned off stay off"
+      }
+    },
+    "workbench.plugin-update.minutes": "It takes about {minutes} min, and can’t be used meanwhile",
+    "workbench.plugin-update.way-back": "Your old data stays as it is, and you can go back any time. Items added since then won’t show, but are kept.",
+    "workbench.plugin-update.back-note": "Items added since the switch won’t show, and edits or deletions are undone. All of it is kept, and returns if you switch again.",
+    "workbench.plugin-update.back-numbered": "Items you add after going back won’t come along if you switch again",
+    "workbench.plugin-update.back-untried": "Going back was not tried on a copy first",
+    "workbench.plugin-update.new-permissions": "New permissions. Pressing the button agrees to them",
+    "workbench.plugin-update.other-permissions-same": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The other {count} permission is unchanged",
+        "other": "The other {count} permissions are unchanged"
+      }
+    },
+    "workbench.plugin-update.permissions-same": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Its {count} permission is unchanged",
+        "other": "Its {count} permissions are unchanged"
+      }
+    },
+    "workbench.plugin-update.nothing-more": "No additional permissions",
+    "workbench.plugin-update.use-new": "Use new version",
+    "workbench.plugin-update.restore": "Restore previous version",
+    "workbench.plugin-update.not-now": "Not now",
+    "workbench.plugin-update.switch-now": "Switch now",
+    "workbench.plugin-update.waiting-title": "In use. Switching when it’s done",
+    "workbench.plugin-update.waiting-note": "Switching now stops what is under way, and it has to be done again. If it is waiting for your approval, answer that first. Closing this page cancels the switch.",
+    "workbench.plugin-update.in-use-by": "Using it: {who}",
+    "workbench.plugin-update.by-person": "you",
+    "workbench.plugin-update.by-assistant": "{assistant}",
+    "workbench.plugin-update.by-workflow": "a workflow",
+    "workbench.plugin-update.by-outside-tool": "an outside tool",
+    "workbench.plugin-update.by-plugin": "another plugin",
+    "workbench.plugin-update.by-background": "its own background work",
+    "workbench.plugin-update.switched": "Switched",
+    "workbench.plugin-update.switched-note": "It’s still {name}, and your old data is kept too.",
+    "workbench.plugin-update.some-left": "You’re on the new version. What didn’t come along is still in the old copy.",
+    "workbench.plugin-update.restored": "Back on the previous version",
+    "workbench.plugin-update.restored-note": "What you add from now on comes along if you switch again.",
+    "workbench.plugin-update.failed": "Nothing changed. You’re still on the current version.",
+    "workbench.plugin-update.unchanged": "Nothing changed. Still on the current version",
+    "workbench.plugin-update.nothing-changed": "Nothing changed",
+    "workbench.plugin-update.cleared": "The old copy is deleted. You can no longer go back",
+    "workbench.plugin-update.earlier-title": "{name}: the version before this one",
+    "workbench.plugin-update.since": "You switched on {date}, and can go back",
+    "workbench.plugin-update.went-back": "You’re on the version you went back to",
+    "workbench.plugin-update.left-in": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{place}: {count} item didn’t come along. It is still in the old copy",
+        "other": "{place}: {count} items didn’t come along. They are still in the old copy"
+      }
+    },
+    "workbench.plugin-update.unreadable-in": "{place}: its data can’t be read",
+    "workbench.plugin-update.moved-in": "All data came along: {places}",
+    "workbench.plugin-update.waiting-in": "Carried over when next opened: {places}",
+    "workbench.plugin-update.unopened": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more place you can’t open now was not looked into",
+        "other": "{count} more places you can’t open now were not looked into"
+      }
+    },
+    "workbench.plugin-update.nothing-kept": "No earlier version is kept",
+    "workbench.plugin-update.held-went-back": "The old copy is the one in use, so it can’t be deleted",
+    "workbench.plugin-update.held-not-all-moved": "Not everything has come along yet, so the old copy stays",
+    "workbench.plugin-update.held-unreadable": "Some data can’t be read, so the old copy stays",
+    "workbench.plugin-update.held-referred-to": "Other data still refers to it, so the old copy stays",
+    "workbench.plugin-update.held-numbered": "Numbers may no longer match since you went back, so the old copy stays",
+    "workbench.plugin-update.held-not-open": "A place you can’t open now hasn’t carried its data over, so the old copy stays",
+    "workbench.plugin-update.clear-old": "Delete the old copy",
+    "workbench.plugin-update.keep-old": "Keep it",
+    "workbench.plugin-update.clear-ask": "What you use now isn’t affected. This can’t be undone, and you can’t go back after. Anything you deleted since, or that the new version left out, is still in the old copy and goes with it.",
+    "workbench.plugin-update.change-it": "Change it",
+    "workbench.plugin-update.earlier-group": "Previous version",
+    "workbench.plugin-update.short-title": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item didn’t come along. It is still in the old copy, and the rest is fine.",
+        "other": "{count} items didn’t come along. They are still in the old copy, and the rest is fine."
+      }
+    },
+    "workbench.plugin-update.short-show": "Show which",
+    "workbench.plugin-update.short-fix": "Have the assistant fix it",
+    "workbench.plugin-update.short-rows": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Didn’t come along (first {count})",
+        "other": "Didn’t come along (first {count})"
+      }
+    },
+    "workbench.plugin-update.short-blank": "blank",
+    "workbench.plugin-update.unagreed-title": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} permission still needs your OK",
+        "other": "{count} permissions still need your OK"
+      }
+    },
+    "workbench.plugin-update.unagreed-why": "{plugin} is on a new version that needs these. You agree for this place only. Others ask when opened.",
+    "workbench.plugin-update.agree": "Allow",
+    "workbench.plugin-update.agree-all": "Allow all",
+    "workbench.plugin-update.agree-named": "Allow: {permission}",
+    "workbench.plugin-update.agreed": "Allowed. It works now",
+    "workbench.plugin-update.uses-here": "These use it:",
+    "workbench.plugin-update.uses-other": "{places} can’t be checked while closed",
+    "workbench.plugin-update.uses-none": "Nothing else was found using it",
+    "workbench.plugin-update.uses-off": "While it’s off, whatever uses it stops or goes blank, and its reminders are canceled. Turning it back on restores everything except the reminders.",
+    "workbench.plugin-update.found.rows-left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item didn’t come along",
+        "other": "{count} items didn’t come along"
+      }
+    },
+    "workbench.plugin-update.found.start-failed": "The new version won’t start here",
+    "workbench.plugin-update.found.row-came-back": "Items deleted in the new version come back",
+    "workbench.plugin-update.found.restart-changed": "The number of items changes after reopening",
+    "workbench.plugin-update.found.not-tried": "It couldn’t be tried on a copy this time",
+    "workbench.plugin-update.found.entries-gone": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item doesn’t show in the new version",
+        "other": "{count} items don’t show in the new version"
+      }
+    },
+    "workbench.plugin-update.found.entries-added": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The new version shows {count} extra item",
+        "other": "The new version shows {count} extra items"
+      }
+    },
+    "workbench.plugin-update.found.entries-changed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item is different from before",
+        "other": "{count} items are different from before"
+      }
+    },
+    "workbench.plugin-update.found.figures-changed": "Totals or other figures are different from before",
+    "workbench.plugin-update.found.read-failed": "Something can’t be read in the new version",
+    "workbench.plugin-update.found.read-gone": "Something you could look at before is not in the new version",
+    "workbench.plugin-update.found.entry-came-back": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item comes back after being deleted",
+        "other": "{count} items come back after being deleted"
+      }
+    },
+    "workbench.plugin-update.found.old-table-written": "The new version changes the old copy, so going back won’t be the same as now",
+    "workbench.plugin-update.found.columns-undone": "Some data is still stored the old way, and the new version may misread it",
+    "workbench.plugin-update.found.row-refused": "The new version can’t save an item like the ones you have",
+    "workbench.plugin-update.found.reminder-refused": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The new version doesn’t recognize {count} upcoming reminder",
+        "other": "The new version doesn’t recognize {count} upcoming reminders"
+      }
+    },
+    "workbench.plugin-update.found.import-refused": "The new version can’t take in the sheet you gave",
+    "workbench.plugin-update.found.no-way-back": "After switching, you may not be able to go back",
+    "workbench.plugin-update.found.read-not-compared": "One part couldn’t be compared, so please look at it",
+    "workbench.plugin-update.found.read-unfinished": "One part is too long and wasn’t compared to the end",
+    "workbench.plugin-update.found.nothing-to-compare": "Nothing could be compared automatically, so please look at it",
+    "workbench.plugin-update.found.import-untold": "It can’t be told how far the sheet you gave was taken in",
+    "workbench.plugin-update.found.installed-unreadable": "The data here can’t be read even now, so switching makes no difference",
+    "workbench.plugin-update.found.installed-does-not-start": "The current version won’t start on the copy, so nothing could be compared",
+    "workbench.plugin-update.found.start-untold": "The new version didn’t start on the copy. Something it needs may be missing there",
+    "workbench.plugin-update.found.deletion-untold": "It can’t be told whether deleted items come back",
+    "workbench.plugin-update.found.files-left-out": "Attachments weren’t put on the copy, so they weren’t tried",
+    "workbench.plugin-update.down-note": "The new version won’t open. Your data is untouched. Restore the previous version to carry on.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-drafts-open.title": "Open the draft of a plugin you made",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-drafts-open.description": "Finds the draft of a plugin you made, or begins one from the installed package where it was deleted.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-removals-ask.title": "Ask whether something may go",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-removals-ask.description": "Lists what the new version would leave out, for you to let go or keep.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-removals-get.title": "See who uses what may go",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-removals-get.description": "Shows who uses what would be left out, and how often.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-removals-decide.title": "Let something go, or keep it",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-removals-decide.description": "Records your decision on what would be left out.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-update-told.title": "See how an update does with your data",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-update-told.description": "Shows how the new version did on copies of your data.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-earlier-get.title": "See what the last update left",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-earlier-get.description": "Shows what is kept of the previous version and what still needs changing.",
+    "workbench.capability-library.plugin-install--plugins-installed-earlier-rows.title": "See the entries that did not come along",
+    "workbench.capability-library.plugin-install--plugins-install-wait.title": "Wait until the plugin is free",
+    "workbench.package-install-specimens.update-own": "A new version of your own",
+    "workbench.package-install-specimens.update-stopped": "Something would be left behind, so there is no switching",
+    "workbench.package-install-specimens.update-waiting": "In use, waiting for it to finish",
+    "workbench.package-install-specimens.update-done": "Switched, with something left behind in one place",
+    "workbench.package-install-specimens.update-back": "Going back to the previous version",
+    "workbench.package-install-specimens.update-earlier": "What is kept of the previous version",
+    "workbench.package-install-specimens.update-clearing": "Before the old copy is deleted",
+    "workbench.package-install-specimens.expenses": "Expenses",
+    "workbench.package-install-specimens.save-as-pdf": "Save as PDF",
+    "workbench.package-install-specimens.asked-currency": "Let each item take a foreign currency, converted at that day’s rate",
+    "workbench.package-install-specimens.rates": "Looks up that day’s rate",
+    "workbench.package-install-specimens.hand-in": "Hand in expenses",
+    "workbench.package-install-specimens.step-two": "Step 2",
+    "workbench.package-install-specimens.place-mine": "My workbench",
+    "workbench.package-install-specimens.place-river": "Riverside screening",
+    "workbench.package-install-specimens.place-boat": "Paper Boat Studio",
+    "workbench.plugin-update.later": "Later",
+    "workbench.side-panel.page-gone": "“{page}” is gone. The new version doesn’t have this page.",
+    "workbench.plugin-update.uses-unread": "Couldn’t check whether anything else uses it",
+    "workbench.plugin-update.again": "What you added since going back comes along. Edits and deletions made meanwhile give way to the new version’s.",
+    "workbench.plugin-update.put-back-stop-title": "“{name}” can’t be installed yet",
+    "workbench.plugin-update.put-back-stop-note": "The data you kept is untouched. Install it once this is fixed.",
+    "workbench.plugin-update.short-rows-all": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item that didn’t come along",
+        "other": "{count} items that didn’t come along"
+      }
+    },
+    "workbench.plugin-update.again-numbered": "What you added since going back may not come along. Edits and deletions made meanwhile give way to the new version’s.",
+    "workbench.plugin-update.open-talk": "Open the conversation",
+    "workbench.plugin-update.copied": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{done} of {count} item has come along",
+        "other": "{done} of {count} items have come along"
+      }
+    },
+    "workbench.plugin-update.made-elsewhere": "Its source isn’t on this computer. To change it, use the computer it was made on."
   }
 }

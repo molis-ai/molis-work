@@ -53,3 +53,8 @@ export function visibleProjects<T extends {project_id: string}>(home: string, ro
   const ids = new Set(status?.teamId === space.teamId ? status.projectAccess.filter(g => !g.deleted).map(g => g.projectId) : []);
   return rows.filter(row => row.project_id === PERSONAL_SPACE_PROJECT_ID || ids.has(row.project_id));
 }
+
+/** Whether a space is the person's to know of now: one they were taken out of may still be on this computer. What cannot be found out is no. */
+export function mayKnow(home: string, partitionId: string): boolean {
+  try { return visibleProjects(home, [{ project_id: partitionId }]).length > 0; } catch { return false; }
+}

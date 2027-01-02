@@ -206,6 +206,8 @@
     "workflows.item.stopped": "未执行（下次处理）",
     "workflows.list.empty-hint": "将多个插件操作串联为自动流程，支持手动、定时或按内容变化启动；对外发送前始终先请你确认。",
     "workflows.list.empty-title": "还没有工作流",
+    "workflows.list.failed-hint": "请稍后重试。",
+    "workflows.list.failed-title": "暂时无法加载列表",
     "workflows.mark.done": "第 {step} 步：已完成",
     "workflows.mark.running": "第 {step} 步：运行中",
     "workflows.mark.you": "第 {step} 步：待处理",

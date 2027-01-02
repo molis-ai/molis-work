@@ -1,10 +1,10 @@
 # 插件创作工作台：技术接缝与实现计划
 
-状态：2026-09-23 首轮正式接缝已实现，实际结构与验证见 [执行需求](work-items/prologue-runtime/spec.md)。本文的通用组件树、多页面与任意功能扩展仍属后续设计；`ui/` 已按用户批准的 [视觉基准图](ui/design/approved-comp.png) 实现 V3 浏览器本地高保真演示，不代表下述 Agent / Host / 插件运行时集成或最终用户验收已完成。产品范围、阶段与验收以 [spec.md](spec.md) 为准。
+状态：2026-09-23 首轮正式接缝已实现，实际结构与验证见 [执行需求](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/work-items/prologue-runtime/spec.md)。本文的通用组件树、多页面与任意功能扩展仍属后续设计；`ui/` 已按用户批准的 [视觉基准图](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/ui/design/approved-comp.png) 实现 V3 浏览器本地高保真演示，不代表下述 Agent / Host / 插件运行时集成或最终用户验收已完成。产品范围、阶段与验收以 [spec.md](spec.md) 为准。
 
 V3 左侧保留对话、设计依据、三张方案小样和共享主线，右侧始终呈现实际插件预览。默认首次打开停在第 8 步，可从空画布重播 13 步。页面装配与行为接通分别推进，通过真实元素锚点定位两只具名鼠标，逐个加入素材卡片并原位更新连接标记；生成图片仅用作封面，文字与控件均由 DOM 呈现。输入节点保持稳定，指针层不拦截用户事件，操作控件不触发组件检查，试用时收起检查面板。
 
-演示复用现有素材预览控制器和本地状态，没有新增调度服务或通用画布框架。模型解析、Jev 选择与 Agent 调度为 Mock，保存、筛选和 CSV 导出由实际本地代码执行，该演示未接通正式运行时；V3 使用独立的草稿、使用版本和素材存储键。当前浏览器实操证据、存储键与待验证项统一记录在 [演示说明](ui/README.md)。
+演示复用现有素材预览控制器和本地状态，没有新增调度服务或通用画布框架。模型解析、Jev 选择与 Agent 调度为 Mock，保存、筛选和 CSV 导出由实际本地代码执行，该演示未接通正式运行时；V3 使用独立的草稿、使用版本和素材存储键。当前浏览器实操证据、存储键与待验证项统一记录在 [演示说明](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/ui/README.md)。
 
 ## 1. 现有边界与新增落点
 

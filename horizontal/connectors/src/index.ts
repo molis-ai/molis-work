@@ -1,6 +1,6 @@
 export {
   accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, listConnectorConnectionViews, prepareWebSearch,
-  setWebSearchDefault, supportsAccountSource, webSearchSettings,
+  readModelApiConnectorData, setWebSearchDefault, supportsAccountSource, webSearchSettings,
 } from "./access-sources.js";
 export { accountQuestion, isAccountQuestionId, type CategoryAccount, type CategoryAccounts } from "./account-questions.js";
 export { resolveApiConnection } from "./access-transport.js";

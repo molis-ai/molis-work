@@ -3,8 +3,8 @@ import test, { type TestContext } from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { a, b, check, checkDraft, chrome, field, fileRows, flush, idle, otherWindow, restore, send, write } from "./fixtures/assistant-pending.js";
-import { openWork, putInput, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { a, b, check, checkDraft, chrome, field, fileRows, flush, home, idle, otherWindow, restore, send, write } from "./fixtures/assistant-pending.js";
+import { openWork, putInput, newWorks, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const newWords = async (browser: SendBrowser, text: string) => {
   await browser.evaluate(`${field}.focus()`);
@@ -12,7 +12,7 @@ const newWords = async (browser: SendBrowser, text: string) => {
 };
 
 async function projectPage(t: TestContext, model = true) {
-  const browser = await sendBrowser(t, model, ["pages"], {}, chrome); if (!browser) return null;
+  const browser = await sendBrowser(t, model, ["pages"], {}, model ? home : chrome); if (!browser) return null;
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
   return browser;
@@ -185,7 +185,7 @@ test("CUI-18: a refused first message comes back beside later words, both after 
 });
 
 test("CUI-18: an edit made before the chooser starts survives editor loading and a lost send response", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, [], {}, home); if (!browser) return;
   const { waitFor, evaluate, command, sessionId } = browser;
   const barrier = await sendBarrier(browser, [
     { urlPattern: "*/assets/molis-work-arrival.js", requestStage: "Response" },
@@ -232,7 +232,7 @@ test("CUI-18: an edit made before the chooser starts survives editor loading and
 });
 
 test("CUI-18: handing a saved edit to the loaded composer leaves another window's draft alone, and each window comes back to its own", { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, [], {}, home); if (!browser) return;
   const second = await otherWindow(t, browser);
   await second.wait(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
@@ -260,7 +260,7 @@ test("CUI-18: handing a saved edit to the loaded composer leaves another window'
 });
 
 test("CUI-18: a late negative check cannot invite a repeat after the sending window received success", { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, [], {}, home); if (!browser) return;
   const first = await otherWindow(t, browser);
   const original = await sendBarrier({ ...browser, sessionId: first.sessionId }, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   const notice = "[data-assistant-composer] [data-composer-notice]";
@@ -292,7 +292,7 @@ test("CUI-18: a late negative check cannot invite a repeat after the sending win
 
 for (const [accepted, withFile] of [["earlier", false], ["later", false], ["later", true]] as const)
 test(`CUI-18: two windows reuse a request key, reload settles only the ${accepted} submission${withFile ? " while the refused draft keeps its file" : ""}`, { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, [], {}, home); if (!browser) return;
   const { command, sessionId, waitFor, evaluate } = browser;
   const first = await otherWindow(t, browser);
   const urlPattern = "*/api/assistant/send";
@@ -340,7 +340,7 @@ test(`CUI-18: two windows reuse a request key, reload settles only the ${accepte
     }
     await next.close();
     await original.close();
-    const works = await evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
+    const works = await newWorks(browser);
     assert.equal(works.length, 1);
     const id = works[0]!.work_id;
     const work = await waitWork(browser, id, view => view.work.state === "completed");

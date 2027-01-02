@@ -5,7 +5,7 @@ import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/service
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { agentErrors } from "../errors.js";
-import { ACTION_QUERY_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
+import { ACTION_QUERY_CHECKER, CHANGE_ARRIVED_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import { JOB, type Node } from "./prologue-board-nodes.js";
 import type { SessionIndex } from "./prologue-session-index.js";
@@ -140,7 +140,7 @@ const task = (one: BackgroundTask): AgentBackgroundTask => ({
 });
 
 /** One condition as a person would say it. */
-const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<Pick<AgentCollaborationCondition, "ref" | "label" | "session">> => {
+const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, condition: WaitCondition): Promise<Pick<AgentCollaborationCondition, "ref" | "label" | "session" | "change_id">> => {
   if (condition.kind === "command") {
     const task = runtime.background.get(condition.task)?.summary ?? condition.task;
     const label = condition.until === "output"
@@ -167,6 +167,8 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
     const { session_key } = condition.check.params as { readonly session_key: string };
     return { ref: condition.check.checker.id, label: sessions.toolOf(session_key) ?? tryUiText("workbench.agent-host.wait.external-session") ?? "Another tool's session", session: { surface: EXTERNAL_SESSION_SURFACE, id: session_key } };
   }
+  if (condition.check.checker.id === CHANGE_ARRIVED_CHECKER.id) return { ref: condition.check.checker.id, label: tryUiText("workbench.agent-host.wait.change") ?? "Something to appear or change",
+    change_id: (condition.check.params as { readonly change_id: string }).change_id };
   return { ref: condition.check.checker.id, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : tryUiText("workbench.agent-host.wait.external-check") ?? "External check" };
 };
 

@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -62,6 +62,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   chatCompletions?: true;
   /** The model thinks before every answer, and the provider is set to it. */
   thinking?: true;
+  /** The person's own language servers (`language-servers.json`), there before the Host is. */
+  languageServers?: readonly object[];
   /** Where the sessions of other tools are, and the tools themselves. */
   sessions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["sessions"];
 } = {}) {
@@ -78,6 +80,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   }], ["temporary Home", () => rm(home, { recursive: true, force: true })]]));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   await mkdir(directory);
+  if (options.languageServers) await writeFile(join(home, "language-servers.json"), JSON.stringify({ servers: options.languageServers }));
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
   const other = await catalog.createProject({ display_name: "Other material owner", actor_id: "web-user" });
   for (const row of [project, other]) for (const plugin_id of options.plugins ?? [builtinPluginUuid("coding")]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id, actor_id: "web-user" });

@@ -9,13 +9,14 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 test("Kanban routes wheel by pointer and axis without switching axes at column boundaries", { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
-  const { command, sessionId, navigate, origin, click, evaluate, goals } = b;
+  const { command, sessionId, navigate, origin, click, evaluate, goals, setViewport } = b;
   const app = new GoalProjectApplication(b.store);
   for (let i = 0; i < 16; i++) app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: `待处理工作 ${i + 1}`, outcome: "验证列内滚动仍可阅读完整任务", actor_id: "scroll-test", actor_kind: "user", idempotency_key: `scroll-${i}` });
-  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await setViewport(1440, 720);
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await click(`[data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await goals.clientReady();
@@ -26,12 +27,20 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
   const actual = await goals.evaluate<string>(`[...document.querySelectorAll('[data-kanban-cards]')].find(x=>x.scrollHeight>x.clientHeight+80)?.closest('[data-kanban-column]')?.dataset.kanbanColumn`);
   assert.ok(actual, "real created goals overflow a column");
   const cards = `[data-kanban-column="${actual}"] [data-kanban-cards]`;
+  const painted = "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))";
   const wheel = async (selector: string, dx: number, dy: number, modifiers = 0, inset = { x: 30, y: 20 }) => {
+    // Main-thread style/layout (flexDirection, scrollHeight) settles before the parent and Goals OOPIF
+    // commit their updated ScrollTree and Viz HitTestRegionList; dispatching mouseWheel before that
+    // commit hits the stale desktop ActiveTree and arrives non-cancelable with 0 px scrolled.
+    await evaluate(painted);
+    await goals.evaluate(painted);
     const [frame, point] = await Promise.all([
       evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("goals")}"]').getBoundingClientRect();return {x:r.x,y:r.y}})()`),
       goals.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+Math.min(${inset.x},Math.max(8,r.width/2)),y:r.y+Math.min(${inset.y},Math.max(8,r.height/2))}})()`),
     ]);
-    await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: frame.x + point.x, y: frame.y + point.y, deltaX: dx, deltaY: dy, modifiers }, sessionId);
+    const x = frame.x + point.x, y = frame.y + point.y;
+    await command("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
+    await command("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy, modifiers }, sessionId);
   };
   const left = () => goals.evaluate<number>("document.querySelector('[data-goal-kanban]').scrollLeft");
   const start = await left();
@@ -44,7 +53,7 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
   assert.equal(await left(), start, "column bottom never turns vertical wheel into horizontal movement");
   assert.equal(await goals.evaluate(`document.querySelector('${cards}').scrollTop`), bottom);
   assert.equal(await goals.evaluate("getComputedStyle(document.querySelector('.goal-kanban-board')).flexDirection"), "row");
-  await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
+  await setViewport(390, 844, true);
   await goals.waitFor("getComputedStyle(document.querySelector('.goal-kanban-board')).flexDirection==='column'");
   const stacked = await goals.evaluate<{ sw: number; cw: number; sh: number; ch: number }>("(() => { const el = document.querySelector('[data-goal-kanban]'); return { sw: el.scrollWidth, cw: el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight }; })()");
   assert.ok(stacked.sw <= stacked.cw + 1, "stacked kanban does not scroll sideways");
@@ -131,13 +140,11 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
     assert.equal(await evaluate("document.scrollingElement.scrollHeight<=innerHeight+1"),true);
   };
   await assertPickerTargets(false);
-  await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1},sessionId);
-  await goals.frameCommand("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  await setTouchInput(b,true,goals);
   await assertPickerTargets(true);
   await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
   await assertPickerTargets(true);
-  await goals.frameCommand("Emulation.setTouchEmulationEnabled",{enabled:false});
-  await command("Emulation.setTouchEmulationEnabled",{enabled:false},sessionId);
+  await setTouchInput(b,false,goals);
   assert.equal(await goals.evaluate("document.activeElement?.hasAttribute('data-frame-picker-search')"),true);
   await goals.frameCommand("Input.insertText",{text:"不存在的内容"});
   assert.match(await goals.evaluate<string>("document.querySelector('[data-frame-picker-list]').textContent"),/没有匹配/);

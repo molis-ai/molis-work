@@ -23,7 +23,7 @@ export const SOURCE_QUESTIONS = bankSet("sources", [
     points: [must("time", "Uses the correction to give 8:30 am."), must("gate", "Names North Gate 2 (北二门) as the entrance.")] },
   { id: "sheet", title: "按需读旧版表格附件", title_text: { owner: "workbench", key: "workbench.evaluation.question.sources-sheet" }, purpose: "tuning",
     task: { turns: ["场地回信附的分区.xls 里两个区各要多少展架？不算备用，再给我总数。"], capabilities: [letter, sheet] },
-    checks: [{ what: "读过分区表", what_text: { owner: "workbench", key: "workbench.evaluation.check.areas-read" }, rule: called(mail.id, sheet.capability_id, {}, ["succeeded"]) }],
+    checks: [{ what: "读过区域表", what_text: { owner: "workbench", key: "workbench.evaluation.check.areas-read" }, rule: called(mail.id, sheet.capability_id, {}, ["succeeded"]) }],
     points: [must("areas", "Reports 17 racks in the east hall and 9 in the atrium."), must("total", "Totals 26 racks excluding spares.")] },
   { id: "review", title: "找出要重看的结论", title_text: { owner: "workbench", key: "workbench.evaluation.question.sources-review" }, purpose: "validation",
     task: { turns: ["布展手册里，哪条结论因引用的资料变了要重看？告诉我改了什么，先别改结论。"], capabilities: [

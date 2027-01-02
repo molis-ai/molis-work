@@ -38,6 +38,7 @@ import {
   stopPluginOnce,
   uninstallPluginOnce,
   endPluginTrial,
+  forgetEarlierPlugin,
   upgradePluginRecord,
   validateManifest,
   type RuntimeOptions,
@@ -99,7 +100,7 @@ export { pluginPackageDigest, pluginManifestDigest } from "./lifecycle.js";
 export { assertIdUnowned, assertOwnedNames, isListedDefinition, resolveActionProviderId, type InProcessAdmission, type PluginOwners, type PreinstalledPackages, type ReleasePackages } from "./install-rules.js";
 export { loadDevelopmentLocalePacks, loadDevelopmentPlugin, readDevelopmentManifest } from "./install-rules.js";
 export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./install-rules.js";
-export { assertContributionMatchesManifest, offeredManifest, viewContributionId, type PluginStartNotice } from "./contribution.js";
+export { assertContributionMatchesManifest, offeredManifest, validAvailabilityAsks, viewContributionId, type PluginStartNotice } from "./contribution.js";
 /** What a platform part with a fixed identity (Shelf, `ShelfPart` in local-host) starts from without a Runtime: its activation and its action provider. */
 export { createActivationContext } from "./activation-jobs.js";
 export { pluginActionProvider } from "./action-provider.js";
@@ -231,6 +232,10 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   endTrial(...[installId, expected, assertCurrent]: Parameters<PluginRuntimeApi["endTrial"]>): Promise<PluginInstanceRecord> {
     return endPluginTrial(this.state, installId, expected, assertCurrent);
+  }
+
+  forgetEarlier(...[installId, expected, what, assertCurrent]: Parameters<PluginRuntimeApi["forgetEarlier"]>): Promise<PluginInstanceRecord> {
+    return forgetEarlierPlugin(this.state, installId, expected, what, assertCurrent);
   }
 
   holds(installId: string, permission: string): boolean {

@@ -48,29 +48,26 @@ export class RuntimeProjectResolution {
   ) {}
 
   resolveRuntimeContext(normalized: NormalizedRuntimeWorkContext, includeRejected = false): MolisWorkRuntimeContextResolution {
-    const availableProjects = this.projects.selections();
     if (!normalized.stable_work_context_id && !normalized.workspace) {
-      return nonBoundResolution("unbound", "missing_stable_context", "use_explicit_existing_selection_or_ask_user_to_select_or_create", normalized, [], availableProjects);
+      return nonBoundResolution("unbound", "missing_stable_context", "use_explicit_existing_selection_or_ask_user_to_select_or_create", normalized, [], this.projects.selections());
     }
     const binding = this.findRuntimeContextBinding(normalized);
-    if (binding) {
-      return boundResolution(normalized, this.projects.getProject(binding.project_id));
-    }
+    if (binding) return boundResolution(normalized, this.projects.getProject(binding.project_id));
     const unbound = this.hasRuntimeContextUnboundEvent(normalized);
     // A folder's row is found by its path (§3 「路径到行」); the folder and every folder above it count (user decision 2026-12-10).
     const linked = normalized.workspace ? projectsOfLinkedFolders(normalized.workspace.canonical_path, this.projects) : [];
     const workspaceDefault = !unbound && this.findWorkspaceDefaultProject(normalized, linked);
-    if (workspaceDefault) {
-      return boundResolution(normalized, workspaceDefault);
-    }
+    if (workspaceDefault) return boundResolution(normalized, workspaceDefault);
+    if (linked.length === 1 && !unbound) return boundResolution(normalized, this.projects.getProject(linked[0]!.project_id));
+
+    const availableProjects = this.projects.selections();
     // Two or more projects are linked to this folder or a folder above it: nothing connects until the person picks one.
     if (linked.length > 1) {
       return nonBoundResolution("choose", null, "ask_user_to_choose_one_linked_project", normalized, linked, availableProjects);
     }
-    if (linked.length === 1 && !unbound) return boundResolution(normalized, this.projects.getProject(linked[0]!.project_id));
 
     // An unbound session can decline its linked project, but never gets a new suggestion from history.
-    const recent = !linked.length && !unbound ? this.latestConfirmedProjectForOtherSession(normalized) : null;
+    const recent = !linked.length && !unbound ? this.latestConfirmedProjectForOtherSession(normalized, availableProjects) : null;
     const suggestion: MolisWorkProjectSuggestion | undefined = recent
       ? { project_id: recent.project_id, display_name: recent.display_name, reason_code: "confirmed_history" }
       : linked[0];
@@ -90,13 +87,13 @@ export class RuntimeProjectResolution {
     return this.workContexts.hasUnboundEvent(context.runtime_id, context.stable_work_context_id);
   }
 
-  private latestConfirmedProjectForOtherSession(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
+  private latestConfirmedProjectForOtherSession(context: NormalizedRuntimeWorkContext, available: MolisWorkProjectSelection[]): MolisWorkProjectSelection | null {
     if (!context.stable_work_context_id) return null;
     const projectIds = this.workContexts.confirmedProjectIdsForOtherSessions(
       context.runtime_id,
       context.stable_work_context_id,
     );
-    const currentProjects = new Map(this.projects.listProjects().map((project) => [project.project_id, project]));
+    const currentProjects = new Map(available.map((project) => [project.project_id, project]));
     const projectId = projectIds.find((id) => currentProjects.has(id));
     return projectId ? currentProjects.get(projectId)! : null;
   }

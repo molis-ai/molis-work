@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ALL_PLUGINS_SUBJECT_KEY, capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ComputerActivity, ComputerControlMode, ComputerState, ComputerWaiting } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd, HostSurfaceStep, HostSurfaceWait } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -43,6 +43,10 @@ const ELSEWHERE_MS = 60_000;
 const TURN_MS = 15_000;
 
 type DeskLease = { control: HostSurfaceContext; session_id: string; record_id: string | null; monitoring?: Promise<void>; monitoredGeneration?: number };
+
+function matchesSidePanelSubject(control: HostSurfaceContext | undefined, subjectKey: string): boolean {
+  return Boolean(control?.plugin_id && (subjectKey === ALL_PLUGINS_SUBJECT_KEY || subjectKey === subjectKeyOf({ kind: "plugin", pluginUuid: control.plugin_id })));
+}
 
 function presenceOf(status: HelperStatus | null): ComputerState["presence"] {
   const presence = status?.presence;
@@ -163,6 +167,13 @@ export class ComputerDesk implements DeskContext {
 
   private revoked(event: PermissionRevokedEvent): void {
     if (this.closed) return;
+    if (event.capability === capability.sidePanel) {
+      if (matchesSidePanelSubject(this.lease?.control, event.subjectKey)) { this.panicStop(); return; }
+      const clearedTaking = matchesSidePanelSubject(this.taking?.control, event.subjectKey);
+      if (clearedTaking) this.taking = null;
+      if (clearedTaking || this.queue.some(waiter => matchesSidePanelSubject(waiter.control, event.subjectKey))) this.changed();
+      return;
+    }
     if (event.capability === capability.operateComputer
       || (this.targetApp && event.subjectKey === subjectKeyOf({ kind: "desktop_app", bundleId: this.targetApp.bundle_id }))) {
       if (this.lease) this.panicStop();
@@ -172,6 +183,7 @@ export class ComputerDesk implements DeskContext {
 
   /** Computer use was withdrawn while no round holds the computer. Input monitoring ended with the last round, and nobody took over: nothing is left to hand back. */
   private withdrawIdle(): void {
+    this.taking = null;
     this.abortAssessments(refused("driver-unavailable", "Computer control withdrawn", { key: "workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off" }));
     this.changed();
   }
@@ -386,6 +398,7 @@ export class ComputerDesk implements DeskContext {
 
   /** C-07 panic stop: immediately interrupts desktop control, invalidates prior observations, and stops helper monitoring. */
   panicStop(): void {
+    this.taking = null;
     if (this.lease) this.lease.monitoredGeneration = undefined;
     const generation = ++this.monitorGeneration;
     this.interrupt("taken-over", "person", refused("person-present", "User triggered emergency stop", { key: "workbench.side-panel-computer.stopped" }), true);
@@ -403,7 +416,10 @@ export class ComputerDesk implements DeskContext {
 
   release(control: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void {
     this.contexts.delete(control);
+    const wasTaking = this.taking?.control === control;
+    if (wasTaking) this.taking = null;
     if (this.lease?.control === control) this.letGo(this.lease, ended ?? "stopped");
+    else if (wasTaking) this.changed();
   }
 
   private letGo(lease: DeskLease, ended: HostSurfaceRoundEnd | "yielded"): void {
@@ -522,5 +538,5 @@ export class ComputerDesk implements DeskContext {
     });
   }
 
-  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "Computer service closed", { key: "common.error.unavailable" })); this.unsubscribe(); this.unsubscribeRevoked(); this.queue.length = 0; this.waits.clear(); this.listeners.clear(); this.frameListeners.clear(); if (this.lease?.record_id) this.options.records.settle(this.lease.record_id, "stopped"); }
+  close(): void { this.closed = true; this.taking = null; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "Computer service closed", { key: "common.error.unavailable" })); this.unsubscribe(); this.unsubscribeRevoked(); this.queue.length = 0; this.waits.clear(); this.listeners.clear(); this.frameListeners.clear(); if (this.lease?.record_id) this.options.records.settle(this.lease.record_id, "stopped"); }
 }

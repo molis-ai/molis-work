@@ -8,7 +8,7 @@
     "linear.task.create": "Linear · Create an issue",
     "linear.task.create.help": "Create an issue for a Linear team.",
     "linear.task.update": "Linear · Edit an issue",
-    "linear.task.update.help": "Change a Linear issue title, state, assignee or due date.",
+    "linear.task.update.help": "Change a Linear issue title, state, assignee, or due date.",
     "linear.task.comment": "Linear · Comment on an issue",
     "linear.task.comment.help": "Post a comment on the specified Linear issue.",
     "linear.connection.auth-help": "Use a Linear personal API key to connect your account.",

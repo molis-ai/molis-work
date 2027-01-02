@@ -1,4 +1,4 @@
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -510,10 +510,15 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     const how = answers ? "answer" : target.closest("[data-work-stack-open], [data-task-open], [data-subtask-open], [data-decision-go]") ? "open" : target.closest("[data-work-stack-object] button, [data-task-control]") ? "act" : undefined;
     if (how) log.took(id, how, asked?.dataset.reviewVersion);
   });
+  const ime = createImeGuard();
+  ime.bind(document);
   pop.addEventListener("keydown", event => {
     // The list is in front of the conversation it stands over: Escape in it is its own, before anything behind it hears of it.
-    if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); event.stopPropagation(); close(true); return; }
-    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      if (ime.isActive(event)) { event.stopPropagation(); return; }
+      event.preventDefault(); event.stopPropagation(); close(true); return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey || ime.isActive(event) || event.defaultPrevented || (event.target as Element).closest("input, textarea, [contenteditable]")) return;
     // The keys are for the thing that has the focus, and for the open one only where the list itself has it: no other row shows an answer to take.
     // Each press is one answer: a key held down does not go on to what opens next (C-08).
     const here = (event.target as Element).closest<HTMLElement>("[data-work-stack-card]") ?? (event.target === pop ? cardOf(front) : null);
@@ -529,7 +534,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     event.preventDefault(); all[(at + (event.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
   });
   document.addEventListener("click", event => { const path = event.composedPath(); if (!pop.hidden && !path.includes(pop) && !path.includes(state)) close(); });
-  document.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !pop.hidden && !document.querySelector("dialog[open]")) { event.preventDefault(); close(true); } });
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented && !ime.isActive(event) && !pop.hidden && !document.querySelector("dialog[open]")) { event.preventDefault(); close(true); } });
   document.addEventListener("molis-work:place-changed", () => close());
   window.addEventListener("molis:surface-interaction", () => close());
   window.addEventListener("blur", () => close());

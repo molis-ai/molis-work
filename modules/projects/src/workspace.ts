@@ -10,7 +10,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { isProjectOutputWorkspaceId, PROJECT_OUTPUT_PATH_PREFIX, projectOutputId, resolveOutputDirectoryPath } from "./project-output.js";
+import { isProjectOutputWorkspaceId, PROJECT_OUTPUT_PATH_PREFIX, projectOutputDirectoryPath, projectOutputId, resolveOutputDirectoryPath } from "./project-output.js";
 import type { ProjectsRepository } from "./repository.js";
 import { appendCatalogEvent, booleanInt, requiredActorId, requiredProjectId, text, withTransaction, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
 
@@ -187,6 +187,8 @@ export function createWorkspaceStore(db: ProjectsSqliteDatabase, outputsDirector
         .map(row => ({ ...workspaceRefOf(outputsDirectory, row), is_default: booleanInt(row.is_default),
           membership_id: text(row.membership_id), is_person: isPersonBoundBy(text(row.bound_by)),
           stored_path: text(row.canonical_path), updated_at: text(row.updated_at) })),
+    /** A project's own default location, also where it is none of the project's folders just now. */
+    outputOf: (projectId: string) => ({ workspace_id: projectOutputId(db, projectId), canonical_path: projectOutputDirectoryPath(outputsDirectory, projectId) }),
     workspaceProjectSelections: (workspaceId: string): ProjectSelection[] =>
       (db.prepare(`SELECT p.project_id, p.display_name
         FROM workspace_project_memberships AS m INNER JOIN projects AS p ON p.project_id = m.project_id
@@ -234,6 +236,9 @@ export function createWorkspaceStore(db: ProjectsSqliteDatabase, outputsDirector
       return removed;
     }),
     removeWorkspaceIfEmpty,
+    outputShared: (projectId: string) => Boolean(db.prepare(`SELECT 1 FROM workspaces w
+      JOIN workspace_project_memberships m ON m.workspace_id = w.workspace_id
+      WHERE w.canonical_path = ? AND m.project_id <> ? LIMIT 1`).get(`${PROJECT_OUTPUT_PATH_PREFIX}${projectId}`, projectId)),
     projectsOf: (workspaceId: string) =>
       (db.prepare("SELECT project_id FROM workspace_project_memberships WHERE workspace_id = ? ORDER BY project_id").all(workspaceId) as Row[]).map(row => text(row.project_id)),
     instructionSetting(projectId: string) {

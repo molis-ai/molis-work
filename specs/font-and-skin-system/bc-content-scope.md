@@ -20,9 +20,9 @@ Coding 的「代码调查」「独立评审」「独立实现」子角色按 [�
 | `method.planning-methods.meta-domain-pack-builder` | [plugins/content/planning-methods/skills](../../plugins/content/planning-methods/skills)；目录名为键去掉 `method.planning-methods.` 后的后缀，正文是其中的 `SKILL.md`，英文是 `SKILL.en.md` |
 | `method.planning-methods.overlay-ai-human-review`、`method.planning-methods.overlay-marketplace`、`method.planning-methods.overlay-minors`、`method.planning-methods.overlay-payments-assets`、`method.planning-methods.overlay-sensitive-data-privacy`、`method.planning-methods.overlay-ugc-trust-safety` | [plugins/content/planning-methods/skills](../../plugins/content/planning-methods/skills)；目录名为键去掉 `method.planning-methods.` 后的后缀，正文是其中的 `SKILL.md`，英文是 `SKILL.en.md` |
 | `method.planning-methods.work-analyze-decide`、`method.planning-methods.work-build-change`、`method.planning-methods.work-content-communication`、`method.planning-methods.work-design-plan`、`method.planning-methods.work-diagnose-fix`、`method.planning-methods.work-migrate-refactor`、`method.planning-methods.work-operate-process` | [plugins/content/planning-methods/skills](../../plugins/content/planning-methods/skills)；目录名为键去掉 `method.planning-methods.` 后的后缀，正文是其中的 `SKILL.md`，英文是 `SKILL.en.md` |
-| `method.issues-capture` | [plugins/native/issues/src/skills.ts](../../plugins/native/issues/src/skills.ts) |
-| `method.meeting-notes` | [plugins/native/pages/src/skills.ts](../../plugins/native/pages/src/skills.ts) |
-| `method.todo-advance`、`method.todo-organize` | [plugins/native/todo/src/roles.ts](../../plugins/native/todo/src/roles.ts) |
+| `method.issues-capture` | [plugins/native/issues/src/skills.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/issues/src/skills.ts) |
+| `method.meeting-notes` | [plugins/native/pages/src/skills.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/pages/src/skills.ts) |
+| `method.todo-advance`、`method.todo-organize` | [plugins/native/todo/src/roles.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/todo/src/roles.ts) |
 
 ## 固定提示词候选
 
@@ -32,31 +32,31 @@ Coding 的「代码调查」「独立评审」「独立实现」子角色按 [�
 | `prompt.assistant-base`、`prompt.assistant-delegated`、`prompt.assistant-thread`、`prompt.assistant-work` | [horizontal/assistant/src/assistant-agent.ts](../../horizontal/assistant/src/assistant-agent.ts) |
 | `prompt.choose.capability`、`prompt.choose.component` | `horizontal/plugin-studio/src/choice-prompts.ts`（已删） |
 | `prompt.coding-background`、`prompt.coding-base`、`prompt.coding-builder`、`prompt.coding-coordinator`、`prompt.coding-planner`、`prompt.coding-reader`、`prompt.coding-reviewer`、`prompt.coding-writer`、`prompt.coding-writers` | [plugins/native/coding/src/roles.ts](../../plugins/native/coding/src/roles.ts) |
-| `prompt.coding.commit-draft` | [plugins/native/coding/src/prompts.ts](../../plugins/native/coding/src/prompts.ts) |
-| `prompt.cognia-evidence`、`prompt.cognia.answer` | [plugins/native/cognia/src/prompts.ts](../../plugins/native/cognia/src/prompts.ts) |
+| `prompt.coding.commit-draft` | [plugins/native/coding/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/coding/src/prompts.ts) |
+| `prompt.cognia-evidence`、`prompt.cognia.answer` | [plugins/native/cognia/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/cognia/src/prompts.ts) |
 | `prompt.contextual.draft`、`prompt.contextual.next`、`prompt.contextual.surface`、`prompt.information.plan`、`prompt.knowledge.locate`、`prompt.knowledge.organize`、`prompt.memory.extract`、`prompt.memory.tidy`、`prompt.onboarding.notes`、`prompt.onboarding.proposal` | [apps/local-host/src/agent-definitions/system-prompts.ts](../../apps/local-host/src/agent-definitions/system-prompts.ts) |
-| `prompt.dataset.name-column` | [plugins/native/dataset/src/prompts.ts](../../plugins/native/dataset/src/prompts.ts) |
-| `prompt.form.draft-questions` | [plugins/native/form/src/prompts.ts](../../plugins/native/form/src/prompts.ts) |
-| `prompt.issues.name` | [plugins/native/issues/src/prompts.ts](../../plugins/native/issues/src/prompts.ts) |
-| `prompt.lingguang.conversation` | [plugins/native/lingguang/src/prompts.ts](../../plugins/native/lingguang/src/prompts.ts) |
-| `prompt.pages.generate-from-materials`、`prompt.pages.writing-assistant` | [plugins/native/pages/src/prompts.ts](../../plugins/native/pages/src/prompts.ts) |
+| `prompt.dataset.name-column` | [plugins/native/dataset/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/dataset/src/prompts.ts) |
+| `prompt.form.draft-questions` | [plugins/native/form/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/form/src/prompts.ts) |
+| `prompt.issues.name` | [plugins/native/issues/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/issues/src/prompts.ts) |
+| `prompt.lingguang.conversation` | [plugins/native/lingguang/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/lingguang/src/prompts.ts) |
+| `prompt.pages.generate-from-materials`、`prompt.pages.writing-assistant` | [plugins/native/pages/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/pages/src/prompts.ts) |
 | `prompt.plugin-builder.acceptance`、`prompt.plugin-builder.designer`、`prompt.plugin-builder.experience`、`prompt.plugin-builder.implement`、`prompt.plugin-builder.repair`、`prompt.plugin-builder.revise`、`prompt.plugin-builder.ui`、`prompt.plugin-builder.ui-review` | `horizontal/plugin-studio/src/agent-prompts.ts`（已删） |
-| `prompt.ppt.draft-outline` | [plugins/native/ppt/src/prompts.ts](../../plugins/native/ppt/src/prompts.ts) |
-| `prompt.schedule-base`、`prompt.schedule-brief`、`prompt.schedule-reader` | [plugins/native/schedule/src/roles.ts](../../plugins/native/schedule/src/roles.ts) |
+| `prompt.ppt.draft-outline` | [plugins/native/ppt/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/ppt/src/prompts.ts) |
+| `prompt.schedule-base`、`prompt.schedule-brief`、`prompt.schedule-reader` | [plugins/native/schedule/src/roles.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/schedule/src/roles.ts) |
 | `prompt.shelf.combine.full`、`prompt.shelf.combine.page`、`prompt.shelf.extract-structure.json`、`prompt.shelf.extract-structure.points`、`prompt.shelf.extract-structure.quotes`、`prompt.shelf.extract-structure.todos`、`prompt.shelf.redact.all`、`prompt.shelf.redact.contact`、`prompt.shelf.redact.ids`、`prompt.shelf.shortcut`、`prompt.shelf.summarize.long`、`prompt.shelf.summarize.medium`、`prompt.shelf.summarize.outline`、`prompt.shelf.summarize.short`、`prompt.shelf.to-markdown.body`、`prompt.shelf.to-markdown.structure`、`prompt.shelf.to-markdown.toc`、`prompt.shelf.translate.en`、`prompt.shelf.translate.ja`、`prompt.shelf.translate.ko`、`prompt.shelf.translate.zh` | [modules/shelf/src/surface/prompts.ts](../../modules/shelf/src/surface/prompts.ts) |
-| `prompt.todo-organizer` | [plugins/native/todo/src/roles.ts](../../plugins/native/todo/src/roles.ts) |
-| `prompt.todo.organize.basic`、`prompt.todo.organize.organizer` | [plugins/native/todo/src/prompts.ts](../../plugins/native/todo/src/prompts.ts) |
-| `prompt.workflows.ai-handoff` | [plugins/native/workflows/src/prompts.ts](../../plugins/native/workflows/src/prompts.ts) |
+| `prompt.todo-organizer` | [plugins/native/todo/src/roles.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/todo/src/roles.ts) |
+| `prompt.todo.organize.basic`、`prompt.todo.organize.organizer` | [plugins/native/todo/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/todo/src/prompts.ts) |
+| `prompt.workflows.ai-handoff` | [plugins/native/workflows/src/prompts.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/workflows/src/prompts.ts) |
 
 ## 角色候选（须看自身声明 diff）
 
 | 精确版本键 | 当前载体 |
 | --- | --- |
 | `role.assistant`、`role.assistant-delegated`、`role.thread-reply` | [horizontal/assistant/src/assistant-agent.ts](../../horizontal/assistant/src/assistant-agent.ts) |
-| `role.brief`、`role.schedule.reader` | [plugins/native/schedule/src/roles.ts](../../plugins/native/schedule/src/roles.ts) |
+| `role.brief`、`role.schedule.reader` | [plugins/native/schedule/src/roles.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/schedule/src/roles.ts) |
 | `role.builder`、`role.coding-builder`、`role.coding-reader`、`role.coding-reviewer`、`role.coding.main-reader`、`role.coordinator`、`role.planner`、`role.reviewer`、`role.writer`、`role.writers` | [plugins/native/coding/src/roles.ts](../../plugins/native/coding/src/roles.ts) |
 | `role.coder`、`role.designer` | [apps/local-host/src/agent-definitions/builtin-instructions.ts](../../apps/local-host/src/agent-definitions/builtin-instructions.ts) |
-| `role.organizer` | [plugins/native/todo/src/roles.ts](../../plugins/native/todo/src/roles.ts) |
+| `role.organizer` | [plugins/native/todo/src/roles.ts](https://github.com/molis-ai/molis-work/blob/226ce892a8c3129540f7e6367316545dd84fd34a/plugins/native/todo/src/roles.ts) |
 
 ## 明确排除
 

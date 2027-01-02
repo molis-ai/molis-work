@@ -440,10 +440,22 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     },
   });
   const release = directoryKeys(root, search, view);
+  const selecting = () => view.busy || view.importing || view.assignment || view.batch;
+  function leaving(name: string, item?: string) {
+    const prompt = body.querySelector<HTMLTextAreaElement>(".kit-prompt-editor textarea");
+    return prompt && prompt.defaultValue !== prompt.value && (name === "up" || name === "overview" || name === "item" && item !== view.item)
+      ? globalThis.molisWorkPageConfirm({ title: readText("workbench.skill-improve.discard-title"), body: readText("workbench.kit.discard-prompt"),
+        confirmLabel: readText("workbench.skill-improve.discard-confirm"), tone: "danger" })
+      : rt.writing.leaving(name);
+  }
   page?.retain({
+    async beforeReplace() {
+      if (selecting() || view.asking?.busy || view.workshop?.saving || leaveInFlight) return false;
+      return leaving("overview");
+    },
     onShow() {
       // Other panels can change skills and bindings. Keep the current view and leave in-progress edits alone.
-      if (view.busy || view.workshop || view.asking || view.importing || view.assignment || view.batch || body.querySelector(".kit-prompt-editor textarea")) return;
+      if (selecting() || view.workshop || view.asking || body.querySelector(".kit-prompt-editor textarea")) return;
       void rt.reload();
     },
     dispose() { rt.disposed = true; release(); setSkillScenes([]); },
@@ -468,11 +480,7 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
       if (!keepRestore) notice.hidden = true;
       runKitAction(rt, name, origin.dataset.kitV, origin).catch(cause => fail(cause));
     };
-    const prompt = body.querySelector<HTMLTextAreaElement>(".kit-prompt-editor textarea");
-    const proceed = prompt && prompt.defaultValue !== prompt.value && (name === "up" || name === "overview" || name === "item" && origin.dataset.kitV !== view.item)
-      ? globalThis.molisWorkPageConfirm({ title: readText("workbench.skill-improve.discard-title"), body: readText("workbench.kit.discard-prompt"),
-        confirmLabel: readText("workbench.skill-improve.discard-confirm"), tone: "danger" })
-      : rt.writing.leaving(name);
+    const proceed = leaving(name, origin.dataset.kitV);
     if (proceed === true) { go(); return; }
     leaveInFlight = true;
     void proceed.then(ok => { leaveInFlight = false; if (ok && !rt.disposed && root.isConnected) go(); }, cause => { leaveInFlight = false; fail(cause); });

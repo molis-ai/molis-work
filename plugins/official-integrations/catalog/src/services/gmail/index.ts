@@ -33,7 +33,7 @@ export const gmailIntegrationManifest = {
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
-    { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
+    { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经你确认后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
     { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "gmail.permission.connections.reason" } },
   ],

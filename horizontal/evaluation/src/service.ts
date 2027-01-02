@@ -150,7 +150,7 @@ async function commitWithHold<T>(
   if (!ids.length) return commit({ holdId: null, heldCount: 0 });
   const target = sampleHoldTarget(sample.sample_id, sample.version);
   const nested = retainActionAuthority(caller, origin, caller.beforeEffect);
-  const details = { project_id: sample.project_id, expires_at: sample.hold_expires_at, note: `评测样本留存：${sample.title}` };
+  const details = { project_id: sample.project_id, expires_at: sample.hold_expires_at, note: `Evaluation sample hold: ${sample.title}` };
   let written = false, heldCount = 0;
   try {
     for (let offset = 0; offset < ids.length; offset += 500) {

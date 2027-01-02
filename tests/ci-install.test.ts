@@ -258,32 +258,28 @@ for (const { file, text, expectedCallers } of FILES) {
   });
 }
 
+/** A single step under jobs.gates.steps. Keep command indentation and trailing spaces in the examples. */
+function workflowStep(first: string, ...lines: string[]): string {
+  return ["jobs:", "  gates:", "    steps:", `      - ${first}`, ...lines.map(line => `        ${line}`), ""].join("\n");
+}
+
+const install = "pnpm install --frozen-lockfile";
+const installBlock = (header: string, body: string[]): string =>
+  workflowStep("name: Install dependencies", `run: ${header}`, ...body.map(line => `  ${line}`));
+
+function guardedStep(timeout: string, commands = [APPROVED_EXPORT, install]): string {
+  return workflowStep("name: Install dependencies", `timeout-minutes: ${timeout}`, "run: |", ...commands.map(line => `  ${line}`));
+}
+
 test("RAC-1183 counterexample: setting the headers after the install is rejected", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    "        run: |",
-    "          pnpm install --frozen-lockfile",
-    '          export npm_config_nodedir="$(dirname "$(dirname "$(command -v node)")")"',
-    "        timeout-minutes: 5",
-    "",
-  ].join("\n");
+  const text = workflowStep("name: Install dependencies", "run: |", `  ${install}`, `  ${APPROVED_EXPORT}`, "timeout-minutes: 5");
   const found = violations(text);
   assert.equal(found.length, 1, found.join("\n"));
   assert.match(found[0], /npm_config_nodedir is not set before the install/);
 });
 
 test("RAC-1183 counterexample: a new install step without the timeout and the headers is rejected", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Unprotected workspace install",
-    "        run: pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
+  const text = workflowStep("name: Unprotected workspace install", `run: ${install}`);
   const found = violations(text);
   assert.equal(found.length, 2, found.join("\n"));
   assert.match(found.join("\n"), /no timeout-minutes/);
@@ -291,61 +287,29 @@ test("RAC-1183 counterexample: a new install step without the timeout and the he
 });
 
 test("RAC-1183 counterexample: an empty or hand-written npm_config_nodedir value is rejected", () => {
-  const workflowText = (value: string): string =>
-    [
-      "jobs:",
-      "  gates:",
-      "    steps:",
-      "      - name: Install dependencies",
-      "        timeout-minutes: 5",
-      "        run: |",
-      `          export npm_config_nodedir=${value}`,
-      "          pnpm install --frozen-lockfile",
-      "",
-    ].join("\n");
   for (const value of ['""', '"/opt/hostedtoolcache/node/24.14.0/x64"']) {
-    const found = violations(workflowText(value));
+    const found = violations(guardedStep("5", [`export npm_config_nodedir=${value}`, install]));
     assert.equal(found.length, 1, `${value}: ${found.join("\n")}`);
     assert.match(found[0], /npm_config_nodedir is not the approved export line/);
   }
 });
 
 test("RAC-1183 counterexample: the same expression in single quotes is rejected, not unpacked", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    "        timeout-minutes: 5",
-    "        run: |",
-    "          export npm_config_nodedir='$(dirname \"$(dirname \"$(command -v node)\")\")'",
-    "          pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
+  const text = guardedStep("5", ["export npm_config_nodedir='$(dirname \"$(dirname \"$(command -v node)\")\")'", install]);
   const found = violations(text);
   assert.equal(found.length, 1, found.join("\n"));
   assert.match(found[0], /npm_config_nodedir is not the approved export line/);
 });
 
 test("RAC-1183 counterexample: the approved export line with trailing spaces is rejected", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    "        timeout-minutes: 5",
-    "        run: |",
-    `          ${APPROVED_EXPORT}  `,
-    "          pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
+  const text = guardedStep("5", [`${APPROVED_EXPORT}  `, install]);
   const found = violations(text);
   assert.equal(found.length, 1, found.join("\n"));
   assert.match(found[0], /npm_config_nodedir is not the approved export line/);
 });
 
 test("RAC-1183 counterexample: a one-line `- run: pnpm install` step is held to the same rules", () => {
-  const text = ["jobs:", "  gates:", "    steps:", "      - run: pnpm install --frozen-lockfile", ""].join("\n");
+  const text = workflowStep(`run: ${install}`);
   const found = violations(text);
   assert.equal(found.length, 2, found.join("\n"));
   assert.match(found.join("\n"), /no timeout-minutes/);
@@ -353,50 +317,15 @@ test("RAC-1183 counterexample: a one-line `- run: pnpm install` step is held to 
 });
 
 test("RAC-1183 counterexample: npm_config_nodedir in a step's env map does not stand in for the export", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    "        timeout-minutes: 5",
-    "        env:",
-    '          npm_config_nodedir: ""',
-    "        run: pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
+  const text = workflowStep("name: Install dependencies", "timeout-minutes: 5", "env:", '  npm_config_nodedir: ""', `run: ${install}`);
   const found = violations(text);
   assert.equal(found.length, 1, found.join("\n"));
   assert.match(found[0], /npm_config_nodedir is not set before the install/);
 });
 
-// RAC-1456: the block header says how the `run:` value is read.
-const installBlock = (header: string, body: string[]): string =>
-  [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    `        run: ${header}`,
-    ...body.map((line) => `          ${line}`),
-    "",
-  ].join("\n");
-
-const guardedStep = (timeout: string): string =>
-  [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    `        timeout-minutes: ${timeout}`,
-    "        run: |",
-    `          ${APPROVED_EXPORT}`,
-    "          pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
-
 test("RAC-1456: a literal block under every header the guard knows still gets both violations", () => {
   for (const header of ["|", "|-", "|+", "|2", "|2-", "|-2", "| # note", "|- # note"]) {
-    const found = violations(installBlock(header, ["pnpm install --frozen-lockfile"]));
+    const found = violations(installBlock(header, [install]));
     assert.equal(found.length, 2, `${header}: ${found.join("\n")}`);
     assert.match(found.join("\n"), /no timeout-minutes/);
     assert.match(found.join("\n"), /npm_config_nodedir is not set before the install/);
@@ -405,7 +334,7 @@ test("RAC-1456: a literal block under every header the guard knows still gets bo
 
 test("RAC-1456: a folded block under a > header is read as folded", () => {
   for (const header of [">", ">-", ">+", "> # note", ">- # note"]) {
-    const found = violations(installBlock(header, ["pnpm install --frozen-lockfile"]));
+    const found = violations(installBlock(header, [install]));
     assert.equal(found.length, 2, `${header}: ${found.join("\n")}`);
   }
 });
@@ -449,16 +378,7 @@ test("RAC-1456: a timeout that is not a plain number is called out, and out-of-r
 });
 
 test("RAC-1456: a first-line `- timeout-minutes: 5` is read too", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - timeout-minutes: 5",
-    "        run: |",
-    `          ${APPROVED_EXPORT}`,
-    "          pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
+  const text = workflowStep("timeout-minutes: 5", "run: |", `  ${APPROVED_EXPORT}`, `  ${install}`);
   assert.deepEqual(violations(text), []);
 });
 
@@ -476,7 +396,7 @@ test("RAC-1457: installs after a prefix, a separator or inside parentheses are r
     const found = violations(installBlock("|", [command]));
     assert.equal(found.length, 2, `${command}: ${found.join("\n")}`);
   }
-  const inline = ["jobs:", "  gates:", "    steps:", "      - run: cd x && pnpm install --frozen-lockfile", ""].join("\n");
+  const inline = workflowStep(`run: cd x && ${install}`);
   assert.equal(violations(inline).length, 2, inline);
 });
 
@@ -486,31 +406,12 @@ test("RAC-1457: two installs on one line are two installs", () => {
 });
 
 test("RAC-1457: the approved export line before a prefixed install passes", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    "        timeout-minutes: 5",
-    "        run: |",
-    `          ${APPROVED_EXPORT}`,
-    "          corepack pnpm install --frozen-lockfile",
-    "",
-  ].join("\n");
+  const text = guardedStep("5", [APPROVED_EXPORT, `corepack ${install}`]);
   assert.deepEqual(violations(text), []);
 });
 
 test("RAC-1457: the approved export on the same line as the install is not before it", () => {
-  const text = [
-    "jobs:",
-    "  gates:",
-    "    steps:",
-    "      - name: Install dependencies",
-    "        timeout-minutes: 5",
-    "        run: |",
-    `          ${APPROVED_EXPORT} && pnpm install --frozen-lockfile`,
-    "",
-  ].join("\n");
+  const text = guardedStep("5", [`${APPROVED_EXPORT} && ${install}`]);
   const found = violations(text);
   assert.equal(found.length, 1, found.join("\n"));
   assert.match(found[0], /npm_config_nodedir is not set before the install/);
@@ -518,16 +419,7 @@ test("RAC-1457: the approved export on the same line as the install is not befor
 
 test("RAC-1457: commands that only mention pnpm install are not installs", () => {
   for (const command of ["npm install --global pnpm", "pnpm run build", "pnpm build # pnpm install later"]) {
-    const text = [
-      "jobs:",
-      "  gates:",
-      "    steps:",
-      "      - name: Build",
-      "        timeout-minutes: 5",
-      "        run: |",
-      `          ${command}`,
-      "",
-    ].join("\n");
+    const text = workflowStep("name: Build", "timeout-minutes: 5", "run: |", `  ${command}`);
     assert.deepEqual(violations(text), [], command);
     assert.equal(recognised(text), 0, command);
     assert.equal(mentions(text), 0, command);

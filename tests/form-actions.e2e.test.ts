@@ -58,9 +58,10 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   const response = async () => {
     await open(form.id);
     await child.click("[data-form-tab=results]");
-    await child.waitFor("document.querySelector('[data-form-result-list] .form-result strong')");
+    await child.click("[data-form-report=each]");
+    await child.waitFor("document.querySelector('[data-form-result-list] .form-result')");
     return child.evaluate<[string, string[]]>(`(() => { const row = document.querySelector('[data-form-result-list] .form-result');
-      return [row.querySelector('strong').firstChild.data, Array.from(row.querySelectorAll('p span'), node => node.textContent)]; })()`);
+      return [document.querySelector('[data-form-position]').textContent + ' · ' + document.querySelector('[data-form-submitted]').textContent, Array.from(row.querySelectorAll('p span'), node => node.textContent)]; })()`);
   };
   // Opens the form with the kept copy and returns its mark as drawn; the mark is drawn when the question is, in the page's language.
   const copyMark = async () => {
@@ -71,7 +72,7 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   };
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=en&next=" + encodeURIComponent(next) }, browser.sessionId));
   const [english, original] = await response();
-  assert.match(english, new RegExp(`^Response 1 · .*:\\d\\d:${seconds}\\s(?:AM|PM)`, "u"));
+  assert.match(english, new RegExp(`^Response 1 of 1 · Test response · .*:\\d\\d:${seconds}\\s(?:AM|PM)`, "u"));
   assert.deepEqual(original, [question, answer]);
   assert.equal(await child.evaluate("getComputedStyle(document.querySelector('.form-result p span:last-child')).whiteSpace"), "pre-wrap");
   // Choosing a language loads the workbench again in it; the response reads in that language and the answer stays as written.
@@ -84,7 +85,7 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
     await child.waitFor(opened(reopens));
     const [heading, shown] = await response();
     if (tag === "en") assert.equal(heading, english);
-    else assert.match(heading, new RegExp(`^答卷 1 · .*:\\d\\d:${seconds}`, "u"));
+    else assert.match(heading, new RegExp(`^第 1 / 1 份 · 试填 · .*:\\d\\d:${seconds}`, "u"));
     assert.deepEqual(shown, [question, answer]);
     assert.equal(await copyMark(), tag === "en" ? "Changed elsewhere" : "另一处的修改");
   }
@@ -126,6 +127,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await click('[data-form-new]');await idle();const id=read().forms[0]!.id;
   assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"),false);
   await input('[data-form-title]','实际问卷');await saved();
+  await click('[data-form-add-row] summary');
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-form-add-question]'), el =>
     matchMedia('(pointer: coarse)').matches ? el.clientHeight : el.offsetHeight)`), Array(6).fill(28));
   // Each question is created by the real editor, including stable option IDs.
@@ -141,12 +143,15 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
     await saved();
   }
   assert.equal(read().forms[0]!.questions.length,6);
+  await click('[data-form-question]:first-child [data-question-edit]');
   await evaluate("document.querySelector('[data-form-pane=editor]').scrollTop=0");
   assert.ok(await evaluate("document.querySelector('[data-question-title]').getBoundingClientRect().width >= 180"));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
   await screenshot('editor');
   // P1-07 (#2830): a one-option choice draft saves as it is (only publishing asks for two), and adding an option back saves again.
   const choice='[data-form-question]:nth-child(2)';
+  await click(choice+' [data-question-edit]');
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-question-title]'), field => field.checkVisibility())"), [false,true,false,false,false,false]);
   await click(choice+' [data-option-remove]');await idle();await saved();
   assert.equal(read().forms[0]!.questions[1]!.options!.length,1);
   await click(choice+' [data-option-add]');await idle();
@@ -185,6 +190,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await click('[data-form-tab=editor]');await idle();
   await input('[data-form-question] [data-question-title]','后来改题');await saved();
   await click('[data-form-tab=results]');await idle();
+  await click('[data-form-report=each]');
   const resultText=await evaluate<string>("document.querySelector('[data-form-result-list]').textContent");
   assert.match(resultText,/原始问题/);assert.doesNotMatch(resultText,/后来改题/);assert.match(resultText,/这份答案需要保留/);
   await click('[data-form-tab=editor]');await idle();
@@ -286,7 +292,12 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
       note:document.querySelector('[data-form-note]').outerHTML,confirm:document.querySelector('[data-form-confirm]').outerHTML,body:document.body.innerText.slice(-3500)})`)));
     throw error;
   }
+  await click('[data-form-report=each]');
+  await click('[data-form-next]');await idle();
+  await click('[data-form-next]');await idle();
   assert.match(await evaluate<string>("document.querySelector('[data-form-result-list]').textContent"),/已删掉的题.*历史回答/);
+  await click('[data-form-previous]');await idle();
+  assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-form-result-list]').textContent"),/历史回答/);
   assert.equal(await evaluate("document.querySelector('[data-form-stage-workspace]').scrollLeft"),0);
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
   await screenshot('history');
@@ -701,8 +712,45 @@ test("P0-33 (Dec 91): real browser preserves multiline description and multiline
   assert.equal(await child.evaluate("document.querySelector('[data-form-results-retry]')?.checkVisibility()"), true);
   await child.evaluate("window.restoreResults()");
   await child.click("[data-form-results-retry]");
+  await child.click("[data-form-report=each]");
   await child.waitFor("document.querySelector('[data-form-result-list] .form-result')");
   assert.equal(read().submissions.length, 1, "refresh repeats only the read");
+});
+
+test("Form reads past the first page one response at a time without skipping or repeating answers", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["form"] });
+  if (!browser?.projectId) return;
+  const store = openFormStore(browser.homeDirectory, browser.projectId);
+  const answers = Array.from({ length: 51 }, (_, index) => `Note ${index}`);
+  const id = (() => {
+    try {
+      const form = store.receive("form-paging", "Workshop", [{ id: "note", title: "Request", type: "text" }]);
+      for (const note of answers) store.submit(form.id, { note });
+      return form.id;
+    } finally { store.close(); }
+  })();
+  const child = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${FORM_PLUGIN_ID}` }, browser.sessionId));
+  await child.clientReady();
+  await child.click(`[data-form-id="${id}"]`);
+  await child.click("[data-form-tab=results]");
+  await child.waitFor("document.querySelector('[data-form-results-more]').checkVisibility()");
+  await child.click("[data-form-report=each]");
+  const current = "document.querySelector('[data-form-result-list] p span:last-child').textContent";
+  assert.equal(await child.evaluate("document.querySelector('[data-form-previous]').disabled"), true);
+  const read = [await child.evaluate<string>(current)];
+  while (read.length < answers.length) {
+    await child.click("[data-form-next]");
+    await child.waitFor(`${current} !== ${JSON.stringify(read.at(-1))}`);
+    read.push(await child.evaluate<string>(current));
+  }
+  assert.deepEqual(new Set(read), new Set(answers));
+  assert.equal(await child.evaluate("document.querySelector('[data-form-next]').disabled"), true);
+  await child.click("[data-form-previous]");
+  await child.waitFor(`${current} === ${JSON.stringify(read.at(-2))}`);
+  await child.click("[data-form-report=stats]");
+  await child.click("[data-form-report=each]");
+  assert.equal(await child.evaluate(current), read.at(-2));
 });
 
 test("123-2 Form: answers go into a table that is there or a new one, by themselves only once turned on", { timeout: 120_000 }, async t => {
@@ -721,7 +769,13 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
   await browser.setViewport(1280, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`)}` }, sessionId));
-  const open = async () => { await click(`[data-form-id="${form.id}"]`); await click("[data-form-tab=results]"); await waitFor("document.querySelector('[data-form-table]')?.checkVisibility()"); };
+  const open = async () => {
+    await click(`[data-form-id="${form.id}"]`);
+    await click("[data-form-tab=results]");
+    await waitFor("document.querySelector('[data-form-table-toggle]')?.checkVisibility()");
+    if (!await evaluate("document.querySelector('[data-form-table]').checkVisibility()")) await click("[data-form-table-toggle]");
+    await waitFor("document.querySelector('[data-form-table]')?.checkVisibility()");
+  };
   await open();
   const words = pageText("zh", "form");
   const line = "document.querySelector('[data-form-table-state]').textContent", choice = "document.querySelector('[data-form-table-target]')";
@@ -754,6 +808,9 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent).sort()`),
     [...items.map(item => item.title), words("form.table.none"), words("form.table.new", { plugin: "数据表" })].sort());
   assert.equal(await evaluate("document.querySelector('[data-form-table-automatic]').checked"), true, "the chosen table still takes new answers");
+  await click("[data-form-table-toggle]");
+  await waitFor("document.querySelector('[data-form-appending]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-form-linked-table]').textContent"), "报名表");
   const copy = items.find(item => item.id !== dataset.id)!;
   await answer("林楠");
   assert.deepEqual(await rows(), ["青禾小组", "周宁", "何川", "林楠"]);

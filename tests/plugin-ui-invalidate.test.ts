@@ -130,6 +130,14 @@ test("122-3 a viewless plugin still says which of its objects changed, though no
   changes.made("note", "new"); changes.changed("note", "new"); changes.changed("note", "old"); changes.made("note", "brief"); changes.gone("note", "brief");
   changes.tell(client); changes.tell(client);
   assert.deepEqual(told, [{ topics: [], subjects: [note("new")], objects: "made" }, { topics: [], subjects: [note("old")] }, { topics: [], subjects: [note("brief")], objects: "gone" }]);
+  // Where each stands now goes along, as its last write in the store left it, and those standing elsewhere are told apart.
+  changes.made("note", "a", "open"); changes.changed("note", "b", "open"); changes.changed("note", "c", "done"); changes.changed("note", "d", "done"); changes.changed("note", "a", "done");
+  const apart: unknown[] = [];
+  changes.tell({ invalidate: target => { apart.push(target); } });
+  assert.deepEqual(apart, [{ topics: [], subjects: [note("a")], objects: "made", state: "done" }, { topics: [], subjects: [note("b")], state: "open" },
+    { topics: [], subjects: [note("c"), note("d")], state: "done" }]);
+  client.invalidate({ topics: [], subjects, state: "done" });
+  assert.deepEqual(told.at(-1) as unknown, { topics: [], subjects, state: "done" }, "and a plugin that says it itself is heard too");
 });
 
 test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision until it is stopped, and the new activation counts", { timeout: 60_000 }, async t => {

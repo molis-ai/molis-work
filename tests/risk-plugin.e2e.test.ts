@@ -10,6 +10,7 @@ import { openRiskDatabase } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 test("Risk opens a saved risk in the side panel, edits it there and expands the same record on the stage", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk"] });
@@ -62,27 +63,43 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   assert.equal(await stage.evaluate(`document.querySelector('.rk-log').innerText.includes(${JSON.stringify(note)})`), false);
   // The host transports reads as POST. Losing the list response should offer a retry, never another create.
   const pattern = { patterns: [{ urlPattern: "*/api/host/plugin-page-actions*" }] };
-  const off = browser.on("Fetch.requestPaused", (event, session) => {
-    const { postData } = event.request as { postData?: string };
-    const list = postData && JSON.parse(postData).reference?.capability_id === "risk.list";
-    const method = list ? "Fetch.failRequest" : "Fetch.continueRequest";
-    const params = { requestId: event.requestId, ...(list ? { errorReason: "ConnectionFailed" } : {}) };
-    void (session && session !== sessionId ? stage.frameCommand(method, params) : command(method, params, sessionId));
-  });
+  const withoutList = async (work: () => Promise<unknown>) => {
+    const off = browser.on("Fetch.requestPaused", (event, session) => {
+      const { postData } = event.request as { postData?: string };
+      const list = postData && JSON.parse(postData).reference?.capability_id === "risk.list";
+      const method = list ? "Fetch.failRequest" : "Fetch.continueRequest";
+      const params = { requestId: event.requestId, ...(list ? { errorReason: "ConnectionFailed" } : {}) };
+      void (session && session !== sessionId ? stage.frameCommand(method, params) : command(method, params, sessionId));
+    });
+    try {
+      await command("Fetch.enable", pattern, sessionId);
+      await stage.frameCommand("Fetch.enable", pattern);
+      await work();
+    } finally {
+      off();
+      await command("Fetch.disable", {}, sessionId);
+      await stage.frameCommand("Fetch.disable", {});
+    }
+  };
   const retry = "[data-rk-failure=overview] button";
-  try {
-    await command("Fetch.enable", pattern, sessionId);
-    await stage.frameCommand("Fetch.enable", pattern);
+  await withoutList(async () => {
     await stage.click("[data-rk-act=back]");
     await stage.waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
-  } finally {
-    off();
-    await command("Fetch.disable", {}, sessionId);
-    await stage.frameCommand("Fetch.disable", {});
-  }
+  });
   await stage.click(retry);
   await stage.waitFor(`document.querySelector('[data-risk-id]')?.innerText.includes(${JSON.stringify(title)})`);
   assert.equal(await stage.evaluate("document.querySelectorAll('[data-risk-id]').length"), 1);
+  // A list that was read stays when reading it again is lost, and can be read again from where the failure is said.
+  const again = "[data-failure-toast] [data-molis-failure-step=retry]";
+  await stage.click("[data-rk-open]");
+  await stage.waitFor("document.querySelector('[data-rk-act=edit]')?.checkVisibility()");
+  await withoutList(async () => {
+    await stage.click("[data-rk-act=back]");
+    await stage.waitFor(`document.querySelector('${again}')?.checkVisibility()`);
+    assert.deepEqual(await stage.evaluate(`[document.querySelectorAll('[data-risk-id]').length, document.querySelector('${retry}')]`), [1, null]);
+  });
+  await stage.click(again);
+  await stage.waitFor(`!document.querySelector('${again}')?.checkVisibility()`);
   const item = await stage.evaluate<string>("document.querySelector('[data-risk-id]').dataset.riskId");
   assert.ok(item);
   await open(url + "&openItem=" + encodeURIComponent(item));
@@ -194,12 +211,7 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await stage.click(".rk-bar nav > [data-rk-act=jump][data-rk-value=r-accepted]");
   await stage.waitFor("document.querySelector('.rk-two h1')?.textContent === 'Review moves a day'");
   // On a small touch screen the counter is the only route to another result.
-  const touch = async (enabled: boolean) => {
-    const emulation = { enabled, maxTouchPoints: 1 };
-    await command("Emulation.setTouchEmulationEnabled", emulation, sessionId);
-    await stage.frameCommand("Emulation.setTouchEmulationEnabled", emulation);
-    await stage.waitFor(`matchMedia('(pointer: coarse)').matches === ${enabled}`);
-  };
+  const touch = (enabled: boolean) => setTouchInput(browser, enabled, stage);
   await browser.setViewport(320, 790);
   await touch(true);
   await stage.waitFor("innerWidth <= 360 && document.querySelector('#rk-jump-button')?.checkVisibility()");

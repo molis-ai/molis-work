@@ -1,18 +1,10 @@
-# 风险插件：可点的定样（路线书第 17 批）
+# 风险插件：定样（路线书第 17 批）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/risk-plugin)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：用户已定（2026-11-04）：风险记录用 B 两栏整页 + C 侧栏打开，总览用 A 按状态分组，复查用 A 详情里的复查段；决定记在[原需求的定样决定](../../../../specs/archive/risk-plugin/spec.md#design-decisions)。2026-11-04 按组件板实件重做（版式与取舍不变，只换成 `mw-*` 实件），用户已确认。产品已随第 17 批 [#2058](https://github.com/molis-ai/molis-work/pull/2058) 实现（`3b296a6337`）；**复查段只显示最后一轮结论、没有历次结果与采纳**，这是与本节定样的已知偏离，见 [implementation.md §10.8](../../../../specs/archive/risk-plugin/implementation.md)（第 10 节第 8 条）与 [BL-risk-review-history-adopt](../../../../specs/backlog/BL-risk-review-history-adopt.md)。
 
 这是参考原型，不是产品界面。需求来源是[风险插件](../../../../specs/archive/risk-plugin/spec.md)（RISK-01～09）和 [Work Brief §3.5](../../../../specs/work-brief/spec.md)（WBR-17～19），排期见[第 17 批](../../../../specs/post-anticorruption-roadmap/reference/batches/17.md)。控件、卡片、提示、状态、人像、进展列表都由组件板的渲染函数画出（`window.MW`，见[组件板实件](../component-board/README.md)），样式就是组件板现行的那一份；`risk.css` 只排位置、只用组件板令牌。原型只画用户选定的方案；没选的 A/B/C 方案在 Git 历史里（提交 `1a904fa8ae`，PR #1766 合入时的样子）。
-
-## 怎么打开
-
-先按[组件板实件](../component-board/README.md#生成)生成 `component-board/dist/`，再在仓库根目录运行，然后打开 <http://127.0.0.1:4422/risk-plugin/>：
-
-```sh
-python3 -m http.server 4422 --bind 127.0.0.1 --directory docs/design
-```
-
-顶上一条斜纹是**原型控制**，不是产品的一部分：切区域（总览、风险记录、复查）、记录怎么打开（B 整页两栏／C 侧栏打开）、状态、中英文和浅深色；「重置」清掉本页记住的选择（`localStorage` 键 `molis-proto.risk-plugin.v2`）。宽度 1440、1024、375 都能看。
 
 ## 选定的样子
 

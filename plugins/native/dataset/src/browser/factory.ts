@@ -25,7 +25,7 @@ function sheetBar(): string {
     renderMenuItem({ label: uiText.text("dataset.action.delete"), iconName: "trash", danger: true, attrs: { "data-dataset-delete": true, "data-stage-danger": true } }),
   ].join("");
   return `<div class="plugin-stage-detail-bar dataset-head">
-    ${renderButton({ label: uiText.text("dataset.editor.back"), icon: "chevron-left", variant: "ghost", attrs: { "data-dataset-back": true, "aria-label": uiText.text("dataset.editor.back"), title: uiText.text("dataset.editor.back") } })}
+    ${renderButton({ label: uiText.text("dataset.editor.back"), icon: "chevron-left", variant: "ghost", className: "plugin-stage-back", attrs: { "data-dataset-back": true, "aria-label": uiText.text("dataset.editor.back"), title: uiText.text("dataset.editor.back") } })}
     ${renderButton({ label: uiText.text("dataset.directory.name"), icon: "chevron-left", variant: "ghost", attrs: { "data-panel-back": true, hidden: true } })}
     <div class="dataset-revisions">
       ${renderButton({ label: undo, icon: "undo", iconOnly: true, variant: "ghost", disabled: true, attrs: { "data-sheet-undo": true, title: undo } })}

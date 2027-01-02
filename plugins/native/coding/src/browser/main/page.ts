@@ -1,3 +1,4 @@
+import type { StepWorkRead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -15,7 +16,6 @@ import type { InputReceipts } from "../input-receipts.js";
 import type { PlanProgress } from "../plan-progress.js";
 import type { PlansClient } from "../plans.js";
 import type { PlanEntry } from "../dom.js";
-import type { StepReports } from "../steps.js";
 import type { SubagentGroup, SubagentGroups } from "../subagents.js";
 import type { SubtaskRecord } from "../subagents.js";
 import type { Lifetime, PagePorts, Query, Translate } from "../dom.js";
@@ -145,7 +145,9 @@ export interface State {
   records: import("./records.js").RecordTab[];
   record: string;
   /** What was done at the step whose record is on show, as last read for that handling of it. */
-  stepWork: { readonly key: string; work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBoardStepWork; failure?: string } | null;
+  stepWork: StepWorkRead<import("./step-verdict.js").ReadStep> | null;
+  /** The step the person is writing what is wrong with, `""` for none. */
+  stepSaying: string;
   /** Where the conversation was being read when a record took its place; null while it followed the newest line. */
   talkPlace: number | null;
   recovery: boolean;
@@ -223,7 +225,6 @@ export interface Refs {
   openCharacter: () => void;
   plans: PlansClient;
   renderCards: ReturnType<typeof cardRenderer>;
-  stepReports: StepReports;
   subagents: SubagentGroups;
   /** The subtask whose conversation a record tab shows. */
   subtaskRecord: SubtaskRecord;

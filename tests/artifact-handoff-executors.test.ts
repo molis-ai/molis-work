@@ -197,14 +197,16 @@ test("BL-1034 a result's page offers each plugin that can take work, names it to
   window.addEventListener("molis:assistant-message", event => { sent.push(["assistant", (event as CustomEvent).detail]); });
   let names: AssistantNameable[] | null = [{ id: "role:writer", title: "Writer" }, { id: `plugin:${EXT_EXECUTOR_ID}`, title: "External Studio", plugin: true },
     { id: `plugin:${BROKEN_EXECUTOR_ID}`, title: "Broken Studio", plugin: true, problem: "It cannot be reached" }];
-  const show = browserModule("shell/plugin-clients", { document, window, CustomEvent, crypto: { randomUUID }, t: { text: pageText("en") },
+  const text = pageText("en");
+  const show = browserModule("shell/plugin-clients", { document, window, CustomEvent, crypto: { randomUUID }, t: { text },
     molisWorkRequest: async () => { if (!names) throw new Error("not now"); return names; } }).createHandoff({ querySelector: () => row }, (path: string) => path);
   const offered = async () => { await new Promise(resolve => setTimeout(resolve, 5)); return row.children.map(one => one.textContent); };
   const press = (button: Button) => document.dispatchEvent(Object.defineProperty(new Event("click"), "target", { value: button }));
   show();
   assert.deepEqual(await offered(), ["", "Hand to External Studio"], "neither a role nor one that can take nothing now");
   press(row.children[1]!); press(own);
-  const about = { source: { surface: "artifacts", title: "Result" }, object: { kind: "artifact", id: "result-1", title: "Release Brief", version: 2 }, materials: [{ title: "Result “Release Brief” version 2", text: "Preview body" }] };
+  const about = { source: { surface: "artifacts", title: text("workbench.handoff-client.result") }, object: { kind: "artifact", id: "result-1", title: "Release Brief", version: 2 },
+    materials: [{ title: text("workbench.handoff-client.result-title-version-version", { title: "Release Brief", version: 2 }), text: "Preview body" }] };
   const [[, named], [, plain]] = sent as [typeof sent[0], typeof sent[0]];
   assert.deepEqual(sent.map(([way]) => way), ["named", "assistant"]);
   assert.deepEqual(JSON.parse(JSON.stringify(named)), { name: { id: `plugin:${EXT_EXECUTOR_ID}`, title: "External Studio" }, about });

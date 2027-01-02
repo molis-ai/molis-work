@@ -14,6 +14,7 @@ import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-r
 import { judgmentAnswer } from "./fixtures/judgment-provider.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { saveImageService } from "./fixtures/image-services.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const caller: ActionCallContext = { actor_id: "consumer-reader", audience: "agent", principal: { kind: "assistant" }, project_id: null,
@@ -124,19 +125,24 @@ test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are 
     bind(pluginBindingScope({ install_id: feedInstalls.get(project.project_id)!, project_id: project.project_id, record_key: record }), FEED_PLUGIN_ID, "github");
   }
   const platform = (result: { usages: Usage[] }) => result.usages.filter(usage => usage.source.capability_id === connectorPluginSlotUsages.capability_id);
+  const feedZh = pageTextForPacks("zh", [shippedPagePack("feed", "zh")]);
+  const workbenchZh = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  const feedSlotTitle = `${feedZh("feed.directory.name")} · ${feedZh("feed.connection.slot-reason")}`;
+  const installationDetail = workbenchZh("workbench.connectors.usage.installation");
+  const recordsDetail = (project: string, count: number) => workbenchZh("workbench.connectors.usage.records", { project, count });
   const atHome = await read(home.host.homeActionClient(), account.connection_id);
   const rows = (usages: Usage[]) => usages.map(usage => JSON.stringify([usage.title, usage.detail, usage.enabled])).sort();
   assert.deepEqual(rows(platform(atHome)), rows([
     // An installation this Home no longer has keeps its ids: there is no Manifest left to name it by.
-    { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: "这份插件安装中，所有此类请求都使用该账号。", enabled: true },
-    { title: "Feed · 读取为此来源选择的账号连接", detail: "项目「A」中有 2 条记录使用此账号。", enabled: true },
-    { title: "Feed · 读取为此来源选择的账号连接", detail: "项目「B」中有 1 条记录使用此账号。", enabled: true },
+    { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: installationDetail, enabled: true },
+    { title: feedSlotTitle, detail: recordsDetail("A", 2), enabled: true },
+    { title: feedSlotTitle, detail: recordsDetail("B", 1), enabled: true },
   ] as Usage[]));
   assert.equal(atHome.usages.some(usage => usage.source.capability_id.startsWith("feed.")), false, "Feed reports nothing of its own");
   assert.doesNotMatch(JSON.stringify(atHome), /source-[123]|fixture-feed-usage-key|credential_ref/);
   // In a project, only that project's records are counted; the installation slot is every project's.
   const inA = await read(home.host.actionClient(a.reference), account.connection_id, { ...caller, project_id: a.project_id });
-  assert.deepEqual(platform(inA).map(usage => usage.detail).sort(), ["这份插件安装中，所有此类请求都使用该账号。", "项目「A」中有 2 条记录使用此账号。"].sort());
+  assert.deepEqual(platform(inA).map(usage => usage.detail).sort(), [installationDetail, recordsDetail("A", 2)].sort());
   assert.doesNotMatch(JSON.stringify(platform(atHome).map(usage => [usage.title, usage.detail])), new RegExp(`${a.project_id}|${b.project_id}|${[...feedInstalls.values()].join("|")}`), "no raw project or installation id where a name is known");
   withConnectorConnections(home.home, store => store.disconnect(account.connection_id));
   assert.deepEqual(platform(await read(home.host.homeActionClient(), account.connection_id)).map(usage => usage.enabled), [false, false, false]);

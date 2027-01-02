@@ -1,5 +1,5 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE } from "../run-prompts.js";
+import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, UNSETTLED, hostNote } from "../run-prompts.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
@@ -31,6 +31,7 @@ import { commandBoundary } from "./command-boundary.js";
 import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
+import { unsettledNow } from "../checks/before-stopping.js";
 import { createChecksDesk } from "../checks/desk.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
@@ -464,7 +465,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
   const selectPrompt = (runId: string) => state.activeRuns.get(runId)?.selectPrompt;
   const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
-    owner: async id => (await index.read(id).catch(() => undefined))?.owner });
+    owner: async id => (await index.read(id).catch(() => undefined))?.owner, round: async (id, run) => (await index.read(id))?.attempts.find(attempt => attempt.run_id === run) });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
     async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id, let_go: attempts.flatMap(one => one.let_go ? [one.let_go.wait_id] : []) }; },
@@ -633,6 +634,17 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), stopped: (board, session) => stoppedByThem(board, session, index), readView: session => port.conversationBoard!.read(session),
     readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run),
     subjectOf: effect => runtime.effects.get(effect)?.proposal.subject, ables: run => state.activeRuns.get(run)?.ables ?? [], asked: run => state.activeRuns.get(run)?.asked === true,
+    async tellUnsettled(session_id, run_id) {
+      const active = state.activeRuns.get(run_id), able = active?.ables ?? [];
+      if (!active?.live() || !active.selectPrompt || !able.length) return false;
+      const told = await roundChecks.looked(run_id).catch(() => false);
+      // A look that cannot be made leaves the round to end as it would have: what it did is worth more than the reminder.
+      const found = await unsettledNow({ rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
+        childRound: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id), ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls) }, { session_id, run_id }).catch(() => []);
+      // One that runs no commands can still put right what a check of the person's found.
+      const items = able.includes("commands") ? found : found.filter(({ what }) => what === "check");
+      return items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", items }), UNSETTLED, { reminder: { kind: "unsettled", items } }).then(() => true, () => false) || told;
+    },
     async writtenBefore(session_id, run, since) {
       const written: string[] = [];
       // A goal taken on into a new session keeps what the conversation's earlier ones wrote for it.

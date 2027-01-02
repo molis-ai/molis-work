@@ -1,5 +1,7 @@
 # 卸载后留下的项目（第 27 批 · BL-915，已完成）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/uninstall-retained)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：用户 2026-11-11 选定 A（就地结果），已实现；方案、理由、否掉的 B 与 C 记在 [第 27 批沙箱恢复 spec，BL-915 已完成](../../../../specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md)「设置页呈现」。
 
 ## 要解决什么
@@ -7,18 +9,6 @@
 不保留数据地卸载一个从签名包装进来的插件时，平台会把能证明属于这次安装的东西删掉；证明不了的（比如留存的包没了，库认不出是它的）、别处还在用的（别的项目里装着同一个插件）、或者有资料读不全没法判断的，按约定**留下并说出来**（BL-915 spec 第 4 条「C 差异提案」）。卸载动作现在会回 `retained: [{ kind, reason, label? }]`，什么都没留下时不带这个字段。今天的设置页只弹一句「已卸载」再刷新，留下了什么、为什么，人不知道。
 
 清理没做完（比如存它文件的文件夹被链接到了这个空间之外）时，这一行留着，只能用第一次的选择「重试卸载」（B27-UN-04），这一态也在样里。
-
-## 怎么看
-
-```bash
-pnpm build
-node docs/design/uninstall-retained/export.mjs
-python3 -m http.server 4427 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 <http://127.0.0.1:4427/uninstall-retained/>。顶上的原型条（不是产品界面）切换方案、情形（留下两项／读不全留一项／什么都没留下／清理没做完）、中英文与深浅色；窄屏用浏览器把宽度拉到 1440、1024、390 看。点「卸载并删除数据」→ 确认，即走一遍。
-
-画在真实的「插件」设置页上：设置页外壳与样式来自 [`../kit/`](../../kit/README.md)，插件页自己的行、折叠和操作行的样式由 `export.mjs` 从产品的 `PLUGIN_TRUST_SETTINGS_STYLES` 导出到 `dist/`（不入库）。部件都是组件板已有的：`mw-btn`（含加载圈）、`mw-alert`（带操作）、警示对话框 `mw-dialog--alert`（与插件页的 `ask` 同一个）、`mw-dialog`、带操作的 `mw-toast`、`settings-form-error`。**没有组件板新增**；`proto.css` 只排版。
 
 ## 三个方案
 

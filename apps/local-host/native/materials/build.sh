@@ -2,7 +2,7 @@
 set -euo pipefail
 native_dir="$(cd "$(dirname "$0")" && pwd)"
 if [[ "$(uname -s)" != Darwin ]]; then
-  echo '原生素材提取仅支持 macOS。' >&2
+  echo "Native material extraction is macOS only." >&2
   exit 1
 fi
 mkdir -p "$native_dir/bin"

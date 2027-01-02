@@ -3,6 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner, AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { AgentSaidAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { CONVERSATION_ROUNDS_MAX, CONVERSATIONS_FOUND_MAX, CONVERSATIONS_PROVIDER_ID, conversationActions, wordsAt, type ConversationFound, type ConversationPassage, type ConversationReadRequest, type ConversationReadResult, type ConversationSearchRequest, type ConversationSearchResult, type ConversationSource } from "@molis-ai/molis-work-contracts/services/conversations";
 import { DISCUSSION_MESSAGE_KIND, type DiscussionLine, type DiscussionSearchResult, type DiscussionTalk } from "@molis-ai/molis-work-contracts/services/im";
 import { EXTERNAL_SESSION_HISTORY_MAX, sessionsActions, type ExternalSessionEntryRole, type ExternalSessionSourceState, type ExternalSessionSourceSummary } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -279,7 +280,7 @@ function toolLooked(tool: Tool, whole: boolean): ConversationSource {
  * its to say, and it takes out keys itself. Those of the projects joined to the personal space are asked for there alone (`elsewhere`).
  */
 async function outsideSessions(ports: ConversationPorts, caller: ActionCallContext, query: string | undefined, { limit, elsewhere, all = false, after = null, of }: { limit: number; elsewhere: boolean; all?: boolean; after?: string | null; of?: ReadonlySet<string> }): Promise<{ found: ConversationFound[]; next: string | null; sources: ConversationSource[] }> {
-  const name = tryUiText("workbench.conversations.outside-tools") ?? "Outside tools", project_id = caller.project_id!, view = all ? "all" as const : "project" as const;
+  const name = tryUiText("workbench.conversations.outside-tools") ?? "External tools", project_id = caller.project_id!, view = all ? "all" as const : "project" as const;
   const project_title = (await ports.partitions()).find(one => one.project_id === project_id)?.display_name ?? "";
   const row = (session_key: string, title: string | null, tool: { entry_id: string; display_name: string }, last_activity_at: string, passages: ConversationPassage[]): ConversationFound =>
     ({ conversation: session_key, outside: true, title: title ?? "", with: localizedToolName(tool.entry_id, tool.display_name), project_id, project_title: all ? "" : project_title, last_activity_at, passages, more: 0 });
@@ -337,16 +338,17 @@ async function readDiscussion(ports: ConversationPorts, caller: ActionCallContex
 /** What was said in one round, in order: the person's words, by the runtime's receipt of each, and the AI's answers. */
 function saidIn(view: AgentRunView): AgentFoundPassage[] {
   const at = { session_id: view.ref.session_id, run_id: view.ref.run_id }, asked = view.original_input, began: AgentSaidInput[] = asked ? [{ session_id: asked.ref.session_id, kind: "original", input_id: asked.ref.input_id }] : [];
-  const added = view.turns.flatMap(({ steer, text }) => {
+  const written = (said: readonly AgentSaidAnswer[] | undefined) => (said ?? []).map((one): AgentSaidInput => ({ session_id: at.session_id, kind: "answer", input_id: one.input_id }));
+  const added = view.turns.flatMap(({ steer, text, said }) => {
     const words = steer && steer.state !== "withdrawn" ? personalInputText(text, steer) : undefined;
-    return steer && words?.trim() ? [{ id: steer.id, at: new Date(steer.accepted_at_ms ?? Date.parse(view.started_at)).toISOString(), text: words, input: { session_id: at.session_id, kind: "supplement", input_id: steer.id } as const }] : [];
+    return steer && words?.trim() ? [{ id: steer.id, written: written(said), at: new Date(steer.accepted_at_ms ?? Date.parse(view.started_at)).toISOString(), text: words, input: { session_id: at.session_id, kind: "supplement", input_id: steer.id } as const }] : [];
   });
-  const answers = [...began, ...added.map(one => one.input)];
+  const answers = [...began, ...added.flatMap(one => [one.input, ...one.written]), ...view.activity.flatMap(step => written(step.said))];
   return [...(asked?.written_by === "person" && !view.frozen.continued_from ? [{ ...at, who: "person" as const, inputs: began, at: asked.occurred_at, text: asked.text }] : []),
     ...view.turns.flatMap((turn): AgentFoundPassage[] => {
       if (turn.kind === "assistant") return turn.text.trim() ? [{ ...at, who: "ai", inputs: answers, at: view.started_at, text: turn.text }] : [];
       const words = added.find(one => one.id === turn.steer?.id);
-      return words ? [{ ...at, who: "person", inputs: [words.input], at: words.at, text: words.text }] : [];
+      return words ? [{ ...at, who: "person", inputs: [words.input, ...words.written], at: words.at, text: words.text }] : [];
     })];
 }
 

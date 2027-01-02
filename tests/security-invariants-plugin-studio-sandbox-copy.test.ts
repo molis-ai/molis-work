@@ -248,6 +248,10 @@ test("S-studio-sandbox-contained: a try is made once for all who ask for it, end
   const started = copies.mock.callCount();
   assert.equal((await h.sandbox.rehearse(ref)).spaces.length, 1, "the next one is made anew");
   assert.ok(copies.mock.callCount() - started >= once);
+  // Put in again meanwhile, the tables are others: a try that began with the ones before is no answer to who asks now.
+  const asks = (stand: string) => h.sandbox.rehearse({ ...ref, tables: { stand, place: async () => [], had: async () => [], oneMore: async () => [{ code: "import-refused", capability_id: stand }] } });
+  const [old, now] = await Promise.allSettled([asks("money.add"), asks("money.list")]);
+  assert.deepEqual([old.status, now.status === "fulfilled" && found(now.value).flatMap(({ code, capability_id }) => code === "import-refused" ? [capability_id] : [])], ["rejected", ["money.list"]]);
   assert.deepEqual(rowsIn(mine), before);
 });
 

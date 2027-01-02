@@ -4,7 +4,8 @@ import { escapeHtml, icon, type PluginIconName, renderButton, type MwButtonOptio
 export type StudioHost = UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLMediaElement>;
 
 const STUDIO_PROVIDER = "system.plugin-studio";
-export const t = globalThis.t;
+/** A word as it is read. The frame's own `t` answers HTML: what goes into markup here is escaped where it is put there, and the rest is said as it is. */
+export const t: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
 export { escapeHtml as esc, icon };
 
 /** The Studio's own actions, by the part of their name after `plugin_builder.`. */

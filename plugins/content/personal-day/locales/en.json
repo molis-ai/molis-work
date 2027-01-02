@@ -4,8 +4,8 @@
   "locale": "en",
   "messages": {
     "personal-day.title": "Personal tasks and daily brief",
-    "personal-day.audience": "Anyone juggling a lot who wants to know what to do first each day",
-    "personal-day.work": "Keep track of tasks and appointments, decide what to do first each day, and catch up on changes with a brief.",
+    "personal-day.audience": "Anyone with a busy schedule who wants to prioritize what to do first each day",
+    "personal-day.work": "Track tasks and appointments, prioritize what to do first each day, and stay up to date with daily briefs.",
     "personal-day.inputs": "Your upcoming tasks and appointments",
     "personal-day.outputs": "A to-do list, a calendar, and daily briefs",
     "personal-day.first-result": "Your tasks and appointments saved, with a suggestion for what to do first today",
@@ -17,7 +17,7 @@
     "personal-day.step.note": "Save tasks and appointments",
     "personal-day.step.brief": "Write briefs now or on a schedule",
     "personal-day.step.mail": "Add a mailbox or calendar in Feed to receive messages and event updates",
-    "personal-day.task.title": "Save what’s coming up",
+    "personal-day.task.title": "Organize upcoming tasks and appointments",
     "personal-day.task.input": "Add my tasks to Todo and my appointments to the calendar, then tell me what to do first today. Here they are:",
     "personal-day.task.location": "Todo and the Jelly calendar"
   }

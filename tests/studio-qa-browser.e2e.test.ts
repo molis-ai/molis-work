@@ -14,13 +14,16 @@ import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PRO
   StudioDrafts, StudioQa, type StudioQaState, type PluginStudioPorts } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { measureLayout } from "../apps/local-host/dist/plugin-studio/qa-layout.js";
+import { createFrameAssets } from "../apps/local-host/dist/web-assets.js";
 import { writeHandbookPlugin } from "./fixtures/handbook-plugin.js";
+import { LAYOUT_PAGES } from "./fixtures/layout-pages.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
 // S-studio-qa-browser with a real browser: QA reads and uses a page drawn in the preview's sandboxed frame, and nothing but that preview loads.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
-test("QA reads and uses the sandbox page, and its browser reaches neither the workbench nor any other address", { timeout: 120_000, skip: locateBrowser() ? false : "no Chrome-family browser here" }, async t => {
+test("QA reads and uses the sandbox page, and its browser reaches neither the workbench nor any other address", { timeout: 180_000, skip: locateBrowser() ? false : "no Chrome-family browser here" }, async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-"))), data = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-qa-e2e-data-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
@@ -47,7 +50,15 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
       const box = document.createElement("div");
       box.innerHTML = '<style>@media(max-width:330px){.total-probe { overflow:hidden; white-space:nowrap; width:10px; }}'
         + '[data-resolved-theme=dark] .balance-probe { color:#222; background:#222; }</style>'
-        + '<div class="total-probe">Total amount 2956</div><div class="balance-probe">Outstanding balance</div>';
+        + '<div class="total-probe">Total amount 2956</div><div class="balance-probe">Outstanding balance</div><p class="old">An old note</p><button type="button" class="tell">Tell me</button><button type="button" class="offer">Offer it</button><button type="button" class="drop">Drop it</button><button type="button" class="redraw">Draw again</button><span class="kept">A kept note</span>';
+      box.querySelector(".tell")!.addEventListener("click", () => host.showToast("Kept for you"));
+      box.querySelector(".offer")!.addEventListener("click", () => host.showToast("Put away", { undo: () => undefined }));
+      box.querySelector(".drop")!.addEventListener("click", () => box.querySelector(".old")!.remove());
+      // It lets nothing go: the page is empty for a moment, several times over, and then drawn with what was there.
+      box.querySelector(".redraw")!.addEventListener("click", () => {
+        const kept = box.querySelector(".kept") as HTMLElement;
+        for (let at = 0; at < 3000; at += 300) { setTimeout(() => { kept.hidden = true; }, at); setTimeout(() => { kept.hidden = false; }, at + 200); }
+      });
       host.root.append(box);
     }`);
   // It also works with other plugins for the person, so its page is answered in the person's name.
@@ -108,8 +119,16 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   const dim = await check(3, [{ kind: "layout", shows: "Outstanding balance" }]);
   assert.deepEqual(dim.verification?.steps[0]?.layout?.filter(sample => sample.issues.includes("contrast")).map(sample => sample.theme), Array(5).fill("dark"));
   assert.deepEqual(records.state(build_uuid, version).requirements.map(one => one.result), ["passed", "passed", "failed", "failed"]);
-  assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, "Middlemarch", call), false,
+  assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, { words: "Middlemarch" }, call), "already",
     "a result that was already visible cannot certify a second press");
+  const press = async (name: string, change: { readonly words: string; readonly goes?: true }) => qa.check(of, preview.preview_url!, { action: "click", node: node(await qa.look(of, preview.preview_url!, call), name) }, change, call);
+  const gone = async () => { for (let i = 0; i < 100 && /Said outside the page/u.test(await qa.look(of, preview.preview_url!, call)); i++) await new Promise(resolve => setTimeout(resolve, 100)); };
+  // What the workbench says for the page is said around it, and only for a while: said again, it is news again.
+  for (let time = 0; time < 2; time++) { await gone(); assert.equal(await press("Tell me", { words: "Kept for you" }), "met"); }
+  assert.equal(await press("Drop it", { words: "An old note", goes: true }), "met");
+  assert.equal(await press("Drop it", { words: "An old note", goes: true }), "already", "what is not there cannot go");
+  assert.equal(await press("Draw again", { words: "A kept note", goes: true }), "unmet", "what is drawn again has not gone");
+  await gone();
   let page = "";
   for (let i = 0; i < 100 && !/Middlemarch/u.test(page.split("Visible text:")[1] ?? ""); i++) page = await qa.look(of, preview.preview_url!, call);
   assert.match(page.split("Visible text:")[1]!, /Middlemarch/u, page);
@@ -133,6 +152,15 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.match(page, /scroll position 0\/[1-9]/u, "and the page says that there is more");
   await seen(/Middlemarch/u, () => qa.act(of, preview.preview_url!, { action: "scroll" }, call));
   await seen(/Volume 24\b/u, () => qa.act(of, preview.preview_url!, { action: "scroll", to: "up" }, call));
+  // What is out of sight is scrolled to for the measuring, and the page is where it was afterwards.
+  const far = await qa.measure(of, preview.preview_url!, "Middlemarch", call);
+  assert.deepEqual(far?.filter(({ issues }) => issues.includes("missing")), []);
+  assert.match(await qa.look(of, preview.preview_url!, call), /scroll position 0\/[1-9]/u);
+  assert.equal(await qa.measure(of, preview.preview_url!, "Middle", call), null, "a part of a name is not on the page");
+  for (let i = 0; i < 20 && !/"Offer it"/u.test(page); i++) page = await qa.act(of, preview.preview_url!, { action: "scroll" }, call);
+  assert.equal(await press("Offer it", { words: "Put away" }), "met", "what a notice tells is not what it offers beside it");
+  // While it is there, no press brings it; and it goes by itself, so that no press takes it away.
+  for (const change of [{ words: "Put away" }, { words: "Put away", goes: true }] as const) assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: "node_unused" }, change, call), "already", JSON.stringify(change));
 
   for (let i = 0; i < 100 && !frames.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual([...frames[0]!.subarray(0, 2)], [0xff, 0xd8], "a picture");
@@ -168,4 +196,47 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.equal(over, 1, "whoever still watched is told that it is over, and whoever left is not");
   assert.equal(qa.viewOf(draft.build_uuid), null);
   assert.equal(qa.mayWatch(draft.build_uuid, view, key), false);
+});
+
+test("QA's measuring lets through what a person can read and reach, and finds what they cannot, in every width and theme", { timeout: 240_000, skip: locateBrowser() ? false : "no Chrome-family browser here" }, async t => {
+  const pages = Object.entries(LAYOUT_PAGES), asset = createFrameAssets(), escaped = (html: string) => html.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  const framed = (html: string, origin: string) => `<!doctype html><html lang="en" data-theme="light" data-resolved-theme="light"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/assets/molis-work-plugin-base.css">`
+    + "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>[data-work-surface]{position:relative;width:100%;height:100%;min-width:0}</style>"
+    + `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/feature-charts.css"></head><body class="immersive-workbench"><section class="desktop-work-surface plugin-stage-shell" data-ui-client-root data-work-surface="x">${html}</section>`
+    + '<script>document.querySelector("[data-open]")?.showModal()</script></body></html>';
+  const around = (html: string) => `<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts" srcdoc="${escaped(html)}"></iframe>`;
+  // Both the page and a list in it are scrolled, and in a narrow pane neither has anything to scroll.
+  const SCROLLED = `<!doctype html><html><head><style>.long{height:3000px}#list{height:300px;overflow:auto}@media(max-width:400px){.long{height:0}}</style></head><body><div id="list"><div class="long"></div><p>Down here</p></div><div class="long"></div>
+    <script>onmessage = ({ source, data }) => { if (data) { list.scrollTop = 900; scrollTo(0, 700); } source.postMessage([list.scrollTop, document.documentElement.scrollTop], "*"); };</script></body></html>`;
+  const server = createServer((request, response) => { void (async () => {
+    const { pathname } = new URL(request.url!, "http://pages"), page = pages[Number(pathname.slice(1))]?.[1];
+    if (await asset(request, response, pathname)) return;
+    if (pathname === "/scrolled") return void response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(around(SCROLLED));
+    response.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
+    response.end(page && around(framed(page.html, origin)));
+  })(); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = loopbackOrigin((server.address() as { port: number }).port), profile = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-layout-"))), browser = new BrowserHost({ homeDirectory: profile, onlyOrigins: () => [origin] }), shown = browser.page("layout");
+  t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); rmSync(profile, { recursive: true, force: true }); });
+  await shown.ensure();
+  // The browser answers a navigation while the page before it still stands. The new one is complete once what it frames is, its style sheets included; the measuring itself waits for the fonts.
+  const open = async (path: string) => {
+    assert.equal((await shown.navigate(`${origin}/${path}`))?.problem, undefined);
+    const stands = async () => !shown.snapshot().loading && await shown.evaluate("location.pathname + document.readyState").catch(() => "") === `/${path}complete`;
+    for (const until = Date.now() + 30_000; !await stands();) { assert.ok(Date.now() < until, `/${path} did not load`); await new Promise(resolve => setTimeout(resolve, 20)); }
+  };
+  await t.test("a page that was scrolled is where it was afterwards", async () => {
+    await open("scrolled");
+    const at = (scroll = "") => shown.evaluate(`new Promise(done => { onmessage = ({ data }) => done(data); frames[0].postMessage("${scroll}", "*"); })`);
+    assert.deepEqual(await at("scroll"), [900, 700]);
+    await measureLayout(shown, "Down here", () => undefined);
+    assert.deepEqual(await at(), [900, 700]);
+  });
+  for (const [at, [name, { says, finds = [], where }]] of pages.entries()) await t.test(name, async () => {
+    await open(String(at));
+    for (const words of says) for (const { width, theme, issues } of await measureLayout(shown, words, () => undefined)) {
+      const wrong = (!where?.width || where.width.includes(width)) && (!where?.theme || where.theme === theme);
+      assert.deepEqual([width, theme, words, [...issues].sort()], [width, theme, words, wrong ? [...finds].sort() : []]);
+    }
+  });
 });

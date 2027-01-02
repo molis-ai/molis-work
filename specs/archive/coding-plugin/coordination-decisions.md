@@ -2,7 +2,7 @@
 
 五期协作从认领任务到等待与唤醒，以及左栏和主区域的最终布局决定。
 
-[返回需求书](spec.md)
+[返回需求书](../../coding-plugin/spec.md)
 
 - [协同第一期：认领与任务图摘要（2026-09-26，按你拍板的协同方案）](#协同第一期认领与任务图摘要2026-09-26按你拍板的协同方案)
 - [协同第二期：会话之间看得见、范围重叠先提示、可以让一轮等另一轮（2026-09-26）](#协同第二期会话之间看得见范围重叠先提示可以让一轮等另一轮2026-09-26)
@@ -16,7 +16,7 @@
 
 方案与拍板见 [`benchmark.md`](benchmark.md) 末两节。这一期做"每一步都有负责人、看得出谁在做"和"任务图摘要"。
 
-**SDK（vendored `prologue-sdk-0.0.0-rc.1-claims.tgz`，累计补丁 `claims.patch`；2026-10-08 起树里只留补丁的大小、SHA-256、git blob 与来源，见 [vendor/prologue-sdk/patch-history.json](../../vendor/prologue-sdk/patch-history.json)）**
+**SDK（vendored `prologue-sdk-0.0.0-rc.1-claims.tgz`，累计补丁 `claims.patch`；2026-10-08 起树里只留补丁的大小、SHA-256、git blob 与来源，见 [vendor/prologue-sdk/patch-history.json](../../../vendor/prologue-sdk/patch-history.json)）**
 
 - 任务图的负责人从"只能是角色"扩成三种：角色、会话（包括子任务自己的会话）、人。
   - 只有负责人能报告这一步；报别人名下的步骤明确失败，错误里写着现在归谁。

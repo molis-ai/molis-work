@@ -76,12 +76,23 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
 
   await page.command("Page.navigate", { url: kitPath });
   await page.wait("!!document.querySelector('[data-kit-body] .kit-row')");
+  const setup = (await all()).find(entry => entry.ref.skill_id === "space-setup")!;
+  const viewSetup = () => page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:open-settings-path",
+    { cancelable: true, detail: { href: ${JSON.stringify(linkTo(setup))} } }))`);
+  await viewSetup();
+  await page.wait(`document.querySelector('[data-kit-skill] h3')?.innerText === ${JSON.stringify(setup.name)}`, { describe: state });
+  await page.click(act("overview"));
 
   // 新建 → 先说一句：起草失败留在原处；再起草，表单在左边改、右边试的工作区里打开，列表收起；保存之前它不在列表里。
   await page.click(act("skill-new"));
   await page.wait("document.activeElement?.dataset.auField === 'intent'");
   assert.equal(await page.evaluate(`document.querySelector('${act("au-draft")}').disabled`), true, "nothing to draft from yet");
   await page.fill("[data-au-field=intent]", "每周五把一周的进展整理成周报");
+  await viewSetup();
+  const cancel = "dialog[data-page-dialog=confirm][open] button[type=button]";
+  await page.wait(`!!document.querySelector('${cancel}')`, { describe: state });
+  await page.click(cancel);
+  await page.wait("document.querySelector('[data-au-field=intent]')?.checkVisibility()", { describe: state });
   answers.push(MODEL_FAILS);
   await page.click(act("au-draft"));
   await page.wait("!!document.querySelector('.au-ask .au-failure')", { describe: state });
@@ -172,7 +183,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   judgeAnswer = undefined;
   assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "a replay leaves the saved Skill unchanged");
   await page.click(save);
-  await page.wait(noticeHas("已保存，下次调用时将使用新版本。"), { describe: state });
+  await page.wait(noticeHas("已保存，下次调用时将使用新内容。"), { describe: state });
   [skill] = await mine();
   assert.deepEqual([await bodyOf(skill), skill?.state], ["# 每周周报\n\n改过的做法。", "auto"], "saving keeps the person's choice of state");
 
@@ -223,7 +234,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal(await page.evaluate("document.activeElement?.id"), "au-body", "the refresh does not take the focus from the field being typed in");
   await page.command("Input.insertText", { text: "的做法" });
   await page.click(save);
-  await page.wait(noticeHas("已保存，下次调用时将使用新版本。"), { describe: state });
+  await page.wait(noticeHas("已保存，下次调用时将使用新内容。"), { describe: state });
   [skill] = await mine();
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
@@ -413,7 +424,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelector('#au-body')?.offsetWidth > 0");
   await page.fill("#au-body", longBody);
   await page.click(save);
-  await page.wait(noticeHas("已保存，下次调用时将使用新版本。"), { describe: state });
+  await page.wait(noticeHas("已保存，下次调用时将使用新内容。"), { describe: state });
   assert.equal(await bodyOf(copy), longBody);
   const visit = async (lang: string, entry: SkillCatalogEntry, action: string) => {
     const to = new URL(linkTo(entry));

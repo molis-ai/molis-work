@@ -703,6 +703,7 @@ async function mountDatasetClient(
   const ctx = vm.createContext(fakeWindow);
   vm.runInContext(pageTextScriptForPacks(locale, packs), ctx);
   const toasts: Array<{ text: string; undo?: () => void }> = [];
+  let refresh: (context: { signal: AbortSignal }) => Promise<void>;
   const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
   factory({
@@ -721,7 +722,7 @@ async function mountDatasetClient(
       dialog.showModal();
     }),
     download: async () => true,
-    onRefresh: () => () => undefined,
+    onRefresh: (read: typeof refresh) => { refresh = read; return () => undefined; },
     mountPluginClient: () => ({
       get alive() { return alive; },
       signal: life.signal,
@@ -739,7 +740,7 @@ async function mountDatasetClient(
     assert.ok(predicate(), `timed out waiting for ${what}`);
   };
   await wait(() => Boolean(bench.querySelector(`[data-dataset-id="${a.id}"]`)), "initial dataset list");
-  return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget, toasts };
+  return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget, toasts, refresh: () => refresh({ signal: life.signal }) };
 }
 
 test("P1-68: save failure does not trap the user on back, switch, new or delete", { timeout: 45_000 }, async t => {
@@ -931,10 +932,10 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
   assert.equal(titleInput.value, "表 B");
 });
 
-test("Dataset history does not show a previous table's snapshots when the next read fails", { timeout: 45_000 }, async t => {
-  let failed = "", attempts = 0;
+test("Dataset reads snapshots on demand, refreshes visible history and retries without showing the previous table", { timeout: 45_000 }, async t => {
+  let attempts = 0;
   const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
-    if (failed && url.includes(failed) && ++attempts < 3) throw new Error("versions unavailable");
+    if (url.includes("/versions") && ++attempts === 2) throw new Error("versions unavailable");
     return next();
   } });
   const db = openDatasetStore(f.testHome.home, f.project.project_id);
@@ -944,20 +945,33 @@ test("Dataset history does not show a previous table's snapshots when the next r
   } finally { db.close(); }
   const idle = () => f.bench.getAttribute("aria-busy") === "false";
   const version = () => f.bench.querySelector(".dataset-version-note")?.textContent;
-  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  const open = async (table: typeof f.a) => {
+    f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
+    await f.wait(() => idle() && f.bench.querySelector("[data-dataset-title]")!.value === table.title, table.title);
+    assert.equal(version(), undefined);
+  };
+  const history = () => f.bench.querySelector("[data-open-history]")!.click();
+  await open(f.a);
+  await f.refresh();
+  assert.equal(attempts, 0);
+  history();
   await f.wait(() => idle() && version() === "A 快照", "A has a snapshot");
-  failed = `/datasets/${f.b.id}/versions`;
-  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
-  await f.wait(() => idle() && attempts === 1, "B history fails");
-  assert.equal(version(), undefined);
-  f.bench.querySelector("[data-open-history]")!.click();
-  await f.wait(() => idle() && attempts === 2, "B history still unavailable");
+  f.bench.querySelector("[data-panel-back]")!.click();
+  await open(f.b);
+  assert.equal(attempts, 1);
+  history();
+  await f.wait(() => idle() && attempts === 2, "B history unavailable");
   assert.equal(f.bench.querySelector("[data-version-preview]"), null);
   assert.equal(f.bench.querySelector("[data-dataset-note]")!.hidden, false);
   f.bench.querySelector("[data-panel-back]")!.click();
-  f.bench.querySelector("[data-open-history]")!.click();
+  history();
   await f.wait(() => idle() && version() === "B 快照", "opening again reads B's history");
   assert.equal(f.bench.querySelectorAll("[data-version-preview]").length, 1);
+  const other = openDatasetStore(f.testHome.home, f.project.project_id);
+  try { other.saveVersion(f.b.id, "B 新快照"); } finally { other.close(); }
+  await f.refresh();
+  assert.equal(f.bench.querySelectorAll("[data-version-preview]").length, 2);
+  assert.equal(version(), "B 新快照");
 });
 
 test("Dataset previews spreadsheet escapes exactly as imported, and restores a columnless draft with its title and description", { timeout: 45_000 }, async t => {
@@ -1248,7 +1262,7 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
 
 test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes editor even if data-stage-new clears mid-flight", { timeout: 45_000 }, async t => {
   let createdId = "";
-  let editBeforeList = false;
+  let beforeOpen: "edit" | "snapshot" | undefined;
   let clearStageNewOnDelete = false;
   const f = await mountDatasetClient(t, {
     intercept: async (url, init, next) => {
@@ -1256,10 +1270,12 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
       const result = await next();
       if (init.method === "POST" && path.endsWith("/datasets")) {
         createdId = (result as { dataset: { id: string } }).dataset.id;
-        if (editBeforeList) {
+        if (beforeOpen) {
           const store = openDatasetStore(f.testHome.home, f.project.project_id);
-          try { store.edit(createdId, { read_version: store.get(createdId)!.version, title: "协作者已编辑" }); }
-          finally { store.close(); }
+          try {
+            if (beforeOpen === "snapshot") store.saveVersion(createdId, "协作者的快照");
+            else store.edit(createdId, { read_version: store.get(createdId)!.version, title: "协作者已编辑" });
+          } finally { store.close(); }
         }
       }
       if (init.method === "POST" && path.endsWith("/delete") && clearStageNewOnDelete) {
@@ -1275,10 +1291,16 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   const discardBtn = () => f.bench.querySelector("[data-dataset-delete][data-stage-discard-new]")!;
   const idle = () => f.bench.getAttribute("aria-busy") === "false";
 
-  // 1. Create a brand-new table -> bench gets data-stage-new; an external edit bumps its version -> discard-new returns 409 and removes data-stage-new.
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && createdId !== "", "new table opens with data-stage-new");
-  const firstId = createdId;
+  const create = async (other?: typeof beforeOpen) => {
+    beforeOpen = other;
+    createdId = "";
+    f.bench.querySelector("[data-dataset-new]")!.click();
+    await f.wait(() => idle() && !workspace.hidden && createdId !== "", "new table opens");
+    assert.equal(f.bench.hasAttribute("data-stage-new"), !other, "another person edited or kept this table");
+    return createdId;
+  };
+
+  const firstId = await create();
   const external = openDatasetStore(f.testHome.home, f.project.project_id);
   try {
     const fresh = external.get(firstId)!;
@@ -1298,10 +1320,7 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   await f.wait(() => confirmBox.open, "discard confirm after conflict");
   confirmBox.close("ok");
   await f.wait(() => idle() && workspace.hidden, "back to list");
-  createdId = "";
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && createdId !== "", "second new table opens");
-  const secondId = createdId;
+  const secondId = await create();
   clearStageNewOnDelete = true;
   discardBtn().click();
   await f.wait(() => confirmBox.open, "second discard confirm opens");
@@ -1309,10 +1328,6 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   await f.wait(() => idle() && workspace.hidden, "delete closes editor even when data-stage-new cleared mid-flight");
   assert.equal(f.bench.querySelector(`[data-dataset-id="${secondId}"]`), null);
 
-  editBeforeList = true;
-  createdId = "";
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && createdId !== "", "an externally edited new table opens");
-  assert.equal(f.bench.hasAttribute("data-stage-new"), false);
-  assert.equal(f.readStored(createdId).title, "协作者已编辑");
+  assert.equal(f.readStored(await create("edit")).title, "协作者已编辑");
+  await create("snapshot");
 });

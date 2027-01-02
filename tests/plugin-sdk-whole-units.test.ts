@@ -36,12 +36,15 @@ test("RAC-2726 cutHead and cutTail keep at most max units without leaving half a
     if (text.length <= 4000) assert.equal(capped, text, "text within the limit comes back as it was");
     else assert.ok(capped.length >= 4000 - 1, "and it keeps every unit but the half it had to drop");
   }
+  assert.equal(cutHead("short", 180), "short", "text within the limit comes back as it was");
+  assert.equal(cutHead("x\uD83D", 2), "x\uD83D", "exactly at the limit: returned as it was even with a lone high half at its end");
   assert.equal(cutHead("x".repeat(179) + "😀", 180), "x".repeat(179), "the cut falls between the pair's halves: the lone high half goes");
   assert.equal(cutHead("x".repeat(178) + "😀", 180), "x".repeat(178) + "😀", "exactly the limit comes back as it was");
   assert.equal(cutHead("x".repeat(180), 180), "x".repeat(180), "exactly the limit, plain text");
   assert.equal(cutHead("x".repeat(181), 180), "x".repeat(180), "one unit over the limit, not inside a character");
   assert.equal(cutHead("x".repeat(179) + "\uD83D" + "y", 180), "x".repeat(179), "over the limit, a lone high half at the cut goes");
   assert.equal(cutHead("x".repeat(179) + "\uD83D", 180), "x".repeat(179) + "\uD83D", "within the limit a lone half comes back as it was, as before");
+  assert.equal(cutTail("short", 180), "short", "text within the limit comes back as it was");
   assert.equal(cutTail("a".repeat(50) + "😀" + "b".repeat(99), 100), "b".repeat(99), "the cut's leading lone low half goes");
   assert.equal(cutTail("😀" + "b".repeat(178), 180), "😀" + "b".repeat(178), "exactly the limit comes back as it was");
   assert.equal(cutTail("x".repeat(181), 180), "x".repeat(180), "one unit over the limit from the end");

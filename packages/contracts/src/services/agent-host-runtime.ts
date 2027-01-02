@@ -111,10 +111,21 @@ export interface AgentConversationBoardView {
 
 /** What was done at one step, from the runtime's own receipts on it: every try at it, in order. Read when a person opens the step. */
 export interface AgentBoardStepWork {
-  /** The files written, each once, with the lines the step as a whole added and removed. */
-  readonly files: readonly { readonly path: string; readonly added_lines: number; readonly removed_lines: number }[];
-  /** The commands run. `end`: the exit code, or how it ended without one; absent while it runs. */
-  readonly commands: readonly { readonly command: string; readonly end?: number | "cancelled" | "timed-out" | "signal" }[];
+  /** Which handling of the step this is (`AgentBoardTask.generation`), and how it ended; absent while it has not. */
+  readonly generation: number;
+  readonly ended?: "succeeded" | "failed" | "cancelled";
+  /** The round of this conversation that held it last. */
+  readonly run_id?: string;
+  /** What whoever did it last reported of it, in their own words: what they say, not what the receipts show. */
+  readonly said?: string;
+  /** The files written, each once, with the lines the step as a whole added and removed. `helper`: a sub-task wrote it last. */
+  readonly files: readonly { readonly path: string; readonly added_lines: number; readonly removed_lines: number; readonly helper?: true }[];
+  /**
+   * The commands run, each line once by its newest run, in the order those ran. `end`: the exit code, or how it ended without one; absent while it runs.
+   * `output`: the end of what it printed, bounded. `helper`: a sub-task ran it. `unpassed`: it ran after the step changed files and came to no success,
+   * which it had not already done before; judged by order alone, as for a round (`roundChecks`).
+   */
+  readonly commands: readonly { readonly command: string; readonly end?: number | "cancelled" | "timed-out" | "signal"; readonly output?: string; readonly helper?: true; readonly unpassed?: true }[];
   /** Receipts that can no longer be read: there was more than is listed. */
   readonly unreadable?: number;
   /** Some of it was done in a conversation of another owner's, such as a plugin it was handed to: what was done there is told there, not here. */
@@ -416,7 +427,7 @@ export interface AgentSessionLifecycleCapability {
 export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
 /** An input of a conversation, by the session it was sent in: a round that goes on in a later session still answers this one. */
-export interface AgentSaidInput { session_id: string; kind: "original" | "supplement"; input_id: string }
+export interface AgentSaidInput { session_id: string; kind: "original" | "supplement" | "answer"; input_id: string }
 
 /** A conversation as its record has it (`AgentRuntimeAdapter.sessionsOf`). */
 export interface AgentSessionRecord { owner: AgentSessionOwner; session_id: string; title: string; changed_at: string; archived?: true }
@@ -510,7 +521,8 @@ export interface AgentRuntimeAdapter {
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
-  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer): Promise<void>;
+  /** `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`). */
+  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer, heard?: true): Promise<void>;
   readCommandOutput(
     session: AgentSessionRef,
     ref: AgentCommandOutputRef,

@@ -1,6 +1,7 @@
 import type { AssistantMaterial, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiPageTerminal, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PageTerminalOptions } from "../../terminal/index.js";
+import { accessLost } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, workApiPath } from "./stage.js";
 import { workUrl } from "./work-stream.js";
 import type { createSideKit } from "./side-kit.js";
@@ -101,6 +102,20 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
       .catch(error => { if (!screen.gone) { drop(work); showError(error); } });
     return screen;
   };
+  /** A split of a layout the person comes back to. Its terminal may have ended meanwhile, and the page goes with it; one that could not be read stays and can be tried again. */
+  const restoreSplit = async (work: string, root: HTMLElement): Promise<void> => {
+    const here = () => !signal.aborted && splits.get(work)?.root === root;
+    try {
+      const { terminal } = await api<View>(workApiPath(work)); if (!here()) return;
+      if (terminal) root.replaceChildren(mount(work, terminal.panel_id).node); else closeSplit(work);
+    } catch (error) {
+      if (!here()) return;
+      if (accessLost(error)) { closeSplit(work); return; }
+      const line = el("div", "assistant-terminal-note"); line.setAttribute("role", "alert");
+      globalThis.molisWorkRequest.show(line, error, undefined, { retry: () => void restoreSplit(work, root) });
+      root.replaceChildren(line);
+    }
+  };
   const focus = (work: string) => { const view = screens.get(work)?.view; if (view) view.focus(); else wanted = work; };
 
   /** Put the terminal where it is read: beside the conversation, in its place, or in its split. */
@@ -176,9 +191,7 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
       root.classList.add("assistant-terminal-split"); splits.set(tab.id, { tab: tab.tab_id, root }); changed = true;
       const screen = screens.get(tab.id);
       if (screen) root.replaceChildren(screen.node);
-      // A layout the person comes back to: the terminal may have ended meanwhile, and its page goes with it.
-      else void api<View>(workApiPath(tab.id)).then(view => { if (signal.aborted || splits.get(tab.id)?.root !== root) return; if (view.terminal) root.replaceChildren(mount(tab.id, view.terminal.panel_id).node); else closeSplit(tab.id); },
-        () => closeSplit(tab.id));
+      else void restoreSplit(tab.id, root);
     }
     if (changed) { sync(); draw(); }
   }, { signal });

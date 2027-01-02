@@ -12,7 +12,7 @@ import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui"
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
-  type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
+  type MainlineHoldRequest, type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineChange, type MainlineHold, type MainlineItemPlace, type MainlineResult, type MainlineRevertRequest, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { codeOf, untilCancelled } from "./sources.js";
 import { INTENTS_SCHEMA } from "./intents.js";
@@ -407,13 +407,20 @@ export class MainlineStore {
     return (this.db.prepare("SELECT item_id, added_at FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? ORDER BY added_at, item_id")
       .all(this.actorId, this.projectId, subject.kind, subject.id) as unknown as MainlineHold[]).map(row => ({ ...row }));
   }
-  private holdsChange({ kind, id }: ActionSubject, write: () => MainlineHold[] | void): MainlineChange | undefined {
+  private holdsChange({ kind, id }: ActionSubject, write: (before: readonly MainlineHold[]) => MainlineHold[] | void): MainlineChange | undefined {
     return homeTransaction(this.db, () => {
-      const subject = { kind, id }, before = this.holdsOf(subject), also = write() ?? [], after = this.holdsOf(subject);
+      const subject = { kind, id }, before = this.holdsOf(subject), also = write(before) ?? [], after = this.holdsOf(subject);
       return isDeepStrictEqual(before, after) && !also.length ? undefined : { of: "holds" as const, subject, before: [...before, ...also], after };
     });
   }
-  hold(itemId: string, subject: ActionSubject): MainlineChange | undefined { return this.holdsChange(subject, () => { if (this.put(itemId, subject)) this.moved(); }); }
+  hold(itemId: string, subject: ActionSubject, ifOpen?: WorkItem): MainlineChange | undefined {
+    return this.holdsChange(subject, before => {
+      // Read both sides in the transaction. The status just obtained only applies to that same source.
+      if (ifOpen && (before.length || !loadArrangement(this.scope).arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))
+        || !isDeepStrictEqual(this.item(itemId)?.source, ifOpen.source))) return;
+      if (this.put(itemId, subject)) this.moved();
+    });
+  }
   /** Within a write that is under way. */
   put(itemId: string, subject: ActionSubject): boolean { return insertHoldRow(this, this.scope, itemId, subject); }
   /** The same: false when it was not in there any more. */
@@ -654,16 +661,27 @@ export async function calledDone(caller: ActionCallContext, client: ActionClient
   if (!bound.length) return { done, unread };
   const [declarations, views] = await Promise.all([ports.declarations(caller), directory ?? client.discover(caller)]), limit = AbortSignal.any([AbortSignal.timeout(SAYS_WITHIN_MS), ...(caller.signal ? [caller.signal] : [])]);
   const reads = [...new Set(bound.map(({ source }) => source.kind))].flatMap(kind => {
+    const those = bound.filter(({ source }) => source.kind === kind);
     const declared = declarations.find(object => object.kind === kind), status = declared?.status;
     const view = status && views.find(one => one.availability.available && one.provider.provider_id === declared.provider_id && isPresentationValuesAction(one.action) && one.action.subject_kinds.includes(kind));
-    return status && view ? inReads(bound.filter(({ source }) => source.kind === kind)).map(those => ({ view, status, those })) : [];
+    if (!declared || (status && !view)) {
+      for (const one of those) unread.add(one.item_id);
+      return [];
+    }
+    return status && view ? inReads(those).map(batch => ({ view, status, those: batch })) : [];
   });
   await Promise.all(reads.map(async ({ view, status, those }) => {
     try {
       const { items: read } = await untilCancelled(limit, signal => client.invoke({ ...caller, query_only: true, signal }, referenceOf(view), { subjects: those.map(({ source }) => source), fields: [status.field] })) as PresentationValues;
-      for (const { subject, state, values } of read) {
-        const raw = values?.[status.field], ring = state === "ok" && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]!.ring : undefined;
-        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) for (const one of those) if (subjectKey(one.source) === subjectKey(subject)) done.add(one.item_id);
+      const seen = new Map(read.map(entry => [subjectKey(entry.subject), entry]));
+      for (const one of those) {
+        const entry = seen.get(subjectKey(one.source));
+        if (!entry || entry.state !== "ok") {
+          unread.add(one.item_id);
+          continue;
+        }
+        const raw = entry.values?.[status.field], ring = typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]!.ring : undefined;
+        if (ring && STATE_RING_FAMILIES.some(family => family.key === "done" && family.states.some(state => state === ring))) done.add(one.item_id);
       }
     } catch { caller.signal?.throwIfAborted(); for (const one of those) unread.add(one.item_id); }
   }));
@@ -691,7 +709,7 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
   if (!said || !taskTable) return { mainline, sources: listed };
   const [{ tasks }, theirs] = await Promise.all([taskTable(directory), belongingTo(caller, client, mainline.items.map(item => item.item_id), directory)]);
   for (const { item_id, subjects } of theirs.groups) held.set(item_id, [...held.get(item_id) ?? [], ...subjects]);
-  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done] } };
+  return { mainline, sources: listed, counts: { ...countsOf(mainline, held, tasks), done: [...said.done], unread: [...said.unread] } };
 }
 
 function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>, tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }>): MainlineCounts {
@@ -902,10 +920,21 @@ function itemTarget(target: ActionSubject): string {
 
 export const holdsList = (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput) =>
   withMainlineStore(ports, caller, store => targetsOf(store, input.subject));
-export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
+export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: MainlineHoldRequest): Promise<HeldResult> {
   const itemId = itemTarget(input.target), subject = (await readable(caller, client, input.subject)).subject;
+  let ifOpen: WorkItem | undefined;
+  if (input.when === "unplaced_and_open") {
+    const item = withMainlineStore(ports, caller, store => store.item(itemId));
+    const status = item?.source ? await calledDone(caller, client, ports, [item]) : undefined;
+    if (!item || status?.done.has(itemId) || status?.unread.has(itemId)) {
+      requireSynchronous(caller.assert_authority_current?.());
+      return withMainlineStore(ports, caller, store => targetsOf(store, subject));
+    }
+    ifOpen = item;
+  }
   await caller.beforeEffect();
-  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject)));
+  if (ifOpen) requireSynchronous(caller.assert_authority_current?.());
+  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject, ifOpen)));
 }
 export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
   const itemId = itemTarget(input.target);

@@ -1,30 +1,29 @@
 {
-  "revision": "936e159e93a6baecc3c07ed06501db8d8ce74dae",
-  "generatedAt": "2027-01-02T06:07:51Z",
+  "revision": "e15750494230a33d3ec5ea090c739cf943789bb8",
+  "generatedAt": "2027-01-02T06:11:07Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 3,
-    "next": 2,
-    "ready": 4,
+    "active": 2,
+    "next": 1,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "117-6",
       "118-6",
       "120-4"
     ],
     "next": [
-      "117-7",
       "118-7"
     ],
     "ready": [
       "57",
       "114-4",
       "115-8",
-      "116-5"
+      "116-5",
+      "117-7"
     ],
     "design": [],
     "check": [],
@@ -7148,19 +7147,36 @@
       "batch": "117",
       "title": "首次访谈与工作记忆衔接",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4902"
       ],
-      "openPrs": [
-        "4902"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4902 lane/117-6-about-you",
+      "who": "",
+      "note": "第一次打开先互相认识（决定 157）：取名、样子、口气、称呼、介绍；名字填进三语句子；设置页与对话里改；剩本人试用与桌面版",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "117-7": {
+      "code": "117-7",
+      "anchor": "batch-117-item-7",
+      "batch": "117",
+      "title": "主动发现、持续跟进与周期报告",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8978,23 +8994,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-7": {
-      "code": "117-7",
-      "anchor": "batch-117-item-7",
+    "117-8": {
+      "code": "117-8",
+      "anchor": "batch-117-item-8",
       "batch": "117",
-      "title": "主动发现、持续跟进与周期报告",
+      "title": "安静准备，避免无谓通知",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-6",
-      "group": "next",
+      "condition": "等 117-7",
+      "group": "proactive",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-6"
+        "117-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9126,23 +9142,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "117-8": {
-      "code": "117-8",
-      "anchor": "batch-117-item-8",
+    "117-9": {
+      "code": "117-9",
+      "anchor": "batch-117-item-9",
       "batch": "117",
-      "title": "安静准备，避免无谓通知",
-      "kind": "实现",
+      "title": "个人助理整体验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-7",
-      "group": "proactive",
+      "condition": "等 117-8",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "117-7"
+        "117-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9238,7 +9254,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/936e159e93a6baecc3c07ed06501db8d8ce74dae/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e15750494230a33d3ec5ea090c739cf943789bb8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9261,27 +9277,6 @@
         "115-8",
         "115-10",
         "115-11"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "117-9": {
-      "code": "117-9",
-      "anchor": "batch-117-item-9",
-      "batch": "117",
-      "title": "个人助理整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 117-8",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "117-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9338,7 +9333,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-5、117-6 等 6 项",
+      "condition": "等 116-5、117-7 等 5 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9347,7 +9342,6 @@
       "note": "",
       "waiting": [
         "116-5",
-        "117-6",
         "117-7",
         "117-8",
         "120-4",
@@ -9565,7 +9559,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 33 项",
+      "condition": "等 57、73-B 等 32 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9590,7 +9584,6 @@
         "115-14",
         "115-15",
         "116-5",
-        "117-6",
         "117-7",
         "117-8",
         "117-9",
@@ -10183,10 +10176,6 @@
     {
       "number": 4846,
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
-    },
-    {
-      "number": 5081,
-      "title": "落实云空间到期只读、历史保留和隔离清理（P0-05B）"
     },
     {
       "number": 5119,

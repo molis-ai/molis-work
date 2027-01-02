@@ -1,4 +1,5 @@
 import { createElement, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { SLIDE_STYLES } from "../slide-styles.js";
 import { deckTitle, type Ppt, type PptPage, type Slide } from "./page.js";
 import { drawVisuals } from "./visuals.js";
 
@@ -56,6 +57,11 @@ export function installSlides(page: PptPage): void {
     // Held as the store keeps it (lower case), so comparing it with what was read tells a real change from a swatch's spelling.
     const hex = value.toLowerCase();
     root.dataset.value = hex;
+    el.workspace.querySelectorAll<HTMLElement>("[data-ppt-theme]").forEach(button => {
+      const { pptTheme, ground, ink } = button.dataset;
+      button.setAttribute("aria-pressed", String(pptTheme === el.colorPrimary.dataset.value
+        && ground === el.colorBackground.dataset.value && ink === el.colorText.dataset.value));
+    });
     root.querySelectorAll<HTMLElement>("[data-ppt-swatch]").forEach((button) => {
       button.setAttribute("aria-checked", String(button.dataset.pptSwatch?.toLowerCase() === hex));
     });
@@ -75,72 +81,79 @@ export function installSlides(page: PptPage): void {
   };
 
   page.paintView = (record) => {
-    el.previewEl.replaceChildren();
-    (record.slides || []).forEach((slide, index) => {
-      const card = document.createElement("article");
-      card.className = "ppt-card" + (slide.id === s.slideKey ? " is-current" : "");
-      card.style.background = record.color_background;
-      card.style.color = record.color_text;
-      card.style.borderColor = record.color_primary;
-      const kicker = document.createElement("small");
-      kicker.textContent = String(index + 1);
-      kicker.style.color = record.color_primary;
-      const heading = document.createElement("h2");
-      heading.textContent = slide.title || uiText.text("ppt.slide.untitled");
-      // With something to see, the first slide's description stands beside it here as it does on stage.
-      const words = slide.bullets.length ? bulletList(slide.bullets) : index === 0 && record.description && (slide.image || slide.chart) ? createElement("p", "", record.description) : null;
-      card.append(kicker, heading, ...(words ? [words] : slide.image || slide.chart ? [] : [createElement("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets"))]));
-      drawVisuals(page, record, slide, card, words);
-      const item = document.createElement("div");
-      item.className = "ppt-preview-item";
-      item.append(card);
-      if (slide.notes) item.append(createElement("p", "ppt-card-notes", slide.notes));
-      el.previewEl.append(item);
-    });
+    const at = record.slides.findIndex(slide => slide.id === s.slideKey);
+    const slide = record.slides[at];
+    if (!slide) return;
+    const preview = el.previewEl;
+    const surface = preview.querySelector<HTMLElement>("[data-ppt-surface]")!;
+    const card = slideNode(page, record, slide, at, "ppt-card is-current");
+    const heading = card.querySelector("h2")!;
+    if (!heading.textContent) { heading.classList.add("is-placeholder"); heading.textContent = uiText.text("ppt.slide.add-title"); }
+    if (!card.querySelector("ul, p")) card.append(createElement("p", "is-placeholder", uiText.text("ppt.slide.add-points")));
+    const hasWords = slide.bullets.length > 0 || (at === 0 && !!record.description);
+    preview.classList.toggle("has-visual", !!(slide.image || slide.chart));
+    preview.classList.toggle("has-words", hasWords);
+    preview.style.setProperty("--ppt-bg", record.color_background);
+    preview.style.setProperty("--ppt-ink", record.color_text);
+    preview.style.setProperty("--ppt-accent", record.color_primary);
+    surface.replaceChildren(card);
+    // The input nodes stay mounted. Only the current thumbnail changes while typing.
+    const thumb = el.slideList.querySelector(".is-selected .ppt-thumb");
+    if (thumb) thumb.replaceWith(slideNode(page, record, slide, at, "ppt-thumb"));
+    const menu = el.workspace.querySelector<HTMLElement>(".ppt-page-menu")!;
+    menu.querySelector("[data-ppt-current-number]")!.textContent = uiText.text("ppt.slide.number", { number: at + 1 });
+    menu.querySelector<HTMLButtonElement>('[data-slide-move="-1"]')!.disabled = at === 0;
+    menu.querySelector<HTMLButtonElement>('[data-slide-move="1"]')!.disabled = at + 1 === record.slides.length;
+    menu.querySelector<HTMLButtonElement>("[data-slide-remove]")!.disabled = record.slides.length < 2;
+    el.titleEl.textContent = deckTitle(record.title);
+    el.titleInput.title = deckTitle(record.title);
+    el.slideTitle.placeholder = (at === 0 && record.title) || uiText.text("ppt.slide.add-title");
+    el.slideBullets.placeholder = (at === 0 && record.description) || uiText.text("ppt.slide.bullets-placeholder");
+    requestAnimationFrame(() => { if (card.isConnected) checkFit(preview); });
   };
 
   page.showCurrentCard = () => {
-    const { previewEl } = el;
-    const card = previewEl.querySelector<HTMLElement>(".ppt-card.is-current")?.parentElement;
-    if (card && previewEl.scrollHeight > previewEl.clientHeight) previewEl.scrollTop = card.offsetTop - 4;
+    const row = el.slideList.querySelector<HTMLElement>(".is-selected");
+    if (row) row.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
   page.renderSlideList = (record: Ppt) => {
-    // The rows are drawn again, so the control in use gets its focus back: the same one, on the same slide.
-    const held = document.activeElement?.closest<HTMLElement>("[data-ppt-slide-list] button");
-    const again = held && `[data-slide-id="${CSS.escape(held.closest<HTMLElement>("[data-slide-id]")?.dataset.slideId ?? "")}"] ${held.dataset.slideMove ? `[data-slide-move="${held.dataset.slideMove}"]` : "[data-slide-select]"}`;
-    el.slideList.replaceChildren();
-    (record.slides || []).forEach((slide, index) => {
-      const row = document.createElement("div");
-      row.className = "ppt-slide-row" + (slide.id === s.slideKey ? " is-selected" : "");
+    const held = document.activeElement?.closest<HTMLElement>("[data-slide-id]");
+    const strip = document.createDocumentFragment();
+    record.slides.forEach((slide, index) => {
+      const active = slide.id === s.slideKey;
+      const row = createElement("div", "ppt-slide-row" + (active ? " is-selected" : ""));
       row.dataset.slideId = slide.id;
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.slideSelect = "true";
-      button.append(createElement("span", "ppt-slide-index", String(index + 1)), createElement("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
-      // Kept because this slide was changed here and elsewhere at once: the other version, until the person edits or removes it.
-      if (slide.copy_of) button.append(createElement("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
-      if (slide.chart && s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "mw-badge ppt-slide-copy ppt-slide-fresh", uiText.text("ppt.slide.chart-changed")));
-      row.append(
-        button,
-        iconButton(uiText.text("ppt.slide.up"), "chevron-up", { slideMove: "-1" }),
-        iconButton(uiText.text("ppt.slide.down"), "chevron-down", { slideMove: "1" }),
-        iconButton(uiText.text("ppt.slide.remove"), "x", { slideRemove: "true" }),
-      );
-      el.slideList.append(row);
+      if (active) button.setAttribute("aria-current", "page");
+      const title = slide.title || (index === 0 && record.title) || uiText.text("ppt.slide.untitled");
+      button.title = title;
+      const thumb = slideNode(page, record, slide, index, "ppt-thumb");
+      button.append(createElement("span", "ppt-slide-index", String(index + 1)), thumb, createElement("span", "ppt-slide-title", title));
+      if (slide.copy_of) button.append(createElement("span", "ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
+      if (slide.chart && s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "ppt-slide-fresh", uiText.text("ppt.slide.chart-changed")));
+      row.append(button);
+      if (record.slides.length > 1) row.append(iconButton(uiText.text("ppt.slide.remove"), "x", { slideRemove: "true" }));
+      strip.append(row);
     });
-    if (again) el.slideList.querySelector<HTMLElement>(again)?.focus({ preventScroll: true });
+    el.slideList.replaceChildren(strip);
+    if (held) el.slideList.querySelector<HTMLElement>(`[data-slide-id="${CSS.escape(held.dataset.slideId ?? "")}"] [data-slide-select]`)?.focus({ preventScroll: true });
   };
 
   page.syncSlideLabel = () => {
-    const button = el.slideList.querySelector(`[data-slide-id="${CSS.escape(s.slideKey)}"] [data-slide-select]`);
+    const button = el.slideList.querySelector<HTMLButtonElement>(`[data-slide-id="${CSS.escape(s.slideKey)}"] [data-slide-select]`);
     if (!button) return;
     const index = (s.selected?.slides || []).findIndex((slide) => slide.id === s.slideKey);
     const indexMark = button.querySelector(".ppt-slide-index");
     const label = button.querySelector(".ppt-slide-title");
     if (indexMark) indexMark.textContent = String(index + 1);
-    if (label) label.textContent = el.slideTitle.value.trim() || uiText.text("ppt.slide.untitled");
-    if (!page.currentSlide()?.copy_of) button.querySelector(".ppt-slide-copy.mw-badge--warning")?.remove();
+    if (label) {
+      label.textContent = el.slideTitle.value.trim() || (index === 0 && el.titleInput.value.trim()) || uiText.text("ppt.slide.untitled");
+      button.title = label.textContent;
+    }
+    if (!page.currentSlide()?.copy_of) button.querySelector(".ppt-slide-copy")?.remove();
   };
 
   page.fillSlideFields = (slide) => {
@@ -148,15 +161,22 @@ export function installSlides(page: PptPage): void {
     el.slideTitle.value = slide?.title || "";
     el.slideBullets.value = (slide?.bullets || []).join("\n");
     el.slideNotes.value = slide?.notes || "";
-    [el.slideBullets, el.slideNotes].forEach((field) => window.molisFit?.(field));
+    window.molisFit?.(el.slideNotes);
     page.paintVisuals(slide);
   };
 }
 
-/** One slide drawn at presenting or printing size, in the deck's colors. */
-function slideNode(page: PptPage, record: Ppt, slide: Slide, index: number): HTMLElement {
+function checkFit(preview: HTMLElement): void {
+  const note = preview.parentElement?.querySelector<HTMLElement>("[data-ppt-overflow]");
+  if (note) note.hidden = ![...preview.querySelectorAll<HTMLElement>(".ppt-card > :is(h2, p, ul)")].some(node =>
+    node.clientHeight && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1));
+}
+
+/** The same words and pictures, at thumbnail, editing, presenting and printing sizes. */
+export function slideNode(page: PptPage, record: Ppt, slide: Slide, index: number, kind = "ppt-present-slide"): HTMLElement {
   const card = document.createElement("article");
-  card.className = "ppt-present-slide";
+  card.className = kind;
+  if (kind === "ppt-thumb") card.setAttribute("aria-hidden", "true");
   card.style.background = record.color_background;
   card.style.color = record.color_text;
   card.style.setProperty("--ppt-accent", record.color_primary);
@@ -166,14 +186,36 @@ function slideNode(page: PptPage, record: Ppt, slide: Slide, index: number): HTM
   const words = slide.bullets.length ? bulletList(slide.bullets) : index === 0 && record.description ? createElement("p", "", record.description) : null;
   if (words) card.append(words);
   drawVisuals(page, record, slide, card, words);
+  if (kind.includes("ppt-card") && slide.image) {
+    const image = card.querySelector<HTMLImageElement>(".ppt-picture")!;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ppt-placed ppt-inspect-image";
+    button.dataset.pptInspectImage = "";
+    button.style.cssText = image.style.cssText;
+    button.setAttribute("aria-label", uiText.text("ppt.image.alt"));
+    image.classList.remove("ppt-placed");
+    image.removeAttribute("style");
+    image.replaceWith(button);
+    button.append(image);
+  }
   return card;
 }
 
-const PRINT_PAGE = "<!doctype html><html><head><meta charset='utf-8'><title></title><style>@page{size:A4 landscape;margin:0}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','PingFang SC','Yu Gothic UI','Microsoft YaHei',system-ui,sans-serif}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo','Noto Sans JP',system-ui,sans-serif}.ppt-present-slide{box-sizing:border-box;position:relative;width:100vw;height:100vh;padding:7vh 8vw;page-break-after:always;border-left:1.2vw solid var(--ppt-accent)}h2{font-size:5vh;margin:0 0 4vh}ul{font-size:3vh;line-height:1.6;margin:0;padding-left:1.2em}p{font-size:3vh}.ppt-placed{position:absolute;margin:0}.ppt-picture{object-fit:contain}.ppt-chart svg{display:block;width:100%;height:100%}</style></head><body></body></html>";
+const PRINT_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title></title><style>
+  @page { size: A4 landscape; margin: 0; }
+  body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  ${SLIDE_STYLES}
+  .ppt-present-slide { width: 100vw; top: calc((100vh - 56.25vw) / 2); break-after: page; }
+  .ppt-present-slide:last-child { break-after: auto; }
+</style></head><body></body></html>`;
 
 /** Full-screen presenting on this computer, and every slide on its own landscape page for the browser's print dialog. */
 export function installPresent(page: PptPage): void {
   const { s } = page;
+  const observer = new ResizeObserver(() => checkFit(page.el.previewEl));
+  observer.observe(page.el.previewEl);
+  page.host.scope.own(() => observer.disconnect());
 
   /** Arrows or click to move, N for speaker notes, Esc to leave. */
   page.present = (record, start) => {
@@ -193,6 +235,12 @@ export function installPresent(page: PptPage): void {
     notesEl.className = "ppt-present-notes";
     const bar = document.createElement("div");
     bar.className = "ppt-present-bar";
+    bar.title = uiText.text("ppt.present.bar");
+    const prev = iconButton(uiText.text("ppt.present.prev"), "chevron-left", {});
+    const next = iconButton(uiText.text("ppt.present.next"), "chevron-right", {});
+    const exit = iconButton(uiText.text("ppt.present.exit"), "x", {});
+    const count = createElement("span", "mw-num", "");
+    bar.append(prev, count, next, exit);
     stage.append(frame, notesEl, bar);
     // The slide's canvas is 960×540; the stage scales it to the largest size the screen holds.
     const fit = () => stage.style.setProperty("--present-scale", String(Math.min(window.innerWidth / 960, window.innerHeight / 540)));
@@ -205,7 +253,9 @@ export function installPresent(page: PptPage): void {
       const text = slide.notes || "";
       notesEl.hidden = !notes || !text;
       notesEl.textContent = text;
-      bar.textContent = (index + 1) + " / " + slides.length + " · " + uiText.text("ppt.present.bar");
+      count.textContent = (index + 1) + " / " + slides.length;
+      prev.disabled = index === 0;
+      next.disabled = index === slides.length - 1;
     };
     let releaseVisibility: (() => void) | undefined;
     let showing = true;
@@ -223,9 +273,12 @@ export function installPresent(page: PptPage): void {
         page.renderSlideList(s.selected);
         page.fillSlideFields(page.currentSlide());
         page.paintView(page.liveRecord());
+        page.showCurrentCard();
+        page.el.workspace.querySelector<HTMLElement>("[data-ppt-present]")?.focus({ preventScroll: true });
       }
     };
     function key(event: KeyboardEvent): void {
+      if ((event.key === " " || event.key === "Enter") && event.target instanceof HTMLButtonElement) return;
       if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(event.key)) index = Math.min(slides.length - 1, index + 1);
       else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(event.key)) index = Math.max(0, index - 1);
       else if (event.key === "Home") index = 0;
@@ -236,8 +289,11 @@ export function installPresent(page: PptPage): void {
       event.preventDefault();
       draw();
     }
+    prev.onclick = () => { index = Math.max(0, index - 1); draw(); };
+    next.onclick = () => { index = Math.min(slides.length - 1, index + 1); draw(); };
+    exit.onclick = leave;
     stage.addEventListener("click", (event) => {
-      if ((event.target as Element).closest(".ppt-present-notes")) return;
+      if ((event.target as Element).closest(".ppt-present-notes, .ppt-present-bar")) return;
       index = Math.min(slides.length - 1, index + 1);
       draw();
     });

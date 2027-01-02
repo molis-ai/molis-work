@@ -120,3 +120,5 @@ export interface PptRecord {
   readonly updated_at: string;
   readonly version: number;
 }
+
+export const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes && !deck.slides[0]!.image && !deck.slides[0]!.chart;

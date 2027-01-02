@@ -14,6 +14,7 @@ import { pageChecksCard } from "./checks-card.js";
 import { pageSurfaceCard } from "./surface-card.js";
 import { pageSendCard } from "./send-card.js";
 import { closedPermissionNotice } from "./closed-notice.js";
+import { settingsPath } from "../settings/assets.js";
 import { pageDialogs } from "./dialogs.js";
 import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
 import { frameDocument, framePage, frameRequests, pageDrafts } from "./frame-io.js";
@@ -503,6 +504,7 @@ export async function mountFrame(
       offerReload(root, redraw, uiText.text("common.parent.draft-could-not-be-saved-return-page-try"));
     };
     const refused = staticFrame || settingsSlot || slot || task ? undefined : closedPermissionNotice(root, pack.plugin_id, route, again);
+    if (refused && grant.version_notice) void (import(settingsPath("version")) as Promise<typeof import("./version-entry.js")>).then(({ versionNotice }) => versionNotice({ root, plugin_id: pack.plugin_id, project_id: host.projectId?.() ?? "", route, again, signal: scope.signal })).catch(() => { /* It adds to the page; the plugin's row in the settings has the same. */ });
     const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };
     let deadline = setTimeout(slow, 10000);
     const settleSlow = () => { clearTimeout(deadline); dismissSlow?.(); };

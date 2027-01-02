@@ -28,7 +28,7 @@ function world(t: TestContext) {
     "drafts.list": () => ({ drafts: h.drafts }), "drafts.get": () => ({ draft, installed: h.installed && { ...h.installed, content: "c", current: true, version: "1", renewal: null, found: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] } }),
     "drafts.delete": () => { h.drafts = []; return {}; }, "session.get": () => ({ session: null, waits: null, resting: false, stopped: false }), "plan.get": () => ({ plan: null, chosen: {}, choose_again: false }),
     "requirements.get": () => ({ version: "1", look: null, drawn: [], requirements: [] }), "builds.list": () => ({ builds: [{ kept_id: 1, version: "1", created_at: "2027-01-01T00:00:00Z", words: null, own: true, views: [], actions: [] }] }),
-    "uses.read": () => ({ from: "installed", uses: [], offers: [] }), package: () => ({ bundle: {} }), "tables.move": () => ({ sheets: [] }),
+    "earlier.get": () => ({ earlier: null, follow: [] }), "uses.read": () => ({ from: "installed", uses: [], offers: [] }), package: () => ({ bundle: {} }), "tables.move": () => ({ sheets: [] }),
     "sandbox.preview": () => ({ ok: true, problems: [], version: "1", has_client: true, preview_url: "/start", actions: [], views: [] }),
     "spaces.list": () => ({ spaces: ["trip", "personal"].map(space => ({ space, name: space, uses: [], ...(h.copy === space ? { stands: true } : {}) })) }),
     "spaces.try": ({ space }) => { h.copy = space!; return { ok: true, problems: [], version: "1", has_client: true, preview_url: `/${space}`, actions: [], views: [], beside: [] }; },

@@ -33,6 +33,8 @@ import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import { hasPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedWithdrawnStage } from "./installed-release.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { versionStaysOpen, wayBackFrom } from "./plugin-version-open.js";
 import { installedPluginManifest } from "./installed-stage-identity.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
@@ -227,6 +229,7 @@ function installedPluginPage(input: {
         || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest) throw unavailable();
     },
   });
+  if (versionStaysOpen(input.home, release.pluginId, projectId)) Object.assign(authorization, { version_notice: true });
   const files = new Map<string, () => Buffer | null>();
   const address = (file: PageFile) => {
     const sha = PAGE_FILES[file].sha(release);
@@ -284,6 +287,10 @@ export async function installedPluginEntries(options: InstalledPluginHttpOptions
     }
     const reason = installed.recoveryErrors.get(item.plugin_id);
     const code = installed.recoveryErrors.code(item.plugin_id) ?? null;
+    // A version that took another's place and does not start, here or in this space alone: its page says so and has the way back to the one before.
+    const back = item.state === "disabled" || !words.ui.views.some(view => view.slot === "stage") ? {} : wayBackFrom(home, item.plugin_id);
+    const down = "goes_back" in back && (item.state === "crashed" || item.state === "quarantined" || existingPartitionPluginHost(home)?.failure(item.plugin_id, options.projectId) !== undefined);
+    if (down) return [{ directory, unavailable: { surface, label, scope: "project", reason: reason ?? uiText.text("workbench.project-plugin-stages.plugin-not-running"), plugin_id: item.plugin_id, code, restart: null, ...back } }];
     if (reason !== undefined && item.state !== "disabled" && item.state !== "quarantined"
         && words.ui.views.some(view => view.slot === "stage")) {
       return [{ directory, unavailable: { surface, label, scope: "project", reason, plugin_id: item.plugin_id, code, restart: null } }];

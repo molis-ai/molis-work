@@ -16,13 +16,16 @@ import { createActionDefinition, defineAction, withResultItems, type ActionShape
 import { activeUiLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from "./build.js";
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
-import { StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
+import { madeInStudio, StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, lostOf, outgoing, placeOneMore, placeSheet, type Reached, reached, type StudioImport, type StudioImported, type StudioImportLoss, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
-import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry, worthSaying } from "./rehearsal.js";
+import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, type StudioRehearsalView, worthAnotherTry, worthSaying } from "./rehearsal.js";
+import { StudioRemovals } from "./removals.js";
+import { missesPart, partKey, partsGone, STUDIO_PART_KINDS, type StudioPart, type StudioRemoved, type StudioTimes, type StudioUsedAt, type StudioUsedBy, toAnswer, usesPart } from "./removed.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginEarlierKept } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./attachments.js";
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
@@ -158,6 +161,10 @@ export interface StudioSandboxPort {
   preview(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioSandboxPreview>;
   /** Puts the draft's latest build in the installed one's place on copies of what that one keeps, space by space, and says what is not there or other than it was. Nothing of what is in them is told. */
   rehearse(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioRehearsal>;
+  /** The last such try with what the entries say, each thing found in the reader's words: for the person's own page (S-studio-sandbox-contained). Null when there is none. */
+  readRehearsal(buildUuid: string, locale: string | null): StudioRehearsalView | null;
+  /** The spaces a version would be tried for now: another answer, and the last try tells of others than it should. */
+  triedFor(pluginUuid: string): string;
   reset(sandbox: StudioSandboxRef): Promise<void>;
   /** The build that sandbox runs now; null while it runs none. */
   running(sandbox: StudioSandboxRef): string | null;
@@ -255,11 +262,22 @@ const settingsView = {
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
+const part = { kind: { enum: [...STUDIO_PART_KINDS] }, id: idString, of: idString } as const;
+const partList = { type: "array", minItems: 1, items: { type: "object", properties: part, required: ["kind", "id"] } } as const;
+const removedList = { type: "array", items: { type: "object", properties: { ...part, name: { type: "string" }, state: { enum: ["open", "asked", "agreed", "kept"] }, gone: { const: true } }, required: ["kind", "id", "name", "state"] } } as const;
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } },
-  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, requirements: { type: "array", items: {
+  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, removed: removedList, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
+
+/** What the person is asked about, as their page shows it. */
+export interface StudioRemovalsAsked {
+  readonly parts: readonly (StudioRemoved & { readonly used_at: readonly StudioUsedAt[]; /** Null where that is not on record. */ readonly times: StudioTimes | null })[];
+  readonly not_open: readonly string[];
+  readonly unknown: readonly string[];
+}
+export interface StudioEarlier { readonly earlier: PluginEarlierKept | null; /** What still uses something that is gone. */ readonly follow: readonly StudioUsedAt[] }
 
 const words = { type: "string", minLength: 1, pattern: "\\S" } as const;
 /** What the assistant proposes; the Studio numbers the ways, pages and rules. */
@@ -301,7 +319,7 @@ const define = <Output>(
 const STUDIO_READ = [PLUGIN_STUDIO_READ_PERMISSION] as const;
 const STUDIO_WRITE = [PLUGIN_STUDIO_WRITE_PERMISSION] as const;
 const STUDIO_RUN = [PLUGIN_STUDIO_RUN_PERMISSION] as const;
-/** What is asked and told of a copy of a space is not in the work records: they outlast the copy, and the space. */
+/** What is asked and told of the person's spaces is not in the work records: they outlast a copy, and the space. */
 const ON_THEIR_COPY = { person_only: true } as const;
 
 export const pluginStudioActions = {
@@ -426,6 +444,25 @@ export const pluginStudioActions = {
   qaBrowserDownload: define<{ name: string; version: string }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.download", "local_write", "Download a browser for checking pages",
     "When this computer has no Chrome or Edge, download one fixed version from its publisher, verify its checksum and keep it for checking draft pages.",
     { type: "object", properties: {} }, { type: "object", properties: { name: { type: "string" }, version: { type: "string" } }, required: ["name", "version"] }),
+  open: define<{ draft: StudioDraft }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.drafts.open", "local_write", "Change a plugin the person made",
+    "Get the draft of a plugin the person made here and has installed. Where that draft was deleted, begin one for the same plugin, with the package it runs from laid beside the new source to be read.",
+    { type: "object", properties: { plugin_uuid: idString }, required: ["plugin_uuid"] }, { type: "object", properties: { draft }, required: ["draft"] }),
+  removalsAsk: define<{ removed: readonly StudioRemoved[] }>(TEAM, STUDIO_WRITE)("plugin_builder.removals.ask", "local_write", "Ask the person whether something may go",
+    "Ask the person whether something the installed version has may go in this draft: an action, a page, a kind of object, a block of the home page, a toolbar button, or a field an action takes (input) or answers (output). Name each by its kind and its own declared id, a field as `name`, or within another as `list.name`, and with the action in `of`. What they wanted to keep is asked about again only once they have said that they changed their mind. Ask as soon as you know it will go, once for all of it, also when they said themselves that they do not want it any more: the page shows them who uses it and how often. Then go on with what does not depend on the answer, or end your turn. Only they answer, and until they have, the work is not done. What they want to keep (`kept`) stays in the plugin.",
+    { type: "object", properties: { build_uuid: idString, parts: partList }, required: ["build_uuid", "parts"] }, { type: "object", properties: { removed: removedList }, required: ["removed"] }),
+  removalsGet: define<StudioRemovalsAsked>(PERSON_ONLY, STUDIO_READ, ON_THEIR_COPY)("plugin_builder.removals.get", "query", "See who uses what may go",
+    "Read what the person was asked about removing from their plugin, with who uses it in their spaces and how often it was used. Only their own page may ask for it.", buildUuid,
+    { type: "object", required: ["parts", "not_open", "unknown"], properties: { parts: { type: "array", items: { type: "object", required: ["kind", "id", "name", "state", "used_at", "times"], properties: { ...removedList.items.properties, used_at: { type: "array", items: { type: "object" } }, times: { type: ["object", "null"] } } } },
+      not_open: { type: "array", items: { type: "string" } }, unknown: { type: "array", items: { type: "string" } } } }),
+  removalsDecide: define<{ ok: true }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.removals.decide", "local_write", "Let something go, or keep it",
+    "Record the person's answer to what they were asked about removing from their plugin.",
+    { type: "object", properties: { build_uuid: idString, parts: partList, agree: { type: "boolean" } }, required: ["build_uuid", "parts", "agree"] }, okOutput),
+  updateTold: define<{ told: StudioRehearsalView | null; said: readonly string[] }>(PERSON_ONLY, STUDIO_RUN, { ...ON_THEIR_COPY, scheduling: "concurrent" })("plugin_builder.update.told", "local_write", "See how an update does with the person's data",
+    "What became of what the person keeps as the draft's latest working build took the installed version's place on copies of it, space by space, with what the entries say. Tried now where it was not yet. Null where there is nothing to replace. said: what the person asked for since the installed version, the latest first. Only the person's own page may ask for it.",
+    buildUuid, { type: "object", properties: { told: { type: ["object", "null"] }, said: { type: "array", items: { type: "string" } } }, required: ["told", "said"] }),
+  earlierGet: define<StudioEarlier>(PERSON_ONLY, STUDIO_READ, ON_THEIR_COPY)("plugin_builder.earlier.get", "query", "See what the last update left",
+    "What is kept of the version before the installed one, whether the person's data came along in each space, and which of their places still use something the installed version does not have. Only their own page may ask for it.",
+    buildUuid, { type: "object", properties: { earlier: { type: ["object", "null"] }, follow: { type: "array", items: { type: "object" } } }, required: ["earlier", "follow"] }),
   qaCheck: inPersonalSpace(defineGoalCheckAction("plugin_builder.qa.check", [])),
   sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.test", "local_write", "Test a build in the sandbox",
     "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors, each with a `stack` that names the draft's own files and lines. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`; `left_out`: this build has no actions for that one, so it was not put in), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row of a declared step is copied again at a start) and restart-changed. entry-came-back is the same of rows you copy without a step in `moved`: declare it. import-forgotten: `capability_id`, the progress action of a table the person put in, answers for fewer rows than the installed version does, so they would go in a second time: read the record of the rows that were taken where it is, or bring it along. import-untold: `capability_id` takes such a table and nothing answers how far it came: keep the name of its progress action, or put the table in again with the new one. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, installed-does-not-start and the like). A read that asks a model, or wants another plugin, a service or this computer, is always read-not-compared, as no copy has these: there is nothing to mend in that, and the person looks for themselves. start-untold: this build did not start on a copy with what they keep in it. That may be for want of something no copy has, or because it cannot read what is there, and nobody knows which. Find out before you say it is done. This action starts on an empty database, so entries like theirs have to go in first (plugin_builder.sandbox.invoke) and the plugin has to start once more on them: {\"kind\":\"reopen\"} in a run of plugin_builder.qa.record does that. If it does not start, mend it. Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have. `held_back` marks a space where the plugin does not run while the person is only trying it, and the problem found in one: it is in neither `ok` nor `alike` and keeps nothing from going in now, but this build meets what is kept there as soon as they keep the plugin. Mend it all the same; start-failed there means it would not start.",
@@ -479,7 +516,11 @@ export interface PluginStudioPorts {
   agent?(): StudioAgentPort | undefined;
   sandbox?(): StudioSandboxPort | undefined;
   /** As the person who calls: `call` an action of the draft's installed copy in the personal space, or have it turned on in another space (`join`). */
-  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown>; join(caller: ActionExecutionContext, pluginUuid: string, space: string): Promise<void> } | undefined;
+  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown>; join(caller: ActionExecutionContext, pluginUuid: string, space: string): Promise<void>;
+    /** Who uses it in all of their spaces, and how often these actions were used; null where nothing was kept of that. */
+    usedBy(caller: ActionExecutionContext, pluginUuid: string): Promise<StudioUsedBy>; times(caller: ActionExecutionContext, pluginUuid: string): Promise<Readonly<Record<string, StudioTimes>> | null>;
+    /** What is kept of the version before it. */
+    earlier(caller: ActionExecutionContext, pluginUuid: string): Promise<PluginEarlierKept | null> } | undefined;
   browser?(): StudioQaBrowserPort | undefined;
   catalog?(): StudioCatalogPort | undefined;
   attachments?(): StudioAttachmentPort | undefined;
@@ -492,11 +533,13 @@ export interface PluginStudioPorts {
 const PERSON_SANDBOX = "person";
 
 /** What each round of a draft opens with, as things are now. */
-const roundMaterials = (item: StudioDraft, state: StudioQaState, plan: StudioPlanState) => [
+const roundMaterials = (item: StudioDraft, state: StudioQaState, plan: StudioPlanState, rewritten: boolean) => [
   { id: "draft", title: "This draft", text: `build_uuid: ${item.build_uuid}\nplugin_uuid: ${item.plugin_uuid}\ntitle: ${item.title}\nlatest working build: ${state.version ?? "none"}` },
   ...(state.requirements.length ? [{ id: "requirements", title: "The requirement list, with what QA recorded on the latest build", text: JSON.stringify(state.requirements) }] : []),
   ...(state.look !== null ? [{ id: "look", title: "The look the person asked for", text: state.look }] : state.drawn.length ? [{ id: "drawn", title: "What the pages draw themselves though nobody asked, with the part to take instead", text: state.drawn.join("\n") }] : []),
   ...(state.moved ? [{ id: "moved", title: "What the latest build gets wrong with the tables the installed version keeps the person's data in", text: state.moved.map(({ text }) => text).join("\n") }] : []),
+  ...(state.removed ? [{ id: "removed", title: "What the installed version has and this draft takes away, with what the person said of it (`open`: ask with plugin_builder.removals.ask or bring it back; `kept`: they want it back)", text: JSON.stringify(state.removed) }] : []),
+  ...(rewritten ? [{ id: "reference", title: "The source of the installed version is gone", text: "`reference/` has the package the installed plugin runs from: read-only, bundled, and no part of this draft. Write the plugin anew so that it does all of that, with the same actions, pages, tables and ids, before you change anything. Tell the person that details may differ." }] : []),
   ...(plan.plan ? [{ id: "plan", title: "Your plan, with what the person picked of it", text: JSON.stringify(plan) }] : []),
 ];
 
@@ -572,7 +615,7 @@ function runControl(given: Omit<SessionControlInput, "kind"> & { kind: Exclude<A
 /** The Studio's provider for one Home. */
 export function pluginStudioActionProvider(home: string, personalPartitionRoot: () => string, ports: PluginStudioPorts = {}): ActionProviderRegistration {
   const drafts = new StudioDrafts(home, personalPartitionRoot);
-  const qa = new StudioQa(home), plans = new StudioPlans(home), imports = new StudioImports(home);
+  const qa = new StudioQa(home), plans = new StudioPlans(home), imports = new StudioImports(home), removals = new StudioRemovals(home);
   const inLine = createDraftSerializer();
   // Verification can wait on a page or a plugin. Do not hold up a request to stop or delete the draft.
   const checking = createDraftSerializer();
@@ -680,9 +723,18 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     compared.set(build_uuid, { versions, moved });
     return moved;
   };
-  const stateOf = (buildId: string, purpose: "work" | "use" = "work"): StudioQaState => {
-    const { version, drawn, previous } = drafts.output(buildId, purpose), moved = movedIn(buildId, purpose);
-    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason }) => ({ code, text: reason })) } : {}) };
+  /** What the build has no more of the installed version, and what the person was asked about besides. Without a build that worked, only the latter. */
+  const removedFrom = (buildId: string, purpose: "work" | "use" = "work", locale: string | null = null): StudioRemoved[] => {
+    const { build_uuid, plugin_uuid } = drafts.get(buildId), port = ports.catalog?.(), there = port?.installed(plugin_uuid);
+    if (!port || !there) return [];
+    const next = drafts.description(build_uuid, purpose)?.manifest, said = removals.said(build_uuid, there.content);
+    if (!next && !said.size) return [];
+    const parts = port.parts(plugin_uuid, { locale }), gone = new Set(next ? partsGone(parts, next).map(partKey) : []);
+    return parts.flatMap(part => { const key = partKey(part), state = said.get(key), is = gone.has(key); return is || state ? [{ ...part, state: state ?? "open", ...(is ? { gone: true as const } : {}) }] : []; });
+  };
+  const stateOf = (buildId: string, purpose: "work" | "use" = "work", locale: string | null = null): StudioQaState => {
+    const { version, drawn, previous } = drafts.output(buildId, purpose), moved = movedIn(buildId, purpose), removed = removedFrom(buildId, purpose, locale);
+    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason }) => ({ code, text: reason })) } : {}), ...(removed.length ? { removed } : {}) };
     return previous ? { ...state, previous: true } : state;
   };
   /** The record as the person reads it: each action QA called by its own name in their language, another plugin's too. */
@@ -701,8 +753,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }) } } : one) };
   };
   /** A build as it is answered: with what the installed version makes of it, which the build itself does not know. */
-  const answered = (buildId: string, built: StudioBuildResult, locale: string | null) => localizeBuildResult({ ...built, warnings: [...built.warnings, ...(built.ok ? movedIn(buildId) : []).map(problem =>
-    ({ code: problem.code, file: PLUGIN_PACKAGE_FILES.manifest, text: problem.reason, message: { owner: "workbench", key: problem.text_key, args: textArgs(problem.text_args) } }))] }, locale);
+  const answered = (buildId: string, built: StudioBuildResult, locale: string | null) => withRemoved(buildId, built.ok, localizeBuildResult({ ...built, warnings: [...built.warnings, ...(built.ok ? movedIn(buildId) : []).map(problem =>
+    ({ code: problem.code, file: PLUGIN_PACKAGE_FILES.manifest, text: problem.reason, message: { owner: "workbench", key: problem.text_key, args: textArgs(problem.text_args) } }))] }, locale));
+  /** Whoever builds hears at once what is gone without the person's word. */
+  const withRemoved = (buildId: string, ok: boolean, result: StudioBuildResult<StudioBuildMessage>): StudioBuildResult<StudioBuildMessage> => {
+    const gone = ok ? removedFrom(buildId).filter(({ gone, state }) => gone && state !== "agreed") : [];
+    return !gone.length ? result : { ...result, warnings: [...result.warnings, { code: "part_removed", file: PLUGIN_PACKAGE_FILES.manifest, text: `The installed version has what this build has not: ${gone.map(({ kind, id, of, state }) => `${kind} ${of ? `${of} ` : ""}${id} (${state})`).join(", ")}. Bring back what nobody asked to remove. About the rest the creation assistant asks the person, with plugin_builder.removals.ask` }] };
+  };
   const changed = (build_uuid: string) => studioErrors.package_changed("The version being reviewed has changed", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
   /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
   const leadInTurn = (buildId: string, what: string) => {
@@ -751,10 +808,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   /** The last such try of each draft, which stands until either of the two versions is another one, or what stands of its tables. */
   const replacing = new Map<string, { readonly versions: string; readonly tried: StudioRehearsal }>();
   // Put in again under other names, a table may be known that was not before. And a plugin that was kept since runs where it was held back.
-  const standing = (build_uuid: string, there: { readonly content: string; readonly trial: boolean }): string => `${drafts.version(build_uuid)} ${there.content} ${there.trial} ${tablesOf(build_uuid).tables?.stand ?? ""}`;
+  const standing = (build_uuid: string, there: { readonly content: string; readonly trial: boolean }): string => `${drafts.version(build_uuid)} ${there.content} ${there.trial} ${tablesOf(build_uuid).tables?.stand ?? ""} ${ports.sandbox?.()?.triedFor(drafts.get(build_uuid).plugin_uuid) ?? ""}`;
   /** Whoever makes a version hears at once that it cannot take the installed one's place, not the person once it is done. */
   const replaces = async (build_uuid: string, locale: string | null, signal?: AbortSignal): Promise<StudioRehearsal | undefined> => {
-    const { plugin_uuid } = drafts.get(build_uuid), there = ports.catalog?.()?.installed(plugin_uuid), port = ports.trials?.();
+    const { plugin_uuid } = drafts.get(build_uuid), catalog = ports.catalog?.(), there = catalog?.installed(plugin_uuid) ?? catalog?.left(plugin_uuid), port = ports.trials?.();
     if (!there || !port || port.current({ build_uuid, plugin_uuid, bundle: (await drafts.package(build_uuid)).bundle })) return undefined;
     const versions = standing(build_uuid, there), last = replacing.get(build_uuid);
     if (last?.versions === versions) return last.tried;
@@ -765,7 +822,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   /** The work is done. If QA has seen it, it goes in the place of the one the person tries, tried on a copy of that one first (S-plugin-trial). */
   const renewTrial = async (buildId: string, locale: string | null, back?: true): Promise<void> => {
     const { build_uuid, plugin_uuid } = drafts.get(buildId), port = ports.trials?.(), version = drafts.version(build_uuid);
-    if (!port || !ports.catalog?.()?.installed(plugin_uuid)?.trial || studioQaVerdict(stateOf(build_uuid)) === "continue") return;
+    const state = stateOf(build_uuid);
+    if (!port || !ports.catalog?.()?.installed(plugin_uuid)?.trial || studioQaVerdict(state) === "continue" || toAnswer(state.removed).length) return;
     // Made for a workflow or an outside tool, it waits for their press, whatever they say afterwards. Going back to a build is that press.
     if (!back && !drafts.builds(build_uuid).find(one => one.version === version)?.own) return;
     // A later version may have come to its own end meanwhile: what is said of that one stays.
@@ -998,7 +1056,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sessionMaterials, () => {
       const speaker = agent().speaker();
       if (!speaker) throw studioErrors.draft_missing("The session belongs to no draft", { key: "workbench.plugin-studio.error.draft-missing" });
-      return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid), plans.state(speaker.build_uuid)) };
+      return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid), plans.state(speaker.build_uuid), drafts.rewritten(speaker.build_uuid)) };
     }),
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), speaker = leadInTurn(build_uuid, "The requirement list");
@@ -1010,7 +1068,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.requirementsGet, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid);
-      return isDirectPerson(caller) ? named(build_uuid, stateOf(build_uuid, "use"), { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) }) : stateOf(build_uuid);
+      return isDirectPerson(caller) ? named(build_uuid, stateOf(build_uuid, "use", caller.locale ?? null), { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) }) : stateOf(build_uuid);
     }),
     defineAction(pluginStudioActions.qaRecord, (caller, input) => checking(input.build_uuid, async () => {
       const { build_uuid } = drafts.get(input.build_uuid), member = speakerIn(build_uuid)?.member;
@@ -1084,6 +1142,54 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.qaBrowserDownload, async caller => {
       await caller.beforeEffect();
       return browser().download(caller.signal);
+    }),
+    defineAction(pluginStudioActions.open, async (caller, { plugin_uuid }) => inLine(plugin_uuid, async () => {
+      atTheirPage(caller);
+      const there = drafts.of(plugin_uuid);
+      if (there) return { draft: there };
+      const installed = madeInStudio(home, plugin_uuid) ? catalog().package(plugin_uuid) : undefined;
+      if (!installed) throw studioErrors.draft_missing("The person did not make this plugin here", { key: "workbench.plugin-studio.error.draft-missing" }, { plugin_uuid });
+      return { draft: await drafts.create(installed.name, callGuard(caller), { plugin_uuid, bundle: installed.bundle }) };
+    })),
+    defineAction(pluginStudioActions.removalsAsk, async (caller, input) => {
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(build_uuid);
+      if (!speaker || speaker.member) throw studioErrors.requirements_locked("Only the creation assistant asks the person", { key: "workbench.plugin-studio.error.requirements-locked" });
+      const there = catalog().installed(plugin_uuid), parts = input.parts as readonly StudioPart[], has = new Set(catalog().parts(plugin_uuid, { locale: null }).map(partKey)), unknown = parts.filter(one => !has.has(partKey(one)));
+      if (!there || unknown.length) throw studioErrors.control_invalid(`The installed version has no ${unknown.map(({ kind, id, of }) => `${kind} ${of ? `${of} ` : ""}${id}`).join(", ") || "such part: it is not installed"}`, { key: "common.error.invalid" });
+      await caller.beforeEffect();
+      // What they wanted back is asked about again only in a turn their own words began.
+      removals.ask(build_uuid, there.content, parts, speaker.words !== null && speaker.theirs, callGuard(caller).assertCurrent);
+      return { removed: removedFrom(build_uuid) };
+    }),
+    defineAction(pluginStudioActions.removalsGet, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), parts = removedFrom(build_uuid, "use", caller.locale ?? null), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
+      if (!parts.length) return { parts: [], not_open: [], unknown: [] };
+      const [used, times] = await Promise.all([port.usedBy(caller, plugin_uuid), port.times(caller, plugin_uuid)]);
+      return { not_open: used.not_open, unknown: used.unknown, parts: parts.map(one => ({ ...one, used_at: used.places.filter(place => usesPart(place, one)), times: one.kind === "action" && times ? times[one.id] ?? { person: 0, assistant: 0, others: 0 } : null })) };
+    }),
+    defineAction(pluginStudioActions.removalsDecide, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), there = catalog().installed(plugin_uuid);
+      if (!there) throw studioErrors.not_installed("The draft is not installed yet", { key: "workbench.plugin-studio.error.not-installed" }, { build_uuid });
+      await caller.beforeEffect();
+      removals.decide(build_uuid, there.content, input.parts as readonly StudioPart[], input.agree ? "agreed" : "kept", callGuard(caller).assertCurrent);
+      // It was all that the better version of what they try waited for.
+      if (input.agree && !drafts.elsewhere(build_uuid) && !ports.agent?.()?.carries(build_uuid)) renews(build_uuid, caller);
+      return { ok: true as const };
+    }),
+    defineAction(pluginStudioActions.updateTold, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), locale = caller.locale ?? null, there = ports.catalog?.()?.installed(plugin_uuid);
+      await caller.beforeEffect();
+      return { told: await replaces(build_uuid, locale, caller.signal) ? sandbox().readRehearsal(build_uuid, locale) : null, said: there ? drafts.saidSince(build_uuid, there.content) : [] };
+    }),
+    defineAction(pluginStudioActions.earlierGet, async (caller, input) => {
+      atTheirPage(caller);
+      const { plugin_uuid } = drafts.get(input.build_uuid), there = catalog().installed(plugin_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
+      if (!there || there.trial) return { earlier: null, follow: [] };
+      const [earlier, { places }] = await Promise.all([port.earlier(caller, plugin_uuid), port.usedBy(caller, plugin_uuid)]);
+      return { earlier, follow: places.filter(place => missesPart(place, there.manifest)) };
     }),
     defineAction(pluginStudioActions.qaCheck, () => {
       const speaker = agent().speaker();

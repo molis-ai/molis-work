@@ -420,6 +420,9 @@ export type UiEmbedMark = { readonly kind: "part"; readonly name: string; readon
 export type UiPackageInstallTarget = UiPackageOffer | {
   /** The plugin on trial the person may keep for good (batch 114-2), by its UUID: the same sheet asks, and only their press there does it. */
   readonly keep: string;
+} | {
+  /** An installed plugin, by its UUID: the shell shows what is kept of the version before it, where the person goes back to it or clears it (batch 114-4). */
+  readonly earlier: string;
 };
 export interface UiPackageOffer {
   readonly bundle: unknown;
@@ -431,11 +434,12 @@ export interface UiPackageOffer {
 }
 
 /**
- * What the page learns: which plugin is installed now, that the person put it off, or that it could not be installed
+ * What the page learns: which plugin is installed now, that they went back or cleared the version before, that the person put it off, or that it could not be installed
  * (with the refusal's code; the sheet has already said why). Never which permissions the person chose, or a key.
  */
 export type UiPackageInstallOutcome =
   | { readonly status: "installed"; readonly plugin_id: string }
+  | { /** The person went back to the version before, or cleared what was kept of it. */ readonly status: "went_back" | "cleared"; readonly plugin_id: string }
   | { readonly status: "cancelled" }
   | { readonly status: "failed"; readonly code: string };
 

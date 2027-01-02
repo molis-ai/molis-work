@@ -8,6 +8,8 @@ export const settingsEntries = {
   plugins: "plugins/entry",
   // The trusted sheet over a plugin page is loaded only when a package is offered.
   packageInstall: "../plugin-frame/install-entry",
+  // What stays open about a version that took another's place, over the plugin's page or instead of it.
+  version: "../plugin-frame/version-entry",
   guidance: "project/guidance",
   project: "project/entry",
   crossSpace: "cross-space",

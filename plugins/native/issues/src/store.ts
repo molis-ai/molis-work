@@ -431,5 +431,6 @@ export const issuesSync: PluginSyncDeclaration = {
     id: "issues",
     adapter: { projection: "owner", conflict: "keep-both", location: { surface: ISSUES_PLUGIN_ID, project: false, record: 1 } },
     title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesTracking,
+    subjects: [{ kind: "issue", table: "issues", id: "id", revision: "version" }],
   }],
 };

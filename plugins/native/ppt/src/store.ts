@@ -51,7 +51,7 @@ export type PptCreate = InferActionInput<typeof createInput>;
  */
 export const updateInput = object({ ...identity, read_version: version, edited: array(text), title: text, description: text, color_primary: color, color_background: color, color_text: color,
   /** In the order they stand here. */
-  slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]);
+  slides: { ...array(object({ ...slideFields, duplicate_from: id }, [])), minItems: 1 } }, ["id"]);
 export type PptUpdate = InferActionInput<typeof updateInput>;
 
 /** Longer than the page offers to undo a removal. */
@@ -142,6 +142,7 @@ export const pptSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: PPT_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(pptAggregates),
+    subjects: [{ kind: "presentation", table: "presentations", id: "id", revision: "version", parts: [{ table: "presentation_pictures", of: "presentation_id" }] }],
   }],
 };
 
@@ -516,7 +517,18 @@ function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput
   const prior = new Map(current.map(slide => [slide.id, slide]));
   const shown = new Map([...back, ...current].map(slide => [slide.id, slide]));
   const images = new Map([...back, ...current].flatMap(({ image }) => image ? [[image.id, image]] : []));
-  const body = normalizeSlides(input, slide => keptVisuals(slide, slide.id ? shown.get(slide.id) : undefined, images)).map(({ copy_of: _copy, ...slide }) => {
+  // A duplicate takes its content and the trusted chart snapshot from this deck at the version on screen.
+  const copies = input.map(slide => {
+    if (!slide.duplicate_from) return slide;
+    const source = prior.get(slide.duplicate_from);
+    if (!source || readVersion !== version - 1 || (slide.id && shown.has(slide.id)))
+      throw pptErrors.conflict("The slide to duplicate changed", { key: "ppt.error.conflict" });
+    return { id: slide.id, duplicate_from: source.id, title: source.title, bullets: source.bullets, notes: source.notes };
+  });
+  const body = normalizeSlides(copies, slide => {
+    const from = slide.duplicate_from ?? slide.id;
+    return keptVisuals(slide, from ? shown.get(from) : undefined, images);
+  }).map(({ copy_of: _copy, ...slide }) => {
     const old = prior.get(slide.id);
     return old?.copy_of && sameSlide(old, slide) ? { ...slide, copy_of: old.copy_of } : slide;
   });

@@ -3,6 +3,7 @@ import type {
   ClosedPluginPermission,
   PluginInstalledView,
   PluginInstallPreview,
+  PluginReplaceEffects,
   ProjectPluginInstalledView,
   RestorablePlugin,
 } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -52,6 +53,7 @@ export interface Preview {
   turns_on_ids?: readonly string[];
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   closed_permissions?: readonly ClosedPluginPermission[];
+  effects?: PluginReplaceEffects;
 }
 
 /** What is said beside a permission the person has turned off; empty beside the others. */

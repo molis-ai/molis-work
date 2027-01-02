@@ -1,6 +1,6 @@
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginDatabase, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDueClient, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPartitionStores, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
@@ -34,6 +34,16 @@ const notesIn = ({ comments, threads }: PullTalk): Note[] => [...comments, ...th
 const watchIn = (db: PluginDatabaseTransaction): Watch | null => { const row = db.get("SELECT watch FROM git_note_watch WHERE one = 1", []); return row ? JSON.parse(String(row.watch)) as Watch : null; };
 /** Whether it was turned on here, for a start of Git to know before anything is called. */
 export const listening = (database: PluginDatabase): boolean => createPartitionStores(database, watchIn, { label: "a note on a pull request" }).read(watch => watch?.on === true);
+/**
+ * Is woken from then on as something happens to the pull requests there; the same again changes nothing. While the person keeps an account from Git there is nothing to hear:
+ * it asks again each time it looks.
+ */
+function hearOf(due: PluginDueClient | undefined, { repository }: Watch): void {
+  try { due?.watch(CHANGED, { thing: { slot_id: GITHUB_SLOT, kind: "github_pulls", name: repository }, quiet_ms: 1_000, most_ms: 60_000 }); }
+  catch (error) { if (!(error instanceof ActionError && error.kind === "forbidden")) throw error; }
+}
+/** As a time of its own comes, before anything is called: what was kept from it then may be heard by now. */
+export const hearAgain = (database: PluginDatabase, due: PluginDueClient | undefined): void => { const watch = createPartitionStores(database, watchIn, { label: "a note on a pull request" }).read(one => one); if (watch?.on) hearOf(due, watch); };
 
 export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof gitPulls>, fixes: ReturnType<typeof gitPullFixes>, folder: () => Promise<{ readonly workspace_id: string }>) {
   const { services } = platform;
@@ -51,11 +61,6 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
   }), { label: "a note on a pull request" });
   const rowOf = (row: Record<string, unknown>): Row => ({ comment_id: String(row.comment_id), repository: String(row.repository), number: Number(row.number), refused: row.refused === null ? null : JSON.parse(String(row.refused)) as GitReadText, told: Number(row.told) === 1 });
   const watched = () => stores().read(store => store.watch());
-  /** While the person keeps an account from Git there is nothing to hear: it asks again the next time it looks. */
-  const listen = ({ repository }: Watch): void => {
-    try { services.due?.watch(CHANGED, { thing: { slot_id: GITHUB_SLOT, kind: "github_pulls", name: repository }, quiet_ms: 1_000, most_ms: 60_000 }); }
-    catch (error) { if (!(error instanceof ActionError && error.kind === "forbidden")) throw error; }
-  };
   /** When it looks next by itself; every so often from then on. */
   const lookIn = (minutes: number): void => { services.due?.repeat(ENTRY, { every_minutes: LOOKS_EVERY_MINUTES, from: new Date(Date.now() + minutes * 60_000).toISOString() }); };
   /** On as the person agreed to it: their own record here, and the platform's grant for that very version. */
@@ -228,7 +233,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       const since = new Date(Date.now() + now.ahead).toISOString();
       await stores().write(store => { store.settle(); store.keep({ on: true, since, repository: now.repository, version: input.version, account: input.account, executor: input.executor, executor_role: input.executor_role, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
       lookIn(1);
-      listen(watched()!);
+      hearOf(services.due, watched()!);
       return { on: true };
     },
     close: () => close(),
@@ -260,7 +265,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       looking = next;
       try { await next; } finally { if (looking === next) looking = undefined; }
       const now = watched();
-      if (now?.on) listen(now);
+      if (now?.on) hearOf(services.due, now);
     },
     /** What it reads, and what it does about it: each only as the work itself, as the platform's grant names it. */
     async find(caller: ActionExecutionContext): Promise<{ found: NotesFound | null }> { return { found: await find(itself(caller)) }; },

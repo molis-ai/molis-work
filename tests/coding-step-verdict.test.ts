@@ -93,7 +93,7 @@ test("what is to be put right goes to a round that may change files where the fo
       at.pressRound("[data-coding-fix-run]", { codingFixRun: "r" });
     }
     for (let turn = 0; turn < 20; turn++) await setImmediate();
-    assert.deepEqual([started, at.s.intent, at.shown], [[intent], "review", []]);
+    assert.deepEqual([started, (at.s as object as { readonly intent: string }).intent, at.shown], [[intent], "review", []]);
   }
 });
 
@@ -109,7 +109,7 @@ test("a step's record has each file open in the round that wrote it, and takes n
   const { openTask } = runInContext(codingModule("main/board"), context) as typeof import("../plugins/native/coding/src/browser/main/board.js");
   const task = { id: STEP, title: "补闰年", state: "done", generation: 1, ended_at_ms: 5, attempt: { session_id: "s", run_id: "r2" }, holder: { kind: "session", relation: "self", session_id: "s" } }, state = { kind: "board", at: 1, view: { session_id: "s", version: 1, tasks: [task] } };
   const round = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "builder" }, activity: [], turns: [] }), board: { session: object; state: object } = { session: { session_id: "s" }, state };
-  const page = { root: box(), turns: box(), q, host: { pluginRoute: (path: string) => path }, lifetime: beside({ visible: true, alive: true, signal: new AbortController().signal }), refs: beside({ subtaskRecord: { show() {} } }), s: { current: "c", record: "t", records: [{ key: "t", title: task.title, target: { kind: "round", run: "r2" }, task: STEP }], allRuns: [round("r2", "completed"), round("r3", "running")], lastRun: round("r2", "completed"),
+  const page = { root: box(), turns: box(), q, host: { pluginRoute: (path: string) => path }, lifetime: beside<object>({ visible: true, alive: true, signal: new AbortController().signal }), refs: beside<object>({ subtaskRecord: { show() {} } }), s: { current: "c", record: "t", records: [{ key: "t", title: task.title, target: { kind: "round", run: "r2" }, task: STEP }], allRuns: [round("r2", "completed"), round("r3", "running")], lastRun: round("r2", "completed"),
     state: { sessions: [], models: [], workspaces: [] }, planEntries: [], ROLE_NAMES: {}, subagentGroups: [], stepWork: null, stepSaying: "", board } } as never;
   const html = async () => { drawRecords(page); await setImmediate(); await setImmediate(); return drawn.get("[data-coding-record-work]")!.innerHTML; };
   const shown = await html();

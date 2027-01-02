@@ -137,6 +137,8 @@ const ICONS = {
   "status-done": CheckCircle2,
   "status-cancelled": CircleX,
   accepted: BadgeCheck,
+  // The person's own Assistant: a page draws its face here once it has one (`renderIconSprite`).
+  assistant: Sparkles,
   activity: Activity,
   alert: AlertTriangle,
   archive: Archive,
@@ -294,7 +296,7 @@ export const ICON_LIBRARY: ReadonlyArray<{ id: string; label: string; icons: rea
     icons: [
       "inbox", "mail", "calendar", "bookmark", "flag", "star", "tag", "hash", "link", "paperclip",
       "file", "note", "folder", "folder-open", "folder-tree", "image", "presentation", "book", "flask", "library", "database", "code", "terminal",
-      "message", "user", "review", "target", "tree", "git-branch", "git-compare", "workflow", "network", "globe", "rss", "cloud",
+      "message", "assistant", "user", "review", "target", "tree", "git-branch", "git-compare", "workflow", "network", "globe", "rss", "cloud",
       "package", "key", "lock", "shield", "brand", "claim", "clipboard", "evidence", "impact", "input",
       "output", "history", "archive", "system", "sun", "moon", "tune", "switch",
     ],
@@ -320,8 +322,10 @@ function renderNode([tag, attributes]: IconNode[number]): string {
   return `<${tag}${attrs ? ` ${attrs}` : ""}></${tag}>`;
 }
 
-export function renderIconSprite(): string {
-  const symbols = Object.entries(ICONS)
+/** `assistant`: the symbol the person's own Assistant is drawn by on this page, instead of the platform's mark for one without a face. */
+export function renderIconSprite(assistant?: string): string {
+  const symbols = (assistant ?? "") + Object.entries(ICONS)
+    .filter(([name]) => name !== "assistant" || assistant === undefined)
     .map(
       ([name, node]) =>
         `<symbol id="icon-${name}" viewBox="0 0 24 24">${node.map(renderNode).join("")}</symbol>`,

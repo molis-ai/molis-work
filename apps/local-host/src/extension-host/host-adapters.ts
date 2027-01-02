@@ -201,6 +201,7 @@ interface HostUiText {
   ownerOfPrefix(prefix: string): string | null;
   message(owner: string, key: string, locale: string): string | null;
   defaultLocale(owner: string): string | null;
+  assistantName?(): string;
   problem?(problem: unknown): void;
 }
 const hostUiText = (): HostUiText | undefined => Reflect.get(globalThis, UI_TEXT_SYMBOL) as HostUiText | undefined;
@@ -223,6 +224,7 @@ export const hostUiTextBridge = {
       locale,
       intl: locale !== null ? provider.intlLocale?.(locale) : undefined,
       noContext: provider.noContext(),
+      assistant: provider.assistantName?.(),
     };
   },
   intlLocale: (tag: string) => hostUiText()?.intlLocale?.(tag),

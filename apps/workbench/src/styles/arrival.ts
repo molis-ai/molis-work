@@ -25,7 +25,8 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini-avatar { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
   .ob-spoken { display: grid; gap: 14px; min-width: 0; }
   .ob-who { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .ob-who svg { box-sizing: border-box; width: 26px; height: 26px; padding: 6px; border-radius: 50%; background: var(--rail); color: var(--ink); }
+  .ob-who > .mw-assistant-face { width: 26px; height: 26px; }
+  .ob-who > svg { box-sizing: border-box; width: 26px; height: 26px; padding: 6px; border-radius: 50%; background: var(--rail); color: var(--ink); }
   .ob-spoken > h1 { font-size: 30px; font-weight: var(--weight-title, 600); letter-spacing: -.028em; line-height: 1.32; text-wrap: pretty; overflow-wrap: anywhere; outline: none; }
   .ob-spoken > .ob-sub { max-width: 40em; color: var(--muted); font-size: 15px; line-height: 1.6; }
   .ob-said { display: grid; justify-items: end; gap: 8px; }

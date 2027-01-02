@@ -5,6 +5,7 @@ import type { LocalPermissionService } from "@molis-ai/molis-work-service-permis
 import { openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
 import { ledgerDatabase } from "../home-stores.js";
+import { assistantIdentityChanged } from "./assistant-identity.js";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
 import { type OpenRelationsLedger, ASSISTANT_STORE_NAME, AssistantStore, databaseFile, ASSISTANT_HOME_TABLES } from "@molis-ai/molis-work-service-assistant";
 
@@ -28,11 +29,12 @@ export interface SharedAssistantStore {
 
 /** The serving Host and its entry points share one Assistant store and its change notifications. */
 export function assistantStoreFor(home: string): SharedAssistantStore {
+  const made = (created: AssistantStore) => { created.preferences.onChanged("identity", () => assistantIdentityChanged(home)); return created; };
   let store: AssistantStore | undefined;
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), registerHomeTables(NOTIFICATION_HOME_TABLES), new HostAssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), registerHomeTables(NOTIFICATION_HOME_TABLES), made(new HostAssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home))));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

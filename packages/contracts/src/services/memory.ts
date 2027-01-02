@@ -228,7 +228,8 @@ export interface MemoryCandidate {
   why: string;
   /** How it came up: suggested in a work, drawn out when a work ended, counted from interface signals, or held back by the gate. */
   from: "work" | "extraction" | "signal" | "gate";
-  work: { work_id: string; title: string } | null;
+  /** Which work, never what it is called: a title may be the person's own first words. */
+  work: { work_id: string } | null;
   /** Why the gate held it for the person instead of writing it (looks like an instruction, only inferred, conflicts…). */
   hold_reason: string | null;
   /** An existing memory it would replace or merge into. */
@@ -248,6 +249,8 @@ export type MemoryChangeKind = "kept" | "auto_kept" | "replaced" | "auto_replace
   | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared" | "filed";
 
 /** One change to the memories, for 最近变动. Undoing an automatic write deletes it; the text of deleted ones is not kept. */
+/** Which recent changes are asked for. `not_mine`: what the person did themselves takes no place among them. */
+export interface MemoryChangesQuery { spaces?: MemorySpaces; work_id?: string; limit?: number; not_mine?: boolean }
 export interface MemoryChange {
   change_id: string;
   kind: MemoryChangeKind;
@@ -279,7 +282,8 @@ export interface MemoryChange {
   trigger_evidence?: MemoryEvidence[];
   /** Why, in words: 依据：你两次这样要求. */
   reason: string | null;
-  work: { work_id: string; title: string } | null;
+  /** Which work, never what it is called: a title may be the person's own first words. */
+  work: { work_id: string } | null;
   at: string;
   undoable: boolean;
   state: "active" | "undone";
@@ -319,6 +323,8 @@ export interface MemoryRecalled {
   source: MemorySource;
   origin: string;
   applies: MemoryApplies;
+  /** It may have changed since: how things are now is looked at first (用前先查). */
+  check_first?: true;
 }
 
 export interface MemoryRecallResponse {
@@ -591,7 +597,7 @@ const itemSchema = { type: "object", properties: {
   last_used: { anyOf: [{ type: "null" }, useSchema] }, looked_at: nullableText, always: { const: true } },
   required: ["memory_id", "version", "spaces", "character_id", "character_title", "kind", "text", "source", "basis", "origin", "evidence", "applies", "state", "state_reason", "expires_at", "approved_by", "plugin_id", "created_at", "updated_at", "last_used", "looked_at"],
   };
-const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text, title: text }, required: ["work_id", "title"] }] };
+const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text }, required: ["work_id"] }] };
 const candidateSchema = { type: "object", properties: {
   candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
   why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, fixed_target_version: { type: "integer", minimum: 1 }, card_id: nullableText,
@@ -614,7 +620,7 @@ const changeSchema = { type: "object", properties: {
 const readersSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, assistant: { type: "boolean" }, plugins: { type: "boolean" }, mcp_clients: { type: "boolean" },
   plugin: { type: "object", additionalProperties: { type: "boolean" } } }, required: ["scope", "project_id", "assistant", "plugins", "mcp_clients", "plugin"] };
 const recalledSchema = { type: "object", properties: { memory_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, kind: formalKindSchema, text, source: sourceSchema,
-  origin: text, applies: appliesSchema }, required: ["memory_id", "version", "spaces", "kind", "text", "source", "origin", "applies"] };
+  origin: text, applies: appliesSchema, check_first: { const: true, description: "It may have changed since. Look at how things are now before relying on it." } }, required: ["memory_id", "version", "spaces", "kind", "text", "source", "origin", "applies"] };
 const memoryText = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const memoryId = { type: "string", minLength: 1, maxLength: 200 } as const;
 
@@ -724,8 +730,9 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { candidate: candidateSchema }, required: ["candidate"] } } } as ActionDefinition<Pick<MemoryCandidateDecision, "candidate_id" | "expected_version">, { candidate: MemoryCandidate }>,
   changes: { capability_id: "memory.changes.list", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "View recent memory changes", description: "Show recent additions, replacements, merges, deactivations and deletions. Automatic changes can be undone.",
-    input_schema: inputSchemaFor<{ spaces?: MemorySpaces; work_id?: string; limit?: number }>()({ type: "object", properties: { spaces: spacesSchema, work_id: { type: "string", maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 200 } } }),
-    output_schema: { type: "object", properties: { changes: { type: "array", items: changeSchema } }, required: ["changes"] } } } as ActionDefinition<{ spaces?: MemorySpaces; work_id?: string; limit?: number }, { changes: MemoryChange[] }>,
+    input_schema: inputSchemaFor<MemoryChangesQuery>()({ type: "object", properties: { spaces: spacesSchema, work_id: { type: "string", maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 200 },
+      not_mine: { type: "boolean", description: "Only changes the person did not make themselves." } } }),
+    output_schema: { type: "object", properties: { changes: { type: "array", items: changeSchema } }, required: ["changes"] } } } as ActionDefinition<MemoryChangesQuery, { changes: MemoryChange[] }>,
   undo: { capability_id: "memory.changes.undo", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Undo a memory change", description: "Remove automatic additions, restore automatic replacements or re-enable entries disabled automatically or by the assistant on request. Do not undo an automatic addition once the person has stated, approved or edited it.",
     input_schema: inputSchemaFor<{ change_id: string }>()({ type: "object", properties: { change_id: memoryId }, required: ["change_id"] }),

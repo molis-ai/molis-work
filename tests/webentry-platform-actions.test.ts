@@ -483,7 +483,7 @@ test("system.sync read-only actions enforce sync:read permission, personal lease
       collections: [{ namespace: `ns-${secretToken}`, usedBytes: 128 }],
     }),
     history: {
-      keys: async () => ({ items: [{ key: "item-1", currentRevision: 2, versions: 2, retainedAt: 1 }], more: false, next: null }),
+      keys: async () => ({ items: [{ key: "item-1", currentRevision: 2, versions: 2, retainedAt: 1, canPreview: false }], more: false, next: null }),
       versions: async () => ({ currentRevision: 2, items: [{ revision: 2, createdAt: 1, action: "write", retained: true, current: true }], more: false, next: null }),
       inspect: async (_ns: string, key: string, revision: number) => ({
         key,
@@ -491,6 +491,9 @@ test("system.sync read-only actions enforce sync:read permission, personal lease
         createdAt: 1,
         currentRevision: 2,
         retained: true,
+        pinned: false,
+        retainedUntil: null,
+        preview: null,
         value: { text: "private personal revision" },
       }),
       restore: async () => ({ accepted: true, revision: 3 }),

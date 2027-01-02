@@ -6,7 +6,7 @@ import { spacesPicker } from "./places.js";
 import { openSide } from "./open.js";
 import type { OpenItem } from "./open-said.js";
 import { mountPast } from "./past.js";
-import { change, changeCards, forget, moveBack, restoreBatch, say, settle, store, takeBack } from "./store.js";
+import { change, changeCards, forget, moveBack, restoreBatch, say, settle, store, takeBack, undoChange } from "./store.js";
 import { act, activeAlwaysCount, ALWAYS_USAGE_NOTICE_AT, awayWords, byItsCard, cardPath, cardsById, e, glyphAct, icon, isOver, NAMING_CARD_ID, onCards, samePlaces, shortDay, tagOf, UNFILED } from "./words.js";
 
 interface PageState {
@@ -150,11 +150,18 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     const ids = [...state.selected];
     state.selected.clear();
     paint();
-    // Each is a change of its own, with its own way back in what changed recently: one that is used there already needs none, and one that
-    // is refused says so and holds up no other.
+    // Each is a change of its own: one that is used there already needs none, and one that is refused says so and holds up no other.
     let done = 0;
-    for (const id of ids) if (samePlaces(store.row(id)?.spaces ?? [], spaces) || await change({ memory_id: id, action: "spaces", spaces })) done++;
-    if (done) window.molisToast?.(say("workbench.memory-page.places-changed", { count: done }));
+    const undo: string[] = [];
+    for (const id of ids) {
+      if (samePlaces(store.row(id)?.spaces ?? [], spaces)) { done++; continue; }
+      const result = await change({ memory_id: id, action: "spaces", spaces });
+      if (!result) continue;
+      done++;
+      if (result.change.undoable) undo.push(result.change.change_id);
+    }
+    // Taken back together, each goes to where it was used before.
+    if (done) window.molisToast?.(say("workbench.memory-page.places-changed", { count: done }), undo.length ? { undo: async () => { for (const id of undo) await undoChange(id); } } : {});
   }
   const show = (id: string) => openSide({ view: "one", id });
   const find = () => { state.query ??= ""; paint(); root.querySelector<HTMLInputElement>("[data-memory-find]")?.focus(); };
@@ -261,13 +268,14 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   surface.addEventListener("molis-work:select-item", event => {
     const { view, directory, intent } = (event as CustomEvent<{ view?: string; intent?: string; directory?: { search?: string } }>).detail ?? {}, first = !shown;
     shown = true;
-    // Coming back to the tab leaves it as it was left, looking through 「以前的对话」 or not: the tab only knows where it was opened.
-    if (intent === "restore" && !first && (view === "past") !== Boolean(leavePast)) return;
+    // Coming back to the tab leaves it as it was left, looking for something or not: the tab only knows where it was opened.
+    if (intent === "restore" && !first && (view === "past" || leavePast || view === state.category)) return;
     // Asked for by name, from the search of everything: 「以前的对话」, with the words that were typed there.
     if (view === "past") { if (!leavePast || directory) lookInPast(directory?.search ?? ""); return; }
     if (view === undefined || view === state.category && state.query === undefined && !leavePast) return;
     leavePast?.(); leavePast = undefined;
-    Object.assign(state, { category: view, query: undefined, adding: undefined, choosing: undefined });
+    // A card half written stays in its own category.
+    Object.assign(state, { category: view, query: undefined, choosing: undefined });
     state.selected.clear();
     paint();
     root.scrollTop = 0;

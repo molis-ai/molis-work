@@ -131,6 +131,7 @@ function zeroReceiptInput(state, identity, attemptId, metadata, holdId, reserved
     upstreamModel: metadata.upstreamModel,
     upstreamRequestId: null,
     pricingVersion: metadata.pricingVersion,
+    terminationReason: state.terminationReason ?? 'UNKNOWN',
     usageSource: 'ZERO',
     attribution: 'PLATFORM_FAULT',
     estimatedInputTokens: metadata.estimatedInputTokens,
@@ -156,7 +157,7 @@ function zeroReceiptInput(state, identity, attemptId, metadata, holdId, reserved
 
 /**
  * Reuse the real terminal outcome persisted with the credential (or the guard hint when the
- * receipt predates that field). Counts-only inference is a last resort and never overrides it.
+ * receipt predates that field). Only an explicit user abort may identify cancellation.
  */
 function statusFromReceipt(receipt, state = null) {
   if (typeof receipt.terminalStatus === 'string' && receipt.terminalStatus) {
@@ -168,11 +169,13 @@ function statusFromReceipt(receipt, state = null) {
       errorCode: typeof state.errorCodeHint === 'string' ? state.errorCodeHint : null,
     };
   }
+  if (receipt.terminationReason === 'USER_ABORT') return { status: 'cancelled', errorCode: null };
+  if (receipt.terminationReason === 'UPSTREAM_ERROR' || receipt.terminationReason === 'PLATFORM_FAULT') {
+    return { status: 'upstream_error', errorCode: receipt.faultReason ?? receipt.terminationReason };
+  }
+  if (receipt.terminationReason === 'NORMAL_COMPLETE') return { status: 'succeeded', errorCode: null };
   if (receipt.attribution === 'PLATFORM_FAULT') {
     return { status: 'upstream_error', errorCode: receipt.faultReason ?? 'GATEWAY_INTERRUPTED' };
-  }
-  if (receipt.abortRiskMicroCny !== '0') {
-    return { status: 'cancelled', errorCode: null };
   }
   return { status: 'succeeded', errorCode: null };
 }
@@ -187,7 +190,7 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
   const identity = stateIdentity(state);
   if (!identity) return { done: true, statePatch: { phase: 'done' } };
   const existing = await readLedgerRow(env?.DB, identity);
-  if (existing) return { done: true, ledger: existing, statePatch: { phase: 'done' } };
+  if (existing) return { done: true, ledger: existing, statePatch: { phase: 'done', terminationReason: existing.termination_reason } };
 
   let attemptId = isValidGatewayId(state.attemptId) ? state.attemptId : null;
   if (!attemptId) attemptId = await deriveAttemptId(identity);
@@ -269,15 +272,20 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
     if (!receipt) receipt = await readBillingReceipt(env.DB, attemptId);
   }
 
-  const finished = ledger => ({ done: true, ledger, statePatch: { ...statePatch, holdId, holdReserved, phase: 'done' } });
+  const finished = ledger => ({
+    done: true,
+    ledger,
+    statePatch: { ...statePatch, holdId, holdReserved, phase: 'done', terminationReason: ledger.termination_reason },
+  });
   if (receipt) {
+    statePatch.terminationReason = receipt.terminationReason;
     try {
       const settlement = await settleReceipt(env, receipt);
       const hint = statusFromReceipt(receipt, state);
       const row = await writeTerminalLedger(env, receipt, settlement, {
         status: hint.status,
         errorCode: hint.errorCode,
-        startedAt: receipt.occurredAt,
+        startedAt: metadata.startedAt,
         endedAt: now,
         ttftMs: receipt.ttftMs,
       });
@@ -290,7 +298,7 @@ export async function recoverActiveState(env, state, { now = Date.now() } = {}) 
         const row = await writeTerminalLedger(env, receipt, null, {
           status: 'settle_failed',
           errorCode: error.code,
-          startedAt: receipt.occurredAt,
+          startedAt: metadata.startedAt,
           endedAt: now,
           ttftMs: receipt.ttftMs,
         });

@@ -12,6 +12,7 @@ import { createPluginModelClient, isOwnedRefusal, isPluginRaised, platformRefusa
 import { checkPrologueLocalStructure, type PrologueExecutionReceipt, PrologueInferenceError, type PrologueInputImage, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { copyHomes } from "./copy-homes.js";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import {
@@ -61,7 +62,8 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
   const gate = { keepRetry: outlivesCall, install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
   return Object.freeze(createPluginModelClient(
     definition.manifest,
-    createPluginModelPort(home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods, register),
+    // The plugins on a copy ask the models of the person whose data it is, who has none set up in the copy.
+    createPluginModelPort(copyHomes.get(home.directory) ?? home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods, register),
     gate,
   ));
 }

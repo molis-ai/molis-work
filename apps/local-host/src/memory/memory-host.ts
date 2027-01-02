@@ -90,6 +90,8 @@ interface MemoryHost {
   close(): void;
 }
 
+/** R8: how long learning waits for the person's next message to reach a round. Making it ready can take minutes (a large file, a service that is slow to connect); what they said before it is learned after that. */
+const NEXT_MESSAGE_MS = 10 * 60_000;
 const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void; assistantSourceWork?: AssistantMemorySourceWork; messageTaken?: AssistantMemorySourcePort["messageTaken"] }>();
 
 export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
@@ -276,7 +278,7 @@ function memoryBackgroundWork(input: {
       await ports.ready();
       assertBusiness();
       const key = `memory-learn:${request.work_id}:${request.run_id}`, payload = { ...request };
-      const task = { key, session_id: request.session_id, payload }, sources = await assistantSources.queuedSources(ports.agentHost.adapter(RUNTIME), task, () => !businessAlive());
+      const task = { key, session_id: request.session_id, payload }, sources = await assistantSources.queuedSources(ports.agentHost.adapter(RUNTIME), task, () => !businessAlive(), NEXT_MESSAGE_MS);
       assertBusiness();
       if (!sources || !service.worthLearning(sources.request.caller, sources.request.said)) { hostLog.debug("memory", "learning_skipped", { key }); return; }
       attachQueue();
@@ -318,15 +320,16 @@ export function logMemoryLearning(outcome: { ran: boolean; learned: readonly unk
   hostLog.debug("memory", "learned", { ran: outcome.ran, learned: outcome.learned.length });
 }
 
-/** Once 无痕 was on in a conversation, what its AI asks to keep says when the person said it, by their own messages there. */
+/** Once 无痕 was on in a conversation, or what was learned there was cleared, what its AI asks to keep says when the person said it, by their own messages there. */
 async function datedCaller(
   ports: MemoryHostPorts,
   service: MemoryService,
   answersTo: (id: string) => readonly (readonly string[])[] | undefined,
   who: MemoryCaller,
-  text: string,
+  { text, said }: { readonly text: string; readonly said?: string },
 ): Promise<MemoryCaller> {
-  if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
+  const keeps = service.keeps(who);
+  if (who.person || !who.session_id || keeps && !service.clearedSince(who, new Date(0).toISOString()) || service.conversation(who.actor_id, who.session_id).incognito) return who;
   const adapter = ports.agentHost.adapter(RUNTIME);
   const heard: { text: string; occurred_at_ms: number }[] = [];
   // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: another AI may repeat there what was said in 无痕.
@@ -336,7 +339,8 @@ async function datedCaller(
     const carried = ports.assistantSources ? await ports.assistantSources.wordsFor(who.actor_id, session_id, runs.at(-1)?.run_id) : [];
     heard.push(...typed, ...carried);
   }
-  const said_at = lastSaid(text, heard);
+  // After a clearing, what it keeps in other words goes by the message it was asked for in; where none is named, by the latest.
+  const said_at = lastSaid(text, heard) ?? (keeps && heard.length ? (said === undefined ? undefined : lastSaid(said, heard)) ?? new Date(Math.max(...heard.map(one => one.occurred_at_ms))).toISOString() : undefined);
   return said_at ? { ...who, said_at } : who;
 }
 
@@ -376,7 +380,7 @@ function memoryActionBindings(input: {
     bindActionHandler(memoryActions.recall, async (params, context) => (await reading(context)).recall(caller(context), params, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: it changes nothing
     bindActionHandler(memoryActions.page, (params, context) => forCall(context).page(caller(context), params)),
     bindActionHandler(memoryActions.list, async (params, context) => (await reading(context)).list(caller(context), params)),
-    bindActionHandler(memoryActions.write, async (params, context) => { const call = forCall(context), who = await datedCaller(ports, service, answersTo, caller(context), params.text); await context.beforeEffect(); return call.write(who, params); }),
+    bindActionHandler(memoryActions.write, async (params, context) => { const call = forCall(context), who = await datedCaller(ports, service, answersTo, caller(context), params); await context.beforeEffect(); return call.write(who, params); }),
     bindActionHandler(memoryActions.change, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), params).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.remove, async (params, context) => { const call = forCall(context); await context.beforeEffect();

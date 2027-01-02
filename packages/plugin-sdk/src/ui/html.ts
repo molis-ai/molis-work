@@ -86,7 +86,7 @@ export function renderAttrs(attrs?: Record<string, AttrValue>): string {
  */
 export const PLUGIN_ICON_NAMES = [
   "presentation", "flask", "status-todo", "status-progress", "status-waiting", "status-needs-you", "status-blocked",
-  "status-done", "status-cancelled", "accepted", "activity", "alert", "archive", "arrow", "back", "bell", "blocked",
+  "status-done", "status-cancelled", "accepted", "activity", "alert", "archive", "arrow", "assistant", "back", "bell", "blocked",
   "board", "book", "bookmark", "brand", "bug", "calendar", "check", "chevron-down", "chevron-left", "chevron-right",
   "chevron-up", "circle-alert", "circle", "claim", "clipboard", "clock", "cloud", "code", "columns", "completed",
   "copy", "database", "dot", "download", "edit", "evidence", "external", "eye", "eye-off", "file", "filter", "flag",

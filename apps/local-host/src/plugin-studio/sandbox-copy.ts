@@ -53,6 +53,15 @@ async function copyFiles(from: string, to: string, paths: Iterable<string>): Pro
 }
 
 const bytesOf = (paths: Iterable<string>) => { let sum = 0; for (const path of paths) sum += statSync(path, { throwIfNoEntry: false })?.size ?? 0; return sum; };
+/**
+ * What a whole copy takes that the person goes on working in: the library twice, for what a version makes of it is as large again at most times,
+ * and every file as if the disk shared none.
+ */
+export function copyTakes(home: string, { plugin_uuid, install_id }: InstalledPlugin, { partition_id }: Pick<CopiedSpace, "partition_id">): number {
+  const scope = partitionPluginScope(home, partition_id, plugin_uuid, install_id), library = scope.assertOwnPath(scope.libraryPath()), files = scope.assertOwnPath(ownerFilesBase(scope.root, plugin_uuid));
+  return 2 * bytesOf([library, `${library}-wal`]) + (present(files) ? bytesOf([...filesUnder(files)].map(path => join(files, path))) : 0);
+}
+
 /** At most so many copies stand at one time: one is kept as it is, one is tried on, and what a version makes of it takes the third. */
 const COPIES = 3;
 
@@ -68,18 +77,18 @@ function layOut(home: string, plugin_uuid: string, { partition_id }: CopiedSpace
  * Copies what the plugin keeps in a space into `into`, an empty folder. The plugin goes on meanwhile, and nothing of its own is written to.
  * What a version makes of its files is not what is tried, so they are left out before the rest is.
  */
-export async function copyPlugin(home: string, plugin: InstalledPlugin, space: CopiedSpace, into: string, signal?: AbortSignal): Promise<PluginCopy> {
+export async function copyPlugin(home: string, plugin: InstalledPlugin, space: CopiedSpace, into: string, signal?: AbortSignal, copies = COPIES): Promise<PluginCopy> {
   const { plugin_uuid, install_id } = plugin, { partition_id } = space;
   const scope = partitionPluginScope(home, partition_id, plugin_uuid, install_id), library = scope.assertOwnPath(scope.libraryPath()), files = scope.assertOwnPath(ownerFilesBase(scope.root, plugin_uuid));
   const copied = layOut(home, plugin_uuid, space, into), root = partitionRoot(into, partition_id);
-  const { bavail, bsize } = statfsSync(into), room = bavail * bsize - COPIES * bytesOf([library, `${library}-wal`]);
+  const { bavail, bsize } = statfsSync(into), room = bavail * bsize - copies * bytesOf([library, `${library}-wal`]);
   if (room < 0) throw new NoRoomForCopy(-room);
   if (present(library)) {
     if (!lstatSync(library).isFile()) throw new ActionError("actions.forbidden", "Plugin library is not a file", { kind: "forbidden", text_key: "common.error.forbidden" });
     await copySqliteInUse(library, copied);
   }
   signal?.throwIfAborted();
-  const own = present(files) ? [...filesUnder(files)] : [], files_left_out = COPIES * bytesOf(own.map(path => join(files, path))) > room;
+  const own = present(files) ? [...filesUnder(files)] : [], files_left_out = copies * bytesOf(own.map(path => join(files, path))) > room;
   // What the plugin took away meanwhile is not in the copy, as it would not be in one made now.
   if (!files_left_out) for (const path of own) await copyFiles(files, ownerFilesBase(root, plugin_uuid), [path]).catch(error => { if (errorCode(error) !== "ENOENT") throw error; });
   copyPersonSettings(home, into, install_id);

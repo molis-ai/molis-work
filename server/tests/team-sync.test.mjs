@@ -78,7 +78,7 @@ test('tenant catalog and guidance use the personal two-field transport with live
       assert.equal(req.method, 'POST');
       const seatAssigned = active && mySeatAssigned;
       return Response.json({data: {...owner, active, seatAssigned, mySeatAssigned,
-        planId: 'test-team', entitlements: seatAssigned ? {syncEnabled: true, storageLimitBytes: '100000'} : null}});
+        planId: 'test-team', entitlements: seatAssigned ? {syncEnabled: true, historyRetentionDays:'180',storageLimitBytes: '100000'} : null}});
     },
   }});
   t.after(cloud.close);

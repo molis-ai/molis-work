@@ -443,10 +443,12 @@ export interface LandedText {
   had?: readonly DiagnosticLike[];
   /** The server was asked for those and did not answer in time. */
   missed?: boolean;
+  /** Those of them the work before this round brought about and left standing: they are still its own. */
+  readonly left?: readonly AgentWriteCheckError[];
 }
 
 /**
- * The files as they are now, each with the errors that were not there before the round changed any of them. All are shown to the server before it is
+ * The files as they are now, each with the errors that were not there before the round, or the work it goes on from, changed any of them. All are shown to the server before it is
  * asked about one, as they were and then as they are: it goes by what it is shown, and a change to one file brings errors to another. It is asked about
  * one at a time, the newest first, so whoever needs it meanwhile waits for one answer and not for all of them. Those whose errors from before are known
  * go first, and those the server was too slow for go last: one file it takes long over keeps nothing of the others from being told.
@@ -471,7 +473,7 @@ export async function checkLandedFiles(files: readonly LandedText[], { closeDocu
       show(file => file.text);
       for (const one of group) {
         const { had, server } = one.file, now = had && await ask(one);
-        if (now) one.found = "cause" in now ? { state: "unchecked", ...now } : newErrors(had!, now, server!.name);
+        if (now) one.found = "cause" in now ? { state: "unchecked", ...now } : newErrors(withoutLeft(had!, one.file.left), now, server!.name);
       }
     }
     return looks.map(({ found }) => found);
@@ -518,13 +520,20 @@ async function format(client: LspClient, uri: string, languageId: string, input:
 const isError = (one: DiagnosticLike) => one.severity === undefined || one.severity === 1;
 const keyOf = (one: DiagnosticLike) => `${one.code ?? ""}\u0000${one.message ?? ""}`;
 
+const toldOf = (one: DiagnosticLike): Omit<AgentWriteCheckError, "line"> => ({ code: String(one.code ?? ""), text: String(one.message ?? "").split("\n")[0]!.slice(0, 300) });
+/** What a file had before, but for as many of each kind as were left in it. */
+function withoutLeft(had: readonly DiagnosticLike[], left: readonly AgentWriteCheckError[] = []): readonly DiagnosticLike[] {
+  const open = left.map(({ code, text }) => JSON.stringify([code, text]));
+  return open.length ? had.filter(one => { const { code, text } = toldOf(one), at = open.indexOf(JSON.stringify([code, text])); if (at >= 0) open.splice(at, 1); return at < 0; }) : had;
+}
+
 /** Errors in the new text that the old one did not have, counted per kind so a moved error is not a new one. */
 function newErrors(before: readonly DiagnosticLike[], after: readonly DiagnosticLike[], source: string): AgentWriteChecks["diagnostics"] {
   const held = new Map<string, number>();
   for (const one of before) held.set(keyOf(one), (held.get(keyOf(one)) ?? 0) + 1);
   const added = after.filter(one => { const left = held.get(keyOf(one)) ?? 0; if (left > 0) { held.set(keyOf(one), left - 1); return false; } return true; });
   if (!added.length) return { state: "clean", source };
-  const errors: AgentWriteCheckError[] = added.slice(0, MAX_ERRORS).map(one => ({ code: String(one.code ?? ""), line: (one.range?.start?.line ?? 0) + 1, text: String(one.message ?? "").split("\n")[0]!.slice(0, 300) }));
+  const errors: AgentWriteCheckError[] = added.slice(0, MAX_ERRORS).map(one => ({ ...toldOf(one), line: (one.range?.start?.line ?? 0) + 1 }));
   return { state: "errors", source, errors, more: added.length - errors.length };
 }
 

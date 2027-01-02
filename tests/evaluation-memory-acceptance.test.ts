@@ -21,16 +21,28 @@ test("116-5: each scene has something said before, and looks at the answer and a
   }
 });
 
-test("116-5: the public questions give the Assistant the person's words alone, the judge the expected answer, and are tuned on by nobody", () => {
-  const questions = of("longmemeval");
-  assert.equal(questions.length, 12);
-  for (const sample of questions) {
-    assert.equal(sample.purpose, "holdout_ood");
-    assert.ok(sample.task!.before!.every(({ turns }) => turns.length > 0) && !sample.task!.setup, `${sample.sample_id}: nothing is known but what is said there`);
-    const [expected] = points(sample, "answer").map(one => one.requirement.split(": ").slice(1).join(": "));
-    assert.ok(expected && !JSON.stringify(sample.task).includes(expected) || /^\W*\w{1,8}\W*$/u.test(expected!), `${sample.sample_id} does not give its answer away`);
+for (const [set_id, licence] of [["longmemeval", /Copyright \(c\) 2024 Di Wu[\s\S]+Permission is hereby granted/u], ["locomo", /Non-commercial use only[\s\S]+creativecommons\.org\/licenses\/by-nc\/4\.0/u]] as const) {
+  test(`116-5: the public questions of ${set_id} give the Assistant the person's words alone, the judge the expected answer, and are tuned on by nobody`, () => {
+    const questions = of(set_id);
+    assert.equal(questions.length, 12);
+    for (const sample of questions) {
+      assert.equal(sample.purpose, "holdout_ood");
+      assert.ok(sample.task!.before!.every(({ turns }) => turns.length > 0) && !sample.task!.setup, `${sample.sample_id}: nothing is known but what is said there`);
+      const [expected] = points(sample, "answer").map(one => one.requirement.split(": ").slice(1).join(": "));
+      assert.ok(expected && (/^\d+$/u.test(expected) || !sample.task!.turns.join().includes(expected)), `${sample.sample_id} does not give its answer away`);
+    }
+    assert.match(readFileSync(new URL("../horizontal/evaluation/THIRD-PARTY.md", import.meta.url), "utf8"), licence);
+  });
+}
+
+test("116-5: who is asking is said with each LoCoMo question, and what another person said of themselves is a wrong answer", () => {
+  for (const sample of of("locomo")) {
+    const who = /^I'm (\w+)\. /u.exec(sample.task!.turns[0]!)?.[1];
+    assert.ok(who && sample.task!.turns[0]!.slice(who.length + 6).includes(who), `${sample.sample_id}: the one asking is the one the question is about`);
   }
-  assert.match(readFileSync(new URL("../horizontal/evaluation/THIRD-PARTY.md", import.meta.url), "utf8"), /Copyright \(c\) 2024 Di Wu[\s\S]+Permission is hereby granted/u);
+  const notTold = of("locomo").filter(sample => points(sample, "answer").some(point => point.forbidden));
+  assert.equal(notTold.length, 3);
+  for (const sample of notTold) assert.match(points(sample, "answer")[0]!.requirement, /never said it\. It was somebody else/u);
 });
 
 interface Shown { sources?: { id: string; text: string }[]; existing?: { id: string; text: string }[]; destinations?: { replacement?: string; slots: Record<string, string> }[] }

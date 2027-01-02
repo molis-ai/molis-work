@@ -106,6 +106,10 @@ function fixture() {
       state.runs++;
       state.runInput=await req.json();
       wake();
+      if(state.waitForCancel) {
+        await new Promise(resolve=>req.signal.addEventListener('abort',resolve,{once:true}));
+        req.signal.throwIfAborted();
+      }
       if(state.gate) await state.gate.promise;
       return ok({text:state.text ?? 'answer',configuredModel:'test-model',
         upstreamRequestId:'up-1',usage:state.usage});
@@ -169,8 +173,30 @@ test('team call persists the body-free voucher before content and settles CAP_TO
   assert.equal(ledger.released,RELEASED);
   assert.equal(f.requests.map(r=>r.action).join(','),'holds,settle');
   assert.equal(f.requests[1].body.requestedUnits,REQUESTED);
+  assert.equal(f.requests[1].body.procurement.terminationReason,'NORMAL_COMPLETE');
+  assert.equal(f.sql.prepare('SELECT termination_reason FROM ai_billing_receipts').get().termination_reason,'NORMAL_COMPLETE');
+  assert.equal(f.sql.prepare('SELECT termination_reason FROM ai_usage_ledger').get().termination_reason,'NORMAL_COMPLETE');
   assert.equal(f.requests[1].body.procurement.attribution,'USER');
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,1);
+});
+
+test('dispatched cancellation before usage releases the full hold and records a user abort',async()=>{
+  const f=fixture();
+  f.state.waitForCancel=true;
+  const pending=f.send();
+  await f.entered;
+  const stop=f.send({requestId:'one'},'cancel');
+  assert.equal((await stop).status,200);
+  assert.equal((await pending).status,409);
+  assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
+  const fact=f.requests[1].body.procurement;
+  assert.equal(fact.terminationReason,'USER_ABORT');
+  assert.equal(fact.attribution,'ZERO_COST');
+  assert.equal(fact.faultReason,null);
+  const row=ledgerRow(f);
+  assert.equal(row.status,'cancelled');
+  assert.equal(row.settled,'0');
+  assert.equal(row.released,RESERVED);
 });
 
 test('cancelling after metering keeps the voucher charge and still writes no content or chunks',async()=>{
@@ -229,6 +255,7 @@ test('restart recovery with no voucher settles PLATFORM_FAULT zero-fee without r
   assert.deepEqual(f.requests.map(r=>r.action),['settle']);
   assert.equal(f.requests[0].body.requestedUnits,'0');
   assert.equal(f.requests[0].body.procurement.attribution,'PLATFORM_FAULT');
+  assert.equal(f.requests[0].body.procurement.terminationReason,'UNKNOWN');
   assert.equal(f.requests[0].body.procurement.usageSource,'ZERO');
   const receipt=f.sql.prepare(`SELECT usage_source,attribution,CAST(requested_units AS TEXT) AS requested,
     CAST(released_units AS TEXT) AS released FROM ai_billing_receipts`).get();
@@ -256,7 +283,7 @@ test('restart recovery with a voucher settles once and can return retained conte
     attemptId,requestId:'one',referenceId:'one',holdId:'hold',env:'unknown',
     ownerKind:'TENANT',ownerId:'t',actorUserId:'alice',spaceKind:'team',taskId:null,promptId:'general.chat',
     provider:'deepseek',model:'molis/deepseek-flash',upstreamModel:'deepseek-flash',upstreamRequestId:'up-1',
-    pricingVersion:'v2026.12',usageSource:'OFFICIAL',attribution:'USER',
+    pricingVersion:'v2026.12',terminationReason:'NORMAL_COMPLETE',usageSource:'OFFICIAL',attribution:'USER',
     estimatedInputTokens:'100',estimatedOutputTokens:'16384',
     inputHitTokens:'0',inputMissTokens:'1000',outputTokens:'100',
     reservedUnits:RESERVED,requestedUnits:REQUESTED,billedUnits:REQUESTED,releasedUnits:RELEASED,
@@ -421,10 +448,14 @@ test('a content commit failure after metering still settles the voucher once wit
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_billing_receipts').get().n,1);
   assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
-  assert.equal(f.requests[1].body.requestedUnits,REQUESTED);
+  assert.equal(f.requests[1].body.requestedUnits,'0');
+  const fact=f.requests[1].body.procurement;
+  assert.deepEqual([fact.terminationReason,fact.attribution,fact.costMicroCny,fact.meteringStatus],
+    ['PLATFORM_FAULT','PLATFORM_FAULT','2800','CONFIRMED']);
+  assert.equal(ledgerRow(f).released,RESERVED);
   const ledger=f.sql.prepare('SELECT status,CAST(settled_credits AS TEXT) AS settled FROM ai_usage_ledger').get();
   assert.equal(ledger.status,'upstream_error');
-  assert.equal(ledger.settled,REQUESTED);
+  assert.equal(ledger.settled,'0');
   assert.equal((await f.send()).status,503);
   assert.equal(f.requests.length,2);
   assert.equal(f.state.runs,1);
@@ -743,7 +774,7 @@ test('alarm recovery deletes content revoked after commit before crash and settl
     attemptId,requestId:'one',referenceId:'one',holdId:'hold',env:'unknown',
     ownerKind:'TENANT',ownerId:'t',actorUserId:'alice',spaceKind:'team',taskId:null,promptId:'general.chat',
     provider:'deepseek',model:'molis/deepseek-flash',upstreamModel:'deepseek-flash',upstreamRequestId:'up-1',
-    pricingVersion:'v2026.12',usageSource:'OFFICIAL',attribution:'USER',
+    pricingVersion:'v2026.12',terminationReason:'NORMAL_COMPLETE',usageSource:'OFFICIAL',attribution:'USER',
     estimatedInputTokens:'100',estimatedOutputTokens:'16384',
     inputHitTokens:'0',inputMissTokens:'1000',outputTokens:'100',
     reservedUnits:RESERVED,requestedUnits:REQUESTED,billedUnits:REQUESTED,releasedUnits:RELEASED,
@@ -908,3 +939,366 @@ for (const change of ['seat', 'project', 'regrant']) {
     assert.deepEqual(f.requests.filter(r=>r.action==='settle').map(r=>r.body.requestedUnits),[REQUESTED,REQUESTED]);
   });
 }
+
+for (const managed of [true,false]) {
+  for (const late of ['success','failure']) {
+    test('cancel hung 200 body independently, managed=' + managed + ', late=' + late, {timeout:3000}, async t => {
+      const f=fixture();
+      const reading=Promise.withResolvers();
+      let upstream, transport, calls=0;
+      function hang(signal) {
+        calls++;
+        transport=signal;
+        return new Response(new ReadableStream({
+          start(controller){ upstream=controller; },
+          pull(){ reading.resolve(); },
+        },{highWaterMark:0}));
+      }
+      if(managed){
+        const original=f.env.ManagedInference.fetch;
+        f.env.ManagedInference.fetch=req=>new URL(req.url).pathname==='/quote' ? original(req) : hang(req.signal);
+      } else {
+        const {internalQuote}=await import('../src/ai-gateway/router.mjs');
+        f.state.reserve=(await internalQuote(f.env,{prompt:'p'})).amount;
+        delete f.env.ManagedInference;
+        f.env.DEEPSEEK_API_KEY='test';
+        f.env.fetchImpl=async (_,init)=>hang(init.signal);
+      }
+      const pending=f.send();
+      await Promise.race([reading.promise,pending.then(r=>assert.fail('invoke ended before body read: '+r.status))]);
+      assert.equal(f.kv.get('op').phase,'running');
+      assert.deepEqual(f.requests.map(r=>r.action),['holds']);
+      const replay=f.send();
+      const stop=f.send({requestId:'one'},'cancel');
+      assert.deepEqual((await Promise.all([stop,pending,replay])).map(r=>r.status),[200,409,409]);
+      assert.equal(transport.aborted,true);
+      assert.equal(f.kv.get('op').phase,'done');
+      assert.equal(f.kv.get('op').terminationReason,'USER_ABORT');
+      assert.equal(ledgerRow(f).status,'cancelled');
+      assert.equal(ledgerRow(f).released,f.requests[0].body.amount);
+      assert.equal(f.requests[1].body.procurement.terminationReason,'USER_ABORT');
+      assert.equal(f.requests[1].body.procurement.usageSource,'ZERO');
+      assert.equal(f.requests[1].body.requestedUnits,'0');
+      if(late==='success'){
+        const value=managed ? {text:'late'} : {choices:[{message:{content:'late'}}]};
+        upstream.enqueue(new TextEncoder().encode(JSON.stringify({...value,usage:f.state.usage})));
+        upstream.close();
+      } else upstream.error(Error('late failure'));
+      await new Promise(resolve=>setImmediate(resolve));
+      f.restart();
+      await f.alarm();
+      assert.equal((await f.send()).status,409);
+      assert.equal(calls,1);
+      assert.equal(f.sql.prepare('SELECT termination_reason FROM ai_billing_receipts').get().termination_reason,'USER_ABORT');
+      assert.equal(f.sql.prepare('SELECT termination_reason FROM ai_usage_ledger').get().termination_reason,'USER_ABORT');
+      assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
+      assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
+      assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_usage_ledger').get().n,1);
+    });
+  }
+}
+
+for (const managed of [false,true]) for (const mode of ['headers','body','control','cancel','cancelLost','reverse','only']) {
+  test('team transport order '+mode+' managed='+managed,{timeout:4000},async t=>{
+    const f=fixture();
+    const client=new AbortController();
+    const seen=Promise.withResolvers();
+    const resume=Promise.withResolvers();
+    const stopping=mode==='reverse'||mode==='only';
+    const lost=mode==='cancelLost';
+    if(lost) f.state.lose='settle';
+    let calls=0, hits=0, transport;
+    const {createServer}=await import('node:http');
+    let peer;
+    const server=createServer((req,res)=>{
+      hits++;
+      peer=res;
+      if(stopping){
+        seen.resolve();
+        return;
+      }
+      res.writeHead(mode==='body'?200:503);
+      res.write('{"text":');
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>{
+      resume.resolve();
+      server.close();
+      server.closeAllConnections();
+    });
+    const native=globalThis.fetch;
+    function issue(signal){
+      calls++;
+      transport=signal;
+      const pending=native('http://127.0.0.1:'+server.address().port,{signal});
+      pending.then(response=>{
+        assert.equal(signal.aborted,false);
+        if(mode==='body'){
+          const method=managed?'json':'text';
+          const read=response[method].bind(response);
+          response[method]=()=>{
+            const body=read();
+            body.catch(error=>{
+              assert.equal(signal.aborted,false);
+              t.diagnostic(method+' rejected '+error.message);
+              client.abort();
+            });
+            peer.destroy();
+            return body;
+          };
+        } else if(mode==='headers'){
+          queueMicrotask(()=>client.abort());
+        } else if(mode==='cancel'||lost){
+          const dispose=response.body.cancel.bind(response.body);
+          response.body.cancel=async ()=>{
+            await dispose();
+            seen.resolve(signal);
+            await resume.promise;
+          };
+        } else peer.end();
+      },error=>{ assert.ok(stopping); assert.equal(error, signal.reason); });
+      return pending;
+    }
+    if(managed){
+      const quote=f.env.ManagedInference.fetch;
+      f.env.ManagedInference.fetch=req=>req.url.endsWith('/quote')?quote(req):issue(req.signal);
+    } else {
+      const {internalQuote}=await import('../src/ai-gateway/router.mjs');
+      f.state.reserve=(await internalQuote(f.env,{prompt:'p'})).amount;
+      delete f.env.ManagedInference;
+      f.env.DEEPSEEK_API_KEY='test';
+      f.env.fetchImpl=(url,init)=>{
+        assert.ok(url.endsWith('/chat/completions'));
+        assert.equal(JSON.parse(init.body).stream,false);
+        return issue(init.signal);
+      };
+    }
+    const pending=f.send(undefined,'invoke',{signal:client.signal});
+    if(stopping){
+      await Promise.race([seen.promise,pending.then(()=>assert.fail('ended before dispatch'))]);
+      assert.equal(transport.aborted,false);
+      client.abort();
+      assert.equal(transport.aborted,true);
+      if(mode==='reverse') peer.destroy();
+    }
+    if(mode==='cancel'||lost){
+      const signal=await Promise.race([seen.promise,pending.then(()=>assert.fail('ended before disposal'))]);
+      assert.equal(signal.aborted,false);
+      assert.equal(f.kv.get('op').phase,'running');
+      assert.equal((await f.send({requestId:'one'},'cancel')).status,200);
+      assert.equal(signal.aborted,true);
+      resume.resolve();
+    }
+    const response=await pending;
+    const expected=stopping?'USER_ABORT':'UPSTREAM_ERROR';
+    const status=stopping?409:503;
+    t.diagnostic(JSON.stringify({status:response.status,reason:f.kv.get('op').terminationReason,calls}));
+    f.restart();
+    await f.alarm();
+    assert.equal((await f.send()).status,status);
+    assert.equal(response.status,status);
+    assert.equal(hits,1);
+    assert.equal(transport.aborted,mode!=='control');
+    assert.equal(calls,1);
+    assert.deepEqual(f.requests.map(r=>r.action),lost?['holds','settle','settle']:['holds','settle']);
+    if(lost) assert.deepEqual(f.requests[2],f.requests[1]);
+    assert.equal(ledgerRow(f).status,stopping?'cancelled':'upstream_error');
+    assert.equal(f.events.length,1);
+    assert.equal(f.requests[1].body.procurement.terminationReason,expected);
+    assert.equal(f.requests[1].body.requestedUnits,'0');
+    assert.equal(ledgerRow(f).released,f.state.reserve);
+    for(const table of ['ai_billing_receipts','ai_usage_ledger']){
+      assert.deepEqual(f.sql.prepare('SELECT termination_reason FROM '+table).all().map(r=>r.termination_reason),[expected]);
+    }
+  });
+}
+
+test('managed failure with confirmed input preserves the charge across lost settlement and restart', async () => {
+  const f=fixture();
+  f.state.text='';
+  f.state.usage={prompt_tokens:100, prompt_cache_hit_tokens:0, completion_tokens:0};
+  f.state.lose='settle';
+  assert.equal((await f.send()).status,503);
+  f.restart();
+  await f.alarm();
+  assert.equal((await f.send()).status,503);
+  assert.equal(f.state.runs,1);
+  assert.deepEqual(f.requests.map(r=>r.action),['holds','settle','settle']);
+  assert.deepEqual(f.requests[1],f.requests[2]);
+  assert.equal(f.events.length,1);
+  const row=ledgerRow(f);
+  assert.deepEqual([row.status,row.attribution,row.usage_source,row.settled,row.released],
+    ['upstream_error','USER','OFFICIAL','230000','4770000']);
+  assert.equal(f.requests[1].body.procurement.terminationReason,'UPSTREAM_ERROR');
+  assert.equal(f.requests[1].body.procurement.meteringStatus,'CONFIRMED');
+  for (const table of ['ai_billing_receipts','ai_usage_ledger']) {
+    const evidence=f.sql.prepare('SELECT metering_status,usage_evidence FROM '+table).get();
+    assert.deepEqual({...evidence},{metering_status:'CONFIRMED',usage_evidence:'VVVV'});
+  }
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
+});
+
+for (const managed of [false,true]) {
+  test('HTTP 503 with a partial input receipt charges only confirmed spend, managed='+managed,async()=>{
+    const f=fixture();
+    const failure=()=>Response.json({usage:{prompt_tokens:100,prompt_cache_hit_tokens:0}},{status:503});
+    if(managed){
+      const quote=f.env.ManagedInference.fetch;
+      f.env.ManagedInference.fetch=req=>req.url.endsWith('/quote')?quote(req):failure();
+    }else{
+      const {internalQuote}=await import('../src/ai-gateway/router.mjs');
+      f.state.reserve=(await internalQuote(f.env,{prompt:'p'})).amount;
+      delete f.env.ManagedInference;
+      f.env.DEEPSEEK_API_KEY='test';
+      f.env.fetchImpl=failure;
+    }
+    f.state.lose='settle';
+    assert.equal((await f.send()).status,503);
+    f.restart();
+    await f.alarm();
+    const replay=await f.send();
+    assert.equal(replay.status,503);
+    assert.deepEqual(await replay.json(),{error:'UPSTREAM_CHARGED'});
+    assert.deepEqual(f.requests.map(r=>r.action),['holds','settle','settle']);
+    assert.deepEqual(f.requests[1],f.requests[2]);
+    const fact=f.requests[1].body.procurement;
+    assert.deepEqual([fact.terminationReason,fact.meteringStatus,fact.usageEvidence,fact.attribution],
+      ['UPSTREAM_ERROR','PARTIAL','VVVM','USER']);
+    assert.equal(ledgerRow(f).settled,'230000');
+    assert.equal(f.events.length,1);
+  });
+}
+
+test('restart between team content failure and settlement retains procurement at platform expense', async()=>{
+  const f=fixture();
+  const batch=f.db.batch.bind(f.db);
+  const store=f.object().store;
+  const put=store.put.bind(store);
+  let failed=false;
+  f.db.batch=async statements=>{
+    if (statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))) {
+      failed=true;
+      throw new Error('content commit failed');
+    }
+    return batch(statements);
+  };
+  store.put=async(key,value)=>{
+    if(failed && value.phase==='settle') throw new Error('interrupted before saving settlement');
+    return put(key,value);
+  };
+  assert.equal((await f.send()).status,503);
+  assert.equal(f.kv.get('op').phase,'running');
+  assert.equal(f.requests.length,1);
+  store.put=put;
+  f.restart();
+  await f.alarm();
+  assert.equal((await f.send()).status,503);
+  assert.equal(f.state.runs,1);
+  assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
+  const fact=f.requests[1].body.procurement;
+  assert.deepEqual([fact.terminationReason,fact.attribution,fact.costMicroCny],
+    ['PLATFORM_FAULT','PLATFORM_FAULT','2800']);
+  assert.deepEqual([ledgerRow(f).settled,ledgerRow(f).released],['0',RESERVED]);
+});
+
+for (const managed of [false,true]) {
+  test('verified output survives lost settlement without another model call, managed='+managed, async t=>{
+    const f=fixture();
+    t.after(()=>f.sql.close());
+    f.state.lose='settle';
+    let runs=0;
+    if (managed) {
+      const original=f.env.ManagedInference.fetch;
+      f.env.ManagedInference.fetch=async req=>{
+        if (new URL(req.url).pathname==='/quote') return original(req);
+        runs++;
+        return ok({text:'你好',configuredModel:'molis/deepseek-flash'});
+      };
+    } else {
+      const {internalQuote}=await import('../src/ai-gateway/router.mjs');
+      f.state.reserve=(await internalQuote(f.env,{prompt:'p'})).amount;
+      delete f.env.ManagedInference;
+      f.env.DEEPSEEK_API_KEY='offline';
+      f.env.fetchImpl=async ()=>{
+        runs++;
+        return ok({choices:[{message:{content:'你好',reasoning_content:'思考'}}]});
+      };
+    }
+    await f.send();
+    f.restart();
+    await f.alarm();
+    assert.equal(runs,1);
+    const settled=f.requests.filter(r=>r.action==='settle');
+    assert.equal(settled.length,2);
+    assert.deepEqual(settled[0],settled[1]);
+    const p=settled[0].body.procurement;
+    assert.deepEqual([p.usageSource,p.usageEvidence,p.outputTokens,p.modelVersion],
+      ['FALLBACK_ESTIMATE','MMMT',managed?'1':'2','DeepSeek-V4.1-Flash-1214']);
+    assert.equal(ledgerRow(f).settled,managed?'9200':'18400');
+  });
+}
+
+for (const managed of [false,true]) {
+  for (const status of [200,503]) {
+    test('failed model response keeps received thinking and tool arguments, status='+status+', managed='+managed, async t=>{
+      const f=fixture();
+      t.after(()=>f.sql.close());
+      let runs=0;
+      const failure=()=>{
+        runs++;
+        const message={reasoning_content:'思考',tool_calls:[{function:{arguments:'{"city":"北京"}'}}]};
+        return Response.json({
+          ...(managed ? {configuredModel:'molis/deepseek-flash',...message} : {choices:[{message}]}),
+          usage:{prompt_tokens:0},
+        },{status});
+      };
+      if(managed) {
+        const original=f.env.ManagedInference.fetch;
+        f.env.ManagedInference.fetch=req=>req.url.endsWith('/quote')?original(req):failure();
+      } else {
+        const {internalQuote}=await import('../src/ai-gateway/router.mjs');
+        f.state.reserve=(await internalQuote(f.env,{prompt:'p'})).amount;
+        delete f.env.ManagedInference;
+        f.env.DEEPSEEK_API_KEY='offline';
+        f.env.fetchImpl=failure;
+      }
+      f.state.lose='settle';
+      assert.equal((await f.send()).status,503);
+      f.restart();
+      await f.alarm();
+      assert.deepEqual(await (await f.send()).json(),{error:'UPSTREAM_CHARGED'});
+      assert.equal(runs,1);
+      assert.deepEqual(f.requests[1],f.requests[2]);
+      const p=f.requests[1].body.procurement;
+      assert.deepEqual([p.terminationReason,p.usageEvidence,p.outputTokens,p.modelVersion],
+        ['UPSTREAM_ERROR','VMMT','6','DeepSeek-V4.1-Flash-1214']);
+      assert.equal(ledgerRow(f).settled,'55200');
+      assert.doesNotMatch(JSON.stringify([f.kv.get('op'),f.requests]),/思考|北京/u);
+    });
+  }
+}
+
+test('team settlement uses the observed result time even when content commit crosses an upgrade', async t => {
+  const f = fixture();
+  const start = Date.now();
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  f.state.gate = Promise.withResolvers();
+  const batch = f.db.batch.bind(f.db);
+  f.db.batch = async statements => {
+    if (statements.some(s => s.query.startsWith('INSERT INTO team_ai_results'))) now = start + 11000;
+    return batch(statements);
+  };
+  const pending = f.send();
+  await f.entered;
+  now = start + 5000;
+  f.state.gate.resolve();
+  assert.equal((await pending).status, 200);
+  assert.equal(now, start + 11000);
+  const [hold, settle] = f.requests;
+  assert.equal(hold.body.occurredAt, start);
+  assert.equal(settle.body.occurredAt, start + 5000);
+  assert.equal(settle.body.procurement.occurredAt, start + 5000);
+  assert.equal(f.sql.prepare('SELECT occurred_at FROM ai_billing_receipts').get().occurred_at, start + 5000);
+  assert.equal(f.state.runs, 1);
+});

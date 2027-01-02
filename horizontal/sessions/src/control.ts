@@ -29,6 +29,7 @@ export type RunOutcome = Extract<SessionControlEvent, { kind: "ended" }>["outcom
 
 const FAILURE_WORDS = {
   tool_missing: "workbench.sessions.error.control-tool-missing",
+  tool_unusable: "workbench.sessions.error.control-tool-unusable",
   folder_missing: "workbench.sessions.error.control-folder-missing",
   needs_login: "workbench.sessions.error.control-needs-login",
   tool_failed: "workbench.sessions.error.control-tool-failed",

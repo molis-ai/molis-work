@@ -152,12 +152,13 @@ export function createMemorySessionClear(ports: {
       const known = () => ports.ledger.task("session-clear", caller.actor_id, operationId) !== null;
       const save = (value: MemorySessionClearPlan) => saveTask(ports.ledger, "session-clear", caller.actor_id, operationId, value, ports.now().toISOString());
       if (!known()) {
+        // First of all: whatever is being learned from what was said here until now ends there, and what it kept before that is found below.
+        ports.conversations.noteCleared(caller.actor_id, binding.session.session_id);
         const selected = await select(caller, operationId);
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
         ports.ledger.transaction(() => { if (!known()) save(selected); });
       }
       const plan = load(caller.actor_id, operationId, binding), backend = ports.backend.withCaller(caller);
-      ports.conversations.noteCleared(caller.actor_id, binding.session.session_id);
       if (plan.complete) return formatResult(plan, accepted(plan));
       if (!backend.purgeSessionTarget) throw memoryErrors.unavailable("Runtime cannot resume session cleanup", { key: "common.error.unavailable" });
       const ordinary = ports.backend.withCaller({ ...caller, memory_session: undefined, session_id: undefined });

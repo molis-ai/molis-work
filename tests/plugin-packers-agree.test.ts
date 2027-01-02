@@ -92,6 +92,34 @@ test("what a project says about packages does not change where the platform's co
   }
 });
 
+test("a page that brings in what no page can load is not packed, and the import that brought it in is named", { timeout: 90_000 }, async t => {
+  const SDK = "@molis-ai/molis-work-plugin-sdk", home = await mkdtemp(join(tmpdir(), "molis-work-page-import-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const page = async (name: string, files: Record<string, string>) => {
+    const root = join(home, name);
+    await mkdir(join(root, "src"), { recursive: true });
+    for (const [file, text] of Object.entries({ "manifest.json": JSON.stringify(packageManifest(name)), "src/index.ts": "export default {};\n", ...files })) await writeFile(join(root, file), text);
+    return root;
+  };
+  const refused = async (files: Record<string, string>) => {
+    const { code, problems } = await bundlePluginEntry(await page(`page-${Object.values(files).join("").length}`, files), "src/client.ts", "browser");
+    assert.equal(code, null);
+    return problems.map(({ code: kind, file, imported }) => [kind, file, imported]);
+  };
+  assert.deepEqual(await refused({ "src/client.ts": `import { ActionError } from "${SDK}";\nexport const mount = () => String(ActionError);\n` }), [["import_outside_page", "src/client.ts", SDK]]);
+  assert.deepEqual(await refused({ "src/client.ts": "import { said } from \"./said.js\";\nexport const mount = () => said;\n", "src/said.ts": `import { ActionError } from "${SDK}";\nexport const said = String(ActionError);\n` }),
+    [["import_outside_page", "src/said.ts", SDK]]);
+  assert.deepEqual(await refused({ "src/client.ts": "import day from \"https://cdn.example/day.js\";\nexport const mount = () => day;\n" }), [["import_outside_page", "src/client.ts", "https://cdn.example/day.js"]]);
+
+  // Types are gone once compiled, and what the SDK offers a page needs nothing but the page.
+  const fine = await bundlePluginEntry(await page("fine", { "src/client.ts": `import type { UiPluginClientHost } from "${SDK}";\nimport { escapeHtml } from "${SDK}/ui";\nexport const mount = (host: UiPluginClientHost) => escapeHtml(String(host));\n` }), "src/client.ts", "browser");
+  assert.deepEqual(fine.problems, []);
+  assert.ok(fine.code);
+
+  const files = { "src/index.ts": "export default {};\n", "src/client.ts": `import { ActionError } from "${SDK}";\nexport const mount = () => String(ActionError);\n` };
+  await assert.rejects(bundlePluginProject(await page("whole", files)), /The page imports what a page cannot load/u);
+});
+
 test("the code of a package does not say where it was packed", { timeout: 90_000 }, async t => {
   const codes = await Promise.all(["a", "much/further/down"].map(async folder => {
     const top = await mkdtemp(join(tmpdir(), "molis-work-place-")), root = join(top, folder);

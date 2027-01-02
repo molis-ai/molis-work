@@ -14238,6 +14238,7 @@
     "workbench.plugin-cli.error.app-command": "この操作には Molis Work アプリが必要です。{command} を実行してください。",
     "workbench.plugin-cli.error.directory-occupied": "{directory} が空ではないため、何も書き込みませんでした。空のフォルダーを選んでください。",
     "workbench.plugin-cli.error.outside-project": "{file} はプラグインフォルダーの外を参照しています。フォルダー内のファイルを指定してください。",
+    "workbench.plugin-cli.error.page-import": "プラグインのページでは {name} の機能を読み込めません。ページ用の機能に置き換えてください。",
     "workbench.plugin-cli.error.package-missing": "{name} が見つかりません。パッケージ名とインストール状況を確認してください。",
     "workbench.plugin-cli.error.platform-import": "{file} は利用可能なパッケージの外を参照しています。読み込み先を確認してください。",
     "workbench.plugin-cli.error.private-package": "プラグインでは内部パッケージ {name} を使えません。公開されている開発用パッケージをお使いください。",

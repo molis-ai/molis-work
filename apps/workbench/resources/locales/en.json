@@ -15700,6 +15700,7 @@
     "workbench.plugin-cli.error.app-command": "This command requires the Molis Work app. Run {command}.",
     "workbench.plugin-cli.error.directory-occupied": "Nothing was written because {directory} isn’t empty. Choose an empty folder.",
     "workbench.plugin-cli.error.outside-project": "{file} points outside the plugin folder. Use a file inside it.",
+    "workbench.plugin-cli.error.page-import": "The plugin’s page can’t load what {name} provides. Use features made for pages instead.",
     "workbench.plugin-cli.error.package-missing": "Couldn’t find {name}. Check the package name and that it’s installed.",
     "workbench.plugin-cli.error.platform-import": "{file} points outside the permitted packages. Check the import path.",
     "workbench.plugin-cli.error.private-package": "Plugins can’t use the private package {name}. Use a public development package instead.",

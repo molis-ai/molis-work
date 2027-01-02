@@ -14313,6 +14313,7 @@
     "workbench.plugin-cli.error.app-command": "这个操作需要 Molis Work 应用。请使用 {command} 运行。",
     "workbench.plugin-cli.error.directory-occupied": "{directory} 里已有文件，这次没有写入。请选择空目录。",
     "workbench.plugin-cli.error.outside-project": "{file} 指向插件目录之外。请改用目录内的文件。",
+    "workbench.plugin-cli.error.page-import": "插件页面无法加载 {name} 中的内容。请改用适用于页面的功能。",
     "workbench.plugin-cli.error.package-missing": "找不到 {name}。请检查包名和安装情况。",
     "workbench.plugin-cli.error.platform-import": "{file} 指向允许使用的包之外。请检查引用路径。",
     "workbench.plugin-cli.error.private-package": "插件无法使用内部包 {name}。请改用公开的开发包。",

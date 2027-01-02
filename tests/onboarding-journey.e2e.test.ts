@@ -479,6 +479,31 @@ async function installScene({ web }: JourneyPage, scene: { uuid: string; name: s
 }
 const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
 
+test("PWA-96 crossing out an introduction leaves nothing in Memory when the split arrives later", { timeout: 90_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, write } = page;
+  await go("/onboarding");
+  await waitFor(`${on("opening")} && document.querySelector('.opening')?.classList.contains('is-done')`);
+  for (const step of [on("language"), on("appearance"), ...["name", "form", "voice", "you", "about"].map(act => `document.querySelector('.meet')?.dataset.act === '${act}'`)]) {
+    await press("Enter"); await waitFor(step);
+  }
+  // Only the delayed model answer is staged. Leave the normal memory writes and readback in place.
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign((url, options) => url === "/api/assistant/introduction" && options?.body?.text
+      ? new Promise(resolve => { window.splitIntro = () => resolve({ items: ["我办放映会。", "周六有一场。"].map(text => ({ text, said: text })) }); })
+      : request(url, options), request);
+  })()`);
+  await write("#meet-about", "我办放映会。周六有一场。"); await press("Enter");
+  await waitFor("window.splitIntro && document.querySelector('.meet-noted button')");
+  await click(".meet-noted button");
+  await evaluate("window.splitIntro()");
+  await click(".meet [data-meet=skip]");
+  await waitFor(`${on("ask")} && !document.querySelector('.meet')`);
+  assert.deepEqual((await (await fetch(page.origin + "/api/memory/board")).json() as { rows: unknown[] }).rows, []);
+});
+
 test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;

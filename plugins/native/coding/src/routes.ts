@@ -1,7 +1,6 @@
 import { type ActionHandlerBinding, type ActionLocale, ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse, isCodedFailure, cardInputValues, dismissActionCard, isTimeZone, runActionCard, mergePromptCommands, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginRouteBinding, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codingMemoryLearning } from "./start-round.js";
 import { codingCharacters, type CodingCharacters } from "./characters.js";
 import { codingGoalTitles, type CodingGoalTitles } from "./goal-titles.js";
 import { startCodingActivation, type CodingActivation, selected } from "./route-activation.js";
@@ -86,7 +85,6 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   codingDrafts(activation);
   codingOnboarding(activation);
   actions.push(codingRoundGoal(activation));
-  codingMemoryLearning(activation);
   startCodingObservation(activation);
   return { routes, actions, startQueued: activation.waits.startByItself };
 }

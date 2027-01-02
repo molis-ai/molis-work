@@ -39,7 +39,7 @@ const weeklyManifest = {
   permissions: ["storage:private", "actions:invoke", "actions:delegate", "model:invoke", "notifications:write"].map(permission => ({ permission, reason: "the weekly report" })),
   requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }, { capability_id: "todo.items.list", optional: true, reason: "what is left" }, { capability_id: "nobody.offers", optional: true, reason: "nothing" }],
   notifications: { channels: [{ channel_id: "ready", name: "Ready", description: "The report is ready", recommended: "gentle" }] },
-  prompts: [{ prompt_id: "weekly", kind: "instruction", class: "editable", reply_language: "follow", title: { literal: "Weekly" }, purpose: { literal: "Writes the week up" } }],
+  prompts: [{ prompt_id: "weekly", kind: "instruction", class: "editable", reply_language: "follow", person_words: false, title: { literal: "Weekly" }, purpose: { literal: "Writes the week up" } }],
   actions: [
     declaredAction("weekly.read", { permissions: ["actions:invoke"], scheduling: "concurrent" }), declaredAction("weekly.look", { permissions: ["actions:delegate"], scheduling: "concurrent" }), declaredAction("weekly.write", { permissions: ["model:invoke"], scheduling: "concurrent" }),
     declaredAction("weekly.send", { effect: "external_send", scheduling: "concurrent" }), declaredAction("weekly.remind", { permissions: ["notifications:write"], scheduling: "concurrent" }),

@@ -45,11 +45,11 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   const all = "[data-open-all-permissions]";
   const press = async (control: string, failed = false) => {
     const selector = `${NOTICE} ${control}`, before = await writes();
-    // Wait for a full steady window on the same notice without pressing. A gap between observations starts it again.
+    // Wait for a full steady window on the same notice without pressing, with nothing over any of it, such as the toast of what was just undone. A gap between observations starts it again.
     await browser.evaluate("window.permissionReady = undefined");
     await browser.waitFor(`(() => {
       const button = document.querySelector('${selector}:enabled'), now = performance.now();
-      if (!button?.checkVisibility()) { window.permissionReady = undefined; return false; }
+      if (!button?.checkVisibility() || !button.closest('${NOTICE}').hasAttribute('data-cover-settled')) { window.permissionReady = undefined; return false; }
       const box = button.closest('${NOTICE}').getBoundingClientRect(), at = window.permissionReady;
       const rect = [box.x, box.y, box.width, box.height].join();
       if (!at || at.button !== button || at.rect !== rect || now - at.last >= ${STEADY_MS}) {
@@ -72,16 +72,16 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await browser.waitFor(`document.querySelector('[data-restore-plugin="${GIT}"]')`, 30_000);
   await browser.click(`[data-restore-plugin="${GIT}"]`);
   await browser.waitFor(`document.querySelector('${ROW}')?.closest('details').querySelector('[data-open-permission="vcs:run"]')?.checkVisibility()`, 60_000);
-  assert.deepEqual((await git()).closed_permissions?.map(row => row.permission).sort(), ["connections:use", "vcs:run"]);
-  assert.match(await browser.evaluate<string>(`document.querySelector('${ROW}').innerText`), /2 项权限已关闭/u);
+  assert.deepEqual((await git()).closed_permissions?.map(row => row.permission).sort(), ["connections:use", "sources:pull_connector", "vcs:run"]);
+  assert.match(await browser.evaluate<string>(`document.querySelector('${ROW}').innerText`), /3 项权限已关闭/u);
 
-  // Its page cannot be used: the shell says why over it, and one press there turns both on and brings the page back in its place.
+  // Its page cannot be used: the shell says why over it, and one press there turns them all on and brings the page back in its place.
   await go("/?openPlugin=" + GIT);
   await seen();
   await observe();
   await browser.evaluate(`document.querySelector('${NOTICE} ${all}').click()`);
   assert.equal(await writes(), 0);
-  assert.equal((await git()).closed_permissions?.length, 2, "a scripted click with no press does not count");
+  assert.equal((await git()).closed_permissions?.length, 3, "a scripted click with no press does not count");
   // Words on the page that cannot be kept (the save is made to fail): the page stays, says so beside 「重新加载」, and 「撤销」 is still there.
   await browser.evaluate("(() => { const page = globalThis.molisWorkAccountTransition; globalThis.keptSave = page.saveBeforeMove; page.saveBeforeMove = () => Promise.reject(new Error('not saved')); })()");
   await press(all);
@@ -100,11 +100,11 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await browser.waitFor(`document.querySelector('${NOTICE} [role="alert"]')?.checkVisibility()`);
   assert.equal(await writes(), beforeUndo + 1, "undo closed them, the real press while the notice appeared did not open them");
   assert.equal(await browser.evaluate("document.querySelector('[data-ui-client-retry]') !== null"), false, "the page is drawn again, so the offer to do it is gone");
-  assert.equal((await git()).closed_permissions?.length, 2);
+  assert.equal((await git()).closed_permissions?.length, 3);
   // A failed change leaves the notice in place until the person explicitly tries again.
   await browser.evaluate("window.refusePermissionWrite = true");
   await press(all, true);
-  assert.equal((await git()).closed_permissions?.length, 2);
+  assert.equal((await git()).closed_permissions?.length, 3);
   await browser.evaluate("window.refusePermissionWrite = false");
   await press(all);
   await works();
@@ -117,7 +117,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await browser.click(`summary:has(${ROW})`);
   await browser.click(`details:has(${ROW}) [data-open-permission="vcs:run"]`);
   await browser.waitFor(`document.querySelector('${ROW}')?.closest('details').open && !document.querySelector('details:has(${ROW}) [data-open-permission="vcs:run"]')`, 60_000);
-  assert.deepEqual((await git()).closed_permissions?.map(row => row.permission), ["connections:use"], "only the one that was pressed");
+  assert.deepEqual((await git()).closed_permissions?.map(row => row.permission), ["connections:use", "sources:pull_connector"], "only the one that was pressed");
   await go("/?openPlugin=" + GIT);
   await works();
 

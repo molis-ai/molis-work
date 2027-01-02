@@ -218,6 +218,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         prompt_id: "lingguang.conversation",
         data: JSON.stringify({ message: input.body }),
         materials,
+        person_words: [input.body],
       } satisfies PromptCall;
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "waiting", progress: 0 });

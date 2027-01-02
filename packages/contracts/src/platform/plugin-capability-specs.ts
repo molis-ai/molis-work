@@ -319,6 +319,13 @@ export interface PluginDueWatch {
   readonly under_way?: true;
 }
 /**
+ * What an entry waits for that is in an outside service (S-97): one thing its plugin declares (`PluginMessageDeclaration` with `target`), by its name there and with the
+ * account the person bound to this plugin's own slot. The platform asks the service about it every two minutes, once for all who wait for the same.
+ */
+export interface PluginDueServiceWatch extends Pick<PluginDueWatch, "quiet_ms" | "most_ms"> {
+  readonly thing: { readonly slot_id: string; readonly kind: string; readonly name: string };
+}
+/**
  * Who changed the object since the last wake. `works`: this plugin's own pieces of work, by the name their calls carried
  * (`PluginExecutionControl.work`). `led`: those of its own that set off whoever did, such as another plugin that waits for what this one changes:
  * starting again for that may go round for ever. `others`: whether anyone did with none of this plugin's work behind it. `gone`: the last thing
@@ -340,9 +347,10 @@ export interface PluginDueClient {
    * Keeps one entry that falls due once an object changed: `quiet_ms` after its last change, and `most_ms` after the first at the latest while it
    * goes on changing. It stays and waits for the next change after each wake; the same watch again changes nothing. What counts is a change made in
    * this partition on this computer by an action whose result names that object; one that another device synced here does not. An object of
-   * another plugin needs `actions:delegate`.
+   * another plugin needs `actions:delegate`. A thing of an outside service (`thing`) is heard of wherever it changed, and needs `connections:use` and
+   * `sources:pull_connector` as well; who changed it there is not known, so `others` says so always.
    */
-  watch(entryKey: string, watch: PluginDueWatch): void;
+  watch(entryKey: string, watch: PluginDueWatch | PluginDueServiceWatch): void;
   cancel(entryKey: string): boolean;
   /** The entries with a time: one that watches is here once its object changed. */
   list(page?: PageRequest): Page<PluginDueEntry>;

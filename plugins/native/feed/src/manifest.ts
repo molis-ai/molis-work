@@ -27,7 +27,7 @@ export { FEED_PLUGIN_ID } from "./constants.js";
 /** Everything Feed tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const feedPrompts: readonly PromptDeclaration[] = [
   {
-    prompt_id: "feed.information-plan", kind: "instruction", class: "editable", reply_language: "follow",
+    prompt_id: "feed.information-plan", kind: "instruction", class: "editable", reply_language: "follow", person_words: true,
     title: { key: "feed.agent-prompt.feed-information-plan.title" },
     purpose: { key: "feed.agent-prompt.feed-information-plan.purpose" },
     used_by: [{ key: "feed.agent-prompt.feed-information-plan.used-by-1" }],

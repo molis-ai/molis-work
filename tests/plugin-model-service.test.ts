@@ -71,7 +71,7 @@ function probe(options: ProbeOptions = {}) {
   const { name = "modelprobe", version = "1.0.0", declares = true, execution, atStart } = options;
   const pluginId = options.pluginId ?? idOf(name);
   const summarize = instructionPrompt("summarize", "把下面的材料压成一句话。");
-  const tone = instructionPrompt("tone", "回答要平实、简短。");
+  const tone = instructionPrompt("tone", "回答要平实、简短。", { person_words: true });
   const instructions = options.instructions?.(pluginId) ?? [summarize, tone];
   const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
     input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
@@ -258,6 +258,9 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
         ["a repeated instruction in system", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: [plugin.tone.prompt_id, plugin.tone.prompt_id] }), "instruction_refused"],
         ["an empty system list", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: [] }), "instruction_refused"],
         ["a system the plugin never registered", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { system: unregistered.prompt_id }), "instruction_refused"],
+        ["what the person wrote left out, where the prompt declares that its calls send some", ({ model: client }) => client.complete(promptCall(plugin.tone, "材料")), "request_invalid"],
+        ["what the person wrote given as one text", ({ model: client }) => client.complete({ ...promptCall(plugin.tone, "材料"), person_words: "写短一点" as never }), "request_invalid"],
+        ["what the person wrote, where the prompt declares that there is none", ({ model: client }) => client.complete({ ...promptCall(plugin.summarize, "材料"), person_words: ["写短一点"] }), "request_invalid"],
         ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "request_invalid"],
         ["no output tokens", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { max_output_tokens: 0 }), "request_invalid"],
         ["an output nobody defined", ({ model: client }) => client.complete(promptCall(plugin.summarize, "材料"), { output: "xml" as never }), "request_invalid"],

@@ -33,7 +33,10 @@ import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { notePartitionInstalls, pluginInstallRecords, pluginOffHere } from "./plugin-install-records.js";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
+import { SERVICE_WATCH } from "./service-kinds.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
 import { sweepDeletedOriginals } from "./plugin-sync-database.js";
@@ -269,8 +272,8 @@ async function deliverDue(state: PartitionHostState, entry: DueEntryRecord): Pro
   const outcome = await platform.deliverDue(entry.plugin_id, {
     entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late, delivered_at: new Date(nowMs).toISOString(),
     ...(entry.change ? { change: { works: entry.change.works, led: entry.change.led, others: entry.change.others, ...(entry.change.gone ? { gone: true } : {}) } } : {}),
-    // What happens to another plugin's object is told only while the permission it is watched under stands.
-  }, { ...(entry.change && entry.change.of !== entry.plugin_id ? { needs: ACTIONS_DELEGATE_PERMISSION } : {}), behind: entry.change?.behind ?? [] });
+    // What happens to another plugin's object is told only while what it is watched under stands: of a thing in an outside service that is the use of the account as well (S-97).
+  }, { ...(entry.change && entry.change.of !== entry.plugin_id ? { needs: [ACTIONS_DELEGATE_PERMISSION, ...(entry.change.of_id?.startsWith(SERVICE_WATCH) ? [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION] : [])] } : {}), behind: entry.change?.behind ?? [] });
   if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) return false;
   // An overview reminder the plugin does not speak for shows its overview row; `null` says it no longer stands.
   const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? await overviewReminder(state, entry, manifest) : null;

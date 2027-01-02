@@ -57,7 +57,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   requireCognia(materials.every(m => m.role !== "attachment"), "Attachments have no extracted text", { key: "cognia.error.text-materials-required" });
   const sources: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));
   // A null task leaves the default synthesis to the person's effective answer prompt.
-  const prompt = { prompt_id: "cognia.answer", data: JSON.stringify({ mode, task: question || null }), materials: sources };
+  const prompt = { prompt_id: "cognia.answer", data: JSON.stringify({ mode, task: question || null }), materials: sources, person_words: question ? [question] : [] };
   const reply = await ports.complete(prompt, { output: ANSWER_OUTPUT, signal: ports.signal });
   requireCognia(!ports.signal?.aborted, "Draft generation cancelled", { key: "cognia.error.draft-cancelled" }, cogniaErrors.cancelled);
   // The review draft keeps the same answer and flags the caller receives.
@@ -100,7 +100,7 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const candidates = Array.from(ordered, index => materials[index]!);
   requireCognia(candidates.length, "No text materials in the catalog", { key: "cognia.error.no-relevant-materials" });
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
-  const reply = await complete({ prompt_id: "cognia.pick", data: JSON.stringify({ question }), materials: catalog }, { output: PICK_OUTPUT, signal });
+  const reply = await complete({ prompt_id: "cognia.pick", data: JSON.stringify({ question }), materials: catalog, person_words: [question] }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "Source selection cancelled", { key: "cognia.error.draft-cancelled" }, cogniaErrors.cancelled);
   reply.validateResult?.();
   const invalidSelection = (truncated = false) => cogniaErrors.model_invalid(

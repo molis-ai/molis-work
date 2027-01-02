@@ -63,7 +63,7 @@ async function run(page: CogniaPage, ask: Ask): Promise<void> {
   drawRunning(ask);
   renderDrafts(page);
   try {
-    const { draft } = await page.api<{ draft: Draft }>("/ai", ask.input, AbortSignal.any([control.signal, page.host.scope.signal]), ask.key);
+    const { draft } = await page.api<{ draft: Draft }>("/ai", ask.input, AbortSignal.any([control.signal, page.host.scope.signal]), ask.key, true);
     if (ask.control !== control || !page.asks.includes(ask)) { await reload(page); return; }
     const held = ask.row.contains(document.activeElement);
     ask.control = null;

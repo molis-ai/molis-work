@@ -28,7 +28,7 @@ export const pptMethods: readonly PluginMethodDefinition[] = [{
 /** The outline generator's prompt is independent of the Assistant's deck-making method. */
 export const pptPrompts: readonly PromptDeclaration[] = [
   // A slide outline drafted from text the person pasted. The text is the data.
-  { prompt_id: "ppt.draft-outline", kind: "instruction", class: "editable", reply_language: "follow",
+  { prompt_id: "ppt.draft-outline", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "ppt.agent-prompt.ppt-draft-outline.title" }, purpose: { key: "ppt.agent-prompt.ppt-draft-outline.purpose" },
     used_by: [{ key: "ppt.agent-prompt.ppt-draft-outline.used-by-1" }] },
 ];

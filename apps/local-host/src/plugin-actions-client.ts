@@ -42,7 +42,7 @@ export function commandFromPluginPage(caller: Pick<ActionCallContext, "validate_
 }
 
 /** Controls issued to the plugin by this Host expire with their original request. */
-const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; readonly context_reader?: PluginContextReader; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillSelection[]; original_action?: ActionReference }>();
+const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; readonly context_reader?: PluginContextReader; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillSelection[]; original_action?: ActionReference; sent_by_page?: ActionCallContext["sent_by_page"] }>();
 /** Whether `value` is a Host-issued routed request control (`projectRouteControl`), used to preserve identity across the ExtensionHost IPC bridge. */
 export const isRoutedControl = (value: unknown): value is PluginExecutionControl =>
   typeof value === "object" && value !== null && routedControls.has(value as PluginExecutionControl);
@@ -73,6 +73,17 @@ export function offerRoutedOriginalInput(control: PluginExecutionControl, input:
   const routed = routedControls.get(control);
   if (routed && !routed.ended) routed.original_input = Object.freeze({ ...input });
 }
+
+/**
+ * What the person's page sent in this request, as the Host read it: the plugin's own actions it calls can be asked whether some words were in it.
+ * `pressed`: the shell saw the person press or type in that page for it. Without that it may be the page's own doing, and nobody's words.
+ */
+export function offerRoutedBody(control: PluginExecutionControl, body: unknown, pressed: boolean): void {
+  const routed = routedControls.get(control);
+  if (routed && !routed.ended && pressed) routed.sent_by_page = words => hasValue(body, words.trim());
+}
+const hasValue = (body: unknown, words: string): boolean => typeof body === "string" ? words !== "" && body.trim() === words
+  : typeof body === "object" && body !== null && Object.values(body).some(one => hasValue(one, words));
 
 /**
  * The protected HTTP entry alone offers the page's named Skills (§2.3), already narrowed to the routed installation's own; like the
@@ -132,7 +143,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
  */
 function callScope(instanceProject: string | undefined, instanceClient: ActionClient, control: PluginExecutionControl | undefined)
   : { project_id: string | null; client: ActionClient; caller?: ActionCallContext; context_reader?: PluginContextReader; original_file?: HostOfferedOriginalFile; originalInput?(action: ActionReference): HostOfferedOriginalInput | undefined;
-    namedSkills?(action: ActionReference): readonly SkillSelection[] | undefined } {
+    namedSkills?(action: ActionReference): readonly SkillSelection[] | undefined; sent_by_page?: ActionCallContext["sent_by_page"] } {
   const routed = control ? routedControls.get(control) : undefined;
   if (!routed) return { project_id: instanceProject ?? null, client: instanceClient };
   if (routed.ended) throw ended();
@@ -149,7 +160,7 @@ function callScope(instanceProject: string | undefined, instanceClient: ActionCl
       if (!routed.original_input || !bound(action)) return undefined;
       return Object.freeze({ ...routed.original_input, action: routed.original_action! });
     },
-    namedSkills: action => routed.named_skills && bound(action) ? routed.named_skills : undefined };
+    namedSkills: action => routed.named_skills && bound(action) ? routed.named_skills : undefined, ...(routed.sent_by_page ? { sent_by_page: routed.sent_by_page } : {}) };
 }
 
 /**
@@ -194,7 +205,7 @@ function buildOwnActionCaller(
   };
   return {
     actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
-    ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory, context_reader: outer.caller.context_reader } : {}),
+    ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory, context_reader: outer.caller.context_reader, sent_by_page: outer.caller.sent_by_page } : {}),
     // How the outer call came stays with it (C-05): a delegated or judgment call that passes through the plugin's own action is still
     // delegated or a judgment call, never the person acting directly (`isDirectHuman`).
     ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
@@ -206,7 +217,6 @@ function buildOwnActionCaller(
     // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
     audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
     allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: context.provider_id })), ...required],
-    assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
     validate_authority: assertAuthority, assert_authority_current: assertAuthority,
   };
 }
@@ -230,7 +240,6 @@ function buildDependencyActionCaller(
     host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
     ...(pin ? { allowed_actions: [pin] } : {}),
     ...enclosing, ...workBehind(outer?.caller), ...forModelOf(outer?.caller), ...artifactReadCallers(outer?.caller, options.pluginCaller),
-    assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
     validate_authority: assertAuthority, assert_authority_current: assertAuthority,
   };
 }
@@ -239,7 +248,7 @@ function buildDependencyActionCaller(
 // Skills only the exact own action they were bound to.
 function buildOfferedActionEnvelope(
   context: PluginStartContext,
-  scope: Pick<ReturnType<typeof callScope>, "original_file" | "originalInput" | "namedSkills">,
+  scope: Pick<ReturnType<typeof callScope>, "original_file" | "originalInput" | "namedSkills" | "sent_by_page">,
   action?: ActionReference,
 ) {
   const input = action && scope.originalInput?.(action);
@@ -247,7 +256,7 @@ function buildOfferedActionEnvelope(
   const named: ActionNamedSkills | undefined = action?.provider_id !== undefined && refs ? Object.freeze({ install_id: context.install_id,
     action: Object.freeze({ capability_id: action.capability_id, provider_id: action.provider_id }), from: "page" as const, refs }) : undefined;
   return { ...(scope.original_file?.install_id === context.install_id ? { original_file: scope.original_file } : {}),
-    original_input: input?.install_id === context.install_id ? input : undefined, named_skills: named };
+    original_input: input?.install_id === context.install_id ? input : undefined, named_skills: named, ...(scope.sent_by_page ? { sent_by_page: scope.sent_by_page } : {}) };
 }
 
 function buildRoutedActionsClient(
@@ -478,6 +487,8 @@ export function pageContextReader(request: IncomingMessage, url: URL, options: P
 
 export type PageActionRequest = {
   origin_page?: string;
+  /** The shell saw the person press or type in the page for this. It tells only whose words the input holds; it approves nothing. */
+  pressed?: boolean;
   reference: ActionReference;
   input: unknown;
   mode?: "availability";
@@ -553,6 +564,7 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     } },
       request.project_id, options.client, request.beforeBackgroundEffect, routedPerson, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page },
       { skipCurrentInBeforeEffect: true, ...(context_reader ? { context_reader } : {}) });
+    offerRoutedBody(route.control, request.input, request.pressed === true);
     try {
       const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
         operation: view.operation, action: view.action }, request.input, route.control);

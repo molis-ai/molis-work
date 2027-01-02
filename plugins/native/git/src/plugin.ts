@@ -17,7 +17,7 @@ import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } f
 import { GIT_NOTES_JOB, GIT_PUSHES_JOB, gitManifest, gitUiContribution } from "./manifest.js";
 import { gitActionHandlers } from "./actions.js";
 import { FIX_ENTRY } from "./pull-fixes.js";
-import { listening } from "./pull-notes.js";
+import { hearAgain, listening } from "./pull-notes.js";
 import { gitPushNotices } from "./push-notices.js";
 import { gitPlatform } from "./vcs.js";
 
@@ -119,6 +119,7 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
         // Taken inside an action of Git's own, so that it is recorded and may reach the platform's services.
         onDue: async ({ entry_key }, delivery) => {
           const control: PluginExecutionControl = { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect };
+          hearAgain(context.services!.database!, context.services!.due);
           if (entry_key === FIX_ENTRY || (await actions?.invoke(gitActions.notesCheck, {}, control))?.wake) await actions!.invoke(gitActions.notesWake, { started: false }, control);
           return {};
         },

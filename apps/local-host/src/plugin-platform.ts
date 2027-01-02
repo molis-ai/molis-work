@@ -184,9 +184,6 @@ export interface PluginPlatform {
   readonly installRecords: PluginRuntimeRepository;
   /** Whether this platform instance holds in-memory lifecycle state for `pluginId` (including hand-started test fixtures outside Supervisor). */
   hasInstanceRecord(pluginId: string): boolean;
-  invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
-    reference: import("@molis-ai/molis-work-contracts/platform/actions").ExactActionReference, input: Input,
-    control: import("@molis-ai/molis-work-contracts/platform/plugin").PluginExecutionControl): Promise<Output>;
   /**
    * Hands one due entry to the running plugin's `onDue` (batch 108), outside every action: what it does there is its own background work.
    * Answers its outcome, or undefined when it gives no handler or no longer holds the permission this entry `needs`; refused when the plugin is not
@@ -296,7 +293,7 @@ function attachPlatformIntegrations(ctx: {
 }
 
 /** What the Host knows of a due entry and does not tell the plugin. */
-interface DueAbout { readonly needs?: string; readonly behind?: readonly PieceOfWork[] }
+interface DueAbout { readonly needs?: readonly string[]; readonly behind?: readonly PieceOfWork[] }
 
 async function deliverPlatformDue(
   supervisor: PluginSupervisor,
@@ -305,7 +302,7 @@ async function deliverPlatformDue(
   isClosed: () => boolean,
   pluginId: string,
   delivery: PluginDueDelivery,
-  { needs, behind = [] }: DueAbout = {},
+  { needs = [], behind = [] }: DueAbout = {},
 ): Promise<PluginDueOutcome | undefined> {
   const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);
   const installId = state?.install_id;
@@ -313,7 +310,7 @@ async function deliverPlatformDue(
   if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
   if (!contribution.onDue) return undefined;
   const source = supervisor.activeInstance(pluginId)?.source?.();
-  if (needs && !(source && pluginHoldsNow(source.activation, needs))) return undefined;
+  if (!needs.every(permission => source && pluginHoldsNow(source.activation, permission))) return undefined;
   const manifest = source?.manifest ?? supervisor.manifest(pluginId);
   const refusals = manifest ? pluginRefusalDoor(pluginTextOwner(manifest).prefix, source?.activation ?? contribution) : undefined;
   const handler = contribution.onDue, controller = new AbortController();
@@ -429,7 +426,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   return {
     runtime, installRecords: records,
     hasInstanceRecord: pluginId => instanceRecords?.hasLocal(pluginId) ?? false,
-    invokeOwnedAction: (expected, reference, input, control) => executor.invokeOwnedAction(expected, reference, input, control),
     supervisor, events, hostEvents, wiring,
     stopProjectJobs: async projectId => {
       abortDue();

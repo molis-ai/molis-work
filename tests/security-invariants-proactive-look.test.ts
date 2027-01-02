@@ -11,6 +11,8 @@ import type { LookEvent, SendIntent } from "../horizontal/assistant/dist/assista
 import { assistantRunningRegistration } from "../horizontal/assistant/dist/assistant-running.js";
 import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
 import { createProactiveLooks, type KeptSuggestion, type LookReads, type ProactiveLooksPorts } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
+import { suggestionListAction, suggestionListRegistration, type SuggestionListed } from "../horizontal/assistant/dist/assistant-suggestion-actions.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { toldNow } from "./fixtures/told-now.js";
 
 // S-task-report-read-only, for a look the Assistant takes by itself (decision 141): nobody asked for it and nobody watches it, so it reads what is
@@ -27,18 +29,27 @@ function bench({ records = [] as Occasion[], habit = false } = {}) {
   const store = new AssistantStore(new DatabaseSync(":memory:")), clock = { now: new Date("2026-12-30T01:00:00.000Z") };
   const things = new Map([["n1", "入口在南门。17:30 集合。"], ["n2", "场地今天改了：从东门进。"]]), stopped: string[] = [];
   const erased: string[] = [], apart: Promise<void>[] = [];
-  const world = { cut: false, since: [] as string[], state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const world = { cut: false, since: [] as string[], /** What the register has, the first to change first. */ changed: [{ id: "n2", what: "changed", at: 20 }] as { id: string; what: "made" | "changed" | "gone"; at: number; state?: string }[],
+    /** What a short judgment is asked, and answers; none: no model can be asked. */ judged: [] as { material: string; instructions: string }[], judges: undefined as string | undefined, overviews: [] as object[], states: new Map<string, AssistantWorkState>(), state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
   const gate = store.proactiveGate("person", () => "Asia/Shanghai");
   store.preferences.transaction({ actor_id: "person", project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PROACTIVE_SETTING, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true } } } as never));
   const reads = { discover: async () => [view("note.read", "query", SUBJECT_READER)], invoke: async ({ capability_id }: { capability_id: string }, input: { subject_id: string; record_ids?: string[] }) => {
+    if (capability_id === "mainline.read") return { mainline: { items: [{ item_id: "i1", name: "周六放映" }, { item_id: "i2", name: "早就办完的" }], groups: [{ items: [{ item_id: "i1" }] }] } };
+    if (capability_id === "overview.read") return { items: world.overviews, spaces: [{ partition_id: "p-b", title: "乙项目" }], next_cursor: null };
     if (capability_id === "observation.records.query") return { records: records.filter(one => input.record_ids!.includes(one.record_id)).map(({ record_id, entry, who = "human", fact = "action.call", outcome = "succeeded", operation = "command" }) => ({ record_id, entry, fact, outcome, detail: { operation }, occurred_at: "2026-12-29T01:00:00.000Z", actor: { principal_kind: who } })) };
     const content = things.get(input.subject_id);
     if (content === undefined) throw new ActionError("note.missing", "Gone", { kind: "not_found", text_key: "common.error.unavailable" });
     return { subject: { kind: "note", id: input.subject_id }, title: input.subject_id, content, truncated: false, next_cursor: null };
   } };
-  const looks = createProactiveLooks({ actorId: "person", store, gate, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => null, round: async () => { throw new Error("unreadable"); },
+  const looks = createProactiveLooks({ actorId: "person", store, gate, projectTitle: async () => "甲项目", state: async (work: { work_id: string }) => world.states.get(work.work_id) ?? world.state, goesOnFromParts: async () => null, round: async () => { throw new Error("unreadable"); },
     skills: async () => [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: habit ? "habit" : true, state: "auto", availability: { available: true } }] as never,
-    heldUntil: () => null, changes: async (_project: unknown, since: string) => { world.since.push(since); await world.meanwhile.lately?.(); return [{ kind: "note", id: "n2", at: new Date().toISOString() }]; }, byHand: async () => [], settleUse: async () => {}, reads: async () => reads as never, stop: (async work => { stopped.push(work.work_id); }) as ProactiveLooksPorts["stop"],
+    heldUntil: () => null, changes: async (_project: unknown, since: string) => { world.since.push(since); await world.meanwhile.lately?.(); const changed = world.changed.map(({ id, what, at, state }) => ({ subject: { plugin_uuid: "owner", kind: "note", id }, what, at: ago(at), ...(state ? { state } : {}) })); return changed.length ? { changed, first_at: changed[0]!.at, last_at: changed.at(-1)!.at } : null; }, byHand: async () => [], settleUse: async () => {}, reads: async () => reads as never, judge: () => world.judges === undefined ? undefined : async (asked: { material: string; questions: { look: { instructions: string } }; beforeDispatch?: () => unknown; onReceipt?: (receipt: object) => void }) => {
+      await asked.beforeDispatch?.(); world.judged.push({ material: asked.material, instructions: asked.questions.look.instructions });
+      const told = (tokens: number) => ({ source: "reported", tokens });
+      asked.onReceipt?.({ run_ref: { id: `glance-${world.judged.length}` }, usage: [{ input: told(200), output: told(5), cacheRead: told(0), promptIncludesCache: true }] });
+      return { answers: { look: world.judges } };
+    }, stop: (async work => { stopped.push(work.work_id); }) as ProactiveLooksPorts["stop"],
     erase: (async work => { if (world.cut) throw new Error("the computer went to sleep"); erased.push(work.work_id); }) as ProactiveLooksPorts["erase"], apart: (run => { apart.push(run().catch(() => {})); }) as ProactiveLooksPorts["apart"],
     start: (async (work, _text, materials, _context, intent, caller) => {
       await caller.beforeStart(); await world.meanwhile.opening?.(); caller.assertBeforeStart(); intent.handed?.(); world.intent = intent;
@@ -49,7 +60,7 @@ function bench({ records = [] as Occasion[], habit = false } = {}) {
     }) as ProactiveLooksPorts["start"] } as never);
   const caller = { actor_id: "person", project_id: PROJECT, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   const arrive = async () => { const answer = await looks.arrive(project, caller, () => undefined); assert.ok("look" in answer, JSON.stringify(answer)); return store.get("person", store.list("person").find(work => work.look?.look_id === answer.look.look_id)!.work_id); };
-  const handIn = async (...suggestions: object[]) => (await world.intent!.report!({ session_id: "s" })).submit({ suggestions: suggestions.map(one => ({ kind: "reconcile", words: "提醒里还写着南门", first_step: "核对提醒", sources: [], ...one })) }, new AbortController().signal);
+  const handIn = async (...suggestions: object[]) => (await world.intent!.report!({ session_id: "s" })).submit({ ...(suggestions.length ? {} : { quiet: "nothing_new" }), suggestions: suggestions.map(one => ({ kind: "reconcile", words: "提醒里还写着南门", first_step: "核对提醒", sources: [], ...one })) }, new AbortController().signal);
   /** The look is over, and what follows from it is done. */
   const over = async (work: Parameters<typeof looks.over>[0]) => { store.usage.record("person", { run_id: runOf(work.work_id), work_id: work.work_id, ended_at: clock.now.toISOString(), input: 10, output: 5, cached_input: 0, fresh: 10, coverage: { input: "reported", output: "reported", cached_input: "reported" } } as never); looks.over(work, "completed"); await Promise.all(apart); };
   return { store, gate, looks, things, world, stopped, erased, over, arrive, handIn, caller, reads: reads as LookReads };
@@ -176,7 +187,7 @@ test("117-5 a look that failed to start, or whose end nobody heard of, holds up 
   b.world.meanwhile = {};
   await b.arrive();
   const other = molisWorkHostProjectReference({ databasePath: "/tmp/b.db", projectId: "project-b" }), next = () => b.looks.arrive(other, b.caller, () => undefined);
-  b.world.state = "unreadable"; assert.deepEqual(await next(), { hold: "looking" }, "one that cannot be read may still be at it");
+  b.world.state = "unreadable"; const waits = await next(); assert.ok("hold" in waits && waits.hold === "looking" && waits.again_at, "one that cannot be read may still be at it, and the page asks again later");
   b.world.state = "completed"; assert.ok("look" in await next());
 });
 
@@ -341,4 +352,163 @@ test("117-5 a start bound while reading a source wins over withdrawal and no rea
   const [shown] = await b.looks.read(project, { discover: unavailable, invoke: unavailable });
   assert.deepEqual([shown!.resume, shown!.unspoken, shown!.sources], ["unconfirmed", false, []]);
   assert.deepEqual(b.looks.previousStart(one!), { state: "unconfirmed", work_id: work.work_id });
+});
+
+const HOURS = 3_600_000;
+/** A project looked over at nine; `later` is when the page asks again because something changed. */
+async function lookedOver(t: import("node:test").TestContext, options?: Parameters<typeof bench>[0]) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-30T01:00:00.000Z") });
+  const b = bench(options), first = await b.arrive();
+  const over = async () => { const [work] = b.store.list("person", { archived: "any" }).filter(one => one.look).sort((x, y) => x.created_at < y.created_at ? 1 : -1); await b.over(work!); };
+  const changed = (hours: number) => { t.mock.timers.setTime(Date.now() + hours * HOURS); return b.looks.arrive(project, b.caller, () => undefined, false); };
+  return { b, first, over, changed };
+}
+
+test("S-task-report-read-only 117-7 what changed is judged by name first, as the Assistant may read it, and only what is worth it is looked over", async t => {
+  const { b, over, changed } = await lookedOver(t);
+  await b.handIn(); await over();
+  b.things.set("n3", "新到的信：" + "入口改到东门。".repeat(200));
+  b.world.changed = [{ id: "n1", what: "changed", at: 25, state: "open" }, { id: "n3", what: "made", at: 22 }, { id: "secret", what: "changed", at: 21 }, { id: "n9", what: "gone", at: 20 }];
+  b.world.judges = "not_worth";
+  assert.deepEqual(await changed(2), { hold: "not_worth" });
+  const material = JSON.parse(b.world.judged[0]!.material) as { changes: { title?: string; text_now?: string; text_goes_on?: true; happened: string; state?: string }[]; open_now: string[] };
+  assert.deepEqual(material.changes.map(({ title, happened, state }) => [title, happened, state]), [[undefined, "deleted", undefined], ["n3", "appeared", undefined], ["n1", "changed", "open"]], "one it may not read is not named either");
+  assert.deepEqual(material.changes.map(one => [one.text_now?.length, one.text_goes_on]), [[undefined, undefined], [400, true], [b.things.get("n1")!.length, undefined]], "only the beginning of what each says now");
+  assert.deepEqual(material.open_now, ["周六放映"], "and the names of what is under way, not of what is done");
+  assert.equal(b.store.list("person", { archived: "any" }).filter(one => one.look).length, 1, "no conversation is opened for it");
+  assert.equal(b.gate.used().tokens, 15 + 205, "what it used counts with the looks");
+  assert.deepEqual(b.gate.lastToday().map(({ quiet, said }) => [quiet, said]), [["not_worth", 0]]);
+  b.world.judges = "worth";
+  assert.ok("look" in await changed(1));
+  const event = b.world.intent!.event as LookEvent;
+  assert.deepEqual(event.changed.map(({ id, what, state }) => [id, what, state]), [["n9", "gone", undefined], ["secret", "changed", undefined], ["n3", "made", undefined], ["n1", "changed", "open"]], "the look starts from the same changes");
+});
+
+test("S-task-report-read-only 117-7 where nothing that changed may be read no model is asked, and where no model can be asked it is looked over", async t => {
+  const { b, over, changed } = await lookedOver(t);
+  await b.handIn(); await over();
+  b.world.judges = "worth"; b.world.changed = [{ id: "secret", what: "changed", at: 20 }];
+  assert.deepEqual([await changed(2), b.world.judged], [{ hold: "not_worth" }, []]);
+  b.world.judges = undefined;
+  assert.ok("look" in await changed(1));
+});
+
+test("S-task-report-read-only C-09 117-7 switched off, paused or left out while it is judged, nothing is asked and nothing begins", async t => {
+  const { b, over, changed } = await lookedOver(t);
+  await b.handIn(); await over(); b.world.judges = "worth";
+  let hour = 2;
+  for (const [hold, off, on] of [["paused", () => b.gate.pause("2099-01-01T00:00:00.000Z"), () => b.gate.pause(null)], ["left_out", () => b.gate.leaveOut(PROJECT, true), () => b.gate.leaveOut(PROJECT, false)],
+    ["off", () => b.store.preferences.set("person", "proactive", JSON.stringify(DEFAULT_ASSISTANT_PROACTIVE)), () => b.store.preferences.set("person", "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }))]] as const) {
+    b.world.meanwhile.lately = off;
+    assert.deepEqual([await changed(hour), b.world.judged], [{ hold }, []], hold);
+    on(); hour = 1;
+  }
+  b.world.meanwhile = {};
+  assert.ok("look" in await changed(1));
+  assert.equal(b.world.judged.length, 1);
+});
+
+test("117-7 in the personal space what changed in the overviews of joined projects counts, and no project is opened for it", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-30T01:00:00.000Z") });
+  const b = bench(), personal = molisWorkHostProjectReference({ databasePath: "/tmp/me.db", projectId: PERSONAL_SPACE_PROJECT_ID }), ask = (opened: boolean) => b.looks.arrive(personal, b.caller, () => undefined, opened);
+  b.world.changed = [];
+  assert.ok("look" in await ask(true));
+  await b.handIn(); await b.over(b.store.list("person", { archived: "any" }).find(one => one.look)!);
+  t.mock.timers.setTime(Date.parse("2026-12-30T04:00:00.000Z"));
+  assert.deepEqual(await ask(false), { hold: "unchanged" });
+  const row = (partition_id: string, title: string, updated_at: string) => ({ partition_id, install_id: "i", plugin_id: "p", kind: "todo", row_id: title, fields: { title, updated_at } });
+  b.world.overviews = [row("p-b", "定印量", "2026-12-30T03:30:00.000Z"), row("p-b", "昨天的", "2026-12-29T03:30:00.000Z"), row(PERSONAL_SPACE_PROJECT_ID, "自己的", "2026-12-30T03:30:00.000Z")];
+  b.world.judges = "worth";
+  assert.ok("look" in await ask(false));
+  assert.deepEqual((b.world.intent!.event as LookEvent).elsewhere, [{ space: "乙项目", kind: "todo", title: "定印量", at: "2026-12-30T03:30:00.000Z" }]);
+});
+
+test("S-task-report-read-only 117-7 in the personal space a suggestion may rest on rows of the joined projects' overviews, and goes once one of them says something else", async () => {
+  const b = bench(), personal = molisWorkHostProjectReference({ databasePath: "/tmp/me.db", projectId: PERSONAL_SPACE_PROJECT_ID }), at = "2027-01-07T17:00:00+08:00";
+  const row = (row_id: string, title: string, due_at = at) => ({ partition_id: "p-b", install_id: "i", plugin_id: "todo", kind: "task", row_id, fields: { title, status: "open", due_at, updated_at: "2026-12-30T00:30:00.000Z" } });
+  b.world.overviews = [row("t1", "布置放映场地"), row("t2", "主持校庆彩排"), { ...row("t0", "接孩子"), partition_id: PERSONAL_SPACE_PROJECT_ID }];
+  assert.ok("look" in await b.looks.arrive(personal, b.caller, () => undefined));
+  const clash = (over: object = {}) => ({ words: "周四 17:00 撞在一起", sources: [{ kind: "task", id: "t1", quote: "布置放映场地" }, { kind: "task", id: "t2", quote: "主持校庆彩排", ...over }] });
+  await assert.rejects(b.handIn(clash({ id: "t3" })), refusal(/t3 cannot be read here/), "one it is not shown says nothing");
+  await assert.rejects(b.handIn(clash({ quote: "编的" })), refusal(/does not say/));
+  const own = { words: "和接孩子撞在一起", sources: [{ kind: "task", id: "t0", quote: "接孩子" }, { kind: "task", id: "t1", quote: "布置放映场地" }] };
+  assert.deepEqual(await b.handIn(clash(), own), { kept: 2, said_before: 0, no_room: 0 }, "one may stand in the personal space itself");
+  const [shown, mine] = await b.looks.read(personal, b.reads);
+  assert.equal(mine!.sources[0]!.elsewhere!.project_id, PERSONAL_SPACE_PROJECT_ID);
+  assert.deepEqual(shown!.sources, [["t1", "布置放映场地"], ["t2", "主持校庆彩排"]].map(([id, title]) => ({ subject: { kind: "task", id }, title, elsewhere: { project_id: "p-b", title: "乙项目", surface: "todo", at } })));
+  b.world.overviews = [{ ...row("t1", "布置放映场地", new Date(at).toISOString()), fields: { ...row("t1", "布置放映场地", new Date(at).toISOString()).fields, updated_at: "2026-12-30T00:59:00.000Z" } }, row("t2", "主持校庆彩排")];
+  assert.deepEqual((await b.looks.read(personal, b.reads)).map(one => one.words), ["周四 17:00 撞在一起"], "touched, or its time written another way as the person's page has it, it still says the same");
+  const invoke: LookReads["invoke"] = async (reference, input) => ({ ...await b.reads.invoke(reference, input) as object, items: [], updating: true });
+  const [late] = await b.looks.read(personal, { ...b.reads, invoke });
+  assert.deepEqual(late!.sources.map(one => one.elsewhere), [undefined, undefined], "being refreshed, it is unread and not gone");
+  b.world.overviews = [row("t1", "布置放映场地"), row("t2", "主持校庆彩排", "2027-01-08T17:00:00+08:00")];
+  assert.deepEqual(await b.looks.read(personal, b.reads), [], "moved, they no longer clash");
+});
+
+test("117-7 in a project nothing of another one can be a source", async () => {
+  const b = bench(); await b.arrive();
+  b.world.overviews = [{ partition_id: "p-b", install_id: "i", plugin_id: "todo", kind: "task", row_id: "t1", fields: { title: "布置" } }];
+  await assert.rejects(b.handIn({ sources: [{ kind: "task", id: "t1", quote: "布置" }] }), refusal(/t1 cannot be read here/));
+});
+
+/** The person pressed Start on the first suggestion: its conversation, as the page opens it. */
+function begin(b: ReturnType<typeof bench>, state: AssistantWorkState) {
+  const [one] = b.gate.suggestions(PROJECT), id = one!.suggestion_id, work = b.store.create({ actor_id: "person", title: "改集合地点", scope: PROJECT, project_ref: project, origin: null } as never);
+  b.store.requests.claimRequest("person", `suggestion-${id}`); b.store.requests.bindWork("person", `suggestion-${id}`, work.work_id);
+  b.gate.answer(id, "started"); b.world.states.set(work.work_id, state);
+  return { id, work };
+}
+
+test("117-7 what the person started is told by how it stands, and one left unfinished may be reminded of once, leading back to its conversation", async t => {
+  const { b, over, changed } = await lookedOver(t);
+  await b.handIn(SOUTH); await over();
+  const { id, work } = begin(b, "waiting"), before = () => (b.world.intent!.event as LookEvent).said_before.map(({ id: own, came_of }) => [own, came_of]);
+  assert.ok("look" in await changed(26));
+  assert.deepEqual(before(), [[id, "waiting"]]);
+  await assert.rejects(b.handIn({ unfinished: "made-up" }), refusal(/not something the person started/));
+  const again = { words: "提醒里的入口不对", sources: [{ kind: "note", id: "n1", quote: "入口在南门。17:30 集合。" }] };
+  await assert.rejects(b.handIn(again), refusal(new RegExp(`already started on \\(${id}\\).*unfinished set to ${id}`)), "not as something new, whatever it is called or however much is quoted");
+  b.world.states.set(work.work_id, "running");
+  await assert.rejects(b.handIn(again), refusal(/under way\. Leave it out/));
+  b.world.states.set(work.work_id, "waiting");
+  assert.deepEqual(await b.handIn({ words: "场地两天没回", unfinished: id }), { kept: 1, said_before: 0, no_room: 0 }, "the conversation is what it rests on");
+  const [shown] = await b.looks.read(project, b.reads);
+  assert.deepEqual([shown!.words, shown!.unfinished?.work_id, shown!.unfinished?.title, shown!.unfinished?.state], ["场地两天没回", work.work_id, "改集合地点", "waiting"]);
+  b.gate.answer(shown!.suggestion_id, "declined"); await over();
+  assert.ok("look" in await changed(3));
+  assert.deepEqual(before(), [[id, "waiting"]], "a reminder is no suggestion of its own");
+  assert.deepEqual(await b.handIn({ words: "场地还是没回", unfinished: id }), { kept: 0, said_before: 1, no_room: 0 }, "not again while it stands the same");
+  await over(); b.world.states.set(work.work_id, "failed");
+  assert.ok("look" in await changed(3));
+  assert.deepEqual(before(), [[id, "open"]]);
+  assert.deepEqual(await b.handIn({ words: "没办成", unfinished: id }), { kept: 1, said_before: 0, no_room: 0 });
+  b.world.states.set(work.work_id, "completed");
+  assert.deepEqual(await b.looks.read(project, b.reads), [], "finished meanwhile, there is nothing to remind of");
+  await over();
+  assert.ok("look" in await changed(3));
+  assert.deepEqual(before(), [[undefined, "finished"]]);
+  assert.deepEqual(await b.handIn(again), { kept: 1, said_before: 0, no_room: 0 }, "once that is finished and it still says so, it may be said");
+});
+
+test("117-7 an empty hand-in says which kind of quiet it is", async () => {
+  const b = bench(); await b.arrive();
+  const submit = async (input: object) => (await b.world.intent!.report!({ session_id: "s" })).submit(input, new AbortController().signal);
+  await assert.rejects(submit({ suggestions: [] }), refusal(/quiet does not say why/));
+  await assert.rejects(submit({ suggestions: [], quiet: "no idea" }), refusal(/./));
+  await submit({ suggestions: [], quiet: "in_hand" });
+  assert.equal(b.gate.latest()[0]!.quiet, "in_hand");
+});
+
+test("117-7 whoever reports on a period reads what was suggested and what came of it, and no plugin does", async t => {
+  const { b, over } = await lookedOver(t);
+  await b.handIn(SOUTH, { words: "从东门进", sources: [SOUTH.sources[1]!] }); await over();
+  const { work } = begin(b, "waiting");
+  const [handler] = suggestionListRegistration(() => ({ gate: b.gate, looks: b.looks })).handlers, list = async (input: object) => (await handler!.handle(b.caller, input) as { suggestions: SuggestionListed[] }).suggestions;
+  assert.deepEqual((await list({})).map(({ words, answer, came_of, conversation }) => [words, answer, came_of, conversation]), [["提醒里还写着南门", "started", "waiting", "改集合地点"], ["从东门进", "unanswered", undefined, undefined]]);
+  b.world.states.set(work.work_id, "completed");
+  assert.equal((await list({ since: "2026-12-29T00:00:00.000Z" }))[0]!.came_of, "finished");
+  assert.deepEqual(await list({ since: "2026-12-31T00:00:00.000Z" }), []);
+  await assert.rejects(list({ since: "yesterday" }), { code: "assistant.invalid" });
+  const { audiences, plugin, permissions, effect } = suggestionListAction.action;
+  assert.deepEqual([audiences, plugin, permissions, effect], [["agent"], false, ["conversations:read"], "read"]);
 });

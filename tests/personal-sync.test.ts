@@ -1386,7 +1386,7 @@ test('history uses the owner preview, refuses bad deadlines and reports concurre
       const url=new URL(String(input));
       if(url.pathname==='/v1/history/version')return expired
         ? Response.json({error:'SYNC_RECOVERY_MISSING'},{status:404}) : Response.json(version);
-      if(url.pathname==='/v1/history/restore'){
+      if(url.pathname==='/v1/history/restore'||url.pathname==='/v1/history/purge'){
         const body=JSON.parse(String(init?.body));
         assert.deepEqual([body.sourceRevision,body.revision],[1,2]);
         return Response.json({error:'SYNC_CONFLICT'},{status:409});
@@ -1400,6 +1400,7 @@ test('history uses the owner preview, refuses bad deadlines and reports concurre
   assert.deepEqual(view.preview,{title:preview.title,content:preview.content});
   assert.equal(view.retainedUntil,version.retainedUntil);
   await assert.rejects(client.history.restore(ns,key,1,view.currentRevision,randomUUID()),syncRefusal('sync.recovery_pending_changes'));
+  await assert.rejects(client.history.purge(ns,key,1,view.currentRevision,true),syncRefusal('sync.recovery_pending_changes'));
   version.pinned=true;
   await assert.rejects(inspect(),syncRefusal('sync.history_response_invalid'));
   version.retainedUntil=null;

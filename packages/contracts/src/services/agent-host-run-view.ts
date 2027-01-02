@@ -646,6 +646,8 @@ export interface AgentRunView {
   checks?: import("./agent-host-checks.js").AgentRoundChecks;
   /** What the conversation's work had come to before this round, as far as it bears on the commands of this one: whose a failure is turns on it. Absent: not known. */
   before?: import("./agent-round-trail.js").WorkBefore;
+  /** What another AI found as it looked over the work that ended with this round, or is finding. Absent: nobody looked. */
+  second_look?: import("./agent-second-look.js").AgentSecondLook;
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;
@@ -839,6 +841,8 @@ export interface AgentSavedHistoryRun extends Pick<AgentRunView, "ref" | "phase"
   readonly materials: readonly { readonly material_id: string; readonly title?: string }[];
   /** What the person's checks came to, without what they wrote. */
   readonly checks?: import("./agent-host-checks.js").AgentRoundChecks;
+  /** What another AI found in its work. Only in a branch on this device: a copy on another one is without it. */
+  readonly second_look?: import("./agent-second-look.js").AgentSecondLook;
 }
 /** A passive, portable view of canonical saved SDK history. */
 export interface AgentSavedHistoryView { runs: AgentSavedHistoryRun[] }

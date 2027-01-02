@@ -4,11 +4,11 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { act, assistantInput, backTo, colleague, conclusions, connect, decided, discussion, dockLists, highlighted, hold, holdAnswer, holdOffers, homes, live, loseAnswer, noteForm, noteSave, noteText, noticeButton, type Page, pause, pickTopic, press, pressAct, rail, railInput, railNotice, ready, reload, said, saveDrafts, secondWindow, seek, side, stepFirst, stepSend, stepTitle, tick, topicTitles, unreadableAfter, write } from "./fixtures/discussion-page.js";
+import { act, assistantInput, backTo, colleague, conclusions, connect, decided, discussion, dockLists, highlighted, hold, holdAnswer, holdOffers, homes, live, loseAnswer, noteForm, noteSave, noteText, noticeButton, type Page, pause, pickTopic, press, pressAct, rail, railInput, railNotice, ready, reload, said, saveDrafts, secondWindow, seek, side, stepFirst, stepSend, stepTitle, tick, topicTitles, unreadableAfter, wideDiscussionWithKim, write } from "./fixtures/discussion-page.js";
 import { holdWords } from "./fixtures/hold-words.js";
 
 test("IM-05 a quoted reply whose answer was lost is asked again under its own receipt, by itself and after a restart, and stays one message", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const [asked] = kim.say(["Do we ship mobile too?"]);
   await page.evaluate("openDiscussion()");
   await page.evaluate(`document.querySelector('${side} > [data-message] [data-discussion-act=quote]').click()`);
@@ -141,7 +141,7 @@ test("IM-05 IM-07 a reply is looked at before it is shared, and a lost answer is
 });
 
 test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answer opens nothing where the person has gone", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   kim.say(["Do we ship mobile too?"]);
   await page.evaluate("openDiscussion()");
   const act = `document.querySelector('${side} > [data-message]')`;
@@ -175,7 +175,7 @@ test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answe
 });
 
 test("IM-06 IM-12 an answer never takes the box, the caret or the project from someone who has gone on, and the box still says what its next message answers", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   // Tall enough for the box to stay beside a step: a low window gives its room to the step.
   await page.viewport(1440, 900);
   const [asked] = kim.say(["Do we ship mobile too?", "And the poster?"]);
@@ -215,7 +215,7 @@ test("IM-06 IM-12 an answer never takes the box, the caret or the project from s
 });
 
 test("IM-06 a refused message comes back to the box with what it answers, or waits beside words already begun", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   kim.say(["the question"]);
   await page.evaluate("openDiscussion()");
   await page.evaluate(`document.querySelector('${side} > [data-message] [data-discussion-act=quote]').click()`);
@@ -355,7 +355,7 @@ test("IM-09 objects go without words and in order, a refused one stays attached,
   await page.click(send);
   await page.wait(`${card(1)}?.textContent.includes('Mobile retest') && ${card(1)}.textContent.includes('Release scope')`, { timeoutMs: 20_000 });
   const db = openTestSqlite(join(f.home, "server", "server.sqlite"));
-  t.after(() => db.close());
+  f.closeBeforeServer("discussion database", () => db.close());
   const sent = (db.prepare("SELECT subjects_json FROM im_messages ORDER BY sequence").all() as { subjects_json: string }[]).map(row => (JSON.parse(row.subjects_json) as { id: string }[]).map(one => one.id));
   assert.equal(sent[1]!.length, 2);
   assert.equal(sent[1]![1], sent[0]![0], "in the order they were attached");
@@ -460,7 +460,7 @@ test("IM-04 IM-09 what goes with the next message is in view beside the box, and
   await page.click("[data-discussion-send]");
   await page.wait(`document.querySelector('${chips}').hidden && ${quoted}.hidden`);
   const db = openTestSqlite(join(f.home, "server", "server.sqlite"));
-  t.after(() => db.close());
+  f.closeBeforeServer("discussion database", () => db.close());
   const sent = () => db.prepare("SELECT subjects_json, quote_id FROM im_messages WHERE body='in this order'").get() as { subjects_json: string; quote_id: string | null } | undefined;
   for (const until = Date.now() + 5_000; !sent() && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 40));
   const ids = (JSON.parse(sent()!.subjects_json) as { id: string }[]).map(one => one.id);
@@ -720,8 +720,7 @@ test("IM-12 one person is one member: with the session gone, a project never ope
 });
 
 test("IM-11 a conclusion is written under the messages it rests on, waits when it is put away or the window closes, and leads back to what was said", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { asked, topic, tested, agreed } = await decided(page, kim);
   assert.equal(await page.evaluate("[...document.scripts].some(script => script.src.includes('molis-work-note'))"), false, "nothing is fetched before the first one");
   await page.fill(railInput, "half a message");
@@ -783,7 +782,7 @@ test("IM-11 a conclusion is written under the messages it rests on, waits when i
 });
 
 test("IM-05 a conclusion whose answer was lost is checked under its own receipt after a restart, and stays one", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), { topic, tested, agreed } = await decided(page, kim);
+  const page = await discussion(t), kim = await colleague(page), { topic, tested, agreed } = await decided(page, kim);
   await act(page, agreed, "note");
   await page.wait(`document.querySelector('${rail} ${noteText}')`);
   await page.fill(`${rail} ${noteText}`, "Desktop ships Friday.");
@@ -811,8 +810,7 @@ test("IM-05 a conclusion whose answer was lost is checked under its own receipt 
 });
 
 test("IM-11 a revision is kept beside one saved meanwhile elsewhere, older versions and shares point to the newest, and only its author revises it", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { topic, tested } = await decided(page, kim);
   const record = (body: string, more = "") => page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/conclusions', {body:{client_id:crypto.randomUUID(),body:'${body}',open:false,source_ids:['${tested}']${more}}}).then(r => r.message.id)`);
   const first = await record("Desktop ships Friday.");
@@ -849,7 +847,7 @@ test("IM-11 a revision is kept beside one saved meanwhile elsewhere, older versi
 });
 
 test("IM-06 IM-12 a refused conclusion says why where it was written, and access that ends or another project takes other people's words away but not this person's", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), { topic, agreed } = await decided(page, kim), f = homes.get(page)!;
+  const page = await discussion(t), kim = await colleague(page), { topic, agreed } = await decided(page, kim), f = homes.get(page)!;
   await act(page, agreed, "note");
   await page.wait(`document.querySelector('${rail} ${noteText}')`);
   await page.fill(`${rail} ${noteText}`, "Desktop ships Friday.");
@@ -885,7 +883,7 @@ test("IM-06 IM-12 a refused conclusion says why where it was written, and access
 });
 
 test("IM-06 a conclusion this device cannot keep says so while it is written, when it is put away and when it is gone on with", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), { agreed } = await decided(page, kim);
+  const page = await discussion(t), kim = await colleague(page), { agreed } = await decided(page, kim);
   await page.evaluate(`globalThis.setItem = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) {
     if (String(key).startsWith('molis.discussion.draft')) throw new DOMException('full', 'QuotaExceededError');
     return setItem.call(this, key, value);
@@ -906,7 +904,7 @@ test("IM-06 a conclusion this device cannot keep says so while it is written, wh
 });
 
 test("IM-05 IM-07 IM-11 what was saved, shared or started is said to be when it cannot be shown, until it can", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), retry = "[data-discussion-status] button";
+  const page = await discussion(t), kim = await colleague(page), retry = "[data-discussion-status] button";
   await page.viewport(1440, 900);
   const { agreed } = await decided(page, kim);
   const told = (label: string) => page.wait(`document.querySelector('${retry}')?.checkVisibility() && ${railNotice}.textContent.includes(t.text('workbench.discussion.${label}'))`);
@@ -941,8 +939,7 @@ test("IM-05 IM-07 IM-11 what was saved, shared or started is said to be when it 
 });
 
 test("IM-05 an answer that comes while the person looks at a source or writes elsewhere closes the form, saves one conclusion and moves nothing under their hands", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { topic, asked, tested, agreed } = await decided(page, kim);
   await page.evaluate(holdAnswer);
   await write(page, agreed, "Desktop ships Friday.");
@@ -971,7 +968,7 @@ test("IM-05 an answer that comes while the person looks at a source or writes el
 });
 
 test("IM-06 a conclusion refused after it was put away comes back with the reason, can be changed, and is then saved once", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), { agreed } = await decided(page, kim);
+  const page = await discussion(t), kim = await colleague(page), { agreed } = await decided(page, kim);
   await page.evaluate(`globalThis.refusing = true; ${holdAnswer}`);
   await write(page, agreed, "Desktop ships Friday.");
   await page.click(`${rail} ${noteSave}`);
@@ -992,7 +989,7 @@ test("IM-06 a conclusion refused after it was put away comes back with the reaso
 });
 
 test("IM-12 a conclusion begun in one project is not in another opened over it, and a discussion that cannot be read says why and saves nothing until it can", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), { topic, agreed } = await decided(page, kim);
+  const page = await discussion(t), kim = await colleague(page), { topic, agreed } = await decided(page, kim);
   const first = await page.evaluate<string>("document.body.dataset.projectId"), other = await homes.get(page)!.project("Other");
   await write(page, agreed, "Desktop ships Friday.");
   const enter = (id: string) => page.evaluate(`document.body.dataset.projectId = '${id}'; openDiscussion()`);
@@ -1033,7 +1030,7 @@ test("IM-12 a conclusion begun in one project is not in another opened over it, 
 });
 
 test("IM-11 where conclusions are not recorded nothing offers to, one that does not load says so, and a short window keeps what is ticked to one line", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   await page.viewport(1280, 620);
   const { agreed } = await decided(page, kim);
   await page.command("Network.enable");
@@ -1063,7 +1060,7 @@ test("IM-11 where conclusions are not recorded nothing offers to, one that does 
 });
 
 test("IM-11 IM-12 the latest decision stands above the messages and the full list starts with open questions, leads to where it was said and back, and more of it is asked for", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), f = homes.get(page)!;
+  const page = await discussion(t), kim = await colleague(page), f = homes.get(page)!;
   await page.viewport(1440, 900);
   const { topic, tested, asked } = await decided(page, kim);
   const group = `${rail} [data-discussion-conclusions]`, listed = `[...document.querySelectorAll('${group} [data-decision]')].map(row => row.innerText)`, shown = `document.querySelector('${group}').checkVisibility()`;
@@ -1123,8 +1120,7 @@ test("IM-11 IM-12 the latest decision stands above the messages and the full lis
 });
 
 test("IM-14 the person's own words can be changed and taken back where they stand, and one taken back comes again", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const [theirs] = kim.say(["Do we ship on Thrusday?"]);
   const post = (body: string, quote = "") => page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'${body}'${quote && `,quote_id:'${quote}'`}}}).then(r => r.message.id)`);
   const mine = await post("On Thrusday, yes."), answer = await post("Settled then.", mine);
@@ -1445,7 +1441,7 @@ test("IM-05 two windows say the same of one message, and one that this device co
 });
 
 test("IM-06 IM-11 a conclusion refused after the person went to another topic is said there too", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), { agreed, topic } = await decided(page, kim);
+  const page = await discussion(t), kim = await colleague(page), { agreed, topic } = await decided(page, kim);
   // The topic was made behind the page's back: read again, it is among the ones the page knows.
   await reload(page);
   await page.evaluate(`molisWorkDiscussion.openThread('${topic}')`);

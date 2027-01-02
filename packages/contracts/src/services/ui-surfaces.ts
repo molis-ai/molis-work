@@ -23,8 +23,8 @@ export type HostSurfaceAction =
   | { readonly what: "download"; readonly to: readonly string[] }
   /** Scroll at a point of the observed frame; positive dy shows what is further down. */
   | { readonly what: "scroll"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
-  /** Press at one point and release at another, both on the same page or app. */
-  | { readonly what: "drag"; readonly x: number; readonly y: number; readonly to_x: number; readonly to_y: number }
+  /** Press at one point and release at another, both on the same page or app. Browser, with `node` (as a pointer's): it goes the same way from where that control is now. */
+  | { readonly what: "drag"; readonly x: number; readonly y: number; readonly to_x: number; readonly to_y: number; readonly node?: string }
   | { readonly what: "hover"; readonly x: number; readonly y: number }
   /** Browser: lay the page out this many points wide, as a phone would when `mobile`, until the round ends or the person takes the page. */
   | { readonly what: "viewport"; readonly width: number; readonly mobile: boolean }

@@ -2,7 +2,7 @@ import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Loader, Message, Plugin } from "esbuild";
+import type { Loader, Message, Metafile, Plugin } from "esbuild";
 
 // How the source of a plugin that does not come with the product becomes the code of its package, for whoever packs it: the command line
 // (`pack.ts`) and the Studio, which bundles a copy of the draft it took itself. What may be imported (C-03), what a platform package resolves to and the compiler's settings are
@@ -15,7 +15,7 @@ export const PLUGIN_ENTRIES = [
 ] as const;
 
 /** Why an entry could not be bundled. Callers and tests branch on these, never on the words. */
-export type BundleProblemCode = "compile" | "import_outside_draft" | "import_outside_platform" | "import_private_package" | "platform_import_unresolved";
+export type BundleProblemCode = "compile" | "import_outside_draft" | "import_outside_platform" | "import_private_package" | "platform_import_unresolved" | "import_outside_page";
 /** `file` is where it was found: relative to the project, or `<platform package>/…`; never an absolute path. `imported` is the import refused. */
 export interface BundleProblem { readonly code: BundleProblemCode; readonly text: string; readonly file?: string; readonly line?: number; readonly imported?: string }
 /** `map`: which file and line of the project each line of `code` came from (a source map without the sources), when asked for. */
@@ -201,6 +201,9 @@ async function escapingGlob(root: string, message: Pick<Message, "id" | "text" |
   return pathEscapesDraft(root, baseDir, match[1]!);
 }
 
+/** The namespace of a platform package's files while a project is bundled. */
+const PLATFORM = "platform";
+
 /**
  * Whatever esbuild resolves must pass `importRefusal`, and what passed is what is read: here, by its real path. esbuild opens some paths
  * (Yarn's virtual ones) elsewhere than they say, and asks nobody about the files an import with a variable in it stands for, so where a
@@ -209,7 +212,7 @@ async function escapingGlob(root: string, message: Pick<Message, "id" | "text" |
  * by where this installation has them, in the code as in what is said of it: the same source gives the same code anywhere.
  */
 function containment(root: string, packages: readonly PlatformPackage[], target: "node" | "browser"): Plugin {
-  const platforms = packages.map(item => item.root), PLATFORM = "platform";
+  const platforms = packages.map(item => item.root);
   const named = (real: string) => packages.flatMap(({ name, root: at }) => inside(at, real) ? [`${name}/${relative(at, real).split(sep).join("/")}`] : [])[0];
   const placed = (name: string) => packages.flatMap(item => name.startsWith(item.name + "/") ? [join(item.root, name.slice(item.name.length + 1))] : [])[0]!;
   const found = (real: string, sideEffects?: boolean) => {
@@ -251,6 +254,29 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
       return code ? refused(code, args.path) : { ...resolved, ...found(real, resolved.sideEffects) };
     });
   } };
+}
+
+/**
+ * What the page's code still asks for once bundled: a Node module, or an address. A page is given neither, and one such import at the
+ * top of a file keeps the whole page from opening, so it is said here, by the project's own import that brought it in. Types alone bring in nothing, and what is only
+ * asked for as the code gets there (`import()`, `require`) fails there and nowhere else.
+ */
+function leftOutside({ inputs, outputs }: Metafile): BundleProblem[] {
+  return [...new Set(Object.values(outputs).flatMap(({ imports }) => imports.filter(({ external, kind }) => external && kind === "import-statement").map(({ path }) => path)))].map(wanted => {
+    const text = `A page cannot load ${wanted}. Functions for a page come from the SDK's own entries for it, such as @molis-ai/molis-work-plugin-sdk/ui and /browser; its main entry is for the server side and gives a page types only ("import type")`;
+    const seen = new Set<string>();
+    let next = Object.values(outputs).flatMap(({ entryPoint }) => entryPoint ? [{ at: entryPoint, file: entryPoint, imported: wanted }] : []);
+    while (next.length) {
+      const further: typeof next = [];
+      for (const { at, file, imported } of next) for (const one of inputs[at]?.imports ?? []) {
+        const own = !at.startsWith(`${PLATFORM}:`), by = own ? { file: at, imported: one.original ?? one.path } : { file, imported };
+        if (one.external) { if (one.path === wanted && one.kind === "import-statement") return { code: "import_outside_page" as const, text, ...by }; continue; }
+        if (!seen.has(one.path)) { seen.add(one.path); further.push({ at: one.path, ...by }); }
+      }
+      next = further;
+    }
+    return { code: "import_outside_page" as const, text, imported: wanted };
+  });
 }
 
 /** What is wrong with a stylesheet as packed: plain CSS in UTF-8, or none at all. */
@@ -313,6 +339,8 @@ export async function bundlePluginEntry(directory: string, source: string, targe
       ...(map ? { sourcemap: "external" as const, sourcesContent: false, outfile: join(root, "bundled.mjs") } : {}) });
     const { escaped, kept } = await splitWarnings(warnings);
     if (escaped.length) return { code: null, warnings: kept.map(told), problems: await foldProblems(escaped) };
+    const outside = target === "browser" ? leftOutside(metafile) : [];
+    if (outside.length) return { code: null, warnings: kept.map(told), problems: outside };
     const [code, traced] = map ? [outputFiles.find(({ path }) => !path.endsWith(".map"))!, outputFiles.find(({ path }) => path.endsWith(".map"))!] : outputFiles;
     const files = Object.values(metafile.outputs).flatMap(({ inputs }) => Object.entries(inputs).flatMap(([file, { bytesInOutput }]) => bytesInOutput > 0 && !file.startsWith("platform:") ? [file] : []));
     return { code: code!.contents, ...(traced ? { map: traced.contents } : {}), problems: [], warnings: kept.map(told), files };

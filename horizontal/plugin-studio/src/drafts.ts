@@ -84,6 +84,7 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
     evidence TEXT NOT NULL, carried_from TEXT, verification TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id);
+  CREATE TABLE IF NOT EXISTS plugin_studio_tries (build_uuid TEXT PRIMARY KEY, after_record INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_person_records (
     build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, PRIMARY KEY (build_uuid, requirement_id)
   );
@@ -504,7 +505,7 @@ export class StudioDrafts {
     await call?.beforeEffect?.();
     const result = withStudioDatabase(this.home, db => {
       checkCall(call);
-      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds", "plugin_studio_removals"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
+      for (const table of ["plugin_studio_asked_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_tries", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds", "plugin_studio_removals"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {

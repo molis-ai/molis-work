@@ -88,8 +88,8 @@ async function finalize(page: PptPage): Promise<void> {
 }
 
 /** Takes the picture or the chart off the slide being written, as an edit like any other. */
-function takeOff(page: PptPage, part: "image" | "chart", found: HTMLElement): void {
-  const { s } = page, at = [...page.el.visualsEl.children].indexOf(found.closest(".ppt-visual")!);
+function takeOff(page: PptPage, part: "image" | "chart"): void {
+  const { s } = page;
   const slides = page.slidesFromEditor().map(slide => {
     if (slide.id !== s.slideKey) return slide;
     const { [part]: _part, ...rest } = slide;
@@ -97,7 +97,7 @@ function takeOff(page: PptPage, part: "image" | "chart", found: HTMLElement): vo
   });
   paintSlides(page, { ...page.open(), slides }, s.slideKey, false);
   // The button pressed is gone: the one that puts another there is where it was.
-  page.el.visualsEl.children[at]?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  page.el.workspace.querySelector<HTMLElement>(part === "image" ? "[data-ppt-image-pick]" : "[data-ppt-chart-pick]")?.focus({ preventScroll: true });
   page.queueSave();
 }
 
@@ -191,9 +191,16 @@ async function deleteDeck(page: PptPage, found: HTMLElement): Promise<void> {
 
 /** A color chosen from the swatches: the deck is changed, saved later, and shown again. */
 function pickColor(page: PptPage, swatch: HTMLElement): void {
-  page.setColor(swatch.closest("[role=radiogroup]"), swatch.dataset.pptSwatch || "");
+  const { pptTheme, ground, ink } = swatch.dataset;
+  if (pptTheme && ground && ink) {
+    page.setColor(page.el.colorPrimary, pptTheme);
+    page.setColor(page.el.colorBackground, ground);
+    page.setColor(page.el.colorText, ink);
+  } else page.setColor(swatch.closest("[role=radiogroup]"), swatch.dataset.pptSwatch || "");
   page.queueSave();
-  page.paintView(page.liveRecord());
+  const live = page.liveRecord();
+  page.renderSlideList(live);
+  page.paintView(live);
 }
 
 /** Shows the deck with its current slide selection, strip and preview redrawn. */
@@ -209,26 +216,50 @@ function paintSlides(page: PptPage, record: Ppt, key: string, withStatus: boolea
 }
 
 function addSlide(page: PptPage): void {
-  const { el } = page;
-  const slides: Slide[] = [...page.slidesFromEditor(), { id: "s-" + crypto.randomUUID(), title: "", bullets: [], notes: "", order: page.open().slides.length + 1 }];
-  paintSlides(page, { ...page.open(), slides }, slides.at(-1)!.id, true);
-  page.land(el.slideList.lastElementChild);
-  el.slideTitle.focus();
+  const slides = page.slidesFromEditor();
+  const at = slides.findIndex(slide => slide.id === page.s.slideKey) + 1;
+  const id = "s-" + crypto.randomUUID();
+  slides.splice(at, 0, { id, title: "", bullets: [], notes: "", order: at + 1 });
+  paintSlides(page, { ...page.open(), slides }, id, true);
+  page.land(page.el.slideList.querySelector(".is-selected"));
+  page.el.slideTitle.focus();
   page.queueSave();
+}
+
+/** Copy the saved page with the deck's own pictures and chart snapshot. */
+async function duplicateSlide(page: PptPage): Promise<void> {
+  const { s } = page, from = s.slideKey, deck = page.open().id;
+  const id = "s-" + crypto.randomUUID();
+  await page.change(url => {
+    const read = s.read!;
+    const slides = read.slides.flatMap(slide => slide.id === from ? [{ id: from }, { id, duplicate_from: from }] : [{ id: slide.id }]);
+    if (read.id !== deck || slides.length === read.slides.length) throw new Error(uiText.text("ppt.error.conflict"));
+    return page.request<Reply>("POST", url, { read_version: read.version, edited: [id], slides });
+  });
+  if (s.selected?.id !== deck || s.slideKey !== from || !s.selected.slides.some(slide => slide.id === id)) return;
+  paintSlides(page, page.liveRecord(), id, true);
+  page.el.slideList.querySelector<HTMLElement>(".is-selected button")?.focus({ preventScroll: true });
+  void page.checkCharts();
 }
 
 /** Another slide chosen in the strip: the typed fields are kept in the deck, then the chosen slide's are filled in. */
 function selectSlide(page: PptPage, row: HTMLElement): void {
-  const previous = page.open();
-  const live = page.liveRecord();
-  const changed = JSON.stringify(live.slides) !== JSON.stringify(previous.slides)
-    || (["title", "color_primary", "color_background", "color_text"] as const).some(field => live[field] !== previous[field]);
-  paintSlides(page, live, row.dataset.slideId || "", false);
-  if (changed) page.queueSave();
+  const next = row.dataset.slideId;
+  if (!next || page.s.slideKey === next) return;
+  const current = page.el.slideList.querySelector(".is-selected");
+  current?.classList.remove("is-selected");
+  current?.querySelector("[data-slide-select]")?.removeAttribute("aria-current");
+  row.classList.add("is-selected");
+  row.querySelector("[data-slide-select]")?.setAttribute("aria-current", "page");
+  page.s.selected = page.liveRecord();
+  page.s.slideKey = next;
+  page.fillSlideFields(page.currentSlide());
+  page.paintView(page.s.selected);
+  page.showCurrentCard();
 }
 
 function moveSlide(page: PptPage, button: HTMLElement): void {
-  const id = button.closest<HTMLElement>("[data-slide-id]")?.dataset.slideId;
+  const id = page.s.slideKey;
   const slides = page.slidesFromEditor();
   const index = slides.findIndex((slide) => slide.id === id);
   const next = index + Number(button.dataset.slideMove);
@@ -254,7 +285,7 @@ async function putSlideBack(page: PptPage, deckId: string, slide: Slide, before:
 }
 
 function removeSlide(page: PptPage, button: HTMLElement): void {
-  const id = button.closest<HTMLElement>("[data-slide-id]")?.dataset.slideId;
+  const id = button.closest<HTMLElement>("[data-slide-id]")?.dataset.slideId ?? page.s.slideKey;
   const all = page.slidesFromEditor(), slides = all.filter((slide) => slide.id !== id);
   if (!slides.length) { page.showNote(uiText.text("ppt.slide.keep-one"), true); return; }
   // The slide being written stays open; when it was that one, the one that took its place is.
@@ -301,15 +332,36 @@ const here = (selector: string, run: Command["run"]): Command => ({ selector, op
 const COMMANDS: readonly Command[] = [
   withOpen("[data-ppt-reload]", reloadDeck),
   here("[data-ppt-swatch]", pickColor),
+  here("[data-ppt-theme]", pickColor),
   always("[data-ppt-more]", page => page.loadList(true)),
   always("[data-ppt-new]", createDeck),
   withOpen("[data-ppt-artifact]", finalize),
   always("[data-ppt-back]", backToList),
+  here("[data-ppt-meta-open]", ({ el }) => {
+    el.descriptionInput.closest<HTMLElement>(".ppt-meta")!.hidden = false;
+    window.molisFit?.(el.descriptionInput);
+    el.descriptionInput.scrollIntoView({ block: "nearest" });
+    el.titleInput.focus();
+  }),
+  here("[data-ppt-meta-close]", ({ el }) => {
+    el.descriptionInput.closest<HTMLElement>(".ppt-meta")!.hidden = true;
+    el.titleInput.focus();
+  }),
+  here("[data-ppt-inspect-image]", ({ el }) => {
+    const alt = el.visualsEl.querySelector<HTMLInputElement>("[data-ppt-image-alt]");
+    if (alt) { alt.closest<HTMLElement>(".ppt-visual")!.hidden = false; alt.focus(); }
+  }),
+  here("[data-ppt-image-done]", ({ el }, found) => {
+    found.closest<HTMLElement>(".ppt-visual")!.hidden = true;
+    el.previewEl.querySelector<HTMLElement>("[data-ppt-inspect-image]")?.focus();
+  }),
+  here("[data-ppt-edit-text]", openTextEditor),
+  withOpen("[data-slide-duplicate]", duplicateSlide),
   here("[data-ppt-outline-open]", page => page.openOutline()),
   here("[data-ppt-image-pick]", openPicturePicker),
-  here("[data-ppt-image-remove]", (page, found) => takeOff(page, "image", found)),
+  here("[data-ppt-image-remove]", page => takeOff(page, "image")),
   here("[data-ppt-chart-pick]", openChartPicker),
-  here("[data-ppt-chart-remove]", (page, found) => takeOff(page, "chart", found)),
+  here("[data-ppt-chart-remove]", page => takeOff(page, "chart")),
   here("[data-ppt-chart-check]", page => page.checkCharts()),
   withOpen("[data-ppt-chart-refresh]", refreshChart),
   here("[data-ppt-add-slide]", addSlide),
@@ -354,15 +406,74 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
   }
 }
 
+/** A narrow canvas shows the true layout. Larger fields leave room for the keyboard. */
+function openTextEditor(page: PptPage, target?: HTMLElement): void {
+  const { el, s } = page;
+  const dialog = el.bench.querySelector<HTMLDialogElement>("[data-ppt-text-dialog]")!;
+  const title = dialog.querySelector<HTMLInputElement>("[data-ppt-text-title]")!;
+  const bullets = dialog.querySelector<HTMLTextAreaElement>("[data-ppt-text-bullets]")!;
+  const key = s.slideKey, seq = s.editorSeq;
+  const error = dialog.querySelector<HTMLElement>("[data-ppt-dialog-error]")!;
+  error.hidden = true;
+  title.value = el.slideTitle.value;
+  bullets.value = el.slideBullets.value;
+  dialog.querySelector<HTMLButtonElement>("[data-ppt-dialog-close]")!.onclick = () => dialog.close();
+  dialog.querySelector("form")!.onsubmit = event => {
+    event.preventDefault();
+    if (seq !== s.editorSeq || key !== s.slideKey) {
+      error.textContent = uiText.text("ppt.error.conflict");
+      error.hidden = false;
+      return;
+    }
+    if (title.value !== el.slideTitle.value || bullets.value !== el.slideBullets.value) {
+      el.slideTitle.value = title.value;
+      el.slideBullets.value = bullets.value;
+      el.slideTitle.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    dialog.close();
+  };
+  dialog.showModal();
+  (target === el.slideBullets ? bullets : title).focus();
+}
+
 /** The page's own controls: clicks, and typing in the deck's fields. */
 export function installCommands(page: PptPage): void {
   const { el, s } = page;
-  el.bench.addEventListener("click", (event) => void onClick(page, event));
+  el.bench.addEventListener("click", event => {
+    const target = event.target;
+    if (target instanceof HTMLElement && (target === el.slideTitle || target === el.slideBullets) && el.previewEl.clientWidth < 500) {
+      openTextEditor(page, target);
+      return;
+    }
+    void onClick(page, event);
+  });
+  el.slideList.addEventListener("keydown", event => {
+    if (!(event.target instanceof HTMLElement) || !event.target.closest("[data-slide-select]")) return;
+    const keys = ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const at = page.open().slides.findIndex(slide => slide.id === s.slideKey);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? page.open().slides.length - 1 : at + (keys.indexOf(event.key) < 2 ? -1 : 1);
+    el.slideList.querySelectorAll<HTMLButtonElement>("[data-slide-select]")[index]?.click();
+    el.slideList.querySelector<HTMLElement>(".is-selected button")?.focus({ preventScroll: true });
+  });
+  el.workspace.querySelector(".ppt-notes")?.addEventListener("toggle", () => window.molisFit?.(el.slideNotes));
+  const palette = el.workspace.querySelector<HTMLDetailsElement>(".ppt-style")!;
+  el.bench.addEventListener("click", event => {
+    if (palette.open && !palette.contains(event.target as Node)) palette.open = false;
+  });
+  el.bench.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !palette.open) return;
+    palette.open = false;
+    palette.querySelector("summary")?.focus();
+    event.preventDefault();
+  });
   el.bench.addEventListener("input", (event) => {
-    if (!(event.target as Element).closest(".ppt-workspace") || !s.selected) return;
+    const field = event.target as Element;
+    if (!s.selected || (field !== el.titleInput && !field.closest(".ppt-workspace"))) return;
     s.selected = page.liveRecord();
-    page.paintView(s.selected);
-    if ([el.slideTitle, el.slideBullets, el.slideNotes].includes(event.target as HTMLInputElement)) page.syncSlideLabel();
+    if (field !== el.slideNotes) page.paintView(s.selected);
+    if (field === el.titleInput || field === el.slideTitle || field === el.slideBullets || field === el.slideNotes) page.syncSlideLabel();
     page.queueSave();
   });
 }

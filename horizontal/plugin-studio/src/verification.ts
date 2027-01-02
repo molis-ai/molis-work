@@ -1,25 +1,35 @@
 import { isDeepStrictEqual } from "node:util";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxDraftRef, StudioQaBrowserPort, StudioSandboxPort } from "./actions.js";
+import type { SandboxDraftRef, StudioQaBrowserPort, StudioQaStep, StudioSandboxPort } from "./actions.js";
 import type { StudioRequirement } from "./qa.js";
 
 // Only the lead sets the required entry point. The verifier supplies inputs and expectations, never the measured values.
 export const verificationRoute = { enum: ["action", "saved", "refused", "table", "page", "page_saved", "layout", "person"],
-  description: "Use action for an API result, saved for a write followed by a read after reopening, refused for what has to be turned down and leave nothing behind, table for repeating the supplied import and reopening, page for a control, page_saved for a control followed by reopening and reading back, layout for measurable appearance, person for personal judgment." } as const;
+  description: "Use action for an API result, saved for a write followed by a read after reopening, refused for what has to be turned down and leave nothing behind, table for repeating the supplied import and reopening, page for a control, a drag or a scroll, page_saved for the same followed by reopening and reading back, layout for measurable appearance, person for personal judgment." } as const;
 export type VerificationRoute = typeof verificationRoute.enum[number];
 
 const name = { type: "string", minLength: 1 } as const;
+/** What a person does with the page beside typing, by the names QA uses in a look and in a run alike. */
+export const gesture = {
+  node: { ...name, description: "A control's token from the last look: what click presses, or what drag takes hold of." },
+  keys: { type: "array", minItems: 1, items: name },
+  to: { enum: ["down", "up"], description: "Which way scroll goes, most of a screen; down unless said." },
+  by: { type: "object", additionalProperties: false, properties: { right: { type: "integer" }, down: { type: "integer" } }, description: "How far drag moves what it takes hold of, in pixels; below zero goes left or up. Left out with text, the mouse goes over that passage and selects it." },
+} as const;
+/** What is done to the page in one step, whose result is then seen on it. */
+const USES = ["click", "press", "drag", "scroll"] as const;
+const uses = (kind: string): kind is typeof USES[number] => USES.some(one => one === kind);
 export const exercise = { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, properties: {
-  kind: { enum: ["invoke", "tables", "reopen", "click", "press", "layout"] },
+  kind: { enum: ["invoke", "tables", "reopen", ...USES, "layout"] },
   capability_id: name, plugin_uuid: name, input: {},
   checks: { type: "array", minItems: 1, items: { type: "object", properties: {
     path: { type: "array", items: name, description: "Keys from the output. Use [] for the whole value, or length on a list." }, equals: {},
   }, required: ["path", "equals"] } },
   refused: { ...name, description: "For an invoke of a requirement checked by refused, in place of checks: the error code the plugin's own action gives, or actions.input_invalid where the input its Manifest declares does not take it." },
-  node: name, keys: { type: "array", minItems: 1, items: name },
-  shows: { ...name, description: "All the words of one element or line as the last look gives them, never a part. For click or press they come with this step, on the page or in what it says outside it." },
-  hides: { ...name, description: "For click or press, in place of shows: the words that are on the page before this step and nowhere on it afterwards." },
+  ...gesture, text: { ...name, description: "For drag without a node: the passage on the screen to go over or take hold of, which may be part of a line." },
+  shows: { ...name, description: "All the words of one element or line as the last look gives them, never a part. With click, press or drag they come with this step, on the page or in what it says outside it. With scroll they are out of sight before it and on the screen after." },
+  hides: { ...name, description: "For click, press, drag or scroll, in place of shows: the words that are on the page before this step and nowhere on it afterwards, or for scroll no longer on the screen." },
 }, required: ["kind"] } } as const;
 
 export type Exercise = InferActionInput<{ type: "object"; properties: { run: typeof exercise }; required: ["run"] }>["run"];
@@ -66,22 +76,31 @@ type Actions = NonNullable<PluginManifest["actions"]>;
 const isOwn = (step: Step): boolean => step.kind === "invoke" && !step.plugin_uuid;
 const does = (actions: Actions, id: string | undefined, operation: "query" | "command"): boolean => actions.some(one => one.capability_id === id && one.operation === operation);
 
-/** What is wrong with a run as it is written, for QA to write another; nothing of it is carried out. `actions`: the build's own. `tables`: there are some to put in. */
-export function wrongWith(need: StudioRequirement, run: Exercise, actions: Actions, tables: boolean): string | undefined {
-  const { via, capability_id: named } = need, first = run[0]!, last = run.at(-1)!;
+type Declared = Pick<PluginManifest, "actions" | "requires">;
+/** Whether a requirement checked this way can name this action: one the build does not have, or that cannot do what is looked for, can never be seen to hold. */
+export function nameable({ via }: Pick<StudioRequirement, "via">, id: string, { actions = [], requires = [] }: Declared): boolean {
+  if (via === "saved" || via === "page_saved") return does(actions, id, "command");
+  if (via === "table") return does(actions, id, "query");
+  return [...actions, ...(via === "page" ? requires : [])].some(({ capability_id }) => capability_id === id);
+}
+
+/** What is wrong with a run as it is written, for QA to write another; nothing of it is carried out. `declared`: the build's own. `tables`: there are some to put in. */
+export function wrongWith(need: StudioRequirement, run: Exercise, declared: Declared, tables: boolean): string | undefined {
+  const { via, capability_id: named } = need, first = run[0]!, last = run.at(-1)!, actions = declared.actions ?? [];
   for (const step of run) {
     if (step.kind === "invoke" && !step.capability_id) return "Name the capability_id of each invoke";
     if (step.refused && via !== "refused") return "This requirement is not about a refusal: where the call is turned down, it has failed. What has to be refused is a requirement of its own, which the lead sets";
     if (step.refused && (step.kind !== "invoke" || step.checks)) return "refused stands on an invoke, in place of checks: a call that is turned down answers nothing to check";
     if (step.kind === "click" && !step.node || step.kind === "press" && !step.keys?.length) return "Give click the node of a control from the last look, and press its keys";
-    if ((step.kind === "click" || step.kind === "press") && !step.shows?.trim() === !step.hides?.trim()) return "Give a control either shows, the words that come, or hides, the words that go";
+    if (step.kind === "drag" && (step.node ? step.text || !step.by : !step.text?.trim())) return "Give drag the node of a control and by, how far it goes, or the text of a passage on the screen to go over";
+    if (uses(step.kind) && !step.shows?.trim() === !step.hides?.trim()) return `Give ${step.kind} either shows, the words that come, or hides, the words that go`;
   }
-  if (named && (via === "saved" || via === "page_saved") && !does(actions, named, "command")) return `This requirement names ${named}, which is no command of this draft and so writes nothing: have the lead name the one that does`;
-  const kinds = run.map(({ kind }) => kind === "press" ? "click" : kind).join(" ");
+  if (named && via !== "layout" && via !== "person" && !nameable(need, named, declared)) return `This requirement names ${named}, ${!actions.some(({ capability_id }) => capability_id === named) ? "and this build has no such action" : via === "table" ? "which is no query of this draft and so reads nothing" : "which is no command of this draft and so writes nothing"}: have the lead put the right name in the list, which it may do in any of its turns`;
+  const kinds = run.map(({ kind }) => uses(kind) ? "use" : kind).join(" ");
   switch (via) {
     case "person": return "Personal judgment stays with the person: record it as unverifiable and say what they are to look at";
     case "layout": return kinds !== "layout" || !last.shows?.trim() ? "Checked by layout: one layout step with shows, the words that have to be readable" : undefined;
-    case "page": return kinds !== "click" ? "Checked by page: one click or press, which shows what came of the control itself" : wrongControl(need, first);
+    case "page": return kinds !== "use" ? "Checked by page: one click, press, drag or scroll, which shows what came of it" : wrongControl(need, first);
     case "action":
       if (run.some(({ kind }) => kind !== "invoke") || !last.checks) return "Checked by action: invoke steps, and the last with checks";
       return run.some(isOwn) ? wrongAction(need, run) : "Test this draft, not only a plugin beside it";
@@ -99,8 +118,8 @@ export function wrongWith(need: StudioRequirement, run: Exercise, actions: Actio
       if (!tables) return "No table was given to this draft that it could put in";
       return wrongRead(last, actions) ?? wrongAction(need, run);
     case "page_saved":
-      if (kinds !== "click reopen invoke") return "Checked by page_saved: one click or press, reopen, then an invoke that reads, with nothing in between";
-      if (!does(actions, named ?? first.capability_id, "command")) return "Name on the control the capability_id of the command the page calls to save";
+      if (kinds !== "use reopen invoke") return "Checked by page_saved: one click, press, drag or scroll, reopen, then an invoke that reads, with nothing in between";
+      if (!does(actions, named ?? first.capability_id, "command")) return "Name on the first step the capability_id of the command the page calls to save";
       return wrongControl(need, first) ?? wrongRead(last, actions);
     case "saved": {
       if (run.length < 3 || run.at(-2)!.kind !== "reopen" || run.some(({ kind }, at) => kind !== "invoke" && at !== run.length - 2)) return "Checked by saved: invoke the write, reopen, then an invoke that reads, with nothing after the reopening but that";
@@ -199,15 +218,15 @@ export async function verify(need: StudioRequirement, run: Exercise, { own, sand
           ["light", "dark"].every(theme => layout.some(sample => sample.width === width && sample.theme === theme && !sample.issues.length)));
         observation = { kind, layout, ok: complete };
       } else {
-        const control = kind === "click" ? { action: kind, node: step.node! } as const : { action: kind, keys: step.keys! } as const;
+        const { node, keys, text, by, to } = step, control: StudioQaStep = { action: kind, ...(node ? { node } : {}), ...(keys ? { keys } : {}), ...(text ? { text } : {}), ...(by ? { by } : {}), ...(to ? { to } : {}) };
         const words = (step.shows ?? step.hides)!, goes = step.hides !== undefined, action = need.capability_id ?? capability_id;
         let came = "unmet" as Awaited<ReturnType<StudioQaBrowserPort["check"]>>;
         const check = async () => (came = await browser().check(own, preview.preview_url!, control, { words, ...(goes ? { goes } : {}) }, call)) === "met";
         const { visible, completed } = action ? await sandbox.observePage(own, action, check) : { visible: await check(), completed: true };
-        if (came === "already") return unfit(`"${words}" ${goes ? "was not on the page" : "was there"} before the control was used, which was therefore left alone: name words that ${goes ? "go" : "come"} with it`);
+        if (came === "already") return unfit(`"${words}" ${goes ? "was not on the page" : "was there"} before this step, which was therefore left undone: name words that ${goes ? "go" : "come"} with it`);
         observation = { kind, visible, ...(action ? { completed, capability_id: action } : {}), ok: visible && completed };
-        if (!visible) problem = `${at}: the control was used, and "${words}" ${goes ? "stayed on the page" : "did not come where a person can read it"}`;
-        else if (!completed) problem = `${at}: the control was used, and the page did not get ${action} done with it`;
+        if (!visible) problem = `${at}: it was done, and "${words}" ${goes ? "stayed on the page" : "did not come where a person can read it"}`;
+        else if (!completed) problem = `${at}: it was done, and the page did not get ${action} done with it`;
       }
     }
     current(kind !== "reopen" || observation.ok);

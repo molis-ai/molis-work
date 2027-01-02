@@ -36,6 +36,13 @@ const scopeOf = (objective: Objective): GoalScope => {
   return (condition?.kind === "verifier" && condition.params as GoalScope | undefined) || {};
 };
 
+/** What the goal is held to as the runtime says it, and since when; `undefined`: nobody set one, or it is over. */
+export function goalNeeds(objective: Objective | undefined): { readonly needs: string; readonly set_at: string } | undefined {
+  const condition = objective?.conditions.find(one => one.kind === "verifier" && one.verifierId === GOAL_VERIFIER);
+  if (goalOf(objective)?.state !== "open" || condition?.kind !== "verifier") return undefined;
+  return { needs: condition.label ?? GOAL_CHECK.body, set_at: scopeOf(objective!).set_at ?? "" };
+}
+
 /** The goal as it stands; one the person closed is none, and neither is the AI being kept at its own steps. */
 export function goalOf(objective: Objective | undefined): AgentGoal | undefined {
   if (!objective || objective.state === "closed") return undefined;
@@ -130,14 +137,14 @@ export const wholeGoalNote = (goal: AgentBoardDoneWhen | null) => hostNote(WHOLE
  * Set again in the same words, the goal is taken up where it stands: the tasks already opened and the files already written for it still
  * count. A goal of the whole board is taken up so in other words too, until it is reached.
  */
-export function goalObjective(goal: AgentGoalInput, board: Board, session: string, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
+export function goalObjective(goal: AgentGoalInput, board: Board, session: string, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after, wants }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
   const whole = goal.with_open_steps, before_it = goalOf(held);
   const goesOn = whole ? before_it?.with_open_steps && standsAt(before_it, wholeGoal(board, scopeOf(held!), session)) !== "met" : held?.description === goal.description && goalOf(held);
   const { before, set_at = new Date().toISOString() } = goesOn ? scopeOf(held!) : {};
   const files = changed_files && (changed_files.paths ?? []);
   // What the runtime tells the round is still missing names everything it is held to.
   const label = [whole ? WHOLE_GOAL_CHECK.body : GOAL_CHECK.body, ...(files ? [files.length ? fillPrompt(GOAL_FILES.body, { paths: files.join(", ") }) : GOAL_ANY_FILE.body] : []),
-    ...(checks ? [fillPrompt(GOAL_COMMANDS.body, { commands: checks.map(commandLine).join(", ") })] : [])].join("; ");
+    ...(checks ? [fillPrompt(GOAL_COMMANDS.body, { commands: checks.map(commandLine).join(", ") })] : []), ...(wants ? [wants] : [])].join("; ");
   return { description: goal.description, ...(stuck_after === undefined ? {} : { maxStalledTurns: stuck_after }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label,
     params: { ...(whole ? { with_open_steps: true } : goal.task_id ? { task: goal.task_id } : { before: [...before ?? board.nodes.map(node => node.id)] }), set_at, ...(files ? { files: [...files] } : {}),
       ...(checks ? { checks: checks.map(({ command, args }) => ({ command, args: [...args ?? []] })) } : {}) } }] };

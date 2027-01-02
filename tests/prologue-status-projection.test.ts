@@ -144,6 +144,46 @@ test("who follows a round hears how each command ended while the round goes on, 
   } finally { await adapter.close(); }
 });
 
+test("a command that ends under an id already used, while the first one's receipt is being read, is not given the first one's end", async () => {
+  let emit: (event: PrologueEvent) => void = () => {}, unreadable = true;
+  const slow = Promise.withResolvers<void>();
+  const adapter = new PrologueAgentAdapter({
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
+    runtime: {
+      sessions: { create: async () => ({ ref: { id: "reused" } }) },
+      readCommandOutput: async (_session, command) => {
+        if (unreadable) throw new Error("unreadable original receipt");
+        if (command.call_id === "slow") await slow.promise;
+        return { ref: command, command: "test", exit_code: 0, timed_out: false, stdout: "", stderr: "", truncated: false };
+      },
+      startAgentRun: async () => ({
+        run: { ref: { id: "reused-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
+      }),
+      shutdown: async () => {},
+    },
+  });
+  try {
+    const session = await adapter.createSession({ ...owner, title: "Reused" });
+    const { ref: run } = await adapter.start({ ...owner, session, directory: { canonical_path: "/tmp/reused", realpath_verified: true }, task: "Check", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] }, text_materials: [] });
+    const ran = (id: string, receipt = true) => {
+      emit({ type: "tool-call", call: { id, name: "run-command" } });
+      if (receipt) emit({ type: "command-receipt", callId: id });
+      emit({ type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0" });
+    };
+    ran("slow"); ran("call_0");
+    await adapter.read(run);
+    unreadable = false;
+    const reading = adapter.read(run);
+    await new Promise(resolve => setImmediate(resolve));
+    ran("call_0", false);
+    slow.resolve();
+    assert.deepEqual((await reading).activity.map(item => item.command_end), [0, 0], "the read says what it read");
+    unreadable = true;
+    assert.deepEqual((await adapter.read(run)).activity.map(item => item.command_end), [0, undefined, undefined]);
+  } finally { slow.resolve(); await adapter.close(); }
+});
+
 test("a pending step board read leaves controls available and status reports the latest phase", async () => {
   let emit: (event: PrologueEvent) => void = () => {};
   const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();

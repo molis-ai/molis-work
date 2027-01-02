@@ -35,7 +35,7 @@ export const nameOf = (home: string, manifest: PluginManifest, locale: string | 
 export interface OpenSpace extends CopiedSpace { readonly uses: ReadonlySet<string> }
 
 /** The one they were in last stands first. */
-export async function openSpaces(home: string, locale: string | null, plugins: readonly PluginManifest[]): Promise<OpenSpace[]> {
+export async function openSpaces(home: string, locale: string | null, plugins: readonly Pick<PluginManifest, "plugin_uuid">[]): Promise<OpenSpace[]> {
   const { projects } = readProjectArrival(home), opened = (id: string) => Date.parse(projects[id]?.last_opened_at ?? "") || 0;
   const spaces = await pluginCatalogFor(home)?.({ homeDirectory: home }, catalog => visibleProjects(home, catalog.listPartitions()).map((row): OpenSpace => {
     const reaches = projectPluginJudge(catalog, row.project_id), named = () => spaceName(row);

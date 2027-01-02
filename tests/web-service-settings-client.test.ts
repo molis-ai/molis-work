@@ -9,7 +9,8 @@ import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fi
 // DOM ports exercise the shipped script, not a substitute for the native App test.
 class Element {
   textContent = ""; hidden = false; disabled = false; open = false; focused = false;
-  className = ""; innerHTML = ""; dataset = { webServiceAction: "restart" };
+  className = ""; innerHTML = ""; dataset: Record<string, string> = { webServiceAction: "restart" };
+  classList = { add() {}, remove() {} }; style: Record<string, string> = {};
   children: Element[] = [];
   nodes = new Map<string, Element>();
   listeners = new Map<string, (event: { preventDefault(): void }) => unknown>();
@@ -31,10 +32,11 @@ const packs = chinesePagePacks();
 const readText = pageTextForPacks("zh", packs);
 
 /** The page's `molisWorkRequest`, built from the package's two public factories over the fixture's fake network (as the page program builds it). */
-function pageRequest(fakeFetch: (url: string, init: UiFetchInit) => Promise<Response>) {
+function pageRequest(fakeFetch: (url: string, init: UiFetchInit) => Promise<Response>, failed: (message: string) => void) {
   const call = createUiRequest({ fetch: fakeFetch, origin: "http://127.0.0.1:4173", token: () => "token", newKey: () => "key", readText }, UI_HOST_CLIENT_CODES);
   const view = createUiFailureView({ createElement: () => ({ textContent: "", append() {}, setAttribute() {}, getAttribute: () => null, remove() {} }), copy: async () => {}, readText, setTimeout: () => 0, clearTimeout() {} });
-  return Object.assign(call, { text: view.text, show: view.show, toast: view.toast });
+  const toast: typeof view.toast = (target, error, fallback, options) => { view.toast(target, error, fallback, options); failed(view.text(error, fallback)); };
+  return Object.assign(call, { text: view.text, show: view.show, toast });
 }
 const answer = (body: unknown, ok = true) => new Response(JSON.stringify(body), { status: ok ? 200 : 409 });
 function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unowned") {
@@ -74,7 +76,7 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
       return answer(failed ? { error: "服务状态已变化，请重新预览" }
         : suffix === "plan" ? { status: "ready", plan_id: "plan-actual", message: "重启 Web", confirmation: "确认重启", changes: [{ operation: "restart", target: "<img src=x onerror=alert(1)>" }] }
         : { status: input.decision === "declined" ? "declined" : ["restart", "timeout", "unowned"].includes(failure ?? "") ? "restarting" : "restarted", previous_process_id: 100, message: "已重启" }, !failed);
-    }),
+    }, message => { notices.push({ message, tone: "error" }); }),
   });
   const click = () => documentListeners.get("click")?.({ target: button, preventDefault() {} });
   return { button, click, dialog: () => body.children[0]!, error, notices, requests, rereads };

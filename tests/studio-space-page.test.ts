@@ -336,6 +336,7 @@ test("the plugin in use is said to be with their real data from the moment it op
   await h.look();
   assert.equal(h.cap(), word("real-cap"));
   await h.embeds.at(-1)!.fails();
+  await h.last("spaces.list").answer({ spaces: [space(PERSONAL_SPACE_PROJECT_ID, "Mine", null, { has: true })] });
   assert.deepEqual([h.cap(), h.root.querySelector("[data-act=open-plugin]") !== null], ["", true]);
 });
 

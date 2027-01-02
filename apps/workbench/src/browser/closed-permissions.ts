@@ -1,6 +1,7 @@
 import type { ClosedPluginPermission, PluginInstalledView, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PERMISSION_WORDS, permissionWords } from "../permission-words.js";
 import { actionButton, element as el } from "./settings/elements.js";
+import { toastFailure } from "./browser-utils.js";
 
 export type PluginWithClosed = Pick<PluginInstalledView, "plugin_id" | "name" | "uninstall_target" | "permissions" | "local_reason" | "closed_permissions" | "unagreed_permissions">;
 
@@ -127,7 +128,7 @@ export function closedPermissions(plugin: PluginWithClosed, host: ClosedPermissi
         try {
           await change(host, plugin.plugin_id, target, { close: permissions.map(({ permission, scopes }) => ({ permission, scopes })) });
           window.molisToast?.(read("workbench.closed-permissions.closed-again"));
-        } catch (failure) { window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" }); }
+        } catch (failure) { toastFailure(failure); }
         await host.changed();
       } });
     },

@@ -5,6 +5,7 @@ import type { MainlineContentEntryView } from "../mainline-ui.js";
 import { toggleMatterFolder } from "../matter-folders.js";
 import { itemName, matterThings, placeName, subjectId } from "./model.js";
 import type { MattersHost } from "./ports.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** Only this write's receipt can say whether the link was new. */
 export async function changeMatterContents(host: MattersHost, subject: ActionSubject, to: { item_id: string; remove?: boolean } | { name: string }) {
@@ -22,9 +23,9 @@ export async function changeMatterContents(host: MattersHost, subject: ActionSub
     }
     host.undoable(remove ? t.text("workbench.mainline.taken-out-toast") : t.text("workbench.discussion.put-in-named", { name }), () => {
       void host.call(made ? "/api/mainline/items/remove" : remove ? "/api/mainline/holds/bind" : "/api/mainline/holds/release",
-        made ? { item_id: target.id } : { subject, target }).then(() => host.view.refresh(), error => host.toast(error, true));
+        made ? { item_id: target.id } : { subject, target }).then(() => host.view.refresh(), error => toastFailure(error));
     });
-  } catch (error) { host.toast(error, true); }
+  } catch (error) { toastFailure(error); }
 }
 
 type Suggestion = MainlineContentEntryView & { readonly reason: "material" | "updated" };

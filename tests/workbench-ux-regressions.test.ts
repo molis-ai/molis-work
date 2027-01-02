@@ -680,7 +680,7 @@ test("RAC-1931 compacted plugin-membership keeps the matching surface and resets
         };
       }
     },
-    molisWorkRequest: async () => {
+    molisWorkRequest: Object.assign(async () => {
       pageReads++;
       if (nextRequest) {
         const run = nextRequest;
@@ -688,7 +688,7 @@ test("RAC-1931 compacted plugin-membership keeps the matching surface and resets
         return run();
       }
       return "<html></html>";
-    },
+    }, { toast: (_target: unknown, error: unknown) => { toasts.push(error); } }),
     t: { text: (key: string) => key },
   };
   membershipCtx.globalThis = membershipCtx;

@@ -15,9 +15,11 @@ import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection, RunView } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { checksOf, lookOf } from "./round-view.js";
+import { checksOf, lookOf, PICKED_FIRST } from "./round-view.js";
+import { AGENT_LOOK_ANGLES, type AgentLookAngle } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { api, openBrowserPanel, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
+import { putLook } from "./read.js";
 import { sendBeside } from "./composer-mount.js";
 
 
@@ -200,9 +202,11 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
   (row ?? section.querySelector<HTMLElement>("summary"))?.focus({ preventScroll: Boolean(!row) });
 }
 
+/** What a round's checks say, for the newest alone: of an earlier one later rounds have changed the files. */
+const checksNow = (page: Page, run: RunView) => run === page.s.allRuns.at(-1) ? checksOf(page, run) : undefined;
 /** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
 function fixLeft(page: Page, target: HTMLButtonElement) {
-  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? roundFixWords(checksOf(page, run), lookOf(page, run)) : undefined;
+  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? roundFixWords(checksNow(page, run), lookOf(page, run)) : undefined;
   if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
 }
 
@@ -220,16 +224,41 @@ async function onLook(page: Page, target: HTMLButtonElement, action: "look-over"
   if (!page.lifetime.alive || s.current !== id) return;
   await page.s.ports.refresh();
   // A round that has left the newest ones keeps the view it was drawn with: what was just settled in it is drawn from that.
-  const older = s.olderViews.get(at.ref.run_id), settled = older?.second_look, word = more as { readonly finding?: string; readonly waived?: boolean };
-  if (!done || !older || !settled || word.finding === undefined) return;
-  const drawn: RunView = { ...older, second_look: { ...settled, findings: settled.findings.map(one => one.id === word.finding ? { ...one, stands: word.waived ? "waived" : "left" } : one) } };
-  s.olderViews.set(older.ref.run_id, drawn);
-  s.allRuns = s.allRuns.map(one => one.ref.run_id === older.ref.run_id ? drawn : one);
-  page.refs.hooks.drawRounds(page, [older.ref.run_id === run.ref.run_id ? drawn : run]);
+  const settled = s.olderViews.get(at.ref.run_id)?.second_look, word = more as { readonly finding?: string; readonly waived?: boolean };
+  if (done && settled && word.finding !== undefined) putLook(page, at.ref.run_id, { ...settled, findings: settled.findings.map(one => one.id === word.finding ? { ...one, stands: word.waived ? "waived" : "left" } : one) });
+}
+/** Opens what there is to pick, in the place of what was found. */
+function pickAngles(page: Page, target: HTMLButtonElement) {
+  const { run } = lookedAt(page, target);
+  if (!run) return;
+  page.s.picking = { run_id: run.ref.run_id, picked: new Set(PICKED_FIRST) };
+  page.refs.hooks.drawRounds(page, [run]);
+  page.turns.querySelector<HTMLElement>("[data-coding-angle]")?.focus();
+}
+function pickAngle(page: Page, target: HTMLElement) {
+  const { picking } = page.s, angle = target.dataset.codingAngle as AgentLookAngle, run = page.s.allRuns.find(one => one.ref.run_id === picking?.run_id);
+  if (!picking || !run) return;
+  if (!picking.picked.delete(angle)) picking.picked.add(angle);
+  page.refs.hooks.drawRounds(page, [run]);
+}
+function pickNone(page: Page) {
+  const { picking } = page.s, run = page.s.allRuns.find(one => one.ref.run_id === picking?.run_id);
+  page.s.picking = undefined;
+  if (!run) return;
+  page.refs.hooks.drawRounds(page, [run]);
+  page.turns.querySelector<HTMLElement>("[data-coding-deeper]")?.focus();
+}
+async function lookDeeper(page: Page, target: HTMLButtonElement) {
+  const { picking } = page.s;
+  if (!picking?.picked.size) return;
+  await onLook(page, target, "look-over", { angles: AGENT_LOOK_ANGLES.filter(angle => picking.picked.has(angle)) });
+  if (page.s.picking !== picking) return;
+  page.s.picking = undefined;
+  page.refs.hooks.drawRounds(page, page.s.allRuns.filter(one => one.ref.run_id === picking.run_id));
 }
 /** One thing that was found goes back to the AI by itself. */
 function fixFinding(page: Page, target: HTMLButtonElement) {
-  const { run, finding } = lookedAt(page, target), said = run && !run.light ? roundFixWords(checksOf(page, run), lookOf(page, run), finding) : undefined;
+  const { run, finding } = lookedAt(page, target), said = run && !run.light ? roundFixWords(checksNow(page, run), lookOf(page, run), finding) : undefined;
   if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
 }
 /** The switch beside what was found is the one in the settings. */
@@ -251,6 +280,10 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-look-over]", (page, target) => onLook(page, target, "look-over", target.dataset.codingLookOver ? { only: "changed" } : {})],
   ["[data-coding-look-stop]", (page, target) => onLook(page, target, "look-stop")],
   ["[data-coding-look-setting]", setLooks],
+  ["[data-coding-deeper]", pickAngles],
+  ["[data-coding-angle]", pickAngle],
+  ["[data-coding-deeper-cancel]", pickNone],
+  ["[data-coding-deeper-start]", lookDeeper],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {
     page.q<HTMLDialogElement>("[data-coding-method-dialog]").close();

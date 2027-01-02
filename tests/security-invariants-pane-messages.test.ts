@@ -602,10 +602,10 @@ function contextPage() {
     CustomEvent: class { constructor(readonly type: string, readonly init: unknown) {} }, crypto: { randomUUID: () => "id" }, AbortController,
     HTMLIFrameElement: class {}, Element: PageElement,
     t: { text: pageText("zh") },
-    molisWorkRequest: (path: string, options: { body?: Record<string, unknown> } = {}) => {
+    molisWorkRequest: Object.assign((path: string, options: { body?: Record<string, unknown> } = {}) => {
       requests.push({ path, body: options.body ?? {} });
       return Promise.resolve(path.endsWith("/candidates") || path.endsWith("/judge") ? { plan, receipt: {} } : {});
-    },
+    }, { toast() {} }),
   });
   const factory = vm.runInContext(`(${CONTEXT_ACTIONS_FACTORY_SCRIPT})`, context) as (host: unknown) => unknown;
   factory({ translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, context) });

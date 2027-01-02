@@ -4,6 +4,7 @@ import type { AgentDisplayModel } from "../../settings-view.js";
 import { addReadingStyles, changeReading, overviewButton, prepareReading, rememberScroll, pager, pageSize, readingKeys } from "../kit/reading.js";
 import { markdownToggle } from "./markdown.js";
 import { element as el } from "./elements.js";
+import { toastFailure } from "../browser-utils.js";
 
 type PromptDefinition = PromptView | AgentRoleView;
 
@@ -398,7 +399,7 @@ export function mount(root: HTMLElement, context?: { search: string }) {
         if (error) {
           molisWorkRequest.show(error, failure);
           error.hidden = false;
-        } else window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
+        } else toastFailure(failure);
       } finally {
         trigger.disabled = false;
       }
@@ -415,7 +416,7 @@ export function mount(root: HTMLElement, context?: { search: string }) {
         else if (!ctx.open) ctx.paint(key);
         window.molisToast?.(say("common.control.undo"));
       } catch (failure) {
-        window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
+        toastFailure(failure);
       }
     },
     resetOf: (prompt, error) => (trigger) => {

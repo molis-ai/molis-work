@@ -15,6 +15,7 @@ import { spacesPicker } from "./places.js";
 import { conversationPath, openSide, type SideTarget } from "./open.js";
 import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, takeBackReceipt, tellElsewhere, undoChange } from "./store.js";
 import { act, activeAlwaysCount, ALWAYS_USAGE_NOTICE_AT, awayWords, byItsCard, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, segments, shortDay, tagOf, untilText } from "./words.js";
+import { toastFailure } from "../browser-utils.js";
 
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 const line = (name: string, control: string, hint = "") => `<div class="memory-line"><span>${e(name)}${hint ? `<small>${e(hint)}</small>` : ""}</span>${control}</div>`;
@@ -246,7 +247,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
   const handOn = (purpose: string, words: (item: MemoryItem) => string, page: string): void => {
     const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined, project = row && ownProject(row);
     if (project) void read<{ item: MemoryItem }>("/items/" + encodeURIComponent(row.memory_id)).then(({ item }) => molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose, text: words(item) } }))
-      .then(({ reference }) => { location.assign(`${project}/settings/${page}?draft_ref=${encodeURIComponent(reference)}`); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
+      .then(({ reference }) => { location.assign(`${project}/settings/${page}?draft_ref=${encodeURIComponent(reference)}`); }, error => { toastFailure(error); });
   };
   return {
     open: id => openSide({ view: "one", id }), "take-back": id => void takeBack(id), reload: () => void store.load(), "read-one": () => void load(),
@@ -332,7 +333,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
     if (memorySwitch === "ai_adds") editCard({ ai_adds: field.checked }, { ai_adds: !field.checked }, field);
     if (memorySwitch === "card_always") editCard({ always: field.checked }, { always: !field.checked }, field);
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
-      .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
+      .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; toastFailure(error); });
   });
   // Words are saved when the person leaves them, or with Enter; Escape puts them back.
   root.addEventListener("keydown", event => {
@@ -428,7 +429,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   const guideInFront = (): MemoryCardGuide | undefined => { const one = target(), board = store.board; return !board || !one ? undefined : one.view === "card" ? cardsById(board).get(one.id)?.card : one.view === "category" ? board.categories.find(category => category.category_id === one.id) : undefined; };
   /** Something was asked for that changes more than one memory: what is shown is read again. */
   const after = async (request: Promise<unknown>, done?: string) => {
-    try { await request; if (done) window.molisToast?.(done); } catch (error) { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }
+    try { await request; if (done) window.molisToast?.(done); } catch (error) { toastFailure(error); }
     await Promise.all([store.load(), load()]);
   };
   const save = async (name: string, text: string, was: string) => {

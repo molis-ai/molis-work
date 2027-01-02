@@ -588,7 +588,7 @@ test("P1-38 tab-workspace drop asks where unmatched files can go, opens chooser 
     MutationObserver: class { observe() {} disconnect() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
-    molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
+    molisWorkRequest: Object.assign(async () => ({}), { show() {}, toast() {} }),
   });
 
   const factory = vm.runInContext(`(${browserExport("shell/tab-workspace", "createTabWorkspace")})`, realm) as (host: Record<string, unknown>) => void;

@@ -329,7 +329,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const cardRoom = roomForCard(panel, lifetime.signal);
   const stripPanel = createStrip({ arrive: cardRoom.arrive, kit, readText, when, conversation, thread, island, getWork, display, session, isLive: assistantRoundOpen, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
-  const doneWhen = createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
+  const doneWhen = createDoneWhen({ island, session, targeting, newDraftKey, api, readText, adoptView, layout, signal: lifetime.signal });
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });

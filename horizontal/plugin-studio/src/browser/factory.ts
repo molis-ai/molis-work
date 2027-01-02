@@ -18,7 +18,7 @@ import type { StudioRehearsalView } from "../rehearsal.js";
 import { partKey } from "../removed.js";
 import { drawingPad } from "./canvas.js";
 import { type ChangeFacts, entryFile, foundIn, shownKey } from "./change.js";
-import { asked, type AskedQuestion, doingNow, foundWrong, latestRound, missing, stageOf, standingPicks, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
+import { asked, type AskedQuestion, doingNow, foundWrong, latestRound, missing, renewalLost, stageOf, standingPicks, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
@@ -26,7 +26,7 @@ import { followConversation, type Following, paintThread, questionCards, receipt
 import { sideSash } from "./sash.js";
 import { keptData } from "./picked.js";
 import { toolPane, type TriedSpace } from "./tool.js";
-import { codeView, EXAMPLE_INDEXES, exampleWords, headView, mendWords, openingView, panelView, type Picking, startView, stoppedWhy, turnsView, wayInView } from "./views.js";
+import { codeView, EXAMPLE_INDEXES, exampleWords, headView, type ListedStudioDraft, mendWords, openingView, panelView, type Picking, startView, stoppedWhy, turnsView, wayInView } from "./views.js";
 
 /** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
 const WHILE_WORKING = 3000;
@@ -36,6 +36,7 @@ const OPEN = "studio-open";
 /** One draft as it is open on the page. */
 interface Open {
   readonly id: string;
+  readonly again: boolean;
   readonly following: Following;
   readonly tool: ReturnType<typeof toolPane>;
   readonly questions: ReturnType<typeof questionCards>;
@@ -44,7 +45,14 @@ interface Open {
   picking: Picking;
   drawing: boolean;
   busy: string | null;
+  /** Per-requirement person confirmation saves currently in flight. */
+  readonly answering: Map<string, "right" | "wrong">;
   code: { files: readonly StudioDraftFile[]; path: string | null; text: string | null } | null;
+  codeSeq: number;
+  returnedFromSheet: boolean;
+  /** Whether text or files typed right after the first send were handed over to this draft, and whether initial load finished. */
+  carried: boolean;
+  loaded: boolean;
   /** The earlier turn the person went back to; null for the one that is on, which is all that is shown until they do. */
   turn: number | null;
   /** The screen that was drawn last: another one starts at its beginning. */
@@ -83,22 +91,88 @@ function studioPage(host: StudioHost): void {
   const call = studioCalls(host), receipts = receiptsOf(host), { signal } = host.scope, failed = createFailureToast(root, host.scope);
   const region = (name: string) => root.querySelector<HTMLElement>(`[data-studio-${name}]`)!;
   const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), head: region("head"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), turns: region("turns"), cap: region("cap"), more: region("more"), files: region("files") as HTMLInputElement };
-  let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+  let drafts: readonly ListedStudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   /** A draft made for words that did not go through: the next try is for the same one. */
   let begun: string | null = null;
   /** The project each draft was tried on a copy of last, for as long as the page is there. `joined`: whether its plugin is in it by now; null until that was looked up. */
   const triedOn = new Map<string, TriedSpace & { joined: boolean | null }>();
   // Reusing a draft adapter lets the composer keep its attachments and any send already under way.
   const boxes = new Map<string, ReturnType<typeof draftBox>>();
-  const start = draftBox();
-  let written = "";
+  let written = "", startGen = 0;
+  let start = draftBox();
+  function carryTo(sent: string, text: string): void {
+    const target = boxes.get(sent) ?? draftBox(sent);
+    boxes.set(sent, target);
+    if (text === target.lastCarried) return;
+    target.lastCarried = text;
+    void target.seed(text);
+    const current = open?.id === sent ? open : null;
+    if (!current) return;
+    current.carried = true;
+    const mounted = composer;
+    if (!target.userEdited && target.readDone) {
+      void mounted?.ready().then(() => {
+        if (!isOpen(current) || composer !== mounted || target.userEdited || target.lastCarried !== text) return;
+        const field = parts.composer.querySelector<HTMLTextAreaElement>(".mw-composer__input");
+        if (field && field.value !== text) {
+          field.value = text;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        if (current.loaded) mounted.focus();
+      }, () => undefined);
+    } else if (current.loaded) {
+      void mounted?.ready().then(() => { if (isOpen(current) && composer === mounted) mounted.focus(); }, () => undefined);
+    }
+  }
   function draftBox(id?: string) {
     const key = `studio-say:${id ?? "start"}`;
-    return {
-      id, files: new Map<string, File>(),
-      async read() { const text = await host.drafts.read(key) ?? ""; if (!id) written = text; return text; },
-      write(text: string) { if (!id) written = text; return host.drafts.write(key, text || null); },
+    const gen = id ? 0 : ++startGen;
+    let queue: Promise<unknown> = Promise.resolve();
+    const save = (text: string) => {
+      if (!id) {
+        if (gen !== startGen) return Promise.resolve();
+        written = text;
+      }
+      const run = queue.then(() => host.drafts.write(key, text || null));
+      queue = run.catch(() => undefined);
+      return run;
     };
+    const box = {
+      id, files: new Map<string, File>(), serializesWrites: true as const,
+      readDone: false, userEdited: false, lastCarried: "",
+      afterSubmit: false, latestTyped: "", handedTo: null as string | null,
+      seed(text: string) { return save(text); },
+      async read() {
+        await queue;
+        const text = await host.drafts.read(key) ?? "";
+        box.readDone = true;
+        if (!id && gen === startGen) written = text;
+        return text;
+      },
+      write(text: string) {
+        if (!id) {
+          if (box.handedTo !== null) {
+            if (text) carryTo(box.handedTo, text);
+            return save("");
+          }
+          if (box.afterSubmit) box.latestTyped = text;
+        } else {
+          box.userEdited = true;
+        }
+        return save(text);
+      },
+      ...(!id ? { sent() { box.latestTyped = ""; return save(""); } } : {}),
+    };
+    return box;
+  }
+  /** Moves keyboard focus back into the Studio after a control, drawing pad, or install sheet goes away. */
+  function restoreFocus(act?: string, force = false): void {
+    if (!force && typeof document.hasFocus === "function" && !document.hasFocus()) return;
+    if (document.activeElement && root!.contains(document.activeElement) && document.activeElement !== root) return;
+    const target = (act && /^[a-z-]+$/u.test(act) ? parts.work.querySelector<HTMLElement>(`[data-act="${act}"]:not(:disabled)`) : null)
+      ?? parts.head.querySelector<HTMLElement>("button:not(:disabled), a[href]")
+      ?? parts.talk;
+    target.focus({ preventScroll: true });
   }
   const isOpen = (one: Open) => open === one && !signal.aborted;
   const show = (which: "start" | "work" | "settings") => {
@@ -175,7 +249,9 @@ function studioPage(host: StudioHost): void {
     const one = open;
     if (!one) return Promise.resolve();
     clearTimeout(timer);
-    reading = read(one).then(() => { if (!isOpen(one)) return; paint(one); void one.tool.check(); }, error => { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.read"), { retry: () => void refresh() }); })
+    reading = read(one).then(() => { if (!isOpen(one)) return; paint(one); void one.tool.check(); }, error => {
+      if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.read"), { retry: () => void (isOpen(one) ? refresh() : !open ? openDraft(one.id, undefined, one.again) : undefined) });
+    })
       .finally(() => {
         reading = null;
         if (next || !open?.facts || !host.scope.visible) return;
@@ -195,7 +271,7 @@ function studioPage(host: StudioHost): void {
     // Before anything is made, what it reads of the draft's own files is the empty start of one.
     if (step && !(stage === "talk" && step === "read")) return t(STEP_WORDS[step]);
     if (doing) return doing;
-    return t(stage === "talk" ? "plugin-builder.page.now.reading" : stage === "pick" ? "plugin-builder.page.now.planning" : facts.installed ? "plugin-builder.page.now.improving" : "plugin-builder.page.now.making");
+    return t(stage === "talk" ? "plugin-builder.page.now.reading" : stage === "pick" ? "plugin-builder.page.now.planning" : facts.installed && !renewalLost(facts) ? "plugin-builder.page.now.improving" : "plugin-builder.page.now.making");
   }
   const joinOf = ({ id }: Open): { name: string; joined: boolean } | null => { const was = triedOn.get(id); return was && was.joined !== null ? { name: was.name, joined: was.joined } : null; };
   function paint(one: Open): void {
@@ -213,14 +289,14 @@ function studioPage(host: StudioHost): void {
     parts.turns.hidden = turns.length < 2;
     parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live), live, join: joinOf(one), change: { ...one.change, stays: one.stays !== null && one.stays === facts.builds[0]?.version, trying: one.changeFor.update !== undefined && !one.change.update, shown: one.entries } };
+    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, answering: one.answering, stopped: stoppedWhy(facts, live), live, join: joinOf(one), change: { ...one.change, stays: one.stays !== null && one.stays === facts.builds[0]?.version, trying: one.changeFor.update !== undefined && !one.change.update, shown: one.entries } };
     paintReading(parts.head, headView(facts, state));
     paintReading(parts.panel, panelView(facts, state));
     drawSketches(parts.head, facts.plan.plan);
     one.questions.show(one.id, back ? [] : asked(facts, live).filter(question => !unread(question)));
     if (turned) { parts.talk.scrollTop = 0; comeUp([parts.head, parts.thread, parts.panel]); } else if (following && busy && stage === "talk") parts.talk.scrollTop = parts.talk.scrollHeight;
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
-    else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
+    else if (beside) void one.tool.show(facts, stage, one.qa, busy).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
     // As long as anything of the team's is at work, whether or not the assistant's own turn is over: what is stopped then is the rest of it (`stop`).
     composer?.setRunning(busy);
   }
@@ -248,6 +324,7 @@ function studioPage(host: StudioHost): void {
   async function submit(box: typeof start, { text, materials, request_id }: ComposerSubmission): Promise<ComposerOutcome> {
     const refs = materials.flatMap(one => one.kind === "attachment" ? [one.ref] : []), files = refs.flatMap(ref => box.files.get(ref) ?? []);
     let build_uuid = box.id ?? begun;
+    if (!box.id) { box.afterSubmit = true; box.latestTyped = ""; }
     try {
       if (build_uuid === null) {
         begun = build_uuid = (await call<{ draft: StudioDraft }>("drafts.create", { title: t("plugin-builder.page.untitled") })).draft.build_uuid;
@@ -255,12 +332,16 @@ function studioPage(host: StudioHost): void {
       await say(build_uuid, text, files, request_id);
     } catch (error) {
       const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
-      if (build_uuid === null || typeof status === "number" && status >= 400 && status < 500) return { state: "failed", message: typeof message === "string" && message ? message : t("plugin-builder.page.failed.send") };
+      if (build_uuid === null || typeof status === "number" && status >= 400 && status < 500) {
+        if (!box.id) { box.afterSubmit = false; box.latestTyped = ""; }
+        return { state: "failed", message: typeof message === "string" && message ? message : t("plugin-builder.page.failed.send") };
+      }
       const sent = build_uuid;
       return { state: "unknown", check: async () => {
         if (box === start && begun !== sent && !boxes.has(sent)) return "not-sent"; // The person deleted the unfinished draft here.
         const found = await arrived(sent, request_id);
         if (found === "sent") went(sent);
+        else if (found === "not-sent" && !box.id) { box.afterSubmit = false; box.latestTyped = ""; }
         return found;
       } };
     }
@@ -271,7 +352,20 @@ function studioPage(host: StudioHost): void {
       if (sent === begun) begun = null;
       if (open?.id === sent) { open.turn = null; void refresh(); }
       // Let the start box settle its own send. A reply to a draft we left must not navigate back.
-      if (box === start && !open) setTimeout(() => { if (!signal.aborted && !open) void openDraft(sent, text); }, 0);
+      if (box === start && !open) {
+        const carry = box.latestTyped;
+        box.afterSubmit = false;
+        box.latestTyped = "";
+        box.handedTo = sent;
+        void box.sent?.();
+        if (carry) carryTo(sent, carry);
+        setTimeout(() => {
+          if (signal.aborted || open) return;
+          const extraFiles = [...box.files.values()];
+          box.files.clear();
+          void openDraft(sent, text, false, extraFiles, Boolean(boxes.get(sent)?.lastCarried || extraFiles.length));
+        }, 0);
+      }
     }
   }
   function mountComposer(): void {
@@ -282,6 +376,7 @@ function studioPage(host: StudioHost): void {
     parts.composer.innerHTML = renderComposer({ kind: "ai", labels, placeholder: labels.input, add: true });
     composer = window.molisComposer?.(parts.composer, {
       kind: "ai", entry: "studio", labels, sources: false, draft: { adapter: box },
+      ...(!one ? { newDraftOnSend: { checking: t("plugin-builder.page.input.checking"), restore: t("plugin-builder.page.input.restore"), returnToDraft: t("plugin-builder.page.input.return-to-draft") } } : {}),
       receiver: () => ({ label: t("plugin-builder.page.receiver"), icon: "wand" }),
       delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: false, reason: labels.unsupported }, "after-run": { available: false, reason: labels.unsupported } }),
       attachments: {
@@ -331,7 +426,7 @@ function studioPage(host: StudioHost): void {
     open = null;
   }
   /** `again`: the page was loaded again, and it was open. */
-  async function openDraft(id: string, said?: string, again = false): Promise<void> {
+  async function openDraft(id: string, said?: string, again = false, extraFiles: readonly File[] = [], refocus = false): Promise<void> {
     leave();
     show("work");
     // What was just said stands there at once; the draft's own record of it takes its place as soon as it is read.
@@ -341,7 +436,7 @@ function studioPage(host: StudioHost): void {
     parts.work.removeAttribute("data-beside");
     if (said !== undefined) { parts.thread.innerHTML = saidView(said); parts.panel.innerHTML = openingView(); }
     const life = new AbortController();
-    const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, turn: null, shown: null, qa: null, usesFor: "", change: {}, changeFor: {}, stays: null, entries: new Set(), entriesOf: "",
+    const one: Open = { id, again, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, answering: new Map(), code: null, codeSeq: 0, returnedFromSheet: false, carried: refocus, loaded: false, turn: null, shown: null, qa: null, usesFor: "", change: {}, changeFor: {}, stays: null, entries: new Set(), entriesOf: "",
       tool: toolPane(host, call, parts.tool, parts.cap, { build_uuid: id, kept: keptData(host.drafts, id), trialChanged: () => { if (isOpen(one)) void refresh(); },
         tried: ({ space, name }) => {
           if (space === PERSONAL_SPACE_PROJECT_ID) return;
@@ -352,22 +447,28 @@ function studioPage(host: StudioHost): void {
       following: followConversation(host, call, id, what => { if (!isOpen(one)) return; if (what === "over" || one.facts && asked(one.facts, one.following.live).some(unread)) void refresh(); else host.scope.frame(() => paint(one)); }) };
     open = one;
     mountComposer();
+    const mounted = composer;
+    if (extraFiles.length) void mounted?.ready().then(() => { if (isOpen(one) && composer === mounted) mounted.attach(extraFiles); }, () => undefined);
     void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
     await one.tool.open(again);
     await refresh();
     if (!isOpen(one)) return;
     // It could not be read now, and is still the one to open next time.
     if (!one.facts) { await openStart(false); return; }
+    one.loaded = true;
     composer?.hold(null);
+    if (one.carried) void mounted?.ready().then(() => { if (isOpen(one) && composer === mounted) mounted.focus(); }, () => undefined);
   }
   async function openStart(left = true): Promise<void> {
+    // A start adapter that handed off a send keeps its parked slot retired; returning to Start gets a clean one.
+    if (start.handedTo !== null) start = draftBox();
     leave(left);
     show("start");
     if (left) void host.drafts.write(OPEN, null).catch(() => { /* As above. */ });
     paintReading(parts.start, startView(drafts, false));
     mountComposer();
     try {
-      drafts = (await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {})).drafts;
+      drafts = (await call<{ drafts: readonly ListedStudioDraft[] }>("drafts.list", {})).drafts;
       if (!open && !signal.aborted) paintReading(parts.start, startView(drafts, false));
     } catch (error) {
       if (open || signal.aborted || isAbort(error)) return;
@@ -381,12 +482,23 @@ function studioPage(host: StudioHost): void {
   /** One thing at a time on a draft; its button says so while it is done. */
   async function doing(one: Open, name: string, work: () => Promise<void>): Promise<void> {
     if (one.busy) return;
+    const hadFocus = document.activeElement !== null && root!.contains(document.activeElement);
+    one.returnedFromSheet = false;
     one.busy = name;
     paint(one);
     try { await work(); }
     catch (error) { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.act")); }
     // What it did is read before the button comes back, or it would offer the same thing once more.
-    finally { if (isOpen(one)) await refresh(); one.busy = null; if (isOpen(one)) paint(one); }
+    finally {
+      if (isOpen(one)) await refresh();
+      one.busy = null;
+      const fromSheet = one.returnedFromSheet;
+      one.returnedFromSheet = false;
+      if (isOpen(one)) {
+        paint(one);
+        if (hadFocus || fromSheet) restoreFocus(name, fromSheet);
+      }
+    }
   }
   async function sheet(one: Open, target: Parameters<StudioHost["packageInstall"]>[1]): Promise<boolean> {
     const { busy } = one;
@@ -400,7 +512,7 @@ function studioPage(host: StudioHost): void {
     const seen = new ResizeObserver(() => { place.scrollIntoView({ block: "nearest" }); });
     seen.observe(place);
     try { return (await host.packageInstall(place, target, { signal: one.life.signal })).status === "installed"; }
-    finally { seen.disconnect(); place.remove(); delete root!.dataset.agreeing; one.busy = busy; if (isOpen(one)) paint(one); }
+    finally { seen.disconnect(); place.remove(); delete root!.dataset.agreeing; one.busy = busy; one.returnedFromSheet = true; if (isOpen(one)) paint(one); }
   }
   /** What may go and what stays is theirs to say; once all of it is said the assistant hears it in their conversation, and goes on. */
   const decide = (one: Open, name: string, value: string, agree: boolean) => doing(one, name, async () => {
@@ -436,17 +548,20 @@ function studioPage(host: StudioHost): void {
       if (!isOpen(one)) return;
       one.drawing = false;
       parts.head.querySelector("[data-pad]")!.replaceChildren();
-      await refresh();
+      if (picture) await refresh(); else paint(one);
+      if (isOpen(one)) restoreFocus(picture ? undefined : "draw");
     }, () => failed(undefined, t("plugin-builder.page.failed.act")));
     // The sheet stands above what was pressed for it.
     parts.talk.scrollTop = 0;
   }
-  async function readCode(one: Open, path?: string): Promise<void> {
-    const found = await call<{ files: readonly StudioDraftFile[]; text?: string }>("files.read", { build_uuid: one.id, ...(path ? { path } : {}) });
-    if (!isOpen(one)) return;
+  async function readCode(one: Open, path?: string, seq = ++one.codeSeq): Promise<void> {
+    let found: { files: readonly StudioDraftFile[]; text?: string };
+    try { found = await call<{ files: readonly StudioDraftFile[]; text?: string }>("files.read", { build_uuid: one.id, ...(path ? { path } : {}) }); }
+    catch (error) { if (one.codeSeq !== seq) return; throw error; }
+    if (!isOpen(one) || one.codeSeq !== seq) return;
     if (!one.code) one.tool.lend(t("plugin-builder.page.code"), press("tool", t("plugin-builder.page.code.back"), { icon: "chevron-left", iconOnly: true, attrs: { title: t("plugin-builder.page.code.back") } })).dataset.code = "";
     one.code = { files: found.files, path: path ?? null, text: found.text ?? null };
-    if (!path && found.files.length) return readCode(one, found.files.find(file => file.path === "src/index.ts")?.path ?? found.files[0]!.path);
+    if (!path && found.files.length) return readCode(one, found.files.find(file => file.path === "src/index.ts")?.path ?? found.files[0]!.path, seq);
     paint(one);
   }
   /** Where there is room for one of the two, which one shows. */
@@ -460,9 +575,9 @@ function studioPage(host: StudioHost): void {
 
   /** What is shown on the tool goes on the box as a file, and the person says beside it what they want. */
   async function showOnTool(one: Open, way: "part" | "drawing"): Promise<void> {
-    // What the tool's frame says of a picture it could not make is written for developers.
-    const file = await one.tool.mark(way, one.life.signal).catch((error: unknown) => { if (!isAbort(error)) failed(undefined, t("plugin-builder.page.failed.act")); return null; });
-    if (!file || !isOpen(one)) return;
+    const file = await one.tool.mark(way, one.life.signal).catch((error: unknown) => { if (!isAbort(error)) failed(error, t("plugin-builder.page.failed.act")); return null; });
+    if (!isOpen(one)) return;
+    if (!file) { parts.cap.querySelector<HTMLElement>(`[data-act="${way === "part" ? "show-part" : "show-drawing"}"]`)?.focus({ preventScroll: true }); return; }
     composer?.attach([file]);
     side("talk");
     composer?.focus();
@@ -506,10 +621,20 @@ function studioPage(host: StudioHost): void {
       await say(one.id, t("plugin-builder.page.after.mend.said", { count: tables.reduce((sum, { left }) => sum + left, 0), at: listArg(tables.map(({ table, to, at = [] }) => `${table} → ${to}: ${at.map(place => `#${place}`).join(" ")}`)) }), [], crypto.randomUUID());
     }),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
-    seen: (value, one) => {
-      const [requirement_id, result, version, content] = value.split(" ");
+    seen: async (value, one) => {
+      const [requirement_id, result, version, content] = value.split(" ") as [string, "right" | "wrong", string, string];
       if (one.tool.onTrial() !== content) return refresh();
-      return doing(one, "seen", async () => { await call("qa.person", { build_uuid: one.id, requirement_id, result, version, content }); });
+      if (one.busy || one.answering.has(requirement_id)) return;
+      const hadFocus = document.activeElement !== null && root!.contains(document.activeElement);
+      one.answering.set(requirement_id, result);
+      paint(one);
+      try { await call("qa.person", { build_uuid: one.id, requirement_id, result, version, content }); }
+      catch (error) { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.act")); }
+      finally {
+        if (isOpen(one)) await refresh();
+        one.answering.delete(requirement_id);
+        if (isOpen(one)) { paint(one); if (hadFocus) restoreFocus(); }
+      }
     },
     "back-to": (version, one) => doing(one, "back-to", async () => {
       if (await host.confirm({ title: t("plugin-builder.page.back-to.title"), body: t("plugin-builder.page.back-to.note"), confirmLabel: t("plugin-builder.page.details.back-to") })) await call("builds.restore", { build_uuid: one.id, version });
@@ -517,10 +642,10 @@ function studioPage(host: StudioHost): void {
     code: (_value, one) => { side("tool"); return readCode(one); },
     file: (path, one) => readCode(one, path),
     turn: (value, one) => { const to = Number(value); one.turn = to < threadTurns(roundsOf(one)).length - 1 ? to : null; paint(one); parts.talk.scrollTop = 0; },
-    tool: (_value, one) => { one.code = null; one.tool.back(); paint(one); },
-    data: (_value, one) => { side("tool"); one.code = null; return one.tool.choose(); },
+    tool: (_value, one) => { one.codeSeq += 1; one.code = null; one.tool.back(); paint(one); },
+    data: (_value, one) => { one.codeSeq += 1; side("tool"); one.code = null; return one.tool.choose(); },
     "data-back": (_value, one) => { one.tool.back(); paint(one); },
-    use: (value, one, name) => one.tool.use(value, name),
+    use: (value, one, name) => { one.codeSeq += 1; one.code = null; return one.tool.use(value, name); },
     "data-again": (_value, one) => one.tool.renew(),
     "data-mend": (value, one) => doing(one, "data-mend", async () => { const [step, code] = value.split(" "); await say(one.id, t("plugin-builder.page.data.mend.said", { step: t(step === "start" ? "plugin-builder.page.data.step-start" : "plugin-builder.page.data.step-prepare"), code: code! }), [], crypto.randomUUID()); }),
     join: (_value, one) => doing(one, "join", async () => { const was = triedOn.get(one.id)!; await call("spaces.join", { build_uuid: one.id, space: was.space }); was.joined = true; }),
@@ -548,7 +673,7 @@ function studioPage(host: StudioHost): void {
   }, { signal });
   parts.files.addEventListener("change", () => { composer?.attach([...parts.files.files ?? []]); parts.files.value = ""; composer?.focus(); }, { signal });
   host.scope.own(host.onRefresh(() => refresh()));
-  host.scope.whenVisible(() => { void refresh(); return () => { clearTimeout(timer); }; });
+  host.scope.whenVisible(() => { open?.tool.retryIfDown(); void refresh(); return () => { clearTimeout(timer); }; });
   host.scope.own(() => leave(false));
   sideSash(root, region("sash"), on => { parts.tool.toggleAttribute("data-moving", on); parts.tool.dataset.name = parts.title.textContent ?? ""; }, host.drafts, signal);
 
@@ -557,8 +682,8 @@ function studioPage(host: StudioHost): void {
   const offRecord = host.onOpenRecord?.(async ({ id, reason }) => {
     if (!id || reason === "restore" && open) return false;
     sent = true;
-    let draft: StudioDraft;
-    try { draft = (await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {})).drafts.find(one => one.build_uuid === id) ?? (await call<{ draft: StudioDraft }>("drafts.open", { plugin_uuid: id })).draft; }
+    let draft: ListedStudioDraft;
+    try { draft = (await call<{ drafts: readonly ListedStudioDraft[] }>("drafts.list", {})).drafts.find(one => one.build_uuid === id) ?? (await call<{ draft: StudioDraft }>("drafts.open", { plugin_uuid: id })).draft; }
     catch (error) {
       if (signal.aborted) return false;
       // Where it was to open there is nothing yet: the start comes up, and why it is that.
@@ -575,7 +700,7 @@ function studioPage(host: StudioHost): void {
     if (signal.aborted || sent) return;
     if (!id) return openStart();
     // Deleted meanwhile, elsewhere: the start says what there is. A list that could not be read says nothing of the draft.
-    const listed = await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {}).then(found => drafts = found.drafts, () => null);
+    const listed = await call<{ drafts: readonly ListedStudioDraft[] }>("drafts.list", {}).then(found => drafts = found.drafts, () => null);
     if (signal.aborted || sent) return;
     if (!listed || listed.some(({ build_uuid }) => build_uuid === id)) await openDraft(id, undefined, true); else await openStart();
   });

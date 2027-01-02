@@ -9,7 +9,6 @@ import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, Know
 import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ArtifactDocumentSourceOffer, ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
 /** The page's one request helper (packages/ui-host request-client): control headers, one origin, plain Errors with `code`. */
@@ -303,8 +302,7 @@ export function bindKnowledgePicker(): void {
     } catch (error) {
       if (ticket !== seq) return;
       status.setAttribute("role", "alert");
-      request().show(status, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry: () => void load() });
-      if (!stepOf(error)) reloadButton(uiText.text("common.control.retry"));
+      request().show(status, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { read_again: () => void load() });
     }
   }
 
